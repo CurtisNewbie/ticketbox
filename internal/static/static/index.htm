@@ -3477,6 +3477,7 @@
       var outcome = TicketboxTicketLogic.agentChatComposerResult(input.value, null);
       input.value = outcome.text;
       renderAgentChatSendError(outcome.error);
+      agentChatState.scrollToBottom = true;
       loadAgentChat(id, false);
     } catch (err) {
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
@@ -3637,9 +3638,11 @@
     if (payload.type === TicketboxTicketLogic.AGENT_CHAT_EVENT_DELTA) {
       agentChatState.live = TicketboxTicketLogic.agentChatApplyDelta(agentChatState.live, payload);
       renderAgentChatMessages();
+      scrollAgentChatToBottom();
       return;
     }
     if (payload.type === TicketboxTicketLogic.AGENT_CHAT_EVENT_REFRESH) {
+      agentChatState.scrollToBottom = true;
       loadAgentChat(payload.sessionId, false);
     }
   }

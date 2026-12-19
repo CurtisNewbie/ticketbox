@@ -3044,6 +3044,13 @@ test('embedded Agent Chat scrolls to the bottom when initial history renders aft
   assert.match(index, /if \(agentChatState\.scrollToBottom\) \{\s*agentChatState\.scrollToBottom = false;\s*scrollAgentChatToBottom\(\);/);
 });
 
+test('embedded Agent Chat scrolls to the bottom after sending and during live activity', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /renderAgentChatSendError\(outcome\.error\);\s*agentChatState\.scrollToBottom = true;\s*loadAgentChat\(id, false\);/);
+  assert.match(index, /agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatMessages\(\);\s*scrollAgentChatToBottom\(\);/);
+  assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?agentChatState\.scrollToBottom = true;\s*loadAgentChat\(payload\.sessionId, false\);/);
+});
+
 function sampleQuestionForm() {
   return {
     id: 'frm_1',
