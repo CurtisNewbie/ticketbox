@@ -3037,6 +3037,13 @@ test('embedded Agent Chat streams live deltas, finalizes on refresh and refreshe
   assert.match(index, /quiet && openedAgentChatSessionId !== ''[\s\S]*?loadAgentChat\(openedAgentChatSessionId, false\)/);
 });
 
+test('embedded Agent Chat scrolls to the bottom when initial history renders after open', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function scrollAgentChatToBottom\(\)[\s\S]*?container\.scrollTop = container\.scrollHeight/);
+  assert.match(index, /agentChatState\.scrollToBottom = true/);
+  assert.match(index, /if \(agentChatState\.scrollToBottom\) \{\s*agentChatState\.scrollToBottom = false;\s*scrollAgentChatToBottom\(\);/);
+});
+
 function sampleQuestionForm() {
   return {
     id: 'frm_1',

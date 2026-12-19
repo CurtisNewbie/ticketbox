@@ -1668,7 +1668,8 @@
       live: TicketboxTicketLogic.agentChatEmptyLive(),
       sending: false,
       sendErrorMessage: '',
-      loadErrorMessage: ''
+      loadErrorMessage: '',
+      scrollToBottom: false
     };
   }
   var NARROW_MEDIA_QUERY = '(max-width: 48rem)';
@@ -3408,6 +3409,14 @@
     }
   }
 
+  function scrollAgentChatToBottom() {
+    var container = byId('agent-chat-messages');
+    if (!container) {
+      return;
+    }
+    container.scrollTop = container.scrollHeight;
+  }
+
   function renderAgentChatMessages() {
     var container = byId('agent-chat-messages');
     container.textContent = '';
@@ -3499,6 +3508,7 @@
     openedAgentChatSessionId = id;
     agentChatSeq++;
     agentChatState = newAgentChatState();
+    agentChatState.scrollToBottom = true;
     byId('agent-chat-session').textContent = id;
     renderAgentChatStatus(id);
     renderAgentChatMessages();
@@ -3561,6 +3571,10 @@
       syncAgentChatForms();
       renderAgentChatMessages();
       renderAgentChatError(null);
+      if (agentChatState.scrollToBottom) {
+        agentChatState.scrollToBottom = false;
+        scrollAgentChatToBottom();
+      }
     } catch (err) {
       if (seq !== agentChatSeq || openedAgentChatSessionId !== id) {
         return;
