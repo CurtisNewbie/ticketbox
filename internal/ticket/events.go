@@ -5,10 +5,29 @@ import "sync"
 const (
 	EventTicketsChanged          = "tickets-changed"
 	EventAgentAttachmentsChanged = "agent-attachments-changed"
+	EventAgentChatsChanged       = "agent-chats-changed"
+	EventAgentChat               = "agent-chat"
 )
+
+const (
+	AgentChatEventDelta   = "delta"
+	AgentChatEventRefresh = "refresh"
+)
+
+type AgentChatEvent struct {
+	SessionId          string
+	Type               string
+	AssistantMessageId string
+	Ordinal            int
+	Delta              string
+}
 
 type AgentAttachmentsChanged struct {
 	TicketIds []string `json:"ticketIds"`
+}
+
+type AgentChatsChanged struct {
+	SessionIds []string `json:"sessionIds"`
 }
 
 var ticketChanges = &changeHub{subscribers: make(map[chan struct{}]struct{})}
@@ -16,6 +35,10 @@ var ticketChanges = &changeHub{subscribers: make(map[chan struct{}]struct{})}
 var agentAttachmentChanges = newAgentChangeHub()
 
 var agentAttachmentStateChanges = newAgentChangeHub()
+
+var agentChatChanges = newAgentChangeHub()
+
+var agentChatEvents = newAgentChatEventHub()
 
 type agentChangeHub struct {
 	mu          sync.Mutex
@@ -76,12 +99,76 @@ func SubscribeAgentAttachmentStateChanges() (<-chan []string, func()) {
 	return agentAttachmentStateChanges.subscribe()
 }
 
+func SubscribeAgentChatChanges() (<-chan []string, func()) {
+	return agentChatChanges.subscribe()
+}
+
 func NotifyAgentAttachmentsChanged(ticketIds []string) {
 	agentAttachmentChanges.notify(ticketIds)
 }
 
 func NotifyAgentAttachmentStateChanges(ticketIds []string) {
 	agentAttachmentStateChanges.notify(ticketIds)
+}
+
+func NotifyAgentChatsChanged(sessionIds []string) {
+	agentChatChanges.notify(sessionIds)
+}
+
+type agentChatEventHub struct {
+	mu          sync.Mutex
+	subscribers map[chan AgentChatEvent]struct{}
+}
+
+func newAgentChatEventHub() *agentChatEventHub {
+	return &agentChatEventHub{subscribers: make(map[chan AgentChatEvent]struct{})}
+}
+
+func (h *agentChatEventHub) subscribe() (<-chan AgentChatEvent, func()) {
+	ch := make(chan AgentChatEvent, 64)
+	h.mu.Lock()
+	h.subscribers[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if _, ok := h.subscribers[ch]; ok {
+			delete(h.subscribers, ch)
+			close(ch)
+		}
+	}
+}
+
+func (h *agentChatEventHub) notify(event AgentChatEvent) {
+	if event.SessionId == "" || event.Type == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subscribers {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
+}
+
+func SubscribeAgentChatEvents() (<-chan AgentChatEvent, func()) {
+	return agentChatEvents.subscribe()
+}
+
+func NotifyAgentChatDelta(sessionId, assistantMessageId string, ordinal int, delta string) {
+	agentChatEvents.notify(AgentChatEvent{
+		SessionId:          sessionId,
+		Type:               AgentChatEventDelta,
+		AssistantMessageId: assistantMessageId,
+		Ordinal:            ordinal,
+		Delta:              delta,
+	})
+}
+
+func NotifyAgentChatRefresh(sessionId string) {
+	agentChatEvents.notify(AgentChatEvent{SessionId: sessionId, Type: AgentChatEventRefresh})
 }
 
 type changeHub struct {

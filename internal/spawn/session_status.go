@@ -97,9 +97,17 @@ func (c *Checker) checkSessionStatus(ctx context.Context, rail miso.Rail, db *go
 		return err
 	}
 	if len(running) == 0 {
-		changed := c.applySessionStatuses(nil, nil, nil)
+		changed, changedSessions, activated := c.applySessionStatuses(nil, nil, nil)
 		if len(changed) > 0 {
 			ticket.NotifyAgentAttachmentStateChanges(changed)
+		}
+		if len(changedSessions) > 0 {
+			ticket.NotifyAgentChatsChanged(changedSessions)
+		}
+		for _, sessionId := range activated {
+			if err := ticket.MarkAgentChatUnread(rail, db, sessionId); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
@@ -125,9 +133,17 @@ func (c *Checker) checkSessionStatus(ctx context.Context, rail miso.Rail, db *go
 			}
 		}
 	}
-	changed := c.applySessionStatuses(nextSession, nextSpawn, running)
+	changed, changedSessions, activated := c.applySessionStatuses(nextSession, nextSpawn, running)
 	if len(changed) > 0 {
 		ticket.NotifyAgentAttachmentStateChanges(changed)
+	}
+	if len(changedSessions) > 0 {
+		ticket.NotifyAgentChatsChanged(changedSessions)
+	}
+	for _, sessionId := range activated {
+		if err := ticket.MarkAgentChatUnread(rail, db, sessionId); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -189,7 +205,7 @@ func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedO
 	return running, nil
 }
 
-func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string, running map[string]*runningAttachmentSession) []string {
+func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string, running map[string]*runningAttachmentSession) ([]string, []string, []string) {
 	if nextSession == nil {
 		nextSession = map[string]string{}
 	}
@@ -213,6 +229,8 @@ func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string,
 	}
 	sort.Strings(sessionIds)
 	changed := make([]string, 0)
+	changedSessions := make([]string, 0)
+	activatedSessions := make([]string, 0)
 	added := make(map[string]bool)
 	addTickets := func(ids []string) {
 		for _, id := range ids {
@@ -226,6 +244,10 @@ func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string,
 	for _, sessionId := range sessionIds {
 		if previousSession[sessionId] == nextSession[sessionId] {
 			continue
+		}
+		changedSessions = append(changedSessions, sessionId)
+		if nextSession[sessionId] == SessionStatusWorking || nextSession[sessionId] == SessionStatusWaiting {
+			activatedSessions = append(activatedSessions, sessionId)
 		}
 		if info := running[sessionId]; info != nil {
 			addTickets(info.ticketIds)
@@ -241,7 +263,7 @@ func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string,
 	c.sessionStatuses = nextSession
 	c.spawnStatuses = nextSpawn
 	c.sessionStatusTickets = nextTickets
-	return changed
+	return changed, changedSessions, activatedSessions
 }
 
 func readOpenCodeEndpoint(rail miso.Rail) (openCodeEndpoint, bool) {

@@ -164,6 +164,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&AgentSpawn{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_spawn table")
 	}
+	if err := db.AutoMigrate(&AgentChat{}); err != nil {
+		return errs.Wrapf(err, "failed to migrate agent_chat table")
+	}
 	return backfillCommentCounts(miso.EmptyRail(), db)
 }
 
@@ -288,6 +291,13 @@ func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, rem
 	}
 	now := atom.Now()
 	clearAttachment := clearsAgentAttachmentOnStatus(target)
+	storedSession := ""
+	if clearAttachment {
+		storedSession, err = storedAgentSessionId(rail, db, t.AgentSpawnId)
+		if err != nil {
+			return Entry{}, err
+		}
+	}
 	beforeRemarkSession := remarkAttachmentSessionId(t)
 	afterTransition := t
 	afterTransition.Status = target
@@ -306,11 +316,28 @@ func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, rem
 		return Entry{}, err
 	}
 	if cleared || beforeRemarkSession != afterRemarkSession {
-		NotifyAgentAttachmentsChanged([]string{t.RecordId})
+		notifyAgentAttachmentSessionChange(t.RecordId, storedSession, beforeRemarkSession, afterRemarkSession, cleared)
 	}
 	t.Status = target
 	t.UpdatedAt = now
 	return toEntry(t, images), nil
+}
+
+func notifyAgentAttachmentSessionChange(ticketId, storedSession, beforeRemarkSession, afterRemarkSession string, cleared bool) {
+	NotifyAgentAttachmentsChanged([]string{ticketId})
+	chatSessionIds := make([]string, 0, 3)
+	if cleared && storedSession != "" {
+		chatSessionIds = append(chatSessionIds, storedSession)
+	}
+	if beforeRemarkSession != afterRemarkSession {
+		if beforeRemarkSession != "" {
+			chatSessionIds = append(chatSessionIds, beforeRemarkSession)
+		}
+		if afterRemarkSession != "" {
+			chatSessionIds = append(chatSessionIds, afterRemarkSession)
+		}
+	}
+	NotifyAgentChatsChanged(chatSessionIds)
 }
 
 func updateTicketWithAttachmentClear(rail miso.Rail, db *gorm.DB, t *Ticket, clearAttachment bool, buildUpdate func(*dbquery.Query) *dbquery.Query, failureMsg string) ([]TicketImage, bool, error) {
@@ -513,6 +540,10 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 		return toEntry(t, images), nil
 	}
 	now := atom.Now()
+	storedSession, err := storedAgentSessionId(rail, db, t.AgentSpawnId)
+	if err != nil {
+		return Entry{}, err
+	}
 	beforeRemarkSession := remarkAttachmentSessionId(t)
 	afterChange := t
 	afterChange.Deleted = deleted
@@ -525,7 +556,7 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 		return Entry{}, err
 	}
 	if cleared || beforeRemarkSession != afterRemarkSession {
-		NotifyAgentAttachmentsChanged([]string{t.RecordId})
+		notifyAgentAttachmentSessionChange(t.RecordId, storedSession, beforeRemarkSession, afterRemarkSession, cleared)
 	}
 	t.Deleted = deleted
 	t.UpdatedAt = now
@@ -611,10 +642,11 @@ func list(rail miso.Rail, db *gorm.DB, p ListParam, deleted bool) (ListResult, e
 		AgentName           *string `gorm:"column:agent_spawn_agent"`
 		AgentTmuxSession    *string `gorm:"column:agent_spawn_tmux_session"`
 		AgentTmuxWindowName *string `gorm:"column:agent_spawn_tmux_window_name"`
+		AgentSessionId      *string `gorm:"column:agent_spawn_session_id"`
 	}
 	rows := make([]listRow, 0, p.Size)
 	page := applyFilters(dbquery.NewQuery(rail, db)).
-		Select("ticket.*, spawn.agent AS agent_spawn_agent, spawn.tmux_session AS agent_spawn_tmux_session, spawn.tmux_window_name AS agent_spawn_tmux_window_name").
+		Select("ticket.*, spawn.agent AS agent_spawn_agent, spawn.tmux_session AS agent_spawn_tmux_session, spawn.tmux_window_name AS agent_spawn_tmux_window_name, spawn.session_id AS agent_spawn_session_id").
 		Joins("LEFT JOIN " + TableAgentSpawn + " spawn ON spawn.record_id = ticket.agent_spawn_id")
 	if deleted {
 		page = page.OrderDesc("ticket.created_at")
@@ -636,6 +668,7 @@ func list(rail miso.Rail, db *gorm.DB, p ListParam, deleted bool) (ListResult, e
 				Agent:       *row.AgentName,
 				TmuxSession: derefString(row.AgentTmuxSession),
 				TmuxWindow:  derefString(row.AgentTmuxWindowName),
+				SessionId:   derefString(row.AgentSessionId),
 			}
 		}
 		tickets = append(tickets, t)

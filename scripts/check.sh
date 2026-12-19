@@ -38,6 +38,7 @@ if command -v node >/dev/null 2>&1; then
 	node -e '
 const fs = require("fs");
 const vm = require("vm");
+const path = require("path");
 const html = fs.readFileSync("internal/static/static/index.htm", "utf8");
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 if (scripts.length === 0) {
@@ -45,6 +46,19 @@ if (scripts.length === 0) {
 	process.exit(1);
 }
 scripts.forEach((m, i) => new vm.Script(m[1], { filename: "index.htm#script" + i }));
+const srcs = [...html.matchAll(/<script\b[^>]*\bsrc=["\x27]([^"\x27]+)["\x27][^>]*><\/script>/g)].map((m) => m[1]);
+if (srcs.length === 0) {
+	console.error("no local <script src> found in index.htm");
+	process.exit(1);
+}
+srcs.forEach((src) => {
+	if (/^[a-z]+:/i.test(src) || src.startsWith("//")) {
+		console.error("external script source is not allowed: " + src);
+		process.exit(1);
+	}
+	const file = path.join("internal/static/static", src);
+	new vm.Script(fs.readFileSync(file, "utf8"), { filename: file });
+});
 '
 	node scripts/check-status-tones.js
 	node scripts/check-input-attributes.js

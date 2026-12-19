@@ -2520,3 +2520,847 @@ test('embedded page carries the themed signed-out notice and probes the event st
   assert.match(index, /function probeRemoteSessionAfterEventError\(\) \{[\s\S]*?fetch\('\/remote\/status'/);
   assert.match(index, /ticketEvents\.addEventListener\('error', probeRemoteSessionAfterEventError\)/);
 });
+
+test('agentChatView maps session status, unread, linked tickets and remove visibility', () => {
+  assert.equal(logic.TAB_AGENTS, 'agents');
+  const attached = logic.agentChatView({
+    sessionId: 'ses_a',
+    agent: 'opencode',
+    unread: true,
+    attachedTicketIds: ['t1', 't2', 't1'],
+    running: true,
+    sessionStatus: 'working',
+    sessionStatusLabel: 'Working',
+    createdAt: 1700000000000
+  });
+  assert.equal(attached.sessionId, 'ses_a');
+  assert.equal(attached.agent, 'opencode');
+  assert.equal(attached.unread, true);
+  assert.equal(attached.unreadLabel, 'Unread');
+  assert.deepEqual(attached.attachedTicketIds, ['t1', 't2']);
+  assert.equal(attached.attachedCount, 2);
+  assert.equal(attached.attachedLabel, '2 tickets');
+  assert.equal(attached.attachedTickets, 't1, t2');
+  assert.equal(attached.running, true);
+  assert.equal(attached.stateLabel, 'Working');
+  assert.equal(attached.status.kind, 'pill');
+  assert.equal(attached.status.tone, 'working');
+  assert.equal(attached.status.label, 'Working');
+  assert.equal(attached.removeVisible, false);
+
+  const detached = logic.agentChatView({
+    sessionId: 'ses_b',
+    agent: '',
+    unread: false,
+    attachedTicketIds: [],
+    running: false,
+    sessionStatus: '',
+    sessionStatusLabel: '',
+    createdAt: 1700000000000
+  });
+  assert.equal(detached.agent, 'opencode');
+  assert.equal(detached.unread, false);
+  assert.equal(detached.unreadLabel, '');
+  assert.equal(detached.attachedCount, 0);
+  assert.equal(detached.attachedLabel, '0 tickets');
+  assert.equal(detached.attachedTickets, '');
+  assert.equal(detached.running, false);
+  assert.equal(detached.stateLabel, 'Not Running');
+  assert.equal(detached.status, null);
+  assert.equal(detached.removeVisible, true);
+
+  const runningUnknown = logic.agentChatView({
+    sessionId: 'ses_c',
+    agent: 'opencode',
+    unread: false,
+    attachedTicketIds: ['t3'],
+    running: true,
+    sessionStatus: ''
+  });
+  assert.equal(runningUnknown.stateLabel, 'Running');
+  assert.equal(runningUnknown.attachedLabel, '1 ticket');
+  assert.equal(runningUnknown.removeVisible, false);
+
+  assert.equal(logic.agentChatView(null), null);
+  assert.equal(logic.agentChatView({ sessionId: '' }), null);
+});
+
+test('agentChatListView normalizes chat rows and filters invalid entries', () => {
+  const views = logic.agentChatListView({
+    chats: [
+      null,
+      { sessionId: 'ses_a', agent: 'opencode', attachedTicketIds: ['t1'], running: true, sessionStatus: 'idle' },
+      { sessionId: '' },
+      { sessionId: 'ses_b', attachedTicketIds: [] }
+    ]
+  });
+  assert.equal(views.length, 2);
+  assert.equal(views[0].sessionId, 'ses_a');
+  assert.equal(views[0].running, true);
+  assert.equal(views[1].sessionId, 'ses_b');
+  assert.equal(views[1].removeVisible, true);
+  assert.deepEqual(logic.agentChatListView(null), []);
+  assert.deepEqual(logic.agentChatListView({ chats: null }), []);
+});
+
+test('agentChatRemoveConfirm names the chat and opencode session consequence', () => {
+  const confirm = logic.agentChatRemoveConfirm('ses_a');
+  assert.equal(confirm.title, 'Remove Agent Chat');
+  assert.equal(confirm.okLabel, 'Remove');
+  assert.match(confirm.message, /"ses_a"/);
+  assert.match(confirm.message, /opencode session stays untouched/i);
+});
+
+test('agentChatFormDismissConfirm names the form, session and cancel consequence', () => {
+  const view = logic.agentChatFormView({ id: 'frm_1', sessionId: 'ses_child', title: 'Deploy?', fields: [] });
+  const confirm = logic.agentChatFormDismissConfirm(view);
+  assert.equal(confirm.title, 'Dismiss Question Form');
+  assert.equal(confirm.okLabel, 'Dismiss');
+  assert.match(confirm.message, /Deploy\?/);
+  assert.match(confirm.message, /frm_1/);
+  assert.match(confirm.message, /ses_child/);
+  assert.match(confirm.message, /cancel/i);
+  assert.match(confirm.message, /agent/i);
+  const fallback = logic.agentChatFormDismissConfirm(null);
+  assert.equal(typeof fallback.message, 'string');
+});
+
+test('agentChatsChangedSessionIds parses session ids and ignores invalid payloads', () => {
+  assert.deepEqual(
+    logic.agentChatsChangedSessionIds('{"sessionIds":["ses_a","","ses_b",null,42]}'),
+    ['ses_a', 'ses_b']
+  );
+  assert.deepEqual(logic.agentChatsChangedSessionIds({ sessionIds: ['ses_c'] }), ['ses_c']);
+  assert.deepEqual(logic.agentChatsChangedSessionIds('{bad json'), []);
+  assert.deepEqual(logic.agentChatsChangedSessionIds({ sessionIds: 'nope' }), []);
+  assert.deepEqual(logic.agentChatsChangedSessionIds(null), []);
+});
+
+test('Agents tab refresh helpers preserve existing tab behavior while adding live agents updates', () => {
+  assert.equal(logic.agentChatsRefreshEligible(logic.TAB_AGENTS, logic.TRIGGER_EVENT), true);
+  assert.equal(logic.agentChatsRefreshEligible(logic.TAB_AGENTS, logic.TRIGGER_OPEN), true);
+  assert.equal(logic.agentChatsRefreshEligible(logic.TAB_TICKETS, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.agentChatsRefreshEligible(logic.TAB_AGENTS, 'unknown'), false);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_AGENTS, logic.TRIGGER_EVENT, false), true);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_AGENTS, logic.TRIGGER_OPEN, false), false);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_TICKETS, logic.TRIGGER_EVENT, false), true);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_DELETED, logic.TRIGGER_EVENT, false), false);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_HOMES, logic.TRIGGER_EVENT, false), false);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_HOMES, logic.TRIGGER_EVENT, true), false);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_REMOTE, logic.TRIGGER_EVENT, true), true);
+  assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_DELETED, logic.TRIGGER_EVENT, true), true);
+});
+
+test('embedded Agents tab renders agent chats, refreshes live and removes detached entries with confirmation', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /id="tab-agents"[^>]*>Agents</);
+  assert.match(index, /id="agents-view"[^>]*\bhidden\b/);
+  assert.match(index, /id="agent-chats"/);
+  assert.match(index, /function renderAgentChats\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatListView\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatRemoveConfirm\(/);
+  assert.match(index, /postJson\('\/ticket\/agent-chats\/remove'/);
+  assert.match(index, /ticketEvents\.addEventListener\('agent-chats-changed'/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatsChangedSessionIds\(event\.data\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentAttachmentsRefreshEligible\(state\.tab/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatsRefreshEligible\(state\.tab/);
+  assert.match(index, /loadAgentChats\(/);
+});
+
+test('Agents tab splits attached count and linked ticket IDs into separate columns', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /<th>Session<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<th>Unread<\/th>\s*<th>Actions<\/th>/);
+  assert.match(index, /cell\.colSpan = 6;/);
+  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?tr\.appendChild\(ticketsCell\);/);
+  assert.equal(/agent-chat-tickets/.test(index), false);
+  assert.match(index, /#agent-chats-table \{ min-width: 68rem; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(6\), #agent-chats-table td:nth-child\(6\) \{ width: 14%; \}/);
+  assert.match(index, /<div class="table-wrap">\s*<table id="agent-chats-table">/);
+});
+
+test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [
+      null,
+      { id: 'm1', role: 'user', text: '  hello  ', createdAt: 10 },
+      { id: 'm2', role: 'assistant', text: '**answer**' },
+      { id: 'm3', role: 'system', text: 'hidden' },
+      { id: '', role: 'user', text: 'missing id' },
+      { id: 'm4', role: 'assistant' },
+      { id: 'm5', role: 'user', text: 'later', createdAt: 'bad' }
+    ],
+    nextCursor: '  older-token  ',
+    pendingForms: [{ id: 'frm_1' }]
+  });
+  assert.equal(page.sessionId, 'ses_a');
+  assert.deepEqual(page.messages, [
+    { id: 'm1', role: 'user', text: '  hello  ', createdAt: 10 },
+    { id: 'm2', role: 'assistant', text: '**answer**', createdAt: 0 },
+    { id: 'm5', role: 'user', text: 'later', createdAt: 0 }
+  ]);
+  assert.equal(page.nextCursor, 'older-token');
+  assert.deepEqual(page.pendingForms, [{ id: 'frm_1' }]);
+  assert.deepEqual(logic.agentChatMessagesData(null), {
+    sessionId: '',
+    messages: [],
+    nextCursor: null,
+    pendingForms: []
+  });
+  assert.deepEqual(logic.agentChatMessagesData({ messages: 'nope', nextCursor: '   ', pendingForms: null }), {
+    sessionId: '',
+    messages: [],
+    nextCursor: null,
+    pendingForms: []
+  });
+
+  const merged = logic.agentChatMergeMessages(
+    [{ id: 'm2', role: 'user', text: 'two', createdAt: 2 }, { id: 'm3', role: 'assistant', text: 'three', createdAt: 3 }],
+    [{ id: 'm0', role: 'user', text: 'zero', createdAt: 0 }, { id: 'm1', role: 'assistant', text: 'one', createdAt: 1 }, { id: 'm2', role: 'user', text: 'duplicate', createdAt: 2 }]
+  );
+  assert.deepEqual(merged, [
+    { id: 'm0', role: 'user', text: 'zero', createdAt: 0 },
+    { id: 'm1', role: 'assistant', text: 'one', createdAt: 1 },
+    { id: 'm2', role: 'user', text: 'two', createdAt: 2 },
+    { id: 'm3', role: 'assistant', text: 'three', createdAt: 3 }
+  ]);
+  assert.deepEqual(logic.agentChatMergeMessages(null, [{ id: 'm1', role: 'user', text: 'a' }]), [
+    { id: 'm1', role: 'user', text: 'a', createdAt: 0 }
+  ]);
+  assert.deepEqual(logic.agentChatMergeMessages([], null), []);
+
+  assert.equal(logic.agentChatMessagesUrl(' ses_a ', ''), '/ticket/agent-chats/messages?sessionId=ses_a');
+  assert.equal(
+    logic.agentChatMessagesUrl('ses_a', ' older page '),
+    '/ticket/agent-chats/messages?sessionId=ses_a&cursor=older%20page'
+  );
+  assert.equal(logic.agentChatMessagesUrl('   ', 'older'), '');
+
+  assert.equal(logic.agentChatInputDisabled(false, false), true);
+  assert.equal(logic.agentChatInputDisabled(false, true), true);
+  assert.equal(logic.agentChatInputDisabled(true, true), true);
+  assert.equal(logic.agentChatInputDisabled(true, false), false);
+  assert.equal(logic.agentChatInputDisabled(undefined, false), true);
+
+  assert.equal(logic.agentChatLoadOlderVisible('older', false), true);
+  assert.equal(logic.agentChatLoadOlderVisible('older', true), false);
+  assert.equal(logic.agentChatLoadOlderVisible(null, false), false);
+  assert.equal(logic.agentChatLoadOlderVisible('   ', false), false);
+
+  assert.deepEqual(logic.agentChatButtonState({ sessionId: 'ses_a' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.agentChatButtonState({ sessionId: 'ses_a' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState({ sessionId: '  ' }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState(null, false), { visible: false, disabled: true });
+
+  assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'x' }), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'OpenCode service is offline. Retry when the service is running.'
+  });
+  assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_SESSION_NOT_FOUND', message: 'x' }), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'The opencode session is no longer available.'
+  });
+  assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_CHAT_NOT_FOUND', message: 'x' }), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'This Agent Chat is no longer available.'
+  });
+  assert.deepEqual(logic.agentChatErrorView({ message: 'upstream said no' }), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'upstream said no'
+  });
+  assert.deepEqual(logic.agentChatErrorView(null), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'Failed to load Agent Chat.'
+  });
+});
+
+test('agentChatMarkdownHtml wires the vendored renderer and sanitizer and escapes fallback text', () => {
+  const parsed = [];
+  const sanitized = [];
+  const fakeMarked = {
+    parse(source) {
+      parsed.push(source);
+      return '<p><strong>hi</strong><script>alert(1)</script></p>';
+    }
+  };
+  const fakePurify = {
+    sanitize(html) {
+      sanitized.push(html);
+      return '<p><strong>hi</strong></p>';
+    }
+  };
+  assert.equal(logic.agentChatMarkdownHtml('**hi**', fakeMarked, fakePurify), '<p><strong>hi</strong></p>');
+  assert.deepEqual(parsed, ['**hi**']);
+  assert.deepEqual(sanitized, ['<p><strong>hi</strong><script>alert(1)</script></p>']);
+
+  const fallback = logic.agentChatMarkdownHtml('<img src=x onerror=alert(1)>', fakeMarked, null);
+  assert.equal(fallback, '&lt;img src=x onerror=alert(1)&gt;');
+  assert.equal(parsed.length, 1);
+  assert.equal(logic.agentChatMarkdownHtml(null, fakeMarked, fakePurify), '<p><strong>hi</strong></p>');
+  assert.equal(logic.agentChatMarkdownHtml('<b>x</b>', null, fakePurify), '&lt;b&gt;x&lt;/b&gt;');
+});
+
+test('embedded Agent Chat history uses vendored marked and DOMPurify with licenses and safe wiring', () => {
+  const staticDir = path.join(__dirname, '..', 'internal/static/static');
+  const index = fs.readFileSync(path.join(staticDir, 'index.htm'), 'utf8');
+  ['marked.umd.js', 'marked.LICENSE', 'purify.min.js', 'dompurify.LICENSE'].forEach((name) => {
+    assert.ok(fs.existsSync(path.join(staticDir, name)), 'missing vendored static file ' + name);
+    assert.ok(fs.statSync(path.join(staticDir, name)).size > 0, 'empty vendored static file ' + name);
+  });
+  assert.match(fs.readFileSync(path.join(staticDir, 'marked.LICENSE'), 'utf8'), /MIT/i);
+  assert.match(fs.readFileSync(path.join(staticDir, 'dompurify.LICENSE'), 'utf8'), /Apache/i);
+  const markedSource = fs.readFileSync(path.join(staticDir, 'marked.umd.js'), 'utf8');
+  const purifySource = fs.readFileSync(path.join(staticDir, 'purify.min.js'), 'utf8');
+  const markedSandbox = {};
+  vm.createContext(markedSandbox);
+  vm.runInContext(markedSource, markedSandbox);
+  assert.equal(typeof markedSandbox.marked.parse, 'function');
+  assert.equal(markedSandbox.marked.parse('**hi**').trim(), '<p><strong>hi</strong></p>');
+  assert.match(purifySource, /\.DOMPurify=/)
+
+  const markedIdx = index.indexOf('<script src="marked.umd.js"></script>');
+  const purifyIdx = index.indexOf('<script src="purify.min.js"></script>');
+  const logicIdx = index.indexOf('<script src="ticket-logic.js"></script>');
+  assert.ok(markedIdx !== -1 && purifyIdx !== -1 && logicIdx !== -1, 'vendor scripts missing from index.htm');
+  assert.ok(markedIdx < logicIdx && purifyIdx < logicIdx, 'vendor scripts must load before ticket-logic.js');
+
+  assert.match(index, /id="agent-chat-dialog"/);
+  assert.match(index, /id="agent-chat-messages"/);
+  assert.match(index, /id="agent-chat-error"/);
+  assert.match(index, /id="agent-chat-retry"/);
+  assert.match(index, /id="agent-chat-older"/);
+  assert.match(index, /id="agent-chat-input"[^>]*disabled/);
+  assert.match(index, /id="v-agent-chat"/);
+  assert.match(index, /function openAgentChat\(/);
+  assert.match(index, /function loadAgentChat\(/);
+  assert.match(index, /function renderAgentChatMessages\(/);
+  assert.match(index, /function loadOlderAgentChat\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatMessagesUrl\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatMessagesData\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatMergeMessages\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatMarkdownHtml\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatInputDisabled\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatButtonState\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatErrorView\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatLoadOlderVisible\(/);
+  assert.match(index, /\.agent-chat-message\.user[\s\S]*?white-space:\s*pre-wrap/);
+  assert.match(index, /node\.textContent = message\.text/);
+  assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.agentChatMarkdownHtml\(/);
+  assert.match(index, /setAttribute\('target', '_blank'\)/);
+  assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
+  assert.match(index, /addEventListener\('click', loadOlderAgentChat\)/);
+  assert.match(index, /addEventListener\('click', function \(\) \{ loadAgentChat\(openedAgentChatSessionId, false\); \}\)/);
+  assert.match(index, /openAgentChat\(view\.sessionId\)/);
+  assert.match(index, /function openTicketAgentChat\(/);
+  assert.match(index, /openAgentChat\(attachment\.sessionId\)/);
+});
+
+test('agentChatComposerKeyAction sends on Enter, inserts newline on Shift+Enter and ignores IME composition', () => {
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter' }), 'send');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', shiftKey: false }), 'send');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', shiftKey: true }), 'newline');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', isComposing: true }), 'ignore');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', keyCode: 229 }), 'ignore');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', ctrlKey: true }), 'ignore');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', metaKey: true }), 'ignore');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', altKey: true }), 'ignore');
+  assert.equal(logic.agentChatComposerKeyAction({ key: 'a' }), 'ignore');
+  assert.equal(logic.agentChatComposerKeyAction(null), 'ignore');
+});
+
+test('agentChatSendText trims text and rejects blank input', () => {
+  assert.equal(logic.agentChatSendText('  Hello\nworld  '), 'Hello\nworld');
+  assert.equal(logic.agentChatSendText('   '), '');
+  assert.equal(logic.agentChatSendText(''), '');
+  assert.equal(logic.agentChatSendText(null), '');
+  assert.equal(logic.agentChatSendText(42), '');
+});
+
+test('agentChatComposerResult keeps typed text and reports send failure while clearing on success', () => {
+  assert.deepEqual(logic.agentChatComposerResult('  keep me  ', null), { text: '', error: '' });
+  assert.deepEqual(logic.agentChatComposerResult('  keep me  ', new Error('OpenCode service is offline')), {
+    text: '  keep me  ',
+    error: 'OpenCode service is offline'
+  });
+  assert.deepEqual(logic.agentChatComposerResult('keep', {}), {
+    text: 'keep',
+    error: 'Failed to send message.'
+  });
+  assert.equal(logic.agentChatSendErrorMessage({ message: 'nope' }), 'nope');
+  assert.equal(logic.agentChatSendErrorMessage(null), 'Failed to send message.');
+});
+
+test('agentChatInputDisabled blocks before history, while unavailable, and while sending', () => {
+  assert.equal(logic.agentChatInputDisabled(true, false, false), false);
+  assert.equal(logic.agentChatInputDisabled(true, false, true), true);
+  assert.equal(logic.agentChatInputDisabled(false, false, false), true);
+  assert.equal(logic.agentChatInputDisabled(true, true, false), true);
+  assert.equal(logic.agentChatInputDisabled(true, false), false);
+});
+
+test('embedded Agent Chat composer wires Enter, Shift+Enter, IME, sending guard and retained text on failure', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function onAgentChatInputKeydown\(event\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatComposerKeyAction\(event\)/);
+  assert.match(index, /addEventListener\('keydown', onAgentChatInputKeydown\)/);
+  assert.match(index, /function sendAgentChatMessage\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatSendText\(input\.value\)/);
+  assert.match(index, /postJson\('\/ticket\/agent-chats\/messages'/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatComposerResult\(/);
+  assert.match(index, /agentChatState\.sending = true;/);
+  assert.match(index, /agentChatState\.sending = false;/);
+  assert.match(index, /agentChatState\.sendErrorMessage/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatInputDisabled\([\s\S]*?agentChatState\.sending/);
+});
+
+test('agentChatEventPayload parses delta and refresh events and matches only the active session', () => {
+  assert.deepEqual(
+    logic.agentChatEventPayload('{"sessionId":"ses_a","type":"delta","assistantMessageId":"msg_1","ordinal":0,"delta":"Hel"}'),
+    { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'msg_1', ordinal: 0, delta: 'Hel' }
+  );
+  assert.deepEqual(
+    logic.agentChatEventPayload({ sessionId: ' ses_a ', type: 'refresh', extra: true }),
+    { sessionId: 'ses_a', type: 'refresh' }
+  );
+  for (const invalid of [
+    null,
+    '',
+    '{"sessionId":"ses_a","type":"unknown"}',
+    '{"sessionId":"","type":"refresh"}',
+    '{"sessionId":"ses_a","type":"delta","ordinal":0,"delta":"x"}',
+    '{"sessionId":"ses_a","type":"delta","assistantMessageId":"msg_1","ordinal":-1,"delta":"x"}',
+    '{"sessionId":"ses_a","type":"delta","assistantMessageId":"msg_1","ordinal":1.5,"delta":"x"}',
+    '{"sessionId":"ses_a","type":"delta","assistantMessageId":"msg_1","ordinal":"0","delta":"x"}',
+    '{"sessionId":"ses_a","type":"delta","assistantMessageId":"msg_1","ordinal":0,"delta":4}',
+    '{"sessionId":"ses_a","type":"refresh","delta":"unexpected"}'
+  ]) {
+    assert.equal(logic.agentChatEventPayload(invalid), null, String(invalid));
+  }
+  const delta = logic.agentChatEventPayload({ sessionId: 'ses_a', type: 'delta', assistantMessageId: 'msg_1', ordinal: 2, delta: 'x' });
+  assert.equal(logic.agentChatEventMatches(delta, 'ses_a'), true);
+  assert.equal(logic.agentChatEventMatches(delta, 'ses_b'), false);
+  assert.equal(logic.agentChatEventMatches(delta, ''), false);
+  assert.equal(logic.agentChatEventMatches(null, 'ses_a'), false);
+});
+
+test('Agent Chat event type constants keep the SSE wire values and the embedded page uses them', () => {
+  assert.equal(logic.AGENT_CHAT_EVENT_DELTA, 'delta');
+  assert.equal(logic.AGENT_CHAT_EVENT_REFRESH, 'refresh');
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /payload\.type === TicketboxTicketLogic\.AGENT_CHAT_EVENT_DELTA/);
+  assert.match(index, /payload\.type === TicketboxTicketLogic\.AGENT_CHAT_EVENT_REFRESH/);
+});
+
+test('agentChatEventPayload warns on malformed JSON and still returns null', () => {
+  const original = console.warn;
+  const calls = [];
+  console.warn = (...args) => calls.push(args);
+  try {
+    assert.equal(logic.agentChatEventPayload('{bad json'), null);
+    assert.equal(calls.length, 1);
+    assert.match(String(calls[0][0]), /Failed to parse agent-chat event data/);
+    assert.equal(logic.agentChatEventPayload(null), null);
+    assert.equal(calls.length, 1);
+  } finally {
+    console.warn = original;
+  }
+});
+
+test('agentChatApplyDelta accumulates assistant text parts by ordinal and ignores refresh events', () => {
+  let live = logic.agentChatEmptyLive();
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'msg_1', ordinal: 1, delta: 'second' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'msg_1', ordinal: 0, delta: 'first' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'msg_1', ordinal: 1, delta: ' more' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'refresh' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'msg_empty', ordinal: 0, delta: '' });
+  assert.deepEqual(logic.agentChatLiveMessages(live), [
+    { id: 'msg_1', role: 'assistant', text: 'first\n\nsecond more', createdAt: 0 }
+  ]);
+});
+
+test('agentChatMergeLiveMessages merges streamed text with snapshots without duplicates or loss', () => {
+  let live = logic.agentChatEmptyLive();
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm2', ordinal: 0, delta: 'Hello streamed' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm3', ordinal: 0, delta: 'Final' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm4', ordinal: 0, delta: 'New live' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm5', ordinal: 1, delta: 'part1' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm6', ordinal: 0, delta: '!' });
+  const snapshot = [
+    { id: 'm1', role: 'user', text: 'question', createdAt: 1 },
+    { id: 'm2', role: 'assistant', text: 'Hello', createdAt: 2 },
+    { id: 'm3', role: 'assistant', text: 'Final answer', createdAt: 3 },
+    { id: 'm5', role: 'assistant', text: 'part0', createdAt: 5 },
+    { id: 'm6', role: 'assistant', text: 'Hello world', createdAt: 6 }
+  ];
+  assert.deepEqual(logic.agentChatMergeLiveMessages(snapshot, live), [
+    { id: 'm1', role: 'user', text: 'question', createdAt: 1 },
+    { id: 'm2', role: 'assistant', text: 'Hello streamed', createdAt: 2 },
+    { id: 'm3', role: 'assistant', text: 'Final answer', createdAt: 3 },
+    { id: 'm5', role: 'assistant', text: 'part0\n\npart1', createdAt: 5 },
+    { id: 'm6', role: 'assistant', text: 'Hello world!', createdAt: 6 },
+    { id: 'm4', role: 'assistant', text: 'New live', createdAt: 0 }
+  ]);
+  assert.deepEqual(logic.agentChatMergeLiveMessages(null, logic.agentChatEmptyLive()), []);
+});
+
+test('agentChatPruneLive drops live parts already contained in the snapshot and keeps unsynced ones', () => {
+  let live = logic.agentChatEmptyLive();
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm1', ordinal: 0, delta: 'Hello' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm2', ordinal: 0, delta: 'still streaming' });
+  live = logic.agentChatApplyDelta(live, { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm3', ordinal: 0, delta: 'Hello streamed' });
+  const pruned = logic.agentChatPruneLive(live, [
+    { id: 'm1', role: 'assistant', text: 'Hello world' },
+    { id: 'm3', role: 'assistant', text: 'Hello' }
+  ]);
+  assert.deepEqual(logic.agentChatLiveMessages(pruned), [
+    { id: 'm2', role: 'assistant', text: 'still streaming', createdAt: 0 },
+    { id: 'm3', role: 'assistant', text: 'Hello streamed', createdAt: 0 }
+  ]);
+});
+
+test('embedded Agent Chat streams live deltas, finalizes on refresh and refreshes snapshot on reconnect', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /ticketEvents\.addEventListener\('agent-chat', onAgentChatEvent\)/);
+  assert.match(index, /function onAgentChatEvent\(event\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatEventPayload\(event\.data\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatEventMatches\(payload, openedAgentChatSessionId\)/);
+  assert.match(index, /agentChatState\.live = TicketboxTicketLogic\.agentChatApplyDelta\(agentChatState\.live, payload\)/);
+  assert.match(index, /loadAgentChat\(payload\.sessionId, false\)/);
+  assert.match(index, /var messages = TicketboxTicketLogic\.agentChatMergeLiveMessages\(agentChatState\.messages, agentChatState\.live\)/);
+  assert.match(index, /agentChatState\.live = TicketboxTicketLogic\.agentChatPruneLive\(agentChatState\.live, page\.messages\)/);
+  assert.match(index, /agentChatState\.live = TicketboxTicketLogic\.agentChatEmptyLive\(\)/);
+  assert.match(index, /quiet && openedAgentChatSessionId !== ''[\s\S]*?loadAgentChat\(openedAgentChatSessionId, false\)/);
+});
+
+function sampleQuestionForm() {
+  return {
+    id: 'frm_1',
+    sessionId: 'ses_child',
+    title: 'Deploy plan',
+    metadata: { source: 'plan', nested: { a: 1 } },
+    fields: [
+      { key: 'env', type: 'string', title: 'Environment', description: 'Target', required: true, options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], custom: true, default: 'dev' },
+      { key: 'count', type: 'integer', title: 'Count', minimum: 1, maximum: 5, default: 2 },
+      { key: 'ratio', type: 'number', title: 'Ratio', minimum: 0.5, maximum: 2.5 },
+      { key: 'confirm', type: 'boolean', title: 'Confirm', default: true },
+      { key: 'features', type: 'multiselect', title: 'Features', options: [{ value: 'api', label: 'API' }, { value: 'ui', label: 'UI' }], minItems: 1, maxItems: 2, default: ['api'] },
+      { key: 'note', type: 'string', title: 'Note', when: [{ key: 'env', op: 'eq', value: 'dev' }], maxLength: 8 },
+      { key: 'docs', type: 'external', url: 'https://example.test/docs', title: 'Docs', description: 'Read first' },
+      { key: 'secret', type: 'string', title: 'Secret', hidden: true, required: true, default: 'hidden-value' }
+    ]
+  };
+}
+
+test('agentChatFormView normalizes fields, options, metadata and when conditions', () => {
+  const view = logic.agentChatFormView(sampleQuestionForm());
+  assert.equal(view.id, 'frm_1');
+  assert.equal(view.sessionId, 'ses_child');
+  assert.equal(view.title, 'Deploy plan');
+  assert.deepEqual(view.metadataEntries, [
+    { key: 'source', value: 'plan' },
+    { key: 'nested', value: '{"a":1}' }
+  ]);
+  const env = view.fields.find((field) => field.key === 'env');
+  assert.equal(env.required, true);
+  assert.equal(env.custom, true);
+  assert.equal(env.default, 'dev');
+  assert.deepEqual(env.options, [
+    { value: 'dev', label: 'Dev', description: '' },
+    { value: 'prod', label: 'Prod', description: '' }
+  ]);
+  const note = view.fields.find((field) => field.key === 'note');
+  assert.deepEqual(note.when, [{ key: 'env', op: 'eq', value: 'dev' }]);
+  assert.equal(note.maxLength, 8);
+  assert.equal(logic.agentChatFormView(null), null);
+  assert.equal(logic.agentChatFormView({ id: '', sessionId: 'ses', fields: [] }), null);
+});
+
+test('agentChatFormDefaultValues seeds defaults and empty values for visible fields', () => {
+  const values = logic.agentChatFormDefaultValues(sampleQuestionForm());
+  assert.deepEqual(values, {
+    env: 'dev',
+    count: 2,
+    ratio: '',
+    confirm: true,
+    features: ['api'],
+    note: ''
+  });
+  assert.deepEqual(logic.agentChatFormDefaultValues(null), {});
+});
+
+test('agentChatFormFieldActive applies AND when rules, unanswered false and multiselect eq/neq', () => {
+  const form = {
+    id: 'frm_when',
+    sessionId: 'ses_root',
+    title: 'When',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env' },
+      { key: 'features', type: 'multiselect', title: 'Features', options: [{ value: 'api', label: 'API' }, { value: 'ui', label: 'UI' }] },
+      { key: 'note', type: 'string', title: 'Note', when: [{ key: 'env', op: 'eq', value: 'dev' }] },
+      { key: 'prodNote', type: 'string', title: 'Prod note', when: [{ key: 'env', op: 'neq', value: 'dev' }] },
+      { key: 'both', type: 'string', title: 'Both', when: [{ key: 'env', op: 'eq', value: 'dev' }, { key: 'features', op: 'eq', value: 'api' }] },
+      { key: 'noUi', type: 'string', title: 'No UI', when: [{ key: 'features', op: 'neq', value: 'ui' }] },
+      { key: 'dependent', type: 'string', title: 'Dependent', when: [{ key: 'note', op: 'eq', value: 'yes' }] }
+    ]
+  };
+  assert.equal(logic.agentChatFormFieldActive(form, 'note', {}), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'note', { env: 'dev' }), true);
+  assert.equal(logic.agentChatFormFieldActive(form, 'note', { env: 'prod' }), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'prodNote', {}), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'prodNote', { env: 'prod' }), true);
+  assert.equal(logic.agentChatFormFieldActive(form, 'both', { env: 'dev', features: ['ui', 'api'] }), true);
+  assert.equal(logic.agentChatFormFieldActive(form, 'both', { env: 'dev', features: ['ui'] }), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'noUi', { features: ['api'] }), true);
+  assert.equal(logic.agentChatFormFieldActive(form, 'noUi', { features: ['ui'] }), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'noUi', { features: [] }), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'dependent', { env: 'dev', note: '' }), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'dependent', { env: 'dev', note: 'yes' }), true);
+  assert.equal(logic.agentChatFormFieldActive(form, 'dependent', { env: 'prod', note: 'yes' }), false);
+  assert.equal(logic.agentChatFormFieldActive(form, 'env', { env: 'dev' }), true);
+});
+
+test('agentChatFormBuildAnswer includes active typed values and excludes hidden, inactive and external fields', () => {
+  const form = sampleQuestionForm();
+  const values = {
+    env: 'dev',
+    count: '3',
+    ratio: '1.25',
+    confirm: false,
+    features: ['api', 'ui'],
+    note: 'ok',
+    secret: 'changed'
+  };
+  assert.deepEqual(logic.agentChatFormBuildAnswer(form, values), {
+    ok: true,
+    answer: {
+      env: 'dev',
+      count: 3,
+      ratio: 1.25,
+      confirm: false,
+      features: ['api', 'ui'],
+      note: 'ok'
+    },
+    errors: []
+  });
+
+  const prod = logic.agentChatFormBuildAnswer(form, {
+    env: 'prod',
+    count: 2,
+    ratio: '',
+    confirm: true,
+    features: ['api'],
+    note: 'ignored because inactive'
+  });
+  assert.equal(prod.ok, true);
+  assert.equal(Object.prototype.hasOwnProperty.call(prod.answer, 'note'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(prod.answer, 'secret'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(prod.answer, 'docs'), false);
+});
+
+test('agentChatFormBuildAnswer skips optional empty fields and applies defaults', () => {
+  const form = {
+    id: 'frm_defaults',
+    sessionId: 'ses_root',
+    title: 'Defaults',
+    fields: [
+      { key: 'name', type: 'string', title: 'Name' },
+      { key: 'count', type: 'integer', title: 'Count', default: 4 },
+      { key: 'flag', type: 'boolean', title: 'Flag' },
+      { key: 'tags', type: 'multiselect', title: 'Tags', options: [{ value: 'a', label: 'A' }] }
+    ]
+  };
+  assert.deepEqual(logic.agentChatFormBuildAnswer(form, {}), {
+    ok: true,
+    answer: { count: 4, flag: false },
+    errors: []
+  });
+});
+
+test('agentChatFormBuildAnswer validates required, options, bounds, patterns, formats and multiselect', () => {
+  const form = {
+    id: 'frm_validate',
+    sessionId: 'ses_root',
+    title: 'Validate',
+    fields: [
+      { key: 'name', type: 'string', title: 'Name', required: true, minLength: 2, maxLength: 5, pattern: '^[a-z]+$' },
+      { key: 'email', type: 'string', title: 'Email', format: 'email' },
+      { key: 'site', type: 'string', title: 'Site', format: 'uri' },
+      { key: 'day', type: 'string', title: 'Day', format: 'date' },
+      { key: 'when', type: 'string', title: 'When', format: 'date-time' },
+      { key: 'choice', type: 'string', title: 'Choice', options: [{ value: 'a', label: 'A' }] },
+      { key: 'count', type: 'integer', title: 'Count', minimum: 1, maximum: 3 },
+      { key: 'ratio', type: 'number', title: 'Ratio', minimum: 0.5, maximum: 2.5 },
+      { key: 'features', type: 'multiselect', title: 'Features', required: true, options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], minItems: 2, maxItems: 2 },
+      { key: 'conditional', type: 'string', title: 'Conditional', required: true, when: [{ key: 'name', op: 'eq', value: 'off' }] },
+      { key: 'hiddenRequired', type: 'string', title: 'Hidden', required: true, hidden: true }
+    ]
+  };
+  const errorsFor = (values) => logic.agentChatFormBuildAnswer(form, values);
+  const keys = (result) => result.errors.map((error) => error.key);
+
+  let result = errorsFor({});
+  assert.equal(result.ok, false);
+  assert.ok(keys(result).includes('name'));
+  assert.equal(keys(result).includes('hiddenRequired'), false);
+  assert.equal(keys(result).includes('conditional'), false);
+
+  result = errorsFor({ name: ' a ', email: 'bad', site: 'not a url', day: '2026-02-31', when: 'not a time' });
+  assert.ok(keys(result).includes('name'));
+  assert.deepEqual(keys(result).sort(), ['day', 'email', 'features', 'name', 'site', 'when']);
+
+  result = errorsFor({ name: 'ada', email: 'ada@example.test', site: 'https://example.test', day: '2026-12-20', when: '2026-12-20T10:30:00Z', features: ['a', 'b'] });
+  assert.equal(result.ok, true);
+
+  assert.ok(keys(errorsFor({ name: 'ada', choice: 'b' })).includes('choice'));
+  assert.ok(keys(errorsFor({ name: 'ada', count: '4' })).includes('count'));
+  assert.ok(keys(errorsFor({ name: 'ada', count: '1.5' })).includes('count'));
+  assert.ok(keys(errorsFor({ name: 'ada', ratio: '2.6' })).includes('ratio'));
+  assert.ok(keys(errorsFor({ name: 'ada', features: [] })).includes('features'));
+  assert.ok(keys(errorsFor({ name: 'ada', features: ['a'] })).includes('features'));
+  assert.ok(keys(errorsFor({ name: 'ada', features: ['a', 'b', 'c'] })).includes('features'));
+  assert.ok(keys(errorsFor({ name: 'ada', features: ['z'] })).includes('features'));
+  assert.ok(keys(errorsFor({ name: 'off' })).includes('conditional'));
+  assert.equal(errorsFor({ name: 'off', conditional: 'yes', features: ['a', 'b'] }).ok, true);
+});
+
+test('agentChatFormSafeUrl and agentChatFormErrorMessage keep links and errors user-safe', () => {
+  assert.equal(logic.agentChatFormSafeUrl('https://example.test/path'), 'https://example.test/path');
+  assert.equal(logic.agentChatFormSafeUrl(' http://example.test '), 'http://example.test');
+  assert.equal(logic.agentChatFormSafeUrl('javascript:alert(1)'), '');
+  assert.equal(logic.agentChatFormSafeUrl('data:text/html,hi'), '');
+  assert.equal(logic.agentChatFormSafeUrl(''), '');
+  assert.equal(logic.agentChatFormSafeUrl(null), '');
+  assert.match(logic.agentChatFormErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'x' }), /offline/i);
+  assert.match(logic.agentChatFormErrorMessage({ code: 'AGENT_FORM_INVALID', message: 'x' }), /rejected/i);
+  assert.match(logic.agentChatFormErrorMessage({ code: 'AGENT_FORM_NOT_FOUND', message: 'x' }), /no longer available/i);
+  assert.match(logic.agentChatFormErrorMessage({ code: 'AGENT_FORM_SETTLED', message: 'x' }), /already answered or cancelled/i);
+  assert.equal(logic.agentChatFormErrorMessage({ code: 'AGENT_FORM_FAILED', message: 'Upstream failed' }), 'Upstream failed');
+  assert.equal(logic.agentChatFormErrorMessage(null), 'Failed to submit the form.');
+});
+
+test('form helpers warn on caught errors and keep their fallback results', () => {
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const circular = {};
+    circular.self = circular;
+    const metadataView = logic.agentChatFormView({
+      id: 'frm_meta',
+      sessionId: 'ses_root',
+      metadata: { loop: circular }
+    });
+    assert.deepEqual(metadataView.metadataEntries, [{ key: 'loop', value: '[object Object]' }]);
+    assert.equal(warnings.length, 1);
+    assert.match(String(warnings[0][0]), /metadata/i);
+
+    const uri = logic.agentChatFormBuildAnswer({
+      id: 'frm_uri',
+      sessionId: 'ses_root',
+      fields: [{ key: 'site', type: 'string', format: 'uri' }]
+    }, { site: 'not a url' });
+    assert.equal(uri.ok, false);
+    assert.deepEqual(uri.errors, [{ key: 'site', message: 'Enter a valid URL' }]);
+    assert.equal(warnings.length, 2);
+    assert.match(String(warnings[1][0]), /URI/i);
+
+    const pattern = logic.agentChatFormBuildAnswer({
+      id: 'frm_pattern',
+      sessionId: 'ses_root',
+      fields: [{ key: 'code', type: 'string', pattern: '[' }]
+    }, { code: 'abc' });
+    assert.equal(pattern.ok, true);
+    assert.equal(pattern.answer.code, 'abc');
+    assert.equal(warnings.length, 3);
+    assert.match(String(warnings[2][0]), /pattern/i);
+
+    assert.equal(logic.agentChatFormSafeUrl('https://[bad'), '');
+    assert.equal(warnings.length, 4);
+    assert.match(String(warnings[3][0]), /URL/i);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('embedded Agent Chat renders pending question form cards and posts replies or dismissals', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function renderAgentChatForms\(\)/);
+  assert.match(index, /function renderAgentChatFormCard\(view\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormView\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormFieldActive\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormBuildAnswer\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormSafeUrl\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormErrorMessage\(/);
+  assert.match(index, /'\/ticket\/agent-chats\/forms\/reply'/);
+  assert.match(index, /'\/ticket\/agent-chats\/forms\/dismiss'/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormDismissConfirm\(/);
+  assert.match(index, /function dismissAgentChatForm\(formId\) \{[\s\S]*?state\.formPending\[formId\] === true[\s\S]*?agentChatFormDismissConfirm\([\s\S]*?askConfirm\([\s\S]*?postJson\('\/ticket\/agent-chats\/forms\/dismiss'/);
+  assert.match(index, /agentChatState\.pendingForms = page\.pendingForms/);
+  assert.match(index, /syncAgentChatForms\(\)/);
+});
+
+test('agentUnreadBadgeView tracks attachment unread separately from Comment unread badges', () => {
+  assert.deepEqual(logic.agentUnreadBadgeView(null, false), { visible: false });
+  assert.deepEqual(logic.agentUnreadBadgeView(undefined, false), { visible: false });
+  assert.deepEqual(logic.agentUnreadBadgeView({ unread: false }, false), { visible: false });
+  assert.deepEqual(logic.agentUnreadBadgeView({ unread: 'true' }, false), { visible: false });
+  assert.deepEqual(logic.agentUnreadBadgeView({ unread: true }, false), { visible: true });
+  assert.deepEqual(logic.agentUnreadBadgeView({ unread: true }, true), { visible: false });
+
+  const ticket = {
+    id: 't1',
+    title: 'Title',
+    status: 'followed',
+    home: 'ticketbox',
+    unreadCommentCount: 2,
+    agentAttachment: { agent: 'opencode', running: true, unread: true }
+  };
+  const row = logic.ticketTableRow(ticket);
+  assert.deepEqual(row[1].unreadBadge, { visible: true, count: 2 });
+  assert.deepEqual(row[1].agentUnreadBadge, { visible: true });
+  assert.equal(row[1].agentStatus.agentUnreadBadge.visible, true);
+  assert.equal(logic.ticketTableRow(ticket, true)[1].agentUnreadBadge.visible, false);
+  assert.equal(logic.ticketTableRow(Object.assign({}, ticket, { unreadCommentCount: 0 }))[1].unreadBadge.visible, false);
+  assert.equal(logic.ticketTableRow(Object.assign({}, ticket, { agentAttachment: { running: true, unread: false } }))[1].agentUnreadBadge, undefined);
+});
+
+test('agentChat read targets cover selected visible activity and visibility changes', () => {
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_a', true), 'ses_a');
+  assert.equal(logic.agentChatActivityReadTarget(' ses_a ', ' ses_a ', true), 'ses_a');
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_a', false), '');
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_b', true), '');
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', '', true), '');
+  assert.equal(logic.agentChatActivityReadTarget('', 'ses_a', true), '');
+  assert.equal(logic.agentChatActivityReadTarget(null, 'ses_a', true), '');
+  assert.equal(logic.agentChatVisibilityReadTarget(' ses_a ', true), 'ses_a');
+  assert.equal(logic.agentChatVisibilityReadTarget('ses_a', false), '');
+  assert.equal(logic.agentChatVisibilityReadTarget('', true), '');
+  assert.equal(logic.agentChatVisibilityReadTarget(null, true), '');
+});
+
+test('embedded frontend shows separate agent activity badges on rows and View attachment block', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.agent-unread-badge\s*\{/);
+  assert.match(index, /function agentUnreadBadgeNode\(/);
+  assert.match(index, /agentStatus\.agentUnreadBadge/);
+  assert.match(index, /TicketboxTicketLogic\.agentUnreadBadgeView\(ticket\.agentAttachment, deleted\)/);
+  assert.match(index, /id="v-agent-unread"[^>]*\bhidden\b/);
+  assert.match(index, /byId\('v-agent-unread'\)\.hidden = !/);
+  assert.match(index, /TicketboxTicketLogic\.agentUnreadBadgeView\(attachment, false\)/);
+});
+
+test('embedded frontend marks selected Agent Chat read on open, visible activity and visibility change with safe errors', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /postJson\('\/ticket\/agent-chats\/read', \{ sessionId: id \}\)/);
+  assert.match(index, /function markAgentChatRead\(sessionId\)/);
+  assert.match(index, /console\.warn\('Failed to mark Agent Chat read/);
+  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?markAgentChatRead\(id\)/);
+  assert.match(index, /function onAgentChatEvent\(event\) \{[\s\S]*?agentChatActivityReadTarget\(payload\.sessionId, openedAgentChatSessionId, !document\.hidden\)/);
+  assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden\)/);
+  assert.match(index, /agentChatsChangedSessionIds\(event\.data\)[\s\S]*?agentChatActivityReadTarget\(/);
+});

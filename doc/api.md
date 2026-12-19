@@ -2,6 +2,13 @@
 
 ## Contents
 
+- [GET /ticket/agent-chats](#get-ticketagent-chats)
+- [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
+- [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
+- [POST /ticket/agent-chats/forms/reply](#post-ticketagent-chatsformsreply)
+- [POST /ticket/agent-chats/forms/dismiss](#post-ticketagent-chatsformsdismiss)
+- [POST /ticket/agent-chats/read](#post-ticketagent-chatsread)
+- [POST /ticket/agent-chats/remove](#post-ticketagent-chatsremove)
 - [POST /edit-draft/ticket/save](#post-edit-draftticketsave)
 - [GET /edit-draft/ticket](#get-edit-draftticket)
 - [POST /edit-draft/ticket/discard](#post-edit-draftticketdiscard)
@@ -39,6 +46,712 @@
 - [GET /ticket/deleted](#get-ticketdeleted)
 - [POST /ticket/delete](#post-ticketdelete)
 - [POST /ticket/restore](#post-ticketrestore)
+
+## GET /ticket/agent-chats
+
+- Description: List Agent Chats with current attachments and cached agent status
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ListAgentChatsRes) response data
+      - "chats": ([]ticket.AgentChatEntry) 
+        - "sessionId": (string) 
+        - "agent": (string) 
+        - "unread": (bool) 
+        - "attachedTicketIds": ([]string) 
+        - "running": (bool) 
+        - "sessionStatus": (string) 
+        - "sessionStatusLabel": (string) 
+        - "createdAt": (int64) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ListAgentChatsRes struct {
+  	Chats []AgentChatEntry `json:"chats"`
+  }
+
+  type AgentChatEntry struct {
+  	SessionId string `json:"sessionId"`
+  	Agent string `json:"agent"`
+  	Unread bool `json:"unread"`
+  	AttachedTicketIds []string `json:"attachedTicketIds"`
+  	Running bool `json:"running"`
+  	SessionStatus string `json:"sessionStatus"`
+  	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	CreatedAt atom.Time `json:"createdAt"`
+  }
+
+  // List Agent Chats with current attachments and cached agent status
+  func ListAgentChats(rail miso.Rail) (ListAgentChatsRes, error) {
+  	var res miso.GnResp[ListAgentChatsRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats", "ticketbox").
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat ListAgentChatsRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ListAgentChatsRes;
+  }
+
+  export interface ListAgentChatsRes {
+    chats?: AgentChatEntry[];
+  }
+
+  export interface AgentChatEntry {
+    sessionId?: string;
+    agent?: string;
+    unread?: boolean;
+    attachedTicketIds?: string[];
+    running?: boolean;
+    sessionStatus?: string;
+    sessionStatusLabel?: string;
+    createdAt?: number;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  listAgentChats() {
+    this.http.get<any>(`/ticketbox/ticket/agent-chats`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ListAgentChatsRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/messages
+
+- Description: Get Agent Chat text message history from the opencode session API
+- Query Parameter:
+  - "sessionId": 
+  - "cursor": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatMessages) response data
+      - "sessionId": (string) 
+      - "messages": ([]spawn.AgentChatMessage) 
+        - "id": (string) 
+        - "role": (string) 
+        - "text": (string) 
+        - "createdAt": (int64) 
+      - "nextCursor": (*string) 
+      - "pendingForms": ([]spawn.AgentChatPendingForm) 
+        - "id": (string) 
+        - "sessionId": (string) 
+        - "title": (string) 
+        - "metadata": (map[string]any) 
+        - "fields": ([]map[string]any) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/messages?sessionId=&cursor='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type AgentChatMessages struct {
+  	SessionId string `json:"sessionId"`
+  	Messages []AgentChatMessage `json:"messages"`
+  	NextCursor *string `json:"nextCursor"`
+  	PendingForms []AgentChatPendingForm `json:"pendingForms"`
+  }
+
+  type AgentChatMessage struct {
+  	ID string `json:"id"`
+  	Role string `json:"role"`
+  	Text string `json:"text"`
+  	CreatedAt int64 `json:"createdAt"`
+  }
+
+  type AgentChatPendingForm struct {
+  	ID string `json:"id"`
+  	SessionId string `json:"sessionId"`
+  	Title string `json:"title"`
+  	Metadata map[string]any `json:"metadata"`
+  	Fields []map[string]any `json:"fields"`
+  }
+
+  // Get Agent Chat text message history from the opencode session API
+  func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
+  	var res miso.GnResp[AgentChatMessages]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		AddQuery("cursor", cursor).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatMessages
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatMessages;
+  }
+
+  export interface AgentChatMessages {
+    sessionId?: string;
+    messages?: AgentChatMessage[];
+    nextCursor?: string;
+    pendingForms?: AgentChatPendingForm[];
+  }
+
+  export interface AgentChatMessage {
+    id?: string;
+    role?: string;
+    text?: string;
+    createdAt?: number;
+  }
+
+  export interface AgentChatPendingForm {
+    id?: string;
+    sessionId?: string;
+    title?: string;
+    metadata?: Map<string,any>;
+    fields?: map[string]any[];
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  getAgentChatMessages() {
+    let sessionId: any | null = null;
+    let cursor: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/messages?sessionId=${sessionId}&cursor=${cursor}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatMessages = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/messages
+
+- Description: Send a text message to an Agent Chat's opencode session with steer delivery
+- JSON Request:
+    - "sessionId": (string) 
+    - "text": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (SendAgentChatMessageRes) response data
+      - "sessionId": (string) 
+      - "messageId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/messages' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":"","text":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type SendAgentChatMessageReq struct {
+  	SessionId string `json:"sessionId"`
+  	Text string `json:"text"`
+  }
+
+  type SendAgentChatMessageRes struct {
+  	SessionId string `json:"sessionId"`
+  	MessageId string `json:"messageId"`
+  }
+
+  // Send a text message to an Agent Chat's opencode session with steer delivery
+  func SendAgentChatMessage(rail miso.Rail, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
+  	var res miso.GnResp[SendAgentChatMessageRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat SendAgentChatMessageRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface SendAgentChatMessageReq {
+    sessionId?: string;
+    text?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: SendAgentChatMessageRes;
+  }
+
+  export interface SendAgentChatMessageRes {
+    sessionId?: string;
+    messageId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  sendAgentChatMessage() {
+    let req: SendAgentChatMessageReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/messages`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: SendAgentChatMessageRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/forms/reply
+
+- Description: Reply to a pending opencode question form for its owning session
+- JSON Request:
+    - "sessionId": (string) 
+    - "formId": (string) 
+    - "answer": (RawMessage) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatFormResult) response data
+      - "sessionId": (string) 
+      - "formId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/forms/reply' \
+    -H 'Content-Type: application/json' \
+    -d '{"answer":null,"formId":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ReplyAgentChatFormReq struct {
+  	SessionId string `json:"sessionId"`
+  	FormId string `json:"formId"`
+  	Answer RawMessage `json:"answer"`
+  }
+
+  type AgentChatFormResult struct {
+  	SessionId string `json:"sessionId"`
+  	FormId string `json:"formId"`
+  }
+
+  // Reply to a pending opencode question form for its owning session
+  func ReplyAgentChatForm(rail miso.Rail, req ReplyAgentChatFormReq) (AgentChatFormResult, error) {
+  	var res miso.GnResp[AgentChatFormResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/forms/reply", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatFormResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface ReplyAgentChatFormReq {
+    sessionId?: string;
+    formId?: string;
+    answer?: RawMessage;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatFormResult;
+  }
+
+  export interface AgentChatFormResult {
+    sessionId?: string;
+    formId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  replyAgentChatForm() {
+    let req: ReplyAgentChatFormReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/forms/reply`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatFormResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/forms/dismiss
+
+- Description: Dismiss a pending opencode question form by cancelling it
+- JSON Request:
+    - "sessionId": (string) 
+    - "formId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatFormResult) response data
+      - "sessionId": (string) 
+      - "formId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/forms/dismiss' \
+    -H 'Content-Type: application/json' \
+    -d '{"formId":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type DismissAgentChatFormReq struct {
+  	SessionId string `json:"sessionId"`
+  	FormId string `json:"formId"`
+  }
+
+  type AgentChatFormResult struct {
+  	SessionId string `json:"sessionId"`
+  	FormId string `json:"formId"`
+  }
+
+  // Dismiss a pending opencode question form by cancelling it
+  func DismissAgentChatForm(rail miso.Rail, req DismissAgentChatFormReq) (AgentChatFormResult, error) {
+  	var res miso.GnResp[AgentChatFormResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/forms/dismiss", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatFormResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface DismissAgentChatFormReq {
+    sessionId?: string;
+    formId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatFormResult;
+  }
+
+  export interface AgentChatFormResult {
+    sessionId?: string;
+    formId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  dismissAgentChatForm() {
+    let req: DismissAgentChatFormReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/forms/dismiss`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatFormResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/read
+
+- Description: Mark an Agent Chat read and clear its unread activity flag
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (MarkAgentChatReadRes) response data
+      - "sessionId": (string) 
+      - "unread": (bool) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/read' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type MarkAgentChatReadReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type MarkAgentChatReadRes struct {
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
+  }
+
+  // Mark an Agent Chat read and clear its unread activity flag
+  func MarkAgentChatRead(rail miso.Rail, req MarkAgentChatReadReq) (MarkAgentChatReadRes, error) {
+  	var res miso.GnResp[MarkAgentChatReadRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/read", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat MarkAgentChatReadRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface MarkAgentChatReadReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: MarkAgentChatReadRes;
+  }
+
+  export interface MarkAgentChatReadRes {
+    sessionId?: string;
+    unread?: boolean;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  markAgentChatRead() {
+    let req: MarkAgentChatReadReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/read`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: MarkAgentChatReadRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/remove
+
+- Description: Remove a detached Agent Chat row without touching the opencode session
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (RemoveAgentChatRes) response data
+      - "sessionId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/remove' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type RemoveAgentChatReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type RemoveAgentChatRes struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  // Remove a detached Agent Chat row without touching the opencode session
+  func RemoveAgentChat(rail miso.Rail, req RemoveAgentChatReq) (RemoveAgentChatRes, error) {
+  	var res miso.GnResp[RemoveAgentChatRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/remove", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat RemoveAgentChatRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface RemoveAgentChatReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: RemoveAgentChatRes;
+  }
+
+  export interface RemoveAgentChatRes {
+    sessionId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  removeAgentChat() {
+    let req: RemoveAgentChatReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/remove`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: RemoveAgentChatRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
 
 ## POST /edit-draft/ticket/save
 
@@ -2494,6 +3207,8 @@
         - "running": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/create' \
@@ -2545,6 +3260,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // Create a ticket in draft or ready
@@ -2612,6 +3329,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -2683,6 +3402,8 @@
         - "running": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/status' \
@@ -2732,6 +3453,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // Move a ticket to another status
@@ -2797,6 +3520,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -2870,6 +3595,8 @@
         - "running": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/update' \
@@ -2921,6 +3648,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
@@ -2988,6 +3717,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -3316,6 +4047,8 @@
         - "running": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/attachment?id='
@@ -3334,6 +4067,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // Fetch a ticket's current Agent Attachment
@@ -3371,6 +4106,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -3456,6 +4193,8 @@
           - "running": (bool) 
           - "sessionStatus": (string) 
           - "sessionStatusLabel": (string) 
+          - "sessionId": (string) 
+          - "unread": (bool) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/list?page=&size=&q=&home=&status='
@@ -3515,6 +4254,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // List tickets, paged and filtered
@@ -3597,6 +4338,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -3686,6 +4429,8 @@
           - "running": (bool) 
           - "sessionStatus": (string) 
           - "sessionStatusLabel": (string) 
+          - "sessionId": (string) 
+          - "unread": (bool) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/deleted?page=&size=&q=&home=&status='
@@ -3745,6 +4490,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // List deleted tickets, paged and filtered
@@ -3827,6 +4574,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -3900,6 +4649,8 @@
         - "running": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/delete' \
@@ -3947,6 +4698,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // Delete a ticket
@@ -4010,6 +4763,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 
@@ -4079,6 +4834,8 @@
         - "running": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/restore' \
@@ -4126,6 +4883,8 @@
   	Running bool `json:"running"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
   }
 
   // Restore a deleted ticket
@@ -4189,6 +4948,8 @@
     running?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
   }
   ```
 

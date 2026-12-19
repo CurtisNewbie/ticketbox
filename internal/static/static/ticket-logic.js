@@ -14,6 +14,7 @@
   var TAB_TICKETS = 'tickets';
   var TAB_DELETED = 'deleted';
   var TAB_HOMES = 'homes';
+  var TAB_AGENTS = 'agents';
   var TAB_REMOTE = 'remote';
   var REMOTE_REFRESH_LEAD_MS = 5000;
   var REMOTE_RETRY_MS = 5000;
@@ -23,6 +24,20 @@
   var REMOTE_UNAUTHORIZED_STATUS = 401;
   var TRIGGER_EVENT = 'event';
   var TRIGGER_OPEN = 'open';
+  var AGENT_CHAT_EVENT_DELTA = 'delta';
+  var AGENT_CHAT_EVENT_REFRESH = 'refresh';
+  var AGENT_CHAT_ROLE_USER = 'user';
+  var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
+  var FORM_FIELD_TYPE_STRING = 'string';
+  var FORM_FIELD_TYPE_NUMBER = 'number';
+  var FORM_FIELD_TYPE_INTEGER = 'integer';
+  var FORM_FIELD_TYPE_BOOLEAN = 'boolean';
+  var FORM_FIELD_TYPE_MULTISELECT = 'multiselect';
+  var FORM_FIELD_TYPE_EXTERNAL = 'external';
+  var FORM_FIELD_FORMAT_EMAIL = 'email';
+  var FORM_FIELD_FORMAT_URI = 'uri';
+  var FORM_FIELD_FORMAT_DATE = 'date';
+  var FORM_FIELD_FORMAT_DATE_TIME = 'date-time';
   var THEME_KEY = 'ticketbox.theme';
   var THEME_LIGHT = 'light';
   var THEME_DARK = 'dark';
@@ -399,6 +414,74 @@
     };
   }
 
+  function agentChatView(chat) {
+    if (!chat || typeof chat !== 'object' || typeof chat.sessionId !== 'string' || chat.sessionId === '') {
+      return null;
+    }
+    var attachedTicketIds = [];
+    if (Array.isArray(chat.attachedTicketIds)) {
+      chat.attachedTicketIds.forEach(function (id) {
+        if (typeof id === 'string' && id !== '' && attachedTicketIds.indexOf(id) === -1) {
+          attachedTicketIds.push(id);
+        }
+      });
+    }
+    var running = chat.running === true;
+    var agent = typeof chat.agent === 'string' && chat.agent !== '' ? chat.agent : SPAWN_DEFAULT_AGENT;
+    var statusView = agentSessionStatusView({
+      agent: agent,
+      running: running,
+      sessionStatus: chat.sessionStatus,
+      sessionStatusLabel: chat.sessionStatusLabel
+    }, false);
+    var stateLabel = 'Not Running';
+    if (running) {
+      stateLabel = statusView.kind === 'pill' ? statusView.label : 'Running';
+    }
+    var attachedCount = attachedTicketIds.length;
+    var unread = chat.unread === true;
+    return {
+      sessionId: chat.sessionId,
+      agent: agent,
+      unread: unread,
+      unreadLabel: unread ? 'Unread' : '',
+      attachedTicketIds: attachedTicketIds,
+      attachedCount: attachedCount,
+      attachedLabel: attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'),
+      attachedTickets: attachedTicketIds.join(', '),
+      running: running,
+      status: statusView.visible ? statusView : null,
+      stateLabel: stateLabel,
+      removeVisible: attachedCount === 0,
+      createdAt: chat.createdAt
+    };
+  }
+
+  function agentUnreadBadgeView(attachment, deleted) {
+    return {
+      visible: !deleted && !!(attachment && typeof attachment === 'object' && attachment.unread === true)
+    };
+  }
+
+  function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible) {
+    if (documentVisible !== true) {
+      return '';
+    }
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var selected = typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
+    if (id === '' || selected === '' || id !== selected) {
+      return '';
+    }
+    return id;
+  }
+
+  function agentChatVisibilityReadTarget(selectedSessionId, documentVisible) {
+    if (documentVisible !== true) {
+      return '';
+    }
+    return typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
+  }
+
   function agentAttachmentView(attachment) {
     if (!attachment || typeof attachment !== 'object') {
       return {
@@ -469,6 +552,1079 @@
     return payload.ticketIds.filter(function (id) {
       return typeof id === 'string' && id !== '';
     });
+  }
+
+  function agentChatListView(data) {
+    var chats = data && typeof data === 'object' && Array.isArray(data.chats) ? data.chats : [];
+    var views = [];
+    chats.forEach(function (chat) {
+      var view = agentChatView(chat);
+      if (view) {
+        views.push(view);
+      }
+    });
+    return views;
+  }
+
+  function agentChatRemoveConfirm(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId : '';
+    return {
+      title: 'Remove Agent Chat',
+      okLabel: 'Remove',
+      message: 'Remove the Agent Chat for "' + id + '" from ticketbox? The opencode session stays untouched.'
+    };
+  }
+
+  function agentChatFormDismissConfirm(form) {
+    var view = agentChatFormView(form);
+    var title = view && view.title !== '' ? view.title : 'Question';
+    var id = view ? view.id : '';
+    var sessionId = view ? view.sessionId : '';
+    return {
+      title: 'Dismiss Question Form',
+      okLabel: 'Dismiss',
+      message: 'Dismiss "' + title + '" (' + id + ') for session "' + sessionId + '"? This cancels the question form so the agent can continue.'
+    };
+  }
+
+  function agentChatsChangedSessionIds(data) {
+    var payload = data;
+    if (typeof data === 'string') {
+      try {
+        payload = JSON.parse(data);
+      } catch (e) {
+        console.warn('Failed to parse agent-chats-changed event data', e);
+        return [];
+      }
+    }
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.sessionIds)) {
+      return [];
+    }
+    return payload.sessionIds.filter(function (id) {
+      return typeof id === 'string' && id !== '';
+    });
+  }
+
+  function agentChatsRefreshEligible(tab, trigger) {
+    if (tab !== TAB_AGENTS) {
+      return false;
+    }
+    return trigger === TRIGGER_EVENT || trigger === TRIGGER_OPEN;
+  }
+
+  function agentAttachmentsRefreshEligible(tab, trigger, viewAffected) {
+    if (autoRefreshEligible(tab, trigger)) {
+      return true;
+    }
+    if (viewAffected && tab !== TAB_HOMES) {
+      return true;
+    }
+    return tab === TAB_AGENTS && trigger === TRIGGER_EVENT;
+  }
+
+  function agentChatMessagesUrl(sessionId, cursor) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return '';
+    }
+    var url = '/ticket/agent-chats/messages?sessionId=' + encodeURIComponent(id);
+    var pageCursor = typeof cursor === 'string' ? cursor.trim() : '';
+    if (pageCursor !== '') {
+      url += '&cursor=' + encodeURIComponent(pageCursor);
+    }
+    return url;
+  }
+
+  function agentChatMessageView(message) {
+    if (!message || typeof message !== 'object') {
+      return null;
+    }
+    if (typeof message.id !== 'string' || message.id === '') {
+      return null;
+    }
+    if (message.role !== AGENT_CHAT_ROLE_USER && message.role !== AGENT_CHAT_ROLE_ASSISTANT) {
+      return null;
+    }
+    if (typeof message.text !== 'string') {
+      return null;
+    }
+    var createdAt = typeof message.createdAt === 'number' && isFinite(message.createdAt) ? message.createdAt : 0;
+    return {
+      id: message.id,
+      role: message.role,
+      text: message.text,
+      createdAt: createdAt
+    };
+  }
+
+  function agentChatMessagesData(data) {
+    var payload = data && typeof data === 'object' ? data : {};
+    var messages = [];
+    if (Array.isArray(payload.messages)) {
+      payload.messages.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (view) {
+          messages.push(view);
+        }
+      });
+    }
+    var nextCursor = typeof payload.nextCursor === 'string' ? payload.nextCursor.trim() : '';
+    return {
+      sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
+      messages: messages,
+      nextCursor: nextCursor !== '' ? nextCursor : null,
+      pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : []
+    };
+  }
+
+  function agentChatMergeMessages(current, older) {
+    var currentList = [];
+    var currentIds = Object.create(null);
+    if (Array.isArray(current)) {
+      current.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (!view || currentIds[view.id]) {
+          return;
+        }
+        currentIds[view.id] = true;
+        currentList.push(view);
+      });
+    }
+    var olderList = [];
+    var seenOlder = Object.create(null);
+    if (Array.isArray(older)) {
+      older.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (!view || currentIds[view.id] || seenOlder[view.id]) {
+          return;
+        }
+        seenOlder[view.id] = true;
+        olderList.push(view);
+      });
+    }
+    return olderList.concat(currentList);
+  }
+
+  function agentChatInputDisabled(historyAvailable, unavailable, sending) {
+    return historyAvailable !== true || unavailable === true || sending === true;
+  }
+
+  function agentChatSendText(text) {
+    return typeof text === 'string' ? text.trim() : '';
+  }
+
+  function agentChatSendErrorMessage(err) {
+    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') {
+      return err.message;
+    }
+    return 'Failed to send message.';
+  }
+
+  function agentChatComposerResult(typedText, err) {
+    var text = typeof typedText === 'string' ? typedText : '';
+    if (err) {
+      return { text: text, error: agentChatSendErrorMessage(err) };
+    }
+    return { text: '', error: '' };
+  }
+
+  function agentChatComposerKeyAction(event) {
+    if (!event || typeof event !== 'object') {
+      return 'ignore';
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return 'ignore';
+    }
+    if (event.key !== 'Enter') {
+      return 'ignore';
+    }
+    if (event.shiftKey) {
+      return 'newline';
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return 'ignore';
+    }
+    return 'send';
+  }
+
+  function agentChatEventPayload(data) {
+    var payload = data;
+    if (typeof data === 'string') {
+      try {
+        payload = JSON.parse(data);
+      } catch (e) {
+        console.warn('Failed to parse agent-chat event data', e);
+        return null;
+      }
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return null;
+    }
+    if (typeof payload.sessionId !== 'string') {
+      return null;
+    }
+    var sessionId = payload.sessionId.trim();
+    if (sessionId === '') {
+      return null;
+    }
+    if (payload.type === AGENT_CHAT_EVENT_REFRESH) {
+      if (payload.assistantMessageId !== undefined || payload.ordinal !== undefined || payload.delta !== undefined) {
+        return null;
+      }
+      return { sessionId: sessionId, type: AGENT_CHAT_EVENT_REFRESH };
+    }
+    if (payload.type !== AGENT_CHAT_EVENT_DELTA) {
+      return null;
+    }
+    if (typeof payload.assistantMessageId !== 'string' || payload.assistantMessageId.trim() === '') {
+      return null;
+    }
+    var ordinal = payload.ordinal;
+    if (typeof ordinal !== 'number' || !isFinite(ordinal) || ordinal < 0 || Math.floor(ordinal) !== ordinal) {
+      return null;
+    }
+    if (typeof payload.delta !== 'string') {
+      return null;
+    }
+    return {
+      sessionId: sessionId,
+      type: AGENT_CHAT_EVENT_DELTA,
+      assistantMessageId: payload.assistantMessageId.trim(),
+      ordinal: ordinal,
+      delta: payload.delta
+    };
+  }
+
+  function agentChatEventMatches(event, sessionId) {
+    return !!(event && typeof event === 'object' && typeof sessionId === 'string' &&
+      sessionId !== '' && event.sessionId === sessionId);
+  }
+
+  function agentChatEmptyLive() {
+    return { order: [], messages: {} };
+  }
+
+  function agentChatCloneLive(live) {
+    var source = live && typeof live === 'object' ? live : {};
+    var order = [];
+    var seen = Object.create(null);
+    if (Array.isArray(source.order)) {
+      source.order.forEach(function (id) {
+        if (typeof id === 'string' && id !== '' && !seen[id]) {
+          seen[id] = true;
+          order.push(id);
+        }
+      });
+    }
+    var map = source.messages && typeof source.messages === 'object' ? source.messages : {};
+    var messages = {};
+    Object.keys(map).forEach(function (id) {
+      var entry = map[id];
+      var parts = {};
+      if (entry && entry.parts && typeof entry.parts === 'object') {
+        Object.keys(entry.parts).forEach(function (ordinal) {
+          if (typeof entry.parts[ordinal] === 'string') {
+            parts[ordinal] = entry.parts[ordinal];
+          }
+        });
+      }
+      messages[id] = { parts: parts };
+      if (!seen[id]) {
+        seen[id] = true;
+        order.push(id);
+      }
+    });
+    return { order: order, messages: messages };
+  }
+
+  function agentChatEntryText(entry) {
+    if (!entry || !entry.parts || typeof entry.parts !== 'object') {
+      return '';
+    }
+    var keys = Object.keys(entry.parts).filter(function (key) {
+      return /^\d+$/.test(key);
+    });
+    keys.sort(function (a, b) {
+      return parseInt(a, 10) - parseInt(b, 10);
+    });
+    var parts = [];
+    keys.forEach(function (key) {
+      var text = entry.parts[key];
+      if (typeof text === 'string' && text !== '') {
+        parts.push(text);
+      }
+    });
+    return parts.join('\n\n');
+  }
+
+  function agentChatLiveEntries(live) {
+    var source = live && typeof live === 'object' ? live : {};
+    var order = Array.isArray(source.order) ? source.order : [];
+    var map = source.messages && typeof source.messages === 'object' ? source.messages : {};
+    var seen = Object.create(null);
+    var entries = [];
+    function add(id) {
+      if (typeof id !== 'string' || id === '' || seen[id] || !Object.prototype.hasOwnProperty.call(map, id)) {
+        return;
+      }
+      seen[id] = true;
+      var entry = map[id];
+      var text = agentChatEntryText(entry);
+      if (text === '') {
+        return;
+      }
+      var minOrdinal = null;
+      Object.keys(entry && entry.parts && typeof entry.parts === 'object' ? entry.parts : {}).forEach(function (key) {
+        if (!/^\d+$/.test(key)) {
+          return;
+        }
+        var value = parseInt(key, 10);
+        if (minOrdinal === null || value < minOrdinal) {
+          minOrdinal = value;
+        }
+      });
+      entries.push({ id: id, text: text, minOrdinal: minOrdinal === null ? 0 : minOrdinal });
+    }
+    order.forEach(add);
+    Object.keys(map).forEach(add);
+    return entries;
+  }
+
+  function agentChatApplyDelta(live, event) {
+    var payload = agentChatEventPayload(event);
+    if (!payload || payload.type !== AGENT_CHAT_EVENT_DELTA) {
+      return live;
+    }
+    var next = agentChatCloneLive(live);
+    var id = payload.assistantMessageId;
+    if (!Object.prototype.hasOwnProperty.call(next.messages, id)) {
+      next.order.push(id);
+      next.messages[id] = { parts: {} };
+    }
+    var key = String(payload.ordinal);
+    var previous = Object.prototype.hasOwnProperty.call(next.messages[id].parts, key)
+      ? next.messages[id].parts[key]
+      : '';
+    next.messages[id].parts[key] = previous + payload.delta;
+    return next;
+  }
+
+  function agentChatLiveMessages(live) {
+    return agentChatLiveEntries(live).map(function (entry) {
+      return { id: entry.id, role: AGENT_CHAT_ROLE_ASSISTANT, text: entry.text, createdAt: 0 };
+    });
+  }
+
+  function agentChatPruneLive(live, messages) {
+    var snapshot = Object.create(null);
+    if (Array.isArray(messages)) {
+      messages.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (view && !Object.prototype.hasOwnProperty.call(snapshot, view.id)) {
+          snapshot[view.id] = view.text;
+        }
+      });
+    }
+    var source = live && typeof live === 'object' ? live : {};
+    var order = Array.isArray(source.order) ? source.order : [];
+    var map = source.messages && typeof source.messages === 'object' ? source.messages : {};
+    var result = agentChatEmptyLive();
+    var seen = Object.create(null);
+    order.forEach(function (id) {
+      if (typeof id !== 'string' || id === '' || seen[id] || !Object.prototype.hasOwnProperty.call(map, id)) {
+        return;
+      }
+      seen[id] = true;
+      var entry = map[id];
+      var text = agentChatEntryText(entry);
+      if (text === '') {
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(snapshot, id) && snapshot[id].indexOf(text) !== -1) {
+        return;
+      }
+      var parts = {};
+      if (entry && entry.parts && typeof entry.parts === 'object') {
+        Object.keys(entry.parts).forEach(function (key) {
+          if (typeof entry.parts[key] === 'string') {
+            parts[key] = entry.parts[key];
+          }
+        });
+      }
+      result.order.push(id);
+      result.messages[id] = { parts: parts };
+    });
+    return result;
+  }
+
+  function agentChatTextOverlap(baseText, liveText) {
+    var max = Math.min(baseText.length, liveText.length);
+    for (var length = max; length > 0; length--) {
+      if (baseText.slice(baseText.length - length) === liveText.slice(0, length)) {
+        return length;
+      }
+    }
+    return 0;
+  }
+
+  function agentChatMergeLiveMessages(messages, live) {
+    var result = [];
+    var indexById = Object.create(null);
+    if (Array.isArray(messages)) {
+      messages.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (!view || indexById[view.id] !== undefined) {
+          return;
+        }
+        indexById[view.id] = result.length;
+        result.push({ id: view.id, role: view.role, text: view.text, createdAt: view.createdAt });
+      });
+    }
+    agentChatLiveEntries(live).forEach(function (entry) {
+      var baseIndex = indexById[entry.id];
+      if (baseIndex === undefined) {
+        indexById[entry.id] = result.length;
+        result.push({ id: entry.id, role: AGENT_CHAT_ROLE_ASSISTANT, text: entry.text, createdAt: 0 });
+        return;
+      }
+      var base = result[baseIndex];
+      var baseText = base.text;
+      var liveText = entry.text;
+      if (baseText === liveText || baseText.indexOf(liveText) !== -1) {
+        return;
+      }
+      if (liveText.indexOf(baseText) !== -1) {
+        result[baseIndex] = { id: base.id, role: base.role, text: liveText, createdAt: base.createdAt };
+        return;
+      }
+      if (entry.minOrdinal === 0) {
+        var overlap = agentChatTextOverlap(baseText, liveText);
+        if (overlap > 0) {
+          result[baseIndex] = {
+            id: base.id,
+            role: base.role,
+            text: baseText + liveText.slice(overlap),
+            createdAt: base.createdAt
+          };
+          return;
+        }
+        result[baseIndex] = { id: base.id, role: base.role, text: baseText + liveText, createdAt: base.createdAt };
+        return;
+      }
+      result[baseIndex] = { id: base.id, role: base.role, text: baseText + '\n\n' + liveText, createdAt: base.createdAt };
+    });
+    return result;
+  }
+
+  function agentChatLoadOlderVisible(nextCursor, loading) {
+    return typeof nextCursor === 'string' && nextCursor.trim() !== '' && loading !== true;
+  }
+
+  function agentChatButtonState(attachment, pending) {
+    var sessionId = attachment && typeof attachment.sessionId === 'string' ? attachment.sessionId.trim() : '';
+    var visible = sessionId !== '';
+    return {
+      visible: visible,
+      disabled: !!pending || !visible
+    };
+  }
+
+  function agentChatErrorView(err) {
+    var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
+    if (code === 'AGENT_SERVICE_UNAVAILABLE') {
+      return {
+        unavailable: true,
+        retryVisible: true,
+        message: 'OpenCode service is offline. Retry when the service is running.'
+      };
+    }
+    if (code === 'AGENT_SESSION_NOT_FOUND') {
+      return {
+        unavailable: true,
+        retryVisible: true,
+        message: 'The opencode session is no longer available.'
+      };
+    }
+    if (code === 'AGENT_CHAT_NOT_FOUND') {
+      return {
+        unavailable: true,
+        retryVisible: true,
+        message: 'This Agent Chat is no longer available.'
+      };
+    }
+    var message = err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
+      ? err.message
+      : 'Failed to load Agent Chat.';
+    return { unavailable: true, retryVisible: true, message: message };
+  }
+
+  function escapeAgentChatHtml(text) {
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function agentChatMarkdownHtml(text, markedLib, purifyLib) {
+    var source = typeof text === 'string' ? text : '';
+    if (!markedLib || typeof markedLib.parse !== 'function' || !purifyLib || typeof purifyLib.sanitize !== 'function') {
+      return escapeAgentChatHtml(source);
+    }
+    var rendered = markedLib.parse(source);
+    if (typeof rendered !== 'string') {
+      rendered = rendered == null ? '' : String(rendered);
+    }
+    var sanitized = purifyLib.sanitize(rendered);
+    return typeof sanitized === 'string' ? sanitized : '';
+  }
+
+  function isPlainObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  function formFiniteNumber(value) {
+    return typeof value === 'number' && isFinite(value) ? value : null;
+  }
+
+  function normalizeFormOptions(raw) {
+    if (!Array.isArray(raw)) {
+      return [];
+    }
+    var options = [];
+    raw.forEach(function (option) {
+      if (!isPlainObject(option) || typeof option.value !== 'string') {
+        return;
+      }
+      options.push({
+        value: option.value,
+        label: typeof option.label === 'string' && option.label !== '' ? option.label : option.value,
+        description: typeof option.description === 'string' ? option.description : ''
+      });
+    });
+    return options;
+  }
+
+  function normalizeFormWhen(raw) {
+    if (!Array.isArray(raw)) {
+      return [];
+    }
+    var conditions = [];
+    raw.forEach(function (condition) {
+      if (!isPlainObject(condition) || typeof condition.key !== 'string' || condition.key === '') {
+        return;
+      }
+      if (condition.op !== 'eq' && condition.op !== 'neq') {
+        return;
+      }
+      var value = condition.value;
+      if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+        return;
+      }
+      conditions.push({ key: condition.key, op: condition.op, value: value });
+    });
+    return conditions;
+  }
+
+  function normalizeFormDefault(raw, type) {
+    if (type === FORM_FIELD_TYPE_STRING) {
+      return typeof raw === 'string' ? raw : '';
+    }
+    if (type === FORM_FIELD_TYPE_NUMBER || type === FORM_FIELD_TYPE_INTEGER) {
+      return typeof raw === 'number' && isFinite(raw) ? raw : '';
+    }
+    if (type === FORM_FIELD_TYPE_BOOLEAN) {
+      return typeof raw === 'boolean' ? raw : false;
+    }
+    if (type === FORM_FIELD_TYPE_MULTISELECT) {
+      if (!Array.isArray(raw)) {
+        return [];
+      }
+      return raw.filter(function (item) {
+        return typeof item === 'string';
+      });
+    }
+    return '';
+  }
+
+  function normalizeFormField(raw) {
+    if (!isPlainObject(raw) || typeof raw.key !== 'string' || raw.key.trim() === '') {
+      return null;
+    }
+    var type = typeof raw.type === 'string' ? raw.type : FORM_FIELD_TYPE_STRING;
+    return {
+      key: raw.key,
+      type: type,
+      title: typeof raw.title === 'string' && raw.title !== '' ? raw.title : raw.key,
+      description: typeof raw.description === 'string' ? raw.description : '',
+      required: raw.required === true,
+      hidden: raw.hidden === true,
+      when: normalizeFormWhen(raw.when),
+      options: normalizeFormOptions(raw.options),
+      custom: raw.custom === true,
+      format: typeof raw.format === 'string' ? raw.format : '',
+      placeholder: typeof raw.placeholder === 'string' ? raw.placeholder : '',
+      pattern: typeof raw.pattern === 'string' ? raw.pattern : '',
+      minLength: formFiniteNumber(raw.minLength),
+      maxLength: formFiniteNumber(raw.maxLength),
+      minimum: formFiniteNumber(raw.minimum),
+      maximum: formFiniteNumber(raw.maximum),
+      minItems: formFiniteNumber(raw.minItems),
+      maxItems: formFiniteNumber(raw.maxItems),
+      url: typeof raw.url === 'string' ? raw.url : '',
+      default: normalizeFormDefault(raw.default, type)
+    };
+  }
+
+  function formMetadataValue(value) {
+    if (value === null || value === undefined) {
+      return '';
+    }
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
+    }
+    try {
+      return JSON.stringify(value);
+    } catch (e) {
+      console.warn('Failed to serialize form metadata value', e);
+      return String(value);
+    }
+  }
+
+  function formMetadataEntries(metadata) {
+    if (!isPlainObject(metadata)) {
+      return [];
+    }
+    return Object.keys(metadata).map(function (key) {
+      return { key: key, value: formMetadataValue(metadata[key]) };
+    });
+  }
+
+  function agentChatFormView(form) {
+    if (!isPlainObject(form) || typeof form.id !== 'string' || form.id.trim() === '') {
+      return null;
+    }
+    if (typeof form.sessionId !== 'string' || form.sessionId.trim() === '') {
+      return null;
+    }
+    var fields = [];
+    if (Array.isArray(form.fields)) {
+      form.fields.forEach(function (raw) {
+        var field = normalizeFormField(raw);
+        if (field) {
+          fields.push(field);
+        }
+      });
+    }
+    return {
+      id: form.id,
+      sessionId: form.sessionId,
+      title: typeof form.title === 'string' ? form.title : '',
+      description: typeof form.description === 'string' ? form.description : '',
+      metadata: isPlainObject(form.metadata) ? form.metadata : null,
+      metadataEntries: formMetadataEntries(form.metadata),
+      fields: fields
+    };
+  }
+
+  function formFieldDefaultCopy(field) {
+    if (Array.isArray(field.default)) {
+      return field.default.slice();
+    }
+    return field.default;
+  }
+
+  function agentChatFormDefaultValues(form) {
+    var view = agentChatFormView(form);
+    if (!view) {
+      return {};
+    }
+    var values = {};
+    view.fields.forEach(function (field) {
+      if (field.hidden || field.type === FORM_FIELD_TYPE_EXTERNAL) {
+        return;
+      }
+      values[field.key] = formFieldDefaultCopy(field);
+    });
+    return values;
+  }
+
+  function agentChatFormHasValue(value) {
+    if (value === undefined || value === null) {
+      return false;
+    }
+    if (typeof value === 'string') {
+      return value.trim() !== '';
+    }
+    if (Array.isArray(value)) {
+      return value.length > 0;
+    }
+    if (typeof value === 'number') {
+      return isFinite(value);
+    }
+    if (typeof value === 'boolean') {
+      return true;
+    }
+    return false;
+  }
+
+  function formScalarEquals(current, expected) {
+    if (current === expected) {
+      return true;
+    }
+    if (typeof current === 'boolean' || typeof expected === 'boolean') {
+      return false;
+    }
+    if (typeof current === 'number' || typeof expected === 'number') {
+      var left = typeof current === 'number' ? current : (typeof current === 'string' && current.trim() !== '' ? Number(current) : NaN);
+      var right = typeof expected === 'number' ? expected : (typeof expected === 'string' && expected.trim() !== '' ? Number(expected) : NaN);
+      return isFinite(left) && isFinite(right) && left === right;
+    }
+    return false;
+  }
+
+  function formValuesEqual(current, expected) {
+    if (Array.isArray(current)) {
+      return current.some(function (item) {
+        return formScalarEquals(item, expected);
+      });
+    }
+    return formScalarEquals(current, expected);
+  }
+
+  function formFieldRawValue(field, values) {
+    if (isPlainObject(values) && Object.prototype.hasOwnProperty.call(values, field.key)) {
+      return values[field.key];
+    }
+    return field.default;
+  }
+
+  function formResolvedValue(field, values) {
+    var raw = formFieldRawValue(field, values);
+    if (field.type === FORM_FIELD_TYPE_STRING) {
+      if (typeof raw === 'string') {
+        return raw;
+      }
+      if (raw === undefined || raw === null) {
+        return '';
+      }
+      if (typeof raw === 'number' || typeof raw === 'boolean') {
+        return String(raw);
+      }
+      return '';
+    }
+    if (field.type === FORM_FIELD_TYPE_NUMBER || field.type === FORM_FIELD_TYPE_INTEGER) {
+      if (typeof raw === 'number') {
+        return raw;
+      }
+      if (typeof raw === 'string') {
+        var trimmed = raw.trim();
+        return trimmed === '' ? '' : Number(trimmed);
+      }
+      if (raw === undefined || raw === null || raw === '') {
+        return '';
+      }
+      return Number(String(raw));
+    }
+    if (field.type === FORM_FIELD_TYPE_BOOLEAN) {
+      return raw === true || raw === 'true' || raw === 1 || raw === '1';
+    }
+    if (field.type === FORM_FIELD_TYPE_MULTISELECT) {
+      if (Array.isArray(raw)) {
+        var list = [];
+        raw.forEach(function (item) {
+          if (typeof item === 'string' && item.trim() !== '' && list.indexOf(item) === -1) {
+            list.push(item);
+          }
+        });
+        return list;
+      }
+      if (typeof raw === 'string' && raw.trim() !== '') {
+        return [raw.trim()];
+      }
+      return [];
+    }
+    return raw;
+  }
+
+  function formResolvedValues(view, values) {
+    var resolved = {};
+    view.fields.forEach(function (field) {
+      resolved[field.key] = formResolvedValue(field, values);
+    });
+    return resolved;
+  }
+
+  function formFieldActive(fieldsByKey, field, resolved, visiting) {
+    if (!field || field.hidden) {
+      return false;
+    }
+    if (visiting && visiting[field.key]) {
+      return false;
+    }
+    if (!field.when || field.when.length === 0) {
+      return true;
+    }
+    var nextVisiting = {};
+    if (visiting) {
+      Object.keys(visiting).forEach(function (key) {
+        nextVisiting[key] = true;
+      });
+    }
+    nextVisiting[field.key] = true;
+    for (var i = 0; i < field.when.length; i++) {
+      var condition = field.when[i];
+      var reference = fieldsByKey[condition.key];
+      if (!reference || reference.hidden || reference.type === FORM_FIELD_TYPE_EXTERNAL) {
+        return false;
+      }
+      if (!formFieldActive(fieldsByKey, reference, resolved, nextVisiting)) {
+        return false;
+      }
+      var current = resolved[reference.key];
+      if (!agentChatFormHasValue(current)) {
+        return false;
+      }
+      var equals = formValuesEqual(current, condition.value);
+      if (condition.op === 'eq' ? !equals : equals) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function formFieldsByKey(view) {
+    var fieldsByKey = {};
+    view.fields.forEach(function (field) {
+      fieldsByKey[field.key] = field;
+    });
+    return fieldsByKey;
+  }
+
+  function agentChatFormFieldActive(form, fieldKey, values) {
+    var view = agentChatFormView(form);
+    if (!view) {
+      return false;
+    }
+    var fieldsByKey = formFieldsByKey(view);
+    var field = fieldsByKey[fieldKey];
+    if (!field) {
+      return false;
+    }
+    return formFieldActive(fieldsByKey, field, formResolvedValues(view, values), null);
+  }
+
+  function formValidUri(value) {
+    try {
+      var parsed = new URL(value);
+      return !!parsed.protocol;
+    } catch (e) {
+      console.warn('Failed to parse form URI value ' + value, e);
+      return /^[a-z][a-z0-9+.-]*:\S+$/i.test(value);
+    }
+  }
+
+  function formValidDate(value) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) {
+      return false;
+    }
+    var year = parseInt(match[1], 10);
+    var month = parseInt(match[2], 10);
+    var day = parseInt(match[3], 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+      return false;
+    }
+    var date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }
+
+  function formValidDateTime(value) {
+    return /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}/.test(value) && !isNaN(Date.parse(value));
+  }
+
+  function formFormatError(format, value) {
+    if (format === FORM_FIELD_FORMAT_EMAIL) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? '' : 'Enter a valid email address';
+    }
+    if (format === FORM_FIELD_FORMAT_URI) {
+      return formValidUri(value) ? '' : 'Enter a valid URL';
+    }
+    if (format === FORM_FIELD_FORMAT_DATE) {
+      return formValidDate(value) ? '' : 'Enter a valid date';
+    }
+    if (format === FORM_FIELD_FORMAT_DATE_TIME) {
+      return formValidDateTime(value) ? '' : 'Enter a valid date and time';
+    }
+    return '';
+  }
+
+  function validateFormStringField(field, value) {
+    if (field.options.length > 0 && !field.custom) {
+      var allowed = field.options.some(function (option) {
+        return option.value === value;
+      });
+      if (!allowed) {
+        return 'Select a valid option';
+      }
+    }
+    if (field.minLength !== null && value.length < field.minLength) {
+      return 'Must be at least ' + field.minLength + ' characters';
+    }
+    if (field.maxLength !== null && value.length > field.maxLength) {
+      return 'Must be at most ' + field.maxLength + ' characters';
+    }
+    if (field.pattern !== '') {
+      try {
+        if (!new RegExp(field.pattern).test(value)) {
+          return 'Invalid format';
+        }
+      } catch (e) {
+        console.warn('Failed to compile pattern for form field ' + field.key + ': ' + field.pattern, e);
+        return '';
+      }
+    }
+    return formFormatError(field.format, value);
+  }
+
+  function agentChatFormBuildAnswer(form, values) {
+    var view = agentChatFormView(form);
+    if (!view) {
+      return { ok: false, answer: {}, errors: [] };
+    }
+    var fieldsByKey = formFieldsByKey(view);
+    var resolved = formResolvedValues(view, values);
+    var answer = {};
+    var errors = [];
+    view.fields.forEach(function (field) {
+      if (field.hidden || field.type === FORM_FIELD_TYPE_EXTERNAL) {
+        return;
+      }
+      if (!formFieldActive(fieldsByKey, field, resolved, null)) {
+        return;
+      }
+      if (field.type === FORM_FIELD_TYPE_BOOLEAN) {
+        answer[field.key] = formResolvedValue(field, values) === true;
+        return;
+      }
+      if (field.type === FORM_FIELD_TYPE_NUMBER || field.type === FORM_FIELD_TYPE_INTEGER) {
+        var raw = formFieldRawValue(field, values);
+        var trimmed = typeof raw === 'string' ? raw.trim() : raw;
+        if (trimmed === '' || trimmed === undefined || trimmed === null) {
+          if (field.required) {
+            errors.push({ key: field.key, message: 'This field is required' });
+          }
+          return;
+        }
+        var number = typeof trimmed === 'number' ? trimmed : Number(trimmed);
+        if (!isFinite(number)) {
+          errors.push({ key: field.key, message: field.type === FORM_FIELD_TYPE_INTEGER ? 'Enter a whole number' : 'Enter a valid number' });
+          return;
+        }
+        if (field.type === FORM_FIELD_TYPE_INTEGER && Math.floor(number) !== number) {
+          errors.push({ key: field.key, message: 'Enter a whole number' });
+          return;
+        }
+        if (field.minimum !== null && number < field.minimum) {
+          errors.push({ key: field.key, message: 'Must be at least ' + field.minimum });
+          return;
+        }
+        if (field.maximum !== null && number > field.maximum) {
+          errors.push({ key: field.key, message: 'Must be at most ' + field.maximum });
+          return;
+        }
+        answer[field.key] = number;
+        return;
+      }
+      if (field.type === FORM_FIELD_TYPE_MULTISELECT) {
+        var selected = formResolvedValue(field, values);
+        if (selected.length === 0) {
+          if (field.required) {
+            errors.push({ key: field.key, message: 'Select at least one option' });
+          }
+          return;
+        }
+        if (field.options.length > 0 && !field.custom) {
+          var valid = selected.every(function (item) {
+            return field.options.some(function (option) {
+              return option.value === item;
+            });
+          });
+          if (!valid) {
+            errors.push({ key: field.key, message: 'Select valid options' });
+            return;
+          }
+        }
+        if (field.minItems !== null && selected.length < field.minItems) {
+          errors.push({ key: field.key, message: 'Select at least ' + field.minItems + ' options' });
+          return;
+        }
+        if (field.maxItems !== null && selected.length > field.maxItems) {
+          errors.push({ key: field.key, message: 'Select at most ' + field.maxItems + ' options' });
+          return;
+        }
+        answer[field.key] = selected;
+        return;
+      }
+      var text = formResolvedValue(field, values);
+      if (typeof text !== 'string') {
+        text = text === undefined || text === null ? '' : String(text);
+      }
+      if (text.trim() === '') {
+        if (field.required) {
+          errors.push({ key: field.key, message: 'This field is required' });
+        }
+        return;
+      }
+      var message = validateFormStringField(field, text);
+      if (message) {
+        errors.push({ key: field.key, message: message });
+        return;
+      }
+      answer[field.key] = text;
+    });
+    return { ok: errors.length === 0, answer: answer, errors: errors };
+  }
+
+  function agentChatFormSafeUrl(url) {
+    if (typeof url !== 'string') {
+      return '';
+    }
+    var trimmed = url.trim();
+    if (trimmed === '' || /[\s\u0000-\u001f]/.test(trimmed) || !/^https?:\/\//i.test(trimmed)) {
+      return '';
+    }
+    try {
+      var parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return '';
+      }
+      return trimmed;
+    } catch (e) {
+      console.warn('Failed to parse Agent Chat form URL ' + trimmed, e);
+      return '';
+    }
+  }
+
+  function agentChatFormErrorMessage(err) {
+    var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
+    if (code === 'AGENT_SERVICE_UNAVAILABLE') {
+      return 'OpenCode service is offline. Try again when the service is running.';
+    }
+    if (code === 'AGENT_FORM_INVALID') {
+      return 'OpenCode rejected the answer. Check the form fields and try again.';
+    }
+    if (code === 'AGENT_FORM_NOT_FOUND') {
+      return 'This question form is no longer available.';
+    }
+    if (code === 'AGENT_FORM_SETTLED') {
+      return 'This question form was already answered or cancelled.';
+    }
+    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') {
+      return err.message;
+    }
+    return 'Failed to submit the form.';
   }
 
   function spawnRequestAction(ticket, pending) {
@@ -657,7 +1813,15 @@
         cell.tooltip = titleTooltip(source.title, source.id);
         cell.unreadBadge = unreadBadgeView(deleted ? 0 : source.unreadCommentCount);
         var statusView = agentSessionStatusView(source.agentAttachment, deleted);
-        cell.agentStatus = statusView.visible ? statusView : null;
+        var rawUnread = !!(source.agentAttachment && typeof source.agentAttachment === 'object' && source.agentAttachment.unread === true);
+        if (rawUnread) {
+          var unreadView = agentUnreadBadgeView(source.agentAttachment, deleted);
+          cell.agentUnreadBadge = unreadView;
+          if (unreadView.visible) {
+            statusView.agentUnreadBadge = unreadView;
+          }
+        }
+        cell.agentStatus = statusView.visible || (cell.agentUnreadBadge && cell.agentUnreadBadge.visible) ? statusView : null;
       }
       return cell;
     });
@@ -1546,6 +2710,7 @@
     TAB_TICKETS: TAB_TICKETS,
     TAB_DELETED: TAB_DELETED,
     TAB_HOMES: TAB_HOMES,
+    TAB_AGENTS: TAB_AGENTS,
     TAB_REMOTE: TAB_REMOTE,
     REMOTE_REFRESH_LEAD_MS: REMOTE_REFRESH_LEAD_MS,
     REMOTE_RETRY_MS: REMOTE_RETRY_MS,
@@ -1556,6 +2721,20 @@
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
     SPAWN_AGENT_OPTIONS: SPAWN_AGENT_OPTIONS,
     SPAWN_DEFAULT_AGENT: SPAWN_DEFAULT_AGENT,
+    AGENT_CHAT_EVENT_DELTA: AGENT_CHAT_EVENT_DELTA,
+    AGENT_CHAT_EVENT_REFRESH: AGENT_CHAT_EVENT_REFRESH,
+    AGENT_CHAT_ROLE_USER: AGENT_CHAT_ROLE_USER,
+    AGENT_CHAT_ROLE_ASSISTANT: AGENT_CHAT_ROLE_ASSISTANT,
+    FORM_FIELD_TYPE_STRING: FORM_FIELD_TYPE_STRING,
+    FORM_FIELD_TYPE_NUMBER: FORM_FIELD_TYPE_NUMBER,
+    FORM_FIELD_TYPE_INTEGER: FORM_FIELD_TYPE_INTEGER,
+    FORM_FIELD_TYPE_BOOLEAN: FORM_FIELD_TYPE_BOOLEAN,
+    FORM_FIELD_TYPE_MULTISELECT: FORM_FIELD_TYPE_MULTISELECT,
+    FORM_FIELD_TYPE_EXTERNAL: FORM_FIELD_TYPE_EXTERNAL,
+    FORM_FIELD_FORMAT_EMAIL: FORM_FIELD_FORMAT_EMAIL,
+    FORM_FIELD_FORMAT_URI: FORM_FIELD_FORMAT_URI,
+    FORM_FIELD_FORMAT_DATE: FORM_FIELD_FORMAT_DATE,
+    FORM_FIELD_FORMAT_DATE_TIME: FORM_FIELD_FORMAT_DATE_TIME,
     CELL_KIND_SELECT: CELL_KIND_SELECT,
     CELL_KIND_TEXT: CELL_KIND_TEXT,
     CELL_KIND_STATUS: CELL_KIND_STATUS,
@@ -1579,6 +2758,42 @@
     spawnRequestAction: spawnRequestAction,
     spawnPayload: spawnPayload,
     agentAttachmentView: agentAttachmentView,
+    agentUnreadBadgeView: agentUnreadBadgeView,
+    agentChatActivityReadTarget: agentChatActivityReadTarget,
+    agentChatVisibilityReadTarget: agentChatVisibilityReadTarget,
+    agentChatView: agentChatView,
+    agentChatListView: agentChatListView,
+    agentChatRemoveConfirm: agentChatRemoveConfirm,
+    agentChatFormDismissConfirm: agentChatFormDismissConfirm,
+    agentChatsChangedSessionIds: agentChatsChangedSessionIds,
+    agentChatsRefreshEligible: agentChatsRefreshEligible,
+    agentAttachmentsRefreshEligible: agentAttachmentsRefreshEligible,
+    agentChatMessagesUrl: agentChatMessagesUrl,
+    agentChatMessagesData: agentChatMessagesData,
+    agentChatMergeMessages: agentChatMergeMessages,
+    agentChatInputDisabled: agentChatInputDisabled,
+    agentChatSendText: agentChatSendText,
+    agentChatSendErrorMessage: agentChatSendErrorMessage,
+    agentChatComposerResult: agentChatComposerResult,
+    agentChatComposerKeyAction: agentChatComposerKeyAction,
+    agentChatEventPayload: agentChatEventPayload,
+    agentChatEventMatches: agentChatEventMatches,
+    agentChatEmptyLive: agentChatEmptyLive,
+    agentChatApplyDelta: agentChatApplyDelta,
+    agentChatLiveMessages: agentChatLiveMessages,
+    agentChatPruneLive: agentChatPruneLive,
+    agentChatMergeLiveMessages: agentChatMergeLiveMessages,
+    agentChatLoadOlderVisible: agentChatLoadOlderVisible,
+    agentChatButtonState: agentChatButtonState,
+    agentChatErrorView: agentChatErrorView,
+    agentChatMarkdownHtml: agentChatMarkdownHtml,
+    agentChatFormView: agentChatFormView,
+    agentChatFormDefaultValues: agentChatFormDefaultValues,
+    agentChatFormHasValue: agentChatFormHasValue,
+    agentChatFormFieldActive: agentChatFormFieldActive,
+    agentChatFormBuildAnswer: agentChatFormBuildAnswer,
+    agentChatFormSafeUrl: agentChatFormSafeUrl,
+    agentChatFormErrorMessage: agentChatFormErrorMessage,
     sessionStatusPresentation: sessionStatusPresentation,
     agentSummaryBarView: agentSummaryBarView,
     loadAgentSummary: loadAgentSummary,

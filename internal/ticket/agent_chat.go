@@ -1,0 +1,485 @@
+package ticket
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/curtisnewbie/miso/errs"
+	"github.com/curtisnewbie/miso/middleware/dbquery"
+	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
+	"github.com/curtisnewbie/miso/util/idutil"
+	"github.com/curtisnewbie/miso/util/syncx"
+	"gorm.io/gorm"
+)
+
+const TableAgentChat = "agent_chat"
+
+const (
+	ErrCodeAgentChatNotFound = "AGENT_CHAT_NOT_FOUND"
+	ErrCodeAgentChatAttached = "AGENT_CHAT_ATTACHED"
+)
+
+const defaultAgentChatAgent = "opencode"
+
+type AgentChat struct {
+	RecordId  string    `json:"-" gorm:"primaryKey;size:27"`
+	SessionId string    `json:"sessionId" gorm:"not null;uniqueIndex"`
+	Agent     string    `json:"agent" gorm:"not null;default:'opencode'"`
+	Unread    bool      `json:"unread" gorm:"not null;default:false"`
+	CreatedAt atom.Time `json:"createdAt" gorm:"not null"`
+}
+
+func (AgentChat) TableName() string {
+	return TableAgentChat
+}
+
+type AgentChatEntry struct {
+	SessionId          string    `json:"sessionId"`
+	Agent              string    `json:"agent"`
+	Unread             bool      `json:"unread"`
+	AttachedTicketIds  []string  `json:"attachedTicketIds"`
+	Running            bool      `json:"running"`
+	SessionStatus      string    `json:"sessionStatus"`
+	SessionStatusLabel string    `json:"sessionStatusLabel"`
+	CreatedAt          atom.Time `json:"createdAt"`
+}
+
+type agentChatAttachment struct {
+	agent     string
+	ticketIds []string
+}
+
+var agentChatLocks = syncx.NewKeyedLock()
+
+func currentAgentChatAttachments(rail miso.Rail, db *gorm.DB) (map[string]*agentChatAttachment, error) {
+	attached, err := ListAttachedAgentsNonDeleted(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	remarkTickets, err := ListRemarkAgentTickets(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]*agentChatAttachment)
+	add := func(sessionId, agent string, ticketIds []string) {
+		sessionId = strings.TrimSpace(sessionId)
+		if sessionId == "" {
+			return
+		}
+		item := result[sessionId]
+		if item == nil {
+			item = &agentChatAttachment{agent: agent}
+			result[sessionId] = item
+		}
+		if item.agent == "" {
+			item.agent = agent
+		}
+		for _, id := range ticketIds {
+			if id != "" && !containsString(item.ticketIds, id) {
+				item.ticketIds = append(item.ticketIds, id)
+			}
+		}
+	}
+	for _, agent := range attached {
+		add(agent.SessionId, agent.Agent, agent.TicketIds)
+	}
+	for _, remark := range remarkTickets {
+		add(remark.SessionId, defaultAgentChatAgent, []string{remark.TicketId})
+	}
+	for _, item := range result {
+		sort.Strings(item.ticketIds)
+	}
+	return result, nil
+}
+
+func currentAgentChatAttachment(rail miso.Rail, db *gorm.DB, sessionId string) (*agentChatAttachment, error) {
+	attachments, err := currentAgentChatAttachments(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	attachment := attachments[sessionId]
+	if attachment == nil || len(attachment.ticketIds) == 0 {
+		return nil, nil
+	}
+	return attachment, nil
+}
+
+func agentChatRowExists(rail miso.Rail, db *gorm.DB, sessionId string) (bool, error) {
+	var row struct {
+		SessionId string `gorm:"column:session_id"`
+	}
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Select("session_id").
+		Eq("session_id", sessionId).
+		Limit(1).
+		Scan(&row)
+	if err != nil {
+		return false, errs.Wrapf(err, "failed to load Agent Chat %s", sessionId)
+	}
+	return n > 0, nil
+}
+
+func loadAgentChatUnread(rail miso.Rail, db *gorm.DB, sessionId string) (bool, bool, error) {
+	var row struct {
+		SessionId string `gorm:"column:session_id"`
+		Unread    bool   `gorm:"column:unread"`
+	}
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Select("session_id, unread").
+		Eq("session_id", sessionId).
+		Limit(1).
+		Scan(&row)
+	if err != nil {
+		return false, false, errs.Wrapf(err, "failed to load Agent Chat %s", sessionId)
+	}
+	return row.Unread, n > 0, nil
+}
+
+func createAgentChatRow(rail miso.Rail, db *gorm.DB, sessionId, agent string, unread bool) error {
+	if agent == "" {
+		agent = defaultAgentChatAgent
+	}
+	row := AgentChat{
+		RecordId:  idutil.New(),
+		SessionId: sessionId,
+		Agent:     agent,
+		Unread:    unread,
+		CreatedAt: atom.Now(),
+	}
+	if _, err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Create(&row); err != nil {
+		return errs.Wrapf(err, "failed to create Agent Chat %s", sessionId)
+	}
+	return nil
+}
+
+func observeAgentChats(rail miso.Rail, db *gorm.DB, attachments map[string]*agentChatAttachment, notify bool) ([]string, error) {
+	sessionIds := make([]string, 0, len(attachments))
+	for sessionId := range attachments {
+		sessionIds = append(sessionIds, sessionId)
+	}
+	sort.Strings(sessionIds)
+	created := make([]string, 0)
+	for _, sessionId := range sessionIds {
+		unlock := agentChatLocks.Lock(sessionId)
+		exists, err := agentChatRowExists(rail, db, sessionId)
+		if err != nil {
+			unlock()
+			return nil, err
+		}
+		if exists {
+			unlock()
+			continue
+		}
+		if err := createAgentChatRow(rail, db, sessionId, attachments[sessionId].agent, false); err != nil {
+			unlock()
+			return nil, err
+		}
+		unlock()
+		created = append(created, sessionId)
+	}
+	if notify && len(created) > 0 {
+		NotifyAgentChatsChanged(created)
+	}
+	return created, nil
+}
+
+func ObserveAgentChatSession(rail miso.Rail, db *gorm.DB, sessionId string) (bool, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return false, nil
+	}
+	unlock := agentChatLocks.Lock(id)
+	exists, err := agentChatRowExists(rail, db, id)
+	if err != nil {
+		unlock()
+		return false, err
+	}
+	if exists {
+		unlock()
+		return true, nil
+	}
+	attachment, err := currentAgentChatAttachment(rail, db, id)
+	if err != nil {
+		unlock()
+		return false, err
+	}
+	if attachment == nil {
+		unlock()
+		return false, nil
+	}
+	if err := createAgentChatRow(rail, db, id, attachment.agent, false); err != nil {
+		unlock()
+		return false, err
+	}
+	unlock()
+	NotifyAgentChatsChanged([]string{id})
+	return true, nil
+}
+
+func AgentChatSessionPresent(rail miso.Rail, db *gorm.DB, sessionId string) (bool, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return false, nil
+	}
+	exists, err := agentChatRowExists(rail, db, id)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		return true, nil
+	}
+	attachment, err := currentAgentChatAttachment(rail, db, id)
+	if err != nil {
+		return false, err
+	}
+	return attachment != nil, nil
+}
+
+func AgentSpawnSessionId(rail miso.Rail, db *gorm.DB, spawnId string) (string, error) {
+	id := strings.TrimSpace(spawnId)
+	if id == "" {
+		return "", nil
+	}
+	var row struct {
+		SessionId string `gorm:"column:session_id"`
+	}
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentSpawn).
+		Select("session_id").
+		Eq("record_id", id).
+		Scan(&row)
+	if err != nil {
+		return "", errs.Wrapf(err, "failed to load Agent Spawn %s", id)
+	}
+	if n < 1 {
+		return "", nil
+	}
+	return row.SessionId, nil
+}
+
+func storedAgentSessionId(rail miso.Rail, db *gorm.DB, spawnId *string) (string, error) {
+	if spawnId == nil {
+		return "", nil
+	}
+	return AgentSpawnSessionId(rail, db, *spawnId)
+}
+
+func AgentChatUnreadBySessionIds(rail miso.Rail, db *gorm.DB, sessionIds []string) (map[string]bool, error) {
+	result := make(map[string]bool, len(sessionIds))
+	ids := make([]string, 0, len(sessionIds))
+	for _, raw := range sessionIds {
+		id := strings.TrimSpace(raw)
+		if id == "" || containsString(ids, id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return result, nil
+	}
+	rows := make([]AgentChat, 0, len(ids))
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Select("session_id, unread").
+		In("session_id", ids).
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to load Agent Chat unread flags")
+	}
+	for _, row := range rows {
+		result[row.SessionId] = row.Unread
+	}
+	return result, nil
+}
+
+func ListAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChatEntry, error) {
+	attachments, err := currentAgentChatAttachments(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := observeAgentChats(rail, db, attachments, true); err != nil {
+		return nil, err
+	}
+	rows := make([]AgentChat, 0)
+	if _, err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Order("created_at").Order("record_id").Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list Agent Chats")
+	}
+	entries := make([]AgentChatEntry, 0, len(rows))
+	for _, row := range rows {
+		ticketIds := make([]string, 0)
+		if attachment := attachments[row.SessionId]; attachment != nil {
+			ticketIds = append(ticketIds, attachment.ticketIds...)
+		}
+		entries = append(entries, AgentChatEntry{
+			SessionId:         row.SessionId,
+			Agent:             row.Agent,
+			Unread:            row.Unread,
+			AttachedTicketIds: ticketIds,
+			CreatedAt:         row.CreatedAt,
+		})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		iAttached := len(entries[i].AttachedTicketIds) > 0
+		jAttached := len(entries[j].AttachedTicketIds) > 0
+		if iAttached != jAttached {
+			return iAttached
+		}
+		if !entries[i].CreatedAt.Equal(entries[j].CreatedAt.Time) {
+			return entries[i].CreatedAt.After(entries[j].CreatedAt)
+		}
+		return entries[i].SessionId < entries[j].SessionId
+	})
+	return entries, nil
+}
+
+type AgentChatReadResult struct {
+	SessionId string
+	Unread    bool
+}
+
+func agentChatAttachedTicketIds(rail miso.Rail, db *gorm.DB, sessionId string) ([]string, error) {
+	attachment, err := currentAgentChatAttachment(rail, db, sessionId)
+	if err != nil || attachment == nil {
+		return nil, err
+	}
+	return append([]string(nil), attachment.ticketIds...), nil
+}
+
+func MarkAgentChatUnread(rail miso.Rail, db *gorm.DB, sessionId string) error {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return nil
+	}
+	unlock := agentChatLocks.Lock(id)
+	unread, exists, err := loadAgentChatUnread(rail, db, id)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if !exists {
+		attachment, err := currentAgentChatAttachment(rail, db, id)
+		if err != nil {
+			unlock()
+			return err
+		}
+		if attachment == nil {
+			unlock()
+			return nil
+		}
+		if err := createAgentChatRow(rail, db, id, attachment.agent, true); err != nil {
+			unlock()
+			return err
+		}
+		unlock()
+		NotifyAgentChatsChanged([]string{id})
+		NotifyAgentAttachmentsChanged(attachment.ticketIds)
+		return nil
+	}
+	if unread {
+		unlock()
+		return nil
+	}
+	ticketIds, err := agentChatAttachedTicketIds(rail, db, id)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("unread", true).
+		UpdateAny(); err != nil {
+		unlock()
+		return errs.Wrapf(err, "failed to mark Agent Chat %s unread", id)
+	}
+	unlock()
+	NotifyAgentChatsChanged([]string{id})
+	if len(ticketIds) > 0 {
+		NotifyAgentAttachmentsChanged(ticketIds)
+	}
+	return nil
+}
+
+func MarkAgentChatRead(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatReadResult, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return AgentChatReadResult{}, validationErr("Session id is required")
+	}
+	if _, err := ObserveAgentChatSession(rail, db, id); err != nil {
+		return AgentChatReadResult{}, err
+	}
+	unlock := agentChatLocks.Lock(id)
+	unread, exists, err := loadAgentChatUnread(rail, db, id)
+	if err != nil {
+		unlock()
+		return AgentChatReadResult{}, err
+	}
+	if !exists {
+		unlock()
+		return AgentChatReadResult{}, errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
+	}
+	if !unread {
+		unlock()
+		return AgentChatReadResult{SessionId: id, Unread: false}, nil
+	}
+	ticketIds, err := agentChatAttachedTicketIds(rail, db, id)
+	if err != nil {
+		unlock()
+		return AgentChatReadResult{}, err
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("unread", false).
+		UpdateAny(); err != nil {
+		unlock()
+		return AgentChatReadResult{}, errs.Wrapf(err, "failed to mark Agent Chat %s read", id)
+	}
+	unlock()
+	NotifyAgentChatsChanged([]string{id})
+	if len(ticketIds) > 0 {
+		NotifyAgentAttachmentsChanged(ticketIds)
+	}
+	return AgentChatReadResult{SessionId: id, Unread: false}, nil
+}
+
+type RemoveAgentChatResult struct {
+	SessionId string
+}
+
+func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgentChatResult, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return RemoveAgentChatResult{}, validationErr("Session id is required")
+	}
+	unlock := agentChatLocks.Lock(id)
+	exists, err := agentChatRowExists(rail, db, id)
+	if err != nil {
+		unlock()
+		return RemoveAgentChatResult{}, err
+	}
+	if !exists {
+		unlock()
+		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
+	}
+	attachment, err := currentAgentChatAttachment(rail, db, id)
+	if err != nil {
+		unlock()
+		return RemoveAgentChatResult{}, err
+	}
+	if attachment != nil {
+		unlock()
+		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatAttached, "Agent Chat %s is still attached to tickets", id)
+	}
+	if err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Eq("session_id", id).DeleteAny(); err != nil {
+		unlock()
+		return RemoveAgentChatResult{}, errs.Wrapf(err, "failed to remove Agent Chat %s", id)
+	}
+	unlock()
+	NotifyAgentChatsChanged([]string{id})
+	return RemoveAgentChatResult{SessionId: id}, nil
+}

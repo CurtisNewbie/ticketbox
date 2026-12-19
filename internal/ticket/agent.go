@@ -21,6 +21,8 @@ type AgentAttachment struct {
 	Running            bool   `json:"running"`
 	SessionStatus      string `json:"sessionStatus"`
 	SessionStatusLabel string `json:"sessionStatusLabel"`
+	SessionId          string `json:"sessionId"`
+	Unread             bool   `json:"unread"`
 }
 
 type AgentSpawn struct {
@@ -74,6 +76,7 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 		TmuxWindowName: p.TmuxWindowName,
 		CreatedAt:      atom.Now(),
 	}
+	oldSessionIds := make([]string, 0, len(ticketIds))
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if _, err := dbquery.NewQuery(rail, tx).Table(TableAgentSpawn).Create(&spawn); err != nil {
 			return errs.Wrapf(err, "failed to create agent spawn")
@@ -107,6 +110,13 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 			}
 		}
 		for _, oldSpawnId := range oldSpawnIds {
+			sessionId, err := AgentSpawnSessionId(rail, tx, oldSpawnId)
+			if err != nil {
+				return err
+			}
+			if sessionId != "" && !containsString(oldSessionIds, sessionId) {
+				oldSessionIds = append(oldSessionIds, sessionId)
+			}
 			if err := deleteOrphanAgentSpawn(rail, tx, oldSpawnId); err != nil {
 				return err
 			}
@@ -117,6 +127,11 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 		return err
 	}
 	NotifyAgentAttachmentsChanged(ticketIds)
+	chatSessionIds := append([]string(nil), oldSessionIds...)
+	if p.SessionId != "" && !containsString(chatSessionIds, p.SessionId) {
+		chatSessionIds = append(chatSessionIds, p.SessionId)
+	}
+	NotifyAgentChatsChanged(chatSessionIds)
 	return nil
 }
 

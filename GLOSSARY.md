@@ -69,6 +69,17 @@ A **Ticket** has at most one Agent Attachment; it is replaced by a later Spawn a
 **Ticket** moves to **Done**, returns to **Ready**, is **Closed**, or is **Deleted**.
 _Avoid_: Agent link, spawn record, agent session
 
+**Agent Chat**:
+The user-facing conversation with one opencode agent session, carrying its text messages and
+pending question forms. An agent session has at most one Agent Chat; it stays listed after its
+**Agent Attachment** clears until the user removes it.
+_Avoid_: Agent link, chat session, agent log
+
+**Question Form**:
+A pending question from an opencode agent's question tool, shown inside its **Agent Chat** for the
+user to answer or dismiss.
+_Avoid_: Question dialog, question prompt, form
+
 **Delete**:
 Flagging a **Ticket** so it leaves the list while its row and **Status** stay. Reversible.
 _Avoid_: Remove, archive, trash

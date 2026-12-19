@@ -170,9 +170,27 @@ func ListTickets(rail miso.Rail, db *gorm.DB, p ticket.ListParam, deleted bool, 
 			TmuxSession: state.TmuxSession,
 			TmuxWindow:  state.TmuxWindowName,
 			Running:     state.Running,
+			SessionId:   sessionId,
 		}
 		if checker != nil {
 			applyAttachmentSessionStatus(entry.AgentAttachment, checker.sessionStatus(sessionId))
+		}
+	}
+	sessionIds := make([]string, 0, len(res.Tickets))
+	for i := range res.Tickets {
+		attachment := res.Tickets[i].AgentAttachment
+		if attachment != nil && attachment.SessionId != "" {
+			sessionIds = append(sessionIds, attachment.SessionId)
+		}
+	}
+	unreadBySession, err := ticket.AgentChatUnreadBySessionIds(rail, db, sessionIds)
+	if err != nil {
+		return ticket.ListResult{}, err
+	}
+	for i := range res.Tickets {
+		attachment := res.Tickets[i].AgentAttachment
+		if attachment != nil {
+			attachment.Unread = unreadBySession[attachment.SessionId]
 		}
 	}
 	return res, nil
@@ -196,8 +214,12 @@ func GetAgentAttachment(rail miso.Rail, db *gorm.DB, ticketId string, checker *C
 			TmuxSession: spawn.TmuxSession,
 			TmuxWindow:  spawn.TmuxWindowName,
 			Running:     checker.Running(spawn.RecordId),
+			SessionId:   spawn.SessionId,
 		}
 		applyAttachmentSessionStatus(attachment, checker.spawnStatus(spawn.RecordId))
+		if err := applyAttachmentUnread(rail, db, attachment); err != nil {
+			return nil, err
+		}
 		return attachment, nil
 	}
 	sessionId, err := ticket.FindRemarkAgentSession(rail, db, id)
@@ -213,7 +235,23 @@ func GetAgentAttachment(rail miso.Rail, db *gorm.DB, ticketId string, checker *C
 		TmuxSession: state.TmuxSession,
 		TmuxWindow:  state.TmuxWindowName,
 		Running:     state.Running,
+		SessionId:   sessionId,
 	}
 	applyAttachmentSessionStatus(attachment, checker.sessionStatus(sessionId))
+	if err := applyAttachmentUnread(rail, db, attachment); err != nil {
+		return nil, err
+	}
 	return attachment, nil
+}
+
+func applyAttachmentUnread(rail miso.Rail, db *gorm.DB, attachment *ticket.AgentAttachment) error {
+	if attachment == nil || attachment.SessionId == "" {
+		return nil
+	}
+	unreadBySession, err := ticket.AgentChatUnreadBySessionIds(rail, db, []string{attachment.SessionId})
+	if err != nil {
+		return err
+	}
+	attachment.Unread = unreadBySession[attachment.SessionId]
+	return nil
 }

@@ -93,6 +93,10 @@ func TicketEvents(inb *miso.Inbound) {
 	defer unsubscribeAgent()
 	agentStateChanges, unsubscribeAgentState := ticket.SubscribeAgentAttachmentStateChanges()
 	defer unsubscribeAgentState()
+	agentChatChanges, unsubscribeAgentChat := ticket.SubscribeAgentChatChanges()
+	defer unsubscribeAgentChat()
+	agentChatEvents, unsubscribeAgentChatEvents := ticket.SubscribeAgentChatEvents()
+	defer unsubscribeAgentChatEvents()
 	linkUsed, unsubscribeLinkUsed := remote.SubscribeLinkUsed()
 	defer unsubscribeLinkUsed()
 
@@ -105,20 +109,54 @@ func TicketEvents(inb *miso.Inbound) {
 	if flusher != nil {
 		flusher.Flush()
 	}
-	writeAgentAttachmentsChanged := func(ticketIds []string) bool {
-		payload, err := json.Marshal(ticket.AgentAttachmentsChanged{TicketIds: ticketIds})
-		if err != nil {
-			inb.Rail().Warnf("failed to encode agent attachment change event: %v", err)
-			return true
-		}
-		if _, err := w.Write([]byte("event: " + ticket.EventAgentAttachmentsChanged + "\ndata: " + string(payload) + "\n\n")); err != nil {
-			inb.Rail().Warnf("failed to write agent attachment change event: %v", err)
+	writeEvent := func(eventName, label string, payload []byte) bool {
+		if _, err := w.Write([]byte("event: " + eventName + "\ndata: " + string(payload) + "\n\n")); err != nil {
+			inb.Rail().Warnf("failed to write %s event: %v", label, err)
 			return false
 		}
 		if flusher != nil {
 			flusher.Flush()
 		}
 		return true
+	}
+	writeAgentAttachmentsChanged := func(ticketIds []string) bool {
+		payload, err := json.Marshal(ticket.AgentAttachmentsChanged{TicketIds: ticketIds})
+		if err != nil {
+			inb.Rail().Warnf("failed to encode agent attachment change event: %v", err)
+			return true
+		}
+		return writeEvent(ticket.EventAgentAttachmentsChanged, "agent attachment change", payload)
+	}
+	writeAgentChatsChanged := func(sessionIds []string) bool {
+		payload, err := json.Marshal(ticket.AgentChatsChanged{SessionIds: sessionIds})
+		if err != nil {
+			inb.Rail().Warnf("failed to encode agent chat change event: %v", err)
+			return true
+		}
+		return writeEvent(ticket.EventAgentChatsChanged, "agent chat change", payload)
+	}
+	writeAgentChatEvent := func(event ticket.AgentChatEvent) bool {
+		var payload []byte
+		var err error
+		if event.Type == ticket.AgentChatEventDelta {
+			payload, err = json.Marshal(struct {
+				SessionId          string `json:"sessionId"`
+				Type               string `json:"type"`
+				AssistantMessageId string `json:"assistantMessageId"`
+				Ordinal            int    `json:"ordinal"`
+				Delta              string `json:"delta"`
+			}{event.SessionId, event.Type, event.AssistantMessageId, event.Ordinal, event.Delta})
+		} else {
+			payload, err = json.Marshal(struct {
+				SessionId string `json:"sessionId"`
+				Type      string `json:"type"`
+			}{event.SessionId, event.Type})
+		}
+		if err != nil {
+			inb.Rail().Warnf("failed to encode agent chat event: %v", err)
+			return true
+		}
+		return writeEvent(ticket.EventAgentChat, "agent chat", payload)
 	}
 
 	ctx := inb.Request().Context()
@@ -133,12 +171,8 @@ func TicketEvents(inb *miso.Inbound) {
 			if !ok || ctx.Err() != nil {
 				return
 			}
-			if _, err := w.Write([]byte("event: " + ticket.EventTicketsChanged + "\ndata: changed\n\n")); err != nil {
-				inb.Rail().Warnf("failed to write ticket change event: %v", err)
+			if !writeEvent(ticket.EventTicketsChanged, "ticket change", []byte("changed")) {
 				return
-			}
-			if flusher != nil {
-				flusher.Flush()
 			}
 		case ticketIds, ok := <-agentChanges:
 			if !ok || ctx.Err() != nil {
@@ -154,16 +188,26 @@ func TicketEvents(inb *miso.Inbound) {
 			if !writeAgentAttachmentsChanged(ticketIds) {
 				return
 			}
+		case sessionIds, ok := <-agentChatChanges:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			if !writeAgentChatsChanged(sessionIds) {
+				return
+			}
+		case event, ok := <-agentChatEvents:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			if !writeAgentChatEvent(event) {
+				return
+			}
 		case _, ok := <-linkUsed:
 			if !ok || ctx.Err() != nil {
 				return
 			}
-			if _, err := w.Write([]byte("event: " + remote.EventLinkUsed + "\ndata: used\n\n")); err != nil {
-				inb.Rail().Warnf("failed to write remote link used event: %v", err)
+			if !writeEvent(remote.EventLinkUsed, "remote link used", []byte("used")) {
 				return
-			}
-			if flusher != nil {
-				flusher.Flush()
 			}
 		}
 	}

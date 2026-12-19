@@ -5,6 +5,7 @@ package web
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,15 +29,51 @@ type webFakeOpenCodeSession struct {
 	HasParent bool
 }
 
+type webFakeOpenCodeMessageRequest struct {
+	SessionId string
+	Cursor    string
+	Username  string
+	Password  string
+	AuthOK    bool
+}
+
+type webFakeOpenCodePromptRequest struct {
+	SessionId string
+	Username  string
+	Password  string
+	AuthOK    bool
+	Body      []byte
+}
+
+type webFakeOpenCodeFormRequest struct {
+	Method    string
+	SessionId string
+	FormId    string
+	Username  string
+	Password  string
+	AuthOK    bool
+	Body      []byte
+}
+
 type webFakeOpenCode struct {
-	mu              sync.Mutex
-	server          *httptest.Server
-	password        string
-	sessions        []webFakeOpenCodeSession
-	active          []string
-	formItems       map[string][]string
-	permissionItems map[string][]string
-	requests        int
+	mu               sync.Mutex
+	server           *httptest.Server
+	password         string
+	sessions         []webFakeOpenCodeSession
+	active           []string
+	formItems        map[string][]string
+	formsByDir       map[string][]map[string]any
+	permissionItems  map[string][]string
+	messagePages     map[string]map[string]string
+	messageStatus    int
+	messageRequests  []webFakeOpenCodeMessageRequest
+	promptStatus     int
+	promptBody       string
+	promptRequests   []webFakeOpenCodePromptRequest
+	formReplyStatus  int
+	formCancelStatus int
+	formRequests     []webFakeOpenCodeFormRequest
+	requests         int
 }
 
 func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
@@ -44,7 +81,9 @@ func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 	f := &webFakeOpenCode{
 		password:        "web-secret",
 		formItems:       map[string][]string{},
+		formsByDir:      map[string][]map[string]any{},
 		permissionItems: map[string][]string{},
+		messagePages:    map[string]map[string]string{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -64,8 +103,110 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	sessions := append([]webFakeOpenCodeSession(nil), f.sessions...)
 	active := append([]string(nil), f.active...)
 	formItems := append([]string(nil), f.formItems[dir]...)
+	var richForms []map[string]any
+	if forms, exists := f.formsByDir[dir]; exists {
+		richForms = append([]map[string]any(nil), forms...)
+		if richForms == nil {
+			richForms = make([]map[string]any, 0)
+		}
+	}
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
+	messageStatus := f.messageStatus
+	messagePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
+	promptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/prompt")
+	formReplyPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		strings.Contains(r.URL.Path, "/form/") && strings.HasSuffix(r.URL.Path, "/reply")
+	formCancelPath := r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		strings.Contains(r.URL.Path, "/form/")
+	formReplyStatus := f.formReplyStatus
+	formCancelStatus := f.formCancelStatus
+	if formReplyPath || formCancelPath {
+		trimmed := strings.TrimPrefix(r.URL.Path, "/api/session/")
+		parts := strings.Split(trimmed, "/")
+		if len(parts) >= 3 && parts[1] == "form" {
+			var body []byte
+			if r.Body != nil {
+				body, _ = io.ReadAll(r.Body)
+			}
+			f.formRequests = append(f.formRequests, webFakeOpenCodeFormRequest{
+				Method:    r.Method,
+				SessionId: parts[0],
+				FormId:    parts[2],
+				Username:  username,
+				Password:  password,
+				AuthOK:    ok,
+				Body:      body,
+			})
+		}
+	}
+	var messagePage string
+	var messageSessionId string
+	if messagePath {
+		messageSessionId = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/message")
+		f.messageRequests = append(f.messageRequests, webFakeOpenCodeMessageRequest{
+			SessionId: messageSessionId,
+			Cursor:    r.URL.Query().Get("cursor"),
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+		if pages := f.messagePages[messageSessionId]; pages != nil {
+			messagePage = pages[r.URL.Query().Get("cursor")]
+		}
+	}
+	promptStatus := f.promptStatus
+	promptBody := f.promptBody
+	if promptPath {
+		sessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/prompt")
+		var body []byte
+		if r.Body != nil {
+			body, _ = io.ReadAll(r.Body)
+		}
+		f.promptRequests = append(f.promptRequests, webFakeOpenCodePromptRequest{
+			SessionId: sessionId,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+			Body:      body,
+		})
+	}
 	f.mu.Unlock()
+
+	if promptPath {
+		if promptStatus != 0 && promptStatus != http.StatusOK {
+			w.WriteHeader(promptStatus)
+			return
+		}
+		if promptBody == "" {
+			promptBody = `{"data":{"id":"msg_web_admitted","sessionID":"` + strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/prompt") + `","type":"user"}}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(promptBody))
+		return
+	}
+
+	if messagePath {
+		if messageStatus != 0 && messageStatus != http.StatusOK {
+			w.WriteHeader(messageStatus)
+			return
+		}
+		if messagePage == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(messagePage))
+		return
+	}
+
+	if formReplyPath {
+		w.WriteHeader(formReplyStatusOrDefault(formReplyStatus))
+		return
+	}
+	if formCancelPath {
+		w.WriteHeader(formReplyStatusOrDefault(formCancelStatus))
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	switch r.URL.Path {
@@ -92,12 +233,46 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	case "/api/form":
+		if richForms != nil {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"location": map[string]any{"directory": dir},
+				"data":     richForms,
+			})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": webPendingPayload(formItems)})
 	case "/api/permission/request":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": webPendingPayload(permissionItems)})
 	default:
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/") {
+			id := strings.TrimPrefix(r.URL.Path, "/api/session/")
+			for _, s := range sessions {
+				if s.ID != id {
+					continue
+				}
+				item := map[string]any{
+					"id":       s.ID,
+					"outcome":  s.Outcome,
+					"location": map[string]any{"directory": s.Directory},
+				}
+				if s.HasParent {
+					item["parentID"] = s.ParentID
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": item})
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+func formReplyStatusOrDefault(status int) int {
+	if status == 0 {
+		return http.StatusNoContent
+	}
+	return status
 }
 
 func webPendingPayload(ids []string) []map[string]any {

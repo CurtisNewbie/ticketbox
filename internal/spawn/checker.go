@@ -122,11 +122,15 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 	c.states = next
 	c.remarkStates = nextRemark
 	changedIds := make([]string, 0)
+	changedSessionIds := make([]string, 0)
 	for _, agent := range attached {
 		running := next[agent.RecordId]
 		wasRunning := previous[agent.RecordId]
 		if running != wasRunning {
 			changedIds = append(changedIds, agent.TicketIds...)
+			if agent.SessionId != "" {
+				changedSessionIds = append(changedSessionIds, agent.SessionId)
+			}
 		}
 	}
 	nextSessionIds := make([]string, 0, len(nextRemark))
@@ -137,7 +141,11 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 	for _, sessionId := range nextSessionIds {
 		state := nextRemark[sessionId]
 		previousState, hadPrevious := previousRemark[sessionId]
-		changedIds = append(changedIds, remarkStateChangedTicketIds(previousState, hadPrevious, state)...)
+		changedTicketIds := remarkStateChangedTicketIds(previousState, hadPrevious, state)
+		if len(changedTicketIds) > 0 {
+			changedIds = append(changedIds, changedTicketIds...)
+			changedSessionIds = append(changedSessionIds, sessionId)
+		}
 	}
 	previousSessionIds := make([]string, 0, len(previousRemark))
 	for sessionId := range previousRemark {
@@ -147,12 +155,16 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 	for _, sessionId := range previousSessionIds {
 		if _, still := nextRemark[sessionId]; !still {
 			changedIds = append(changedIds, previousRemark[sessionId].TicketIds...)
+			changedSessionIds = append(changedSessionIds, sessionId)
 		}
 	}
 	c.mu.Unlock()
 
 	if len(changedIds) > 0 {
 		ticket.NotifyAgentAttachmentStateChanges(changedIds)
+	}
+	if len(changedSessionIds) > 0 {
+		ticket.NotifyAgentChatsChanged(changedSessionIds)
 	}
 	return nil
 }
@@ -173,7 +185,14 @@ func (c *Checker) MarkStopped(rail miso.Rail, db *gorm.DB, spawnId string) error
 	if err != nil {
 		return err
 	}
+	sessionId, err := ticket.AgentSpawnSessionId(rail, db, spawnId)
+	if err != nil {
+		return err
+	}
 	ticket.NotifyAgentAttachmentStateChanges(ticketIds)
+	if sessionId != "" {
+		ticket.NotifyAgentChatsChanged([]string{sessionId})
+	}
 	return nil
 }
 
@@ -204,6 +223,7 @@ func (c *Checker) MarkRemarkStopped(rail miso.Rail, db *gorm.DB, sessionId strin
 		}
 	}
 	ticket.NotifyAgentAttachmentStateChanges(ticketIds)
+	ticket.NotifyAgentChatsChanged([]string{sessionId})
 	return nil
 }
 

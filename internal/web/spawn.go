@@ -43,3 +43,7 @@ func GetAgentSummary(inb *miso.Inbound) (spawn.AgentSummary, error) {
 func StartAgentChecker(rail miso.Rail) func() {
 	return spawnChecker.Start(rail, sqlite.GetDB(), spawnLauncher)
 }
+
+func StartAgentChatEvents(rail miso.Rail) func() {
+	return spawn.StartOpenCodeEventSubscriber(rail, sqlite.GetDB())
+}

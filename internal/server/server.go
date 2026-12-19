@@ -131,13 +131,18 @@ func BootstrapServer(embeddedConf string) {
 	miso.PreServerBootstrap(web.PrepareWebServer)
 
 	var stopAgentChecker func()
+	var stopAgentChatEvents func()
 	miso.AddAsyncShutdownHook(func() {
 		if stopAgentChecker != nil {
 			stopAgentChecker()
 		}
+		if stopAgentChatEvents != nil {
+			stopAgentChatEvents()
+		}
 	})
 	miso.PostServerBootstrap(func(rail miso.Rail) error {
 		stopAgentChecker = web.StartAgentChecker(rail)
+		stopAgentChatEvents = web.StartAgentChatEvents(rail)
 		return nil
 	})
 
