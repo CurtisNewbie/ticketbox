@@ -37,7 +37,7 @@ doc/agents/             // workflow docs
 ```
 go build ./...
 go test ./...
-./scripts/check.sh      # build, test, build-app and install checks, misoapi drift, embedded JS syntax, embedded input attributes, status tone contrast and logic tests; also the pre-commit hook
+./scripts/check.sh      # build, test, build-app and install checks, misoapi drift, embedded JS syntax, embedded input attributes, status tone contrast and logic tests; also the pre-commit hook, so run it directly only for the final gate
 go install .            # installs backend ~/go/bin/ticketbox; restart running ticketbox to load embedded frontend
 go run .                # backend only: http://127.0.0.1:7788, frontend at /static
 ./scripts/build-app.sh  # builds bin/ticketbox, bin/ticketbox-app, ad-hoc-signed bin/Ticketbox.app with bundled ticketbox
@@ -59,7 +59,9 @@ To run the desktop app against isolated data, build it with `./scripts/build-app
 clash with the installed app on `7788`, and the SQLite file and log stay under `<tmp>/.ticketbox/`.
 
 After merging a change into `main`, install the new build and restart the desktop app so the user can
-review it: quit Ticketbox, run `./scripts/install.sh`, then `open /Applications/Ticketbox.app`.
+review it: quit Ticketbox and wait for the `ticketbox-app` and bundled `ticketbox` processes to exit
+(macOS reopens a still-running instance instead of loading the installed build), run
+`./scripts/install.sh`, then `open /Applications/Ticketbox.app`.
 
 To check the embedded frontend in a browser against isolated data, build first (`go build -o <tmp>/ticketbox .`; `go run .`
 with an overridden `HOME` tries to download the Go toolchain there), then run
