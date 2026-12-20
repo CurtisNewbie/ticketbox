@@ -119,8 +119,8 @@
     color: var(--text);
     background: var(--bg);
   }
-  html.dialog-scroll-locked { overflow: hidden; }
-  html.dialog-scroll-locked body { overflow: hidden; }
+  html.dialog-scroll-locked { overflow: hidden; overscroll-behavior: none; }
+  html.dialog-scroll-locked body { overflow: hidden; overscroll-behavior: none; }
   main { max-width: 1600px; margin: 0 auto; padding: 24px; }
   .signed-out-notice {
     width: min(28rem, calc(100% - 32px));
@@ -136,7 +136,7 @@
   .signed-out-notice p { margin: 0; color: var(--text-muted); }
   .main-header { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
   #theme-toggle::before { content: var(--theme-label); }
-  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
   .tabs button { border-radius: 6px 6px 0 0; border-bottom-color: transparent; }
   .tabs button[aria-selected="true"] { background: var(--accent-bg-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
@@ -307,7 +307,7 @@
   .agent-chat-form-error { margin: 0; }
   .agent-chat-form-field-error { margin: 0; font-size: 12px; }
   @media (max-width: 48rem) {
-    #agent-chat-dialog { width: 96vw; max-height: 94vh; }
+    #agent-chat-dialog { width: 96vw; max-height: 94vh; max-height: 94svh; }
     .agent-chat-messages { max-height: 50vh; }
     #agent-chats-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
     #agent-chats-table thead { display: none; }
@@ -569,6 +569,8 @@
   dialog {
     width: min(34rem, 92vw);
     max-height: 90vh;
+    max-height: 90svh;
+    overflow: hidden;
     padding: 0;
     border: none;
     border-radius: 10px;
@@ -594,6 +596,7 @@
     gap: 12px;
     padding: 16px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     min-height: 0;
   }
   .dialog-footer {
@@ -1128,6 +1131,9 @@
     .narrow-group-chevron { transition: none; }
   }
   @media (max-width: 48rem) {
+    .tabs button { padding-left: 8px; padding-right: 8px; }
+    input, select, textarea { font-size: 16px; }
+    dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
     html.narrow-list-mode main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
@@ -1893,7 +1899,13 @@
     autoGrowTextarea(byId(id));
   }
 
+  var lastAutoGrowWidth = window.innerWidth;
+
   function autoGrowOpenDescriptions() {
+    if (window.innerWidth === lastAutoGrowWidth) {
+      return;
+    }
+    lastAutoGrowWidth = window.innerWidth;
     if (byId('create-dialog').open) {
       autoGrowDescription('f-description');
     }

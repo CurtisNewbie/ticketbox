@@ -3461,3 +3461,118 @@ test('embedded dialogs wrap only create and edit save payloads and keep drafts a
   );
   assert.match(index, /function renderTicketDiffSections\(pane\) \{\s*var fields = ticketEditFields\(\);/);
 });
+
+function narrowCss(index) {
+  return [...index.matchAll(/@media \(max-width: 48rem\) \{([\s\S]*?)\n  \}/g)]
+    .map((match) => match[1])
+    .join('\n');
+}
+
+function desktopCss(index) {
+  return index.replace(/@media \(max-width: 48rem\) \{[\s\S]*?\n  \}/g, '');
+}
+
+test('narrow screens wrap tabs and tighten tab button horizontal padding to 8px', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const tabsRule = index.match(/\n  \.tabs\s*\{([^}]*)\}/);
+  assert.ok(tabsRule, 'missing .tabs rule');
+  assert.match(tabsRule[1], /flex-wrap:\s*wrap/);
+  const baseTabsButton = index.match(/\.tabs button\s*\{([^}]*)\}/);
+  assert.ok(baseTabsButton, 'missing .tabs button rule');
+  assert.equal(/padding-(?:left|right):\s*8px/.test(baseTabsButton[1]), false);
+  const narrow = narrowCss(index);
+  const narrowTabs = narrow.match(/\n\s*\.tabs button\s*\{([^}]*)\}/);
+  assert.ok(narrowTabs, 'missing narrow .tabs button rule');
+  assert.match(narrowTabs[1], /padding-left:\s*8px/);
+  assert.match(narrowTabs[1], /padding-right:\s*8px/);
+});
+
+test('narrow screens set form control font-size to 16px while desktop keeps 14px', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const narrowControls = narrow.match(/\n\s*input,\s*select,\s*textarea\s*\{([^}]*)\}/);
+  assert.ok(narrowControls, 'missing narrow input, select, textarea rule');
+  assert.match(narrowControls[1], /font-size:\s*16px/);
+  const desktop = desktopCss(index);
+  const baseControls = desktop.match(/\n\s*input,\s*select,\s*textarea\s*\{([^}]*)\}/);
+  assert.ok(baseControls, 'missing base input, select, textarea rule');
+  assert.match(baseControls[1], /font:\s*inherit/);
+  assert.equal(/font-size:\s*16px/.test(baseControls[1]), false);
+  assert.match(desktop, /body\s*\{[^}]*font-size:\s*14px/);
+});
+
+test('dialog hides dialog-level overflow and caps max-height at 90svh with 90vh fallback', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialogRule = index.match(/\n  dialog\s*\{([^}]*)\}/);
+  assert.ok(dialogRule, 'missing dialog rule');
+  assert.match(dialogRule[1], /overflow:\s*hidden/);
+  assert.match(dialogRule[1], /max-height:\s*90vh;\s*max-height:\s*90svh;/);
+});
+
+test('dialog body contains overscroll so reaching an end does not scroll the page behind', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const bodyRule = index.match(/\.dialog-body\s*\{([^}]*)\}/);
+  assert.ok(bodyRule, 'missing .dialog-body rule');
+  assert.match(bodyRule[1], /overflow-y:\s*auto/);
+  assert.match(bodyRule[1], /overscroll-behavior:\s*contain/);
+});
+
+test('scroll-locked html and body suppress overscroll while a dialog is open', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const htmlRule = index.match(/html\.dialog-scroll-locked\s*\{([^}]*)\}/);
+  assert.ok(htmlRule, 'missing html.dialog-scroll-locked rule');
+  assert.match(htmlRule[1], /overflow:\s*hidden/);
+  assert.match(htmlRule[1], /overscroll-behavior:\s*none/);
+  const bodyRule = index.match(/html\.dialog-scroll-locked body\s*\{([^}]*)\}/);
+  assert.ok(bodyRule, 'missing html.dialog-scroll-locked body rule');
+  assert.match(bodyRule[1], /overflow:\s*hidden/);
+  assert.match(bodyRule[1], /overscroll-behavior:\s*none/);
+});
+
+test('dialog backdrop blur is removed under 48rem and kept on desktop', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const narrowBackdrop = narrow.match(/\n\s*dialog::backdrop\s*\{([^}]*)\}/);
+  assert.ok(narrowBackdrop, 'missing narrow dialog::backdrop rule');
+  assert.match(narrowBackdrop[1], /-webkit-backdrop-filter:\s*none/);
+  assert.match(narrowBackdrop[1], /(?:^|[^-])backdrop-filter:\s*none/);
+  const desktop = desktopCss(index);
+  const baseBackdrop = desktop.match(/dialog::backdrop\s*\{([^}]*)\}/);
+  assert.ok(baseBackdrop, 'missing dialog::backdrop rule');
+  assert.match(baseBackdrop[1], /-webkit-backdrop-filter:\s*blur\(8px\)/);
+  assert.match(baseBackdrop[1], /(?:^|[^-])backdrop-filter:\s*blur\(8px\)/);
+});
+
+test('window resize auto-grow skips height-only resizes and recalculates only when viewport width changes', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = index.match(/var lastAutoGrowWidth = window\.innerWidth;\s*function autoGrowOpenDescriptions\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(source, 'missing width-guarded autoGrowOpenDescriptions');
+  const calls = [];
+  const sandbox = {
+    window: { innerWidth: 390 },
+    byId: function () { return { open: true }; },
+    autoGrowDescription: function (id) { calls.push(id); }
+  };
+  vm.runInNewContext(source[0], sandbox);
+  sandbox.autoGrowOpenDescriptions();
+  assert.deepEqual(calls, [], 'resize at unchanged width must not recalculate');
+  sandbox.window.innerWidth = 844;
+  sandbox.autoGrowOpenDescriptions();
+  assert.deepEqual(calls, ['f-description', 'v-description', 't-edit-description']);
+  sandbox.autoGrowOpenDescriptions();
+  assert.deepEqual(calls, ['f-description', 'v-description', 't-edit-description'], 'height-only resize after a width change must not recalculate');
+  sandbox.window.innerWidth = 390;
+  sandbox.autoGrowOpenDescriptions();
+  assert.deepEqual(calls, [
+    'f-description', 'v-description', 't-edit-description',
+    'f-description', 'v-description', 't-edit-description'
+  ]);
+});
+
+test('narrow Agent Chat dialog caps max-height at small viewport height with 94svh', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const rule = narrow.match(/\n\s*#agent-chat-dialog\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing narrow #agent-chat-dialog rule');
+  assert.match(rule[1], /max-height:\s*94vh;\s*max-height:\s*94svh/);
+});
