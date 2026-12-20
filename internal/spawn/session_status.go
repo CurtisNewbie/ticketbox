@@ -40,7 +40,7 @@ type sessionStatusMeta struct {
 }
 
 var sessionStatusMetadata = []sessionStatusMeta{
-	{SessionStatusWaiting, "Waiting for Confirmation"},
+	{SessionStatusWaiting, "Waiting"},
 	{SessionStatusWorking, "Working"},
 	{SessionStatusIdle, "Idle"},
 	{SessionStatusError, "Error"},

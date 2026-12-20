@@ -66,8 +66,8 @@ func TestCheckerMarksUnreadOnTransitionToWorkingOrWaiting(t *testing.T) {
 		t.Fatalf("ListAgentChats waiting: %v", err)
 	}
 	entry = findAgentChatEntry(entries, "ses_work")
-	if entry == nil || entry.SessionStatus != SessionStatusWaiting || !entry.Unread {
-		t.Fatalf("entry after waiting = %+v, want waiting and unread true", entry)
+	if entry == nil || entry.SessionStatus != SessionStatusWaiting || entry.SessionStatusLabel != "Waiting" || !entry.Unread {
+		t.Fatalf("entry after waiting = %+v, want waiting label Waiting and unread true", entry)
 	}
 
 	if _, err := ticket.MarkAgentChatRead(rail, db, "ses_work"); err != nil {

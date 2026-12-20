@@ -332,7 +332,7 @@ func TestAgentSummaryEndpointReturnsZerosWhenNothingAttached(t *testing.T) {
 		t.Fatalf("attached = %d, want 0", resp.Data.Attached)
 	}
 	want := []spawn.AgentSummaryState{
-		{Value: "waiting", Label: "Waiting for Confirmation", Count: 0},
+		{Value: "waiting", Label: "Waiting", Count: 0},
 		{Value: "working", Label: "Working", Count: 0},
 		{Value: "idle", Label: "Idle", Count: 0},
 		{Value: "error", Label: "Error", Count: 0},
@@ -366,7 +366,7 @@ func TestAttachmentResponsesCarrySessionStatusFieldsAdditively(t *testing.T) {
 	}
 
 	rawList := serve(t, engine, http.MethodGet, "/ticket/list", "")
-	for _, want := range []string{`"sessionStatus":"waiting"`, `"sessionStatusLabel":"Waiting for Confirmation"`} {
+	for _, want := range []string{`"sessionStatus":"waiting"`, `"sessionStatusLabel":"Waiting"`} {
 		if !strings.Contains(rawList.Body.String(), want) {
 			t.Fatalf("list body = %s, want %s", rawList.Body.String(), want)
 		}
@@ -385,7 +385,7 @@ func TestAttachmentResponsesCarrySessionStatusFieldsAdditively(t *testing.T) {
 		t.Fatal("list agentAttachment = nil")
 	}
 	if got.Agent != "opencode" || got.TmuxSession != "dev" || got.TmuxWindow != "ticketbox-t" || !got.Running ||
-		got.SessionStatus != "waiting" || got.SessionStatusLabel != "Waiting for Confirmation" {
+		got.SessionStatus != "waiting" || got.SessionStatusLabel != "Waiting" {
 		t.Fatalf("list attachment = %+v, want existing fields plus waiting status", got)
 	}
 	rawAttachment := serve(t, engine, http.MethodGet, "/ticket/attachment?id="+tk.RecordId, "")
@@ -395,7 +395,7 @@ func TestAttachmentResponsesCarrySessionStatusFieldsAdditively(t *testing.T) {
 	}
 	att := attachmentResp.Data.AgentAttachment
 	if att.Agent != "opencode" || att.TmuxSession != "dev" || att.TmuxWindow != "ticketbox-t" || !att.Running ||
-		att.SessionStatus != "waiting" || att.SessionStatusLabel != "Waiting for Confirmation" {
+		att.SessionStatus != "waiting" || att.SessionStatusLabel != "Waiting" {
 		t.Fatalf("attachment = %+v, want existing fields plus waiting status", att)
 	}
 
@@ -498,7 +498,7 @@ func TestAgentSummaryEndpointCountsWholeBoxDistinctRunningKnownAgents(t *testing
 		t.Fatalf("attached = %d, want 4", resp.Data.Attached)
 	}
 	want := []spawn.AgentSummaryState{
-		{Value: "waiting", Label: "Waiting for Confirmation", Count: 1},
+		{Value: "waiting", Label: "Waiting", Count: 1},
 		{Value: "working", Label: "Working", Count: 1},
 		{Value: "idle", Label: "Idle", Count: 1},
 		{Value: "error", Label: "Error", Count: 1},

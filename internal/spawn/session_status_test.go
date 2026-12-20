@@ -287,8 +287,8 @@ func TestSessionStatusDerivesStatesFromSessionTreePrecedenceAndDescendants(t *te
 		wantStatus string
 		wantLabel  string
 	}{
-		{"pending form beats active and failed", formTk, "waiting", "Waiting for Confirmation"},
-		{"descendant permission request", permTk, "waiting", "Waiting for Confirmation"},
+		{"pending form beats active and failed", formTk, "waiting", "Waiting"},
+		{"descendant permission request", permTk, "waiting", "Waiting"},
 		{"descendant active beats failed", workTk, "working", "Working"},
 		{"failed outcome", errTk, "error", "Error"},
 		{"otherwise idle", idleTk, "idle", "Idle"},
@@ -760,7 +760,7 @@ func TestSessionStatusSummaryCountsDistinctRunningKnownAgentsAcrossBox(t *testin
 		t.Fatalf("attached = %d, want 4 (working, idle, waiting, error distinct)", summary.Attached)
 	}
 	wantStates := []AgentSummaryState{
-		{Value: "waiting", Label: "Waiting for Confirmation", Count: 1},
+		{Value: "waiting", Label: "Waiting", Count: 1},
 		{Value: "working", Label: "Working", Count: 1},
 		{Value: "idle", Label: "Idle", Count: 1},
 		{Value: "error", Label: "Error", Count: 1},
@@ -813,7 +813,7 @@ func TestSessionStatusSummaryCountsOnlyNonDeletedTickets(t *testing.T) {
 		t.Fatalf("attached = %d, want 1 (only non-deleted ticket)", summary.Attached)
 	}
 	want := []AgentSummaryState{
-		{Value: "waiting", Label: "Waiting for Confirmation", Count: 0},
+		{Value: "waiting", Label: "Waiting", Count: 0},
 		{Value: "working", Label: "Working", Count: 1},
 		{Value: "idle", Label: "Idle", Count: 0},
 		{Value: "error", Label: "Error", Count: 0},
@@ -833,7 +833,7 @@ func TestSessionStatusSummaryIsZeroOnEmptyBox(t *testing.T) {
 		t.Fatalf("attached = %d, want 0", summary.Attached)
 	}
 	want := []AgentSummaryState{
-		{Value: "waiting", Label: "Waiting for Confirmation", Count: 0},
+		{Value: "waiting", Label: "Waiting", Count: 0},
 		{Value: "working", Label: "Working", Count: 0},
 		{Value: "idle", Label: "Idle", Count: 0},
 		{Value: "error", Label: "Error", Count: 0},

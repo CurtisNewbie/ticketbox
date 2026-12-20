@@ -107,6 +107,24 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 		t.Fatalf("first chat = %+v, want attached entry first", resp.Data.Chats[0])
 	}
 
+	oc.set(func(f *webFakeOpenCode) {
+		f.formItems["/dir-agent-chat"] = []string{sessionId}
+	})
+	if err := spawnChecker.CheckSessionStatus(miso.EmptyRail(), testDB); err != nil {
+		t.Fatalf("CheckSessionStatus waiting: %v", err)
+	}
+	waitingResp := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""))
+	if waitingResp.Error {
+		t.Fatalf("GET /ticket/agent-chats waiting: %+v", waitingResp)
+	}
+	waiting := findAgentChat(waitingResp.Data.Chats, sessionId)
+	if waiting == nil || waiting.SessionStatus != "waiting" || waiting.SessionStatusLabel != "Waiting" {
+		t.Fatalf("waiting chat = %+v, want status waiting label Waiting", waiting)
+	}
+	oc.set(func(f *webFakeOpenCode) {
+		f.formItems["/dir-agent-chat"] = nil
+	})
+
 	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusFollowed); resp.Error {
 		t.Fatalf("stored followed: %+v", resp)
 	}

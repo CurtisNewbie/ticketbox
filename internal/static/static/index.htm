@@ -216,6 +216,10 @@
   #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 28%; }
   #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 8%; }
   #agent-chats-table th:nth-child(6), #agent-chats-table td:nth-child(6) { width: 14%; }
+  #agent-chats-table tbody tr { height: 44px; }
+  #agent-chats-table tbody td { vertical-align: middle; }
+  #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
+  #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   .agent-chat-attached { white-space: nowrap; }
   .agent-chat-ticket-ids { color: var(--text-muted); font-size: 12px; }
   .agent-chat-unread { background: var(--danger-bg); color: var(--danger-text); }
@@ -312,8 +316,9 @@
     #agent-chats-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
     #agent-chats-table thead { display: none; }
     #agent-chats-table tbody { display: flex; flex-direction: column; gap: 8px; }
-    #agent-chats-table tr { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+    #agent-chats-table tbody tr { display: flex; flex-direction: column; gap: 6px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
     #agent-chats-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
+    #agent-chats-table td.agent-chat-status-cell { overflow: visible; }
     #agent-chats-table td[data-label] { width: auto; align-self: stretch; }
     #agent-chats-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
     #agent-chats-table td > * { min-width: 0; }
@@ -490,6 +495,8 @@
   #ticket-table input[type="checkbox"] { cursor: pointer; }
   #ticket-table input[type="checkbox"]:disabled { opacity: .3; cursor: not-allowed; }
   .row-actions { display: flex; align-items: center; gap: 8px; }
+  #remote-sessions-table .row-actions button,
+  #agent-chats-table .row-actions button { padding: 4px 10px; }
   [hidden] { display: none !important; }
   .badge {
     display: inline-block;
@@ -565,7 +572,6 @@
   #remote-sessions-table th:nth-child(3), #remote-sessions-table td:nth-child(3) { width: 28%; }
   #remote-sessions-table th:nth-child(4), #remote-sessions-table td:nth-child(4) { width: 18%; }
   #remote-sessions-table th:nth-child(5), #remote-sessions-table td:nth-child(5) { width: 14%; }
-  #remote-sessions-table .row-actions button { padding: 4px 10px; }
   dialog {
     width: min(34rem, 92vw);
     max-height: 90vh;
@@ -2819,6 +2825,7 @@
       sessionCell.appendChild(sessionButton);
       tr.appendChild(sessionCell);
       var statusCell = document.createElement('td');
+      statusCell.className = 'agent-chat-status-cell';
       statusCell.setAttribute('data-label', 'Status');
       statusCell.appendChild(agentChatStatusNode(view));
       tr.appendChild(statusCell);

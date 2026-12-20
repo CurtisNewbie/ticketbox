@@ -1760,14 +1760,14 @@ test('agentAttachmentView hides the section when absent and exposes details, sta
     tmuxWindow: 'ticketbox-title',
     running: true,
     sessionStatus: 'waiting',
-    sessionStatusLabel: 'Waiting for Confirmation'
+    sessionStatusLabel: 'Waiting'
   }), {
     visible: true,
     agent: 'opencode',
     tmuxSession: 'dev',
     tmuxWindow: 'ticketbox-title',
     running: true,
-    stateLabel: 'Waiting for Confirmation',
+    stateLabel: 'Waiting',
     tooltip: 'opencode \u00b7 dev:ticketbox-title',
     showButtonVisible: true
   });
@@ -1861,7 +1861,7 @@ test('ticketTableRow exposes the Title cell Agent status pill only for running n
   const base = { id: 't1', title: 'Title', status: 'followed', home: 'ticketbox', updatedAt: 1700000060000 };
   assert.equal(logic.ticketTableRow(base)[1].agentStatus, null);
   assert.equal(logic.ticketTableRow(Object.assign({}, base, {
-    agentAttachment: { running: false, sessionStatus: 'waiting', sessionStatusLabel: 'Waiting for Confirmation' }
+    agentAttachment: { running: false, sessionStatus: 'waiting', sessionStatusLabel: 'Waiting' }
   }))[1].agentStatus, null);
   assert.deepEqual(logic.ticketTableRow(Object.assign({}, base, {
     agentAttachment: {
@@ -1870,18 +1870,18 @@ test('ticketTableRow exposes the Title cell Agent status pill only for running n
       tmuxWindow: 'win',
       running: true,
       sessionStatus: 'waiting',
-      sessionStatusLabel: 'Waiting for Confirmation'
+      sessionStatusLabel: 'Waiting'
     }
   }))[1].agentStatus, {
     visible: true,
     kind: 'pill',
     value: 'waiting',
-    label: 'Waiting for Confirmation',
+    label: 'Waiting',
     tone: 'waiting',
     icon: 'alert',
     glyph: '!',
-    accessibleLabel: 'Waiting for Confirmation',
-    tooltip: 'Waiting for Confirmation \u00b7 opencode \u00b7 dev:win'
+    accessibleLabel: 'Waiting',
+    tooltip: 'Waiting \u00b7 opencode \u00b7 dev:win'
   });
   const unknownRunning = logic.ticketTableRow(Object.assign({}, base, {
     agentAttachment: { agent: 'opencode', running: true, sessionStatus: '', sessionStatusLabel: '' }
@@ -2037,7 +2037,7 @@ test('agentSummaryBarView is null outside the Tickets tab or for missing summary
   const data = {
     attached: 2,
     states: [
-      { value: 'waiting', label: 'Waiting for Confirmation', count: 1 },
+      { value: 'waiting', label: 'Waiting', count: 1 },
       { value: 'working', label: 'Working', count: 1 },
       { value: 'idle', label: 'Idle', count: 0 },
       { value: 'error', label: 'Error', count: 0 }
@@ -2054,7 +2054,7 @@ test('agentSummaryBarView keeps server order and labels, maps tone and icon, and
   const data = {
     attached: 6,
     states: [
-      { value: 'waiting', label: 'Waiting for Confirmation', count: 2 },
+      { value: 'waiting', label: 'Waiting', count: 2 },
       { value: 'working', label: 'Working', count: 1 },
       { value: 'idle', label: 'Idle', count: 2 },
       { value: 'error', label: 'Error', count: 1 }
@@ -2065,7 +2065,7 @@ test('agentSummaryBarView keeps server order and labels, maps tone and icon, and
     attachedLabel: '6 Agents Attached',
     attachedCaption: 'Agents Attached',
     states: [
-      { value: 'waiting', label: 'Waiting for Confirmation', count: 2, tone: 'waiting', icon: 'alert', glyph: '!', highlight: true, accessibleLabel: 'Waiting for Confirmation: 2' },
+      { value: 'waiting', label: 'Waiting', count: 2, tone: 'waiting', icon: 'alert', glyph: '!', highlight: true, accessibleLabel: 'Waiting: 2' },
       { value: 'working', label: 'Working', count: 1, tone: 'working', icon: 'spinner', glyph: '', highlight: false, accessibleLabel: 'Working: 1' },
       { value: 'idle', label: 'Idle', count: 2, tone: 'idle', icon: 'dot', glyph: '', highlight: false, accessibleLabel: 'Idle: 2' },
       { value: 'error', label: 'Error', count: 1, tone: 'error', icon: 'cross', glyph: '\u00d7', highlight: false, accessibleLabel: 'Error: 1' }
@@ -2081,7 +2081,7 @@ test('agentSummaryBarView hides the entire bar when all four state counts are ze
   const data = {
     attached: 0,
     states: [
-      { value: 'waiting', label: 'Waiting for Confirmation', count: 0 },
+      { value: 'waiting', label: 'Waiting', count: 0 },
       { value: 'working', label: 'Working', count: 0 },
       { value: 'idle', label: 'Idle', count: 0 },
       { value: 'error', label: 'Error', count: 0 }
@@ -2095,7 +2095,7 @@ test('agentSummaryBarView omits zero-count states and keeps non-zero states in s
   const data = {
     attached: 3,
     states: [
-      { value: 'waiting', label: 'Waiting for Confirmation', count: 0 },
+      { value: 'waiting', label: 'Waiting', count: 0 },
       { value: 'working', label: 'Working', count: 2 },
       { value: 'idle', label: 'Idle', count: 0 },
       { value: 'error', label: 'Error', count: 1 }
@@ -2113,14 +2113,14 @@ test('agentSummaryBarView omits zero-count states and keeps non-zero states in s
   const waitingOnly = {
     attached: 2,
     states: [
-      { value: 'waiting', label: 'Waiting for Confirmation', count: 2 },
+      { value: 'waiting', label: 'Waiting', count: 2 },
       { value: 'working', label: 'Working', count: 0 },
       { value: 'idle', label: 'Idle', count: 0 },
       { value: 'error', label: 'Error', count: 0 }
     ]
   };
   assert.deepEqual(logic.agentSummaryBarView(logic.TAB_TICKETS, waitingOnly).states, [
-    { value: 'waiting', label: 'Waiting for Confirmation', count: 2, tone: 'waiting', icon: 'alert', glyph: '!', highlight: true, accessibleLabel: 'Waiting for Confirmation: 2' }
+    { value: 'waiting', label: 'Waiting', count: 2, tone: 'waiting', icon: 'alert', glyph: '!', highlight: true, accessibleLabel: 'Waiting: 2' }
   ]);
 });
 
@@ -2176,17 +2176,17 @@ test('agentSessionStatusView renders a running known session state as a labeled 
   };
   assert.deepEqual(logic.agentSessionStatusView(Object.assign({}, base, {
     sessionStatus: 'waiting',
-    sessionStatusLabel: 'Waiting for Confirmation'
+    sessionStatusLabel: 'Waiting'
   })), {
     visible: true,
     kind: 'pill',
     value: 'waiting',
-    label: 'Waiting for Confirmation',
+    label: 'Waiting',
     tone: 'waiting',
     icon: 'alert',
     glyph: '!',
-    accessibleLabel: 'Waiting for Confirmation',
-    tooltip: 'Waiting for Confirmation \u00b7 opencode \u00b7 dev:ticketbox-title'
+    accessibleLabel: 'Waiting',
+    tooltip: 'Waiting \u00b7 opencode \u00b7 dev:ticketbox-title'
   });
   assert.deepEqual(logic.agentSessionStatusView(Object.assign({}, base, {
     sessionStatus: 'working',
@@ -2252,13 +2252,13 @@ test('agentSessionStatusView keeps a plain Agent Attached indicator for running 
     agent: 'opencode',
     running: false,
     sessionStatus: 'waiting',
-    sessionStatusLabel: 'Waiting for Confirmation'
+    sessionStatusLabel: 'Waiting'
   }), none);
   assert.deepEqual(logic.agentSessionStatusView({
     agent: 'opencode',
     running: true,
     sessionStatus: 'waiting',
-    sessionStatusLabel: 'Waiting for Confirmation'
+    sessionStatusLabel: 'Waiting'
   }, true), none);
   assert.deepEqual(logic.agentSessionStatusView(null), none);
   assert.deepEqual(logic.agentSessionStatusView(undefined), none);
@@ -2765,6 +2765,19 @@ test('embedded Agents table switches to stacked cards on narrow screens', () => 
   assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
   assert.match(index, /var unreadNode = agentChatUnreadNode\(view\);\s*if \(unreadNode\) \{\s*unreadCell\.appendChild\(unreadNode\);/);
+});
+
+test('Agents desktop table rows keep a uniform height with compact actions and clipped status badges, while narrow cards stay content-sized', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.session-pill-label\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(index, /#agent-chats-table tbody tr\s*\{[^}]*height:\s*44px/);
+  assert.match(index, /#agent-chats-table tbody td\s*\{[^}]*vertical-align:\s*middle/);
+  assert.match(index, /statusCell\.className = 'agent-chat-status-cell';/);
+  assert.match(index, /#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(index, /#agent-chats-table td\.agent-chat-status-cell \.session-pill\s*\{[^}]*max-width:\s*100%/);
+  assert.match(index, /#remote-sessions-table \.row-actions button,\s*#agent-chats-table \.row-actions button\s*\{[^}]*padding:\s*4px 10px/);
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table tbody tr \{[^}]*height:\s*auto/);
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table td\.agent-chat-status-cell \{ overflow: visible; \}/);
 });
 
 test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {
