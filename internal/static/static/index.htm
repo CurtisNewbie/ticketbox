@@ -1456,6 +1456,7 @@
     <h2>Agent Chat</h2>
     <span id="agent-chat-session"></span>
     <span id="agent-chat-status"></span>
+    <button id="agent-chat-close-tmux" class="danger" type="button" hidden>Close Tmux</button>
   </header>
   <div class="dialog-body">
     <div id="agent-chat-error-row" class="agent-chat-error-row" hidden>
@@ -1689,6 +1690,8 @@
       live: TicketboxTicketLogic.agentChatEmptyLive(),
       sending: false,
       sendErrorMessage: '',
+      closeTmuxPending: false,
+      closeTmuxErrorMessage: '',
       loadErrorMessage: '',
       scrollToBottom: false
     };
@@ -2871,6 +2874,9 @@
       agentChats = data;
       showError('agents-error', '');
       renderAgentChats();
+      if (openedAgentChatSessionId !== '') {
+        renderAgentChatStatus(openedAgentChatSessionId);
+      }
     } catch (err) {
       if (seq !== agentChatsSeq || quiet) {
         return;
@@ -2912,7 +2918,7 @@
   }
 
   function renderAgentChatErrorRow() {
-    var message = agentChatState.loadErrorMessage || agentChatState.sendErrorMessage || '';
+    var message = agentChatState.loadErrorMessage || agentChatState.sendErrorMessage || agentChatState.closeTmuxErrorMessage || '';
     byId('agent-chat-error-row').hidden = !message;
     showError('agent-chat-error', message);
     byId('agent-chat-retry').hidden = !agentChatState.loadErrorMessage;
@@ -2931,15 +2937,68 @@
     renderAgentChatErrorRow();
   }
 
+  function agentChatEntryView(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return null;
+    }
+    var views = TicketboxTicketLogic.agentChatListView(agentChats);
+    for (var i = 0; i < views.length; i++) {
+      if (views[i].sessionId === id) {
+        return views[i];
+      }
+    }
+    return null;
+  }
+
   function renderAgentChatStatus(sessionId) {
     var host = byId('agent-chat-status');
     host.textContent = '';
-    var views = TicketboxTicketLogic.agentChatListView(agentChats);
-    for (var i = 0; i < views.length; i++) {
-      if (views[i].sessionId === sessionId) {
-        host.appendChild(agentChatStatusNode(views[i]));
+    var view = agentChatEntryView(sessionId);
+    if (view) {
+      host.appendChild(agentChatStatusNode(view));
+    }
+    var button = byId('agent-chat-close-tmux');
+    var state = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatState.closeTmuxPending);
+    button.hidden = !state.visible;
+    button.disabled = state.disabled;
+  }
+
+  async function closeAgentChatTmux() {
+    var id = openedAgentChatSessionId;
+    var state = agentChatState;
+    if (id === '' || state.closeTmuxPending) {
+      return;
+    }
+    var view = agentChatEntryView(id);
+    var buttonState = TicketboxTicketLogic.agentChatCloseTmuxState(view, state.closeTmuxPending);
+    if (!buttonState.visible || buttonState.disabled) {
+      return;
+    }
+    var confirm = TicketboxTicketLogic.agentChatCloseTmuxConfirm(id);
+    var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
+    if (!ok || state !== agentChatState || openedAgentChatSessionId !== id || state.closeTmuxPending) {
+      return;
+    }
+    state.closeTmuxPending = true;
+    state.closeTmuxErrorMessage = '';
+    renderAgentChatErrorRow();
+    renderAgentChatStatus(id);
+    try {
+      await postJson('/ticket/agent-chats/tmux/close', { sessionId: id });
+      if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return;
       }
+      closeAgentChat();
+      await refreshAgentChats(true);
+    } catch (err) {
+      if (state !== agentChatState || openedAgentChatSessionId !== id) {
+        return;
+      }
+      state.closeTmuxPending = false;
+      state.closeTmuxErrorMessage = TicketboxTicketLogic.agentChatCloseTmuxErrorMessage(err);
+      renderAgentChatErrorRow();
+      renderAgentChatStatus(id);
     }
   }
 
@@ -3597,6 +3656,7 @@
     showDialog(byId('agent-chat-dialog'));
     markAgentChatRead(id);
     loadAgentChat(id, true);
+    refreshAgentChats(true);
   }
 
   function markAgentChatRead(sessionId) {
@@ -7603,11 +7663,12 @@
       agentChatSeq++;
       agentChatState = newAgentChatState();
       byId('agent-chat-messages').textContent = '';
-      byId('agent-chat-status').textContent = '';
+      renderAgentChatStatus('');
       renderAgentChatError(null);
       updateAgentChatControls();
     });
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
+    byId('agent-chat-close-tmux').addEventListener('click', closeAgentChatTmux);
     byId('agent-chat-retry').addEventListener('click', function () { loadAgentChat(openedAgentChatSessionId, false); });
     byId('agent-chat-older').addEventListener('click', loadOlderAgentChat);
     byId('agent-chat-input').addEventListener('keydown', onAgentChatInputKeydown);

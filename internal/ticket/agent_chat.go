@@ -40,6 +40,7 @@ type AgentChatEntry struct {
 	Unread             bool      `json:"unread"`
 	AttachedTicketIds  []string  `json:"attachedTicketIds"`
 	Running            bool      `json:"running"`
+	CanCloseTmux       bool      `json:"canCloseTmux"`
 	SessionStatus      string    `json:"sessionStatus"`
 	SessionStatusLabel string    `json:"sessionStatusLabel"`
 	CreatedAt          atom.Time `json:"createdAt"`

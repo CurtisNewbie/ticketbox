@@ -18,10 +18,10 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 	if err != nil {
 		return nil, err
 	}
-	spawnIdsBySession := make(map[string][]string)
+	spawnsBySession := make(map[string][]ticket.AttachedAgent)
 	for _, agent := range attached {
 		if agent.SessionId != "" {
-			spawnIdsBySession[agent.SessionId] = append(spawnIdsBySession[agent.SessionId], agent.RecordId)
+			spawnsBySession[agent.SessionId] = append(spawnsBySession[agent.SessionId], agent)
 		}
 	}
 	for i := range entries {
@@ -29,25 +29,33 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 		if len(entry.AttachedTicketIds) == 0 {
 			continue
 		}
-		spawnIds := spawnIdsBySession[entry.SessionId]
+		spawns := spawnsBySession[entry.SessionId]
 		running := false
-		for _, spawnId := range spawnIds {
-			if checker.Running(spawnId) {
-				running = true
-				break
+		canClose := false
+		for _, spawn := range spawns {
+			if !checker.Running(spawn.RecordId) {
+				continue
+			}
+			running = true
+			if _, ok := tmuxWindowTargetKey(spawn.TmuxSession, spawn.TmuxWindowId); ok {
+				canClose = true
 			}
 		}
 		if state, ok := checker.remark(entry.SessionId); ok && state.Running {
 			running = true
+			if _, target := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); target {
+				canClose = true
+			}
 		}
 		entry.Running = running
+		entry.CanCloseTmux = running && canClose
 		if !running {
 			continue
 		}
 		status := ""
-		if len(spawnIds) > 0 {
-			for _, spawnId := range spawnIds {
-				if value := checker.spawnStatus(spawnId); value != "" {
+		if len(spawns) > 0 {
+			for _, spawn := range spawns {
+				if value := checker.spawnStatus(spawn.RecordId); value != "" {
 					status = value
 					break
 				}

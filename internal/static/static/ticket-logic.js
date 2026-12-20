@@ -474,6 +474,7 @@
     }
     var attachedCount = attachedTicketIds.length;
     var unread = chat.unread === true;
+    var canCloseTmux = running && chat.canCloseTmux === true;
     return {
       sessionId: chat.sessionId,
       agent: agent,
@@ -484,11 +485,36 @@
       attachedLabel: attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'),
       attachedTickets: attachedTicketIds.join(', '),
       running: running,
+      canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
       stateLabel: stateLabel,
       removeVisible: attachedCount === 0,
       createdAt: chat.createdAt
     };
+  }
+
+  function agentChatCloseTmuxState(chat, pending) {
+    var view = agentChatView(chat);
+    var visible = !!(view && view.running);
+    return {
+      visible: visible,
+      disabled: !!pending || !visible || view.canCloseTmux !== true
+    };
+  }
+
+  function agentChatCloseTmuxConfirm(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId : '';
+    return {
+      title: 'Close Tmux Window',
+      okLabel: 'Close Tmux',
+      message: 'Close the tmux window for Agent Chat "' + id + '"? The agent stops.'
+    };
+  }
+
+  function agentChatCloseTmuxErrorMessage(err) {
+    return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
+      ? err.message
+      : 'Close Tmux failed';
   }
 
   function agentUnreadBadgeView(attachment, deleted) {
@@ -2799,6 +2825,9 @@
     agentChatView: agentChatView,
     agentChatListView: agentChatListView,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
+    agentChatCloseTmuxState: agentChatCloseTmuxState,
+    agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
+    agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
     agentChatFormDismissConfirm: agentChatFormDismissConfirm,
     agentChatsChangedSessionIds: agentChatsChangedSessionIds,
     agentChatsRefreshEligible: agentChatsRefreshEligible,

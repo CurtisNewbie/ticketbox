@@ -9,6 +9,7 @@
 - [POST /ticket/agent-chats/forms/dismiss](#post-ticketagent-chatsformsdismiss)
 - [POST /ticket/agent-chats/read](#post-ticketagent-chatsread)
 - [POST /ticket/agent-chats/remove](#post-ticketagent-chatsremove)
+- [POST /ticket/agent-chats/tmux/close](#post-ticketagent-chatstmuxclose)
 - [POST /edit-draft/ticket/save](#post-edit-draftticketsave)
 - [GET /edit-draft/ticket](#get-edit-draftticket)
 - [POST /edit-draft/ticket/discard](#post-edit-draftticketdiscard)
@@ -61,6 +62,7 @@
         - "unread": (bool) 
         - "attachedTicketIds": ([]string) 
         - "running": (bool) 
+        - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
         - "createdAt": (int64) 
@@ -81,6 +83,7 @@
   	Unread bool `json:"unread"`
   	AttachedTicketIds []string `json:"attachedTicketIds"`
   	Running bool `json:"running"`
+  	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -119,6 +122,7 @@
     unread?: boolean;
     attachedTicketIds?: string[];
     running?: boolean;
+    canCloseTmux?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
     createdAt?: number;
@@ -744,6 +748,95 @@
             return;
           }
           let dat: RemoveAgentChatRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/tmux/close
+
+- Description: Close an Agent Chat's opencode tmux window
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (CloseAgentChatTmuxResult) response data
+      - "sessionId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/tmux/close' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type CloseAgentChatTmuxReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type CloseAgentChatTmuxResult struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  // Close an Agent Chat's opencode tmux window
+  func CloseAgentChatTmux(rail miso.Rail, req CloseAgentChatTmuxReq) (CloseAgentChatTmuxResult, error) {
+  	var res miso.GnResp[CloseAgentChatTmuxResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/tmux/close", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat CloseAgentChatTmuxResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface CloseAgentChatTmuxReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: CloseAgentChatTmuxResult;
+  }
+
+  export interface CloseAgentChatTmuxResult {
+    sessionId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  closeAgentChatTmux() {
+    let req: CloseAgentChatTmuxReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/tmux/close`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: CloseAgentChatTmuxResult = resp.data;
         },
         error: (err) => {
           console.log(err)

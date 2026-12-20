@@ -2611,6 +2611,87 @@ test('agentChatRemoveConfirm names the chat and opencode session consequence', (
   assert.match(confirm.message, /opencode session stays untouched/i);
 });
 
+test('agentChatView exposes canCloseTmux only for running closable chats', () => {
+  const closable = logic.agentChatView({
+    sessionId: 'ses_a',
+    running: true,
+    canCloseTmux: true,
+    attachedTicketIds: ['t1']
+  });
+  assert.equal(closable.running, true);
+  assert.equal(closable.canCloseTmux, true);
+
+  const runningUnclosable = logic.agentChatView({
+    sessionId: 'ses_b',
+    running: true,
+    canCloseTmux: false,
+    attachedTicketIds: ['t1']
+  });
+  assert.equal(runningUnclosable.running, true);
+  assert.equal(runningUnclosable.canCloseTmux, false);
+
+  const stopped = logic.agentChatView({
+    sessionId: 'ses_c',
+    running: false,
+    canCloseTmux: true,
+    attachedTicketIds: []
+  });
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.canCloseTmux, false);
+});
+
+test('agentChatCloseTmuxState shows the header action only for running chats and disables when pending or unclosable', () => {
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: true }, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: true }, true), {
+    visible: true,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: false }, false), {
+    visible: true,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: false, canCloseTmux: true }, false), {
+    visible: false,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState(null, false), {
+    visible: false,
+    disabled: true
+  });
+});
+
+test('agentChatCloseTmuxConfirm names only the Agent Chat session and the consequence', () => {
+  const confirm = logic.agentChatCloseTmuxConfirm('ses_a');
+  assert.equal(confirm.title, 'Close Tmux Window');
+  assert.equal(confirm.okLabel, 'Close Tmux');
+  assert.match(confirm.message, /Agent Chat "ses_a"/);
+  assert.match(confirm.message, /agent stops/i);
+});
+
+test('agentChatCloseTmuxErrorMessage returns server messages with a fallback', () => {
+  assert.equal(logic.agentChatCloseTmuxErrorMessage({ message: 'Agent is not running' }), 'Agent is not running');
+  assert.equal(logic.agentChatCloseTmuxErrorMessage(null), 'Close Tmux failed');
+});
+
+test('embedded Agent Chat header wires Close Tmux confirmation, pending guard, close and refresh', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /id="agent-chat-close-tmux"[^>]*>Close Tmux</);
+  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxState\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxConfirm\(/);
+  assert.match(index, /postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: id \}\)/);
+  assert.match(index, /function closeAgentChatTmux\(/);
+  assert.match(index, /addEventListener\('click', closeAgentChatTmux\)/);
+  assert.match(index, /closeAgentChat\(\);\s*await refreshAgentChats\(true\)/);
+  assert.match(index, /\.closeTmuxPending = true/);
+  assert.match(index, /\.closeTmuxPending = false/);
+  assert.match(index, /\.closeTmuxErrorMessage/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(/);
+  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?refreshAgentChats\(true\)/);
+});
+
 test('agentChatFormDismissConfirm names the form, session and cancel consequence', () => {
   const view = logic.agentChatFormView({ id: 'frm_1', sessionId: 'ses_child', title: 'Deploy?', fields: [] });
   const confirm = logic.agentChatFormDismissConfirm(view);

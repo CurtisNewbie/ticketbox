@@ -23,6 +23,10 @@ type RemoveAgentChatReq struct {
 	SessionId string `json:"sessionId"`
 }
 
+type CloseAgentChatTmuxReq struct {
+	SessionId string `json:"sessionId"`
+}
+
 type RemoveAgentChatRes struct {
 	SessionId string `json:"sessionId"`
 }
@@ -119,4 +123,10 @@ func RemoveAgentChat(inb *miso.Inbound, req RemoveAgentChatReq) (RemoveAgentChat
 		return RemoveAgentChatRes{}, err
 	}
 	return RemoveAgentChatRes{SessionId: res.SessionId}, nil
+}
+
+// misoapi-http: POST /ticket/agent-chats/tmux/close
+// misoapi-desc: Close an Agent Chat's opencode tmux window
+func CloseAgentChatTmux(inb *miso.Inbound, req CloseAgentChatTmuxReq) (spawn.CloseAgentChatTmuxResult, error) {
+	return spawn.CloseAgentChatTmux(inb.Rail(), sqlite.GetDB(), req.SessionId, spawnLauncher, spawnChecker)
 }
