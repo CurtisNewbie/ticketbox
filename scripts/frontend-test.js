@@ -3386,3 +3386,70 @@ test('embedded frontend marks selected Agent Chat read on open, visible activity
   assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden\)/);
   assert.match(index, /agentChatsChangedSessionIds\(event\.data\)[\s\S]*?agentChatActivityReadTarget\(/);
 });
+
+test('wrapDescription leaves lines at most 80 characters unchanged and greedily wraps longer lines at spaces without trailing spaces', () => {
+  const exactly80 = 'a'.repeat(80);
+  assert.equal(logic.wrapDescription(exactly80), exactly80);
+  const short = 'short description with spaces';
+  assert.equal(logic.wrapDescription(short), short);
+  const words = Array(20).fill('abcdefghij');
+  const wrapped = logic.wrapDescription(words.join(' '));
+  assert.equal(wrapped, [
+    words.slice(0, 7).join(' '),
+    words.slice(7, 14).join(' '),
+    words.slice(14).join(' ')
+  ].join('\n'));
+  wrapped.split('\n').forEach((line) => assert.equal(line.endsWith(' '), false));
+});
+
+test('wrapDescription preserves existing newlines and blank lines and is idempotent', () => {
+  const shortLines = 'a'.repeat(60) + '\n\n' + 'b'.repeat(60);
+  assert.equal(logic.wrapDescription(shortLines), shortLines);
+  const words = Array(10).fill('abcdefghij');
+  const multiline = 'intro\n\n' + words.join(' ') + '\nend';
+  const expected = [
+    'intro',
+    '',
+    words.slice(0, 7).join(' '),
+    words.slice(7).join(' '),
+    'end'
+  ].join('\n');
+  assert.equal(logic.wrapDescription(multiline), expected);
+  assert.equal(logic.wrapDescription(expected), expected);
+});
+
+test('wrapDescription keeps a word longer than 80 characters intact on its own line', () => {
+  const longWord = 'x'.repeat(95);
+  assert.equal(logic.wrapDescription(longWord), longWord);
+  assert.equal(logic.wrapDescription('short ' + longWord + ' tail'), [
+    'short',
+    longWord,
+    'tail'
+  ].join('\n'));
+});
+
+test('wrapDescription leaves a long line containing only spaces unchanged', () => {
+  const spaces = ' '.repeat(85);
+  assert.equal(logic.wrapDescription(spaces), spaces);
+});
+
+test('embedded dialogs wrap only create and edit save payloads and keep drafts and previews raw', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(
+    index,
+    /description: TicketboxTicketLogic\.wrapDescription\(byId\('t-edit-description'\)\.value\),\s*imageIds: TicketboxTicketLogic\.stagedImageIds\(editImages\)/
+  );
+  assert.match(
+    index,
+    /description: TicketboxTicketLogic\.wrapDescription\(byId\('f-description'\)\.value\),\s*status: byId\('f-status'\)\.value,\s*imageIds: TicketboxTicketLogic\.stagedImageIds\(createImages\)/
+  );
+  assert.match(
+    index,
+    /function ticketEditFields\(\) \{\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value\s*\};/
+  );
+  assert.match(
+    index,
+    /function newTicketEditFields\(\) \{\s*return \{\s*title: byId\('f-title'\)\.value\.trim\(\),\s*home: byId\('f-home'\)\.value\.trim\(\),\s*description: byId\('f-description'\)\.value\.trim\(\),\s*status: byId\('f-status'\)\.value/
+  );
+  assert.match(index, /function renderTicketDiffSections\(pane\) \{\s*var fields = ticketEditFields\(\);/);
+});

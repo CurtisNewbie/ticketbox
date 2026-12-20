@@ -49,6 +49,7 @@
     closed: 'red'
   };
   var CONTEXT_LINES = 3;
+  var DESCRIPTION_WRAP_WIDTH = 80;
   var DEFAULT_LIST_PAGE_SIZE = 10;
   var HOME_AUTOCOMPLETE_PAGE_SIZE = 10;
   var SPAWN_AGENT_OPTIONS = ['opencode'];
@@ -86,6 +87,39 @@
 
   function splitLines(text) {
     return text === '' ? [] : text.split('\n');
+  }
+
+  function wrapDescriptionLine(line) {
+    if (line.length <= DESCRIPTION_WRAP_WIDTH) {
+      return line;
+    }
+    var words = line.split(' ').filter(function (word) {
+      return word !== '';
+    });
+    if (words.length === 0) {
+      return line;
+    }
+    var lines = [];
+    var current = '';
+    words.forEach(function (word) {
+      if (current === '') {
+        current = word;
+        return;
+      }
+      var candidate = current + ' ' + word;
+      if (candidate.length <= DESCRIPTION_WRAP_WIDTH) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+    });
+    lines.push(current);
+    return lines.join('\n');
+  }
+
+  function wrapDescription(text) {
+    return text.split('\n').map(wrapDescriptionLine).join('\n');
   }
 
   function lineOps(oldText, newText) {
@@ -2743,6 +2777,7 @@
     FIELDS: FIELDS,
     TICKET_TABLE_COLUMNS: TICKET_TABLE_COLUMNS,
     splitLines: splitLines,
+    wrapDescription: wrapDescription,
     lineOps: lineOps,
     hunks: hunks,
     fieldRows: fieldRows,

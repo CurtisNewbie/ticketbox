@@ -6869,7 +6869,7 @@
         id: ticket.id,
         title: byId('t-edit-title').value,
         home: byId('t-edit-home').value,
-        description: byId('t-edit-description').value,
+        description: TicketboxTicketLogic.wrapDescription(byId('t-edit-description').value),
         imageIds: TicketboxTicketLogic.stagedImageIds(editImages)
       };
       var updated;
@@ -7231,7 +7231,7 @@
       var payload = {
         title: byId('f-title').value,
         home: byId('f-home').value,
-        description: byId('f-description').value,
+        description: TicketboxTicketLogic.wrapDescription(byId('f-description').value),
         status: byId('f-status').value,
         imageIds: TicketboxTicketLogic.stagedImageIds(createImages)
       };
