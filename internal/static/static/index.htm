@@ -298,6 +298,9 @@
   .agent-chat-form-options { display: flex; flex-direction: column; gap: 4px; }
   .agent-chat-form-option { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; }
   .agent-chat-form-option input { margin-top: 2px; }
+  .agent-chat-form-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .agent-chat-form-option-description { color: var(--text-muted); font-size: 12px; }
+  .agent-chat-form-option-custom-label { color: var(--text-muted); font-size: 12px; }
   .agent-chat-form-external { display: flex; flex-direction: column; gap: 2px; }
   .agent-chat-form-link { overflow-wrap: anywhere; }
   .agent-chat-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -3031,6 +3034,14 @@
     return label;
   }
 
+  function agentChatFormFieldGroupLabel(field, controlId) {
+    var label = document.createElement('span');
+    label.className = 'agent-chat-form-field-label';
+    label.id = controlId + '-label';
+    label.textContent = field.title + (field.required ? ' *' : '');
+    return label;
+  }
+
   function appendAgentChatFormFieldDescription(wrap, field) {
     if (!field.description) {
       return;
@@ -3039,6 +3050,21 @@
     description.className = 'agent-chat-form-field-description';
     description.textContent = field.description;
     wrap.appendChild(description);
+  }
+
+  function agentChatFormOptionText(option) {
+    var text = document.createElement('span');
+    text.className = 'agent-chat-form-option-text';
+    var label = document.createElement('span');
+    label.textContent = option.label;
+    text.appendChild(label);
+    if (option.description) {
+      var description = document.createElement('span');
+      description.className = 'agent-chat-form-option-description';
+      description.textContent = option.description;
+      text.appendChild(description);
+    }
+    return text;
   }
 
   function appendAgentChatFormFieldError(wrap, message) {
@@ -3106,28 +3132,65 @@
       return wrap;
     }
 
-    wrap.appendChild(agentChatFormFieldLabel(view, field, controlId));
+    var isOptionGroup = (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_STRING && field.options.length > 0) || field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_MULTISELECT;
+    if (isOptionGroup) {
+      var groupLabel = agentChatFormFieldGroupLabel(field, controlId);
+      wrap.appendChild(groupLabel);
+    } else {
+      wrap.appendChild(agentChatFormFieldLabel(view, field, controlId));
+    }
 
-    if (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_STRING && field.options.length > 0 && !field.custom) {
-      var select = document.createElement('select');
-      select.id = controlId;
-      select.disabled = pending;
-      var placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = 'Select an option';
-      select.appendChild(placeholder);
+    if (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_STRING && field.options.length > 0) {
+      var stringOptionsWrap = document.createElement('div');
+      stringOptionsWrap.className = 'agent-chat-form-options';
+      stringOptionsWrap.setAttribute('role', 'radiogroup');
+      stringOptionsWrap.setAttribute('aria-labelledby', groupLabel.id);
       field.options.forEach(function (option) {
-        var optionNode = document.createElement('option');
-        optionNode.value = option.value;
-        optionNode.textContent = option.label;
-        select.appendChild(optionNode);
+        var optionLabel = document.createElement('label');
+        optionLabel.className = 'agent-chat-form-option';
+        var radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = controlId;
+        radio.value = option.value;
+        radio.checked = typeof value === 'string' && value === option.value;
+        radio.disabled = pending;
+        radio.addEventListener('change', function () {
+          setAgentChatFormValue(view, field, option.value, true);
+          renderAgentChatForms();
+        });
+        optionLabel.appendChild(radio);
+        optionLabel.appendChild(agentChatFormOptionText(option));
+        stringOptionsWrap.appendChild(optionLabel);
       });
-      select.value = typeof value === 'string' ? value : '';
-      select.addEventListener('change', function () {
-        setAgentChatFormValue(view, field, select.value, true);
-        renderAgentChatForms();
-      });
-      wrap.appendChild(select);
+      wrap.appendChild(stringOptionsWrap);
+      if (field.custom) {
+        var stringOptionValues = field.options.map(function (option) {
+          return option.value;
+        });
+        var customStringInput = document.createElement('input');
+        customStringInput.id = controlId + '-custom';
+        customStringInput.type = 'text';
+        customStringInput.placeholder = field.placeholder || '';
+        customStringInput.value = typeof value === 'string' && stringOptionValues.indexOf(value) === -1 ? value : '';
+        customStringInput.disabled = pending;
+        configureAgentChatTextInput(customStringInput);
+        var customStringLabel = document.createElement('label');
+        customStringLabel.className = 'agent-chat-form-option-custom-label';
+        customStringLabel.htmlFor = customStringInput.id;
+        customStringLabel.textContent = 'Other value';
+        wrap.appendChild(customStringLabel);
+        customStringInput.addEventListener('input', function () {
+          Array.prototype.forEach.call(stringOptionsWrap.querySelectorAll('input[type="radio"]'), function (radio) {
+            radio.checked = false;
+          });
+          setAgentChatFormValue(view, field, customStringInput.value, true);
+        });
+        customStringInput.addEventListener('change', function () {
+          setAgentChatFormValue(view, field, customStringInput.value, true);
+          renderAgentChatForms();
+        });
+        wrap.appendChild(customStringInput);
+      }
     } else if (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_NUMBER || field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_INTEGER) {
       var numberInput = document.createElement('input');
       numberInput.id = controlId;
@@ -3154,6 +3217,8 @@
     } else if (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_MULTISELECT) {
       var optionsWrap = document.createElement('div');
       optionsWrap.className = 'agent-chat-form-options';
+      optionsWrap.setAttribute('role', 'group');
+      optionsWrap.setAttribute('aria-labelledby', groupLabel.id);
       var selected = Array.isArray(value) ? value.slice() : [];
       var optionValues = field.options.map(function (option) {
         return option.value;
@@ -3189,13 +3254,8 @@
           setAgentChatFormValue(view, field, collectMultiselect(), true);
           renderAgentChatForms();
         });
-        var text = document.createElement('span');
-        text.textContent = option.label;
-        if (option.description) {
-          text.title = option.description;
-        }
         optionLabel.appendChild(box);
-        optionLabel.appendChild(text);
+        optionLabel.appendChild(agentChatFormOptionText(option));
         optionsWrap.appendChild(optionLabel);
       });
       wrap.appendChild(optionsWrap);
@@ -3227,22 +3287,7 @@
       input.value = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
       input.disabled = pending;
       configureAgentChatTextInput(input);
-      if (field.options.length > 0 && field.custom) {
-        var listId = agentChatFormDomId(view, field, '-options');
-        var datalist = document.createElement('datalist');
-        datalist.id = listId;
-        field.options.forEach(function (option) {
-          var optionNode = document.createElement('option');
-          optionNode.value = option.value;
-          optionNode.label = option.label;
-          datalist.appendChild(optionNode);
-        });
-        input.setAttribute('list', listId);
-        wrap.appendChild(input);
-        wrap.appendChild(datalist);
-      } else {
-        wrap.appendChild(input);
-      }
+      wrap.appendChild(input);
       input.addEventListener('input', function () {
         setAgentChatFormValue(view, field, input.value, true);
       });

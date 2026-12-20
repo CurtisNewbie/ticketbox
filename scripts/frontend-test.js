@@ -3066,7 +3066,7 @@ function sampleQuestionForm() {
     title: 'Deploy plan',
     metadata: { source: 'plan', nested: { a: 1 } },
     fields: [
-      { key: 'env', type: 'string', title: 'Environment', description: 'Target', required: true, options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], custom: true, default: 'dev' },
+      { key: 'env', type: 'string', title: 'Environment', description: 'Target', required: true, options: [{ value: 'dev', label: 'Dev', description: 'Local server' }, { value: 'prod', label: 'Prod' }], custom: true, default: 'dev' },
       { key: 'count', type: 'integer', title: 'Count', minimum: 1, maximum: 5, default: 2 },
       { key: 'ratio', type: 'number', title: 'Ratio', minimum: 0.5, maximum: 2.5 },
       { key: 'confirm', type: 'boolean', title: 'Confirm', default: true },
@@ -3092,7 +3092,7 @@ test('agentChatFormView normalizes fields, options, metadata and when conditions
   assert.equal(env.custom, true);
   assert.equal(env.default, 'dev');
   assert.deepEqual(env.options, [
-    { value: 'dev', label: 'Dev', description: '' },
+    { value: 'dev', label: 'Dev', description: 'Local server' },
     { value: 'prod', label: 'Prod', description: '' }
   ]);
   const note = view.fields.find((field) => field.key === 'note');
@@ -3311,6 +3311,14 @@ test('form helpers warn on caught errors and keep their fallback results', () =>
 
 test('embedded Agent Chat renders pending question form cards and posts replies or dismissals', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function agentChatFormOptionText\(option\) \{[\s\S]*?description\.textContent = option\.description;/);
+  assert.match(index, /field\.type === TicketboxTicketLogic\.FORM_FIELD_TYPE_STRING && field\.options\.length > 0[\s\S]*?agentChatFormOptionText\(option\)/);
+  assert.match(index, /field\.type === TicketboxTicketLogic\.FORM_FIELD_TYPE_MULTISELECT[\s\S]*?agentChatFormOptionText\(option\)/);
+  assert.match(index, /function agentChatFormFieldGroupLabel\(field, controlId\) \{[\s\S]*?label\.id = controlId \+ '-label';/);
+  assert.match(index, /stringOptionsWrap\.setAttribute\('role', 'radiogroup'\);[\s\S]*?stringOptionsWrap\.setAttribute\('aria-labelledby', groupLabel\.id\);/);
+  assert.match(index, /customStringInput\.id = controlId \+ '-custom';[\s\S]*?customStringLabel\.htmlFor = customStringInput\.id;/);
+  assert.equal(index.includes('text.title = option.description'), false);
+  assert.equal(index.includes("document.createElement('datalist')"), false);
   assert.match(index, /function renderAgentChatForms\(\)/);
   assert.match(index, /function renderAgentChatFormCard\(view\)/);
   assert.match(index, /TicketboxTicketLogic\.agentChatFormView\(/);
