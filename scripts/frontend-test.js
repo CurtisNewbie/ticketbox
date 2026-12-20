@@ -3538,6 +3538,15 @@ test('embedded Agent Chat renders settled question cards inline and fixes questi
   assert.match(index, /function agentChatMessageNode\(message\) \{[\s\S]*?message\.settledForms[\s\S]*?message\.text !== ''/);
 });
 
+test('embedded Agent Chat keeps settled question cards separate from pending form removal', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.agent-chat-form-card,\s*\.agent-chat-settled-form \{/);
+  assert.match(index, /card\.className = 'agent-chat-settled-form';/);
+  assert.equal(index.includes("card.className = 'agent-chat-form-card agent-chat-settled-form'"), false);
+  assert.match(index, /function renderAgentChatForms\(\) \{[\s\S]*?querySelectorAll\('\.agent-chat-form-card'\)/);
+  assert.equal(index.includes("querySelectorAll('.agent-chat-form-card, .agent-chat-settled-form')"), false);
+});
+
 test('embedded Agent Chat renders pending question form cards and posts replies or dismissals', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /function agentChatFormOptionText\(option\) \{[\s\S]*?description\.textContent = option\.description;/);

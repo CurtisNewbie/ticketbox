@@ -276,7 +276,8 @@
   .agent-chat-markdown img { max-width: 100%; height: auto; }
   .agent-chat-markdown table { min-width: 0; display: block; overflow-x: auto; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
-  .agent-chat-form-card {
+  .agent-chat-form-card,
+  .agent-chat-settled-form {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -3015,7 +3016,7 @@
 
   function agentChatSettledFormNode(form) {
     var card = document.createElement('section');
-    card.className = 'agent-chat-form-card agent-chat-settled-form';
+    card.className = 'agent-chat-settled-form';
     card.setAttribute('data-settled-form-id', form.id);
     var header = document.createElement('div');
     header.className = 'agent-chat-form-header';
