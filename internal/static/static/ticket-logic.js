@@ -1184,6 +1184,48 @@
     return typeof nextCursor === 'string' && nextCursor.trim() !== '' && loading !== true;
   }
 
+  function finiteNumber(value) {
+    return typeof value === 'number' && isFinite(value) ? value : 0;
+  }
+
+  function agentChatScrollAnchor(scrollTop, scrollHeight, clientHeight, messageId, messageOffset) {
+    var top = finiteNumber(scrollTop);
+    var height = finiteNumber(scrollHeight);
+    var viewport = finiteNumber(clientHeight);
+    return {
+      atBottom: height > 0 && top + viewport >= height - 1,
+      messageId: typeof messageId === 'string' ? messageId : '',
+      offset: finiteNumber(messageOffset),
+      scrollTop: top,
+      scrollHeight: height
+    };
+  }
+
+  function agentChatRestoredScrollTop(anchor, messageTop, nextScrollHeight, clientHeight) {
+    if (!anchor || typeof anchor !== 'object') {
+      return 0;
+    }
+    var height = finiteNumber(nextScrollHeight);
+    var viewport = finiteNumber(clientHeight);
+    var maxTop = height > viewport ? height - viewport : 0;
+    if (anchor.atBottom === true) {
+      return maxTop;
+    }
+    var restored;
+    if (typeof anchor.messageId === 'string' && anchor.messageId !== '' && typeof messageTop === 'number' && isFinite(messageTop)) {
+      restored = messageTop - finiteNumber(anchor.offset);
+    } else {
+      restored = finiteNumber(anchor.scrollTop) + height - finiteNumber(anchor.scrollHeight);
+    }
+    if (restored < 0) {
+      return 0;
+    }
+    if (restored > maxTop) {
+      return maxTop;
+    }
+    return restored;
+  }
+
   function agentChatButtonState(attachment, pending) {
     var sessionId = attachment && typeof attachment.sessionId === 'string' ? attachment.sessionId.trim() : '';
     var visible = sessionId !== '';
@@ -2929,6 +2971,8 @@
     agentChatPruneLive: agentChatPruneLive,
     agentChatMergeLiveMessages: agentChatMergeLiveMessages,
     agentChatLoadOlderVisible: agentChatLoadOlderVisible,
+    agentChatScrollAnchor: agentChatScrollAnchor,
+    agentChatRestoredScrollTop: agentChatRestoredScrollTop,
     agentChatButtonState: agentChatButtonState,
     agentChatErrorView: agentChatErrorView,
     agentChatMarkdownHtml: agentChatMarkdownHtml,

@@ -2884,6 +2884,39 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   });
 });
 
+test('agentChatScrollAnchor detects at-bottom and normalizes the visible message anchor', () => {
+  assert.deepEqual(logic.agentChatScrollAnchor(700, 1000, 300, 'm2', -4), {
+    atBottom: true,
+    messageId: 'm2',
+    offset: -4,
+    scrollTop: 700,
+    scrollHeight: 1000
+  });
+  assert.equal(logic.agentChatScrollAnchor(699.5, 1000, 300, 'm2', 0).atBottom, true);
+  assert.equal(logic.agentChatScrollAnchor(100, 1000, 300, 'm2', -4).atBottom, false);
+  assert.equal(logic.agentChatScrollAnchor(0, 0, 300, 'm2', 0).atBottom, false);
+  assert.deepEqual(logic.agentChatScrollAnchor(undefined, null, NaN, 42, 'bad'), {
+    atBottom: false,
+    messageId: '',
+    offset: 0,
+    scrollTop: 0,
+    scrollHeight: 0
+  });
+});
+
+test('agentChatRestoredScrollTop keeps the anchored message in place and returns a valid scrollTop', () => {
+  const anchor = logic.agentChatScrollAnchor(100, 1000, 300, 'm2', 20);
+  assert.equal(logic.agentChatRestoredScrollTop(anchor, 420, 1400, 300), 400);
+  assert.equal(logic.agentChatRestoredScrollTop(anchor, 1000, 1000, 300), 700);
+  assert.equal(logic.agentChatRestoredScrollTop(anchor, 10, 1400, 300), 0);
+  const bottom = logic.agentChatScrollAnchor(700, 1000, 300, 'm2', 0);
+  assert.equal(logic.agentChatRestoredScrollTop(bottom, null, 1400, 300), 1100);
+  assert.equal(logic.agentChatRestoredScrollTop(bottom, null, 200, 300), 0);
+  const noMessage = logic.agentChatScrollAnchor(100, 1000, 300, '', 0);
+  assert.equal(logic.agentChatRestoredScrollTop(noMessage, null, 1400, 300), 500);
+  assert.equal(logic.agentChatRestoredScrollTop(null, 420, 1400, 300), 0);
+});
+
 test('agentChatMarkdownHtml wires the vendored renderer and sanitizer and escapes fallback text', () => {
   const parsed = [];
   const sanitized = [];
@@ -3154,6 +3187,28 @@ test('embedded Agent Chat scrolls to the bottom after sending and during live ac
   assert.match(index, /renderAgentChatSendError\(outcome\.error\);\s*agentChatState\.scrollToBottom = true;\s*loadAgentChat\(id, false\);/);
   assert.match(index, /agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatMessages\(\);\s*scrollAgentChatToBottom\(\);/);
   assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?agentChatState\.scrollToBottom = true;\s*loadAgentChat\(payload\.sessionId, false\);/);
+});
+
+test('embedded Agent Chat load older anchors the visible message and preserves at-bottom scroll', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /wrap\.setAttribute\('data-message-id', message\.id\);/);
+  assert.match(
+    index,
+    /function captureAgentChatScrollAnchor\(container\) \{[\s\S]*?querySelectorAll\('\.agent-chat-message'\)[\s\S]*?getAttribute\('data-message-id'\)[\s\S]*?TicketboxTicketLogic\.agentChatScrollAnchor\(/
+  );
+  assert.match(
+    index,
+    /function restoreAgentChatScrollAnchor\(container, anchor\) \{[\s\S]*?anchor\.atBottom[\s\S]*?getAttribute\('data-message-id'\)[\s\S]*?TicketboxTicketLogic\.agentChatRestoredScrollTop\(/
+  );
+  const start = index.indexOf('async function loadOlderAgentChat()');
+  assert.ok(start !== -1, 'missing loadOlderAgentChat');
+  const end = index.indexOf('function closeAgentChat()', start);
+  assert.ok(end !== -1, 'missing closeAgentChat after loadOlderAgentChat');
+  const olderLoad = index.slice(start, end);
+  assert.match(
+    olderLoad,
+    /var container = byId\('agent-chat-messages'\);[\s\S]*?var anchor = captureAgentChatScrollAnchor\(container\);[\s\S]*?agentChatState\.pendingForms = page\.pendingForms;[\s\S]*?renderAgentChatMessages\(\);[\s\S]*?restoreAgentChatScrollAnchor\(container, anchor\);/
+  );
 });
 
 function sampleQuestionForm() {
@@ -3796,7 +3851,7 @@ test('dialog hides dialog-level overflow and caps max-height at 90svh with 90vh 
 
 test('dialog body contains overscroll so reaching an end does not scroll the page behind', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const bodyRule = index.match(/\.dialog-body\s*\{([^}]*)\}/);
+  const bodyRule = desktopCss(index).match(/(?:^|\n)\s*\.dialog-body\s*\{([^}]*)\}/);
   assert.ok(bodyRule, 'missing .dialog-body rule');
   assert.match(bodyRule[1], /overflow-y:\s*auto/);
   assert.match(bodyRule[1], /overscroll-behavior:\s*contain/);
@@ -3860,4 +3915,62 @@ test('narrow Agent Chat dialog caps max-height at small viewport height with 94s
   const rule = narrow.match(/\n\s*#agent-chat-dialog\s*\{([^}]*)\}/);
   assert.ok(rule, 'missing narrow #agent-chat-dialog rule');
   assert.match(rule[1], /max-height:\s*94vh;\s*max-height:\s*94svh/);
+});
+
+test('narrow Agent Chat message list drops the competing viewport max-height cap and fills the dialog body as the scroll region', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const rule = narrow.match(/\n\s*\.agent-chat-messages\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing narrow .agent-chat-messages rule');
+  assert.match(rule[1], /flex:\s*1 1 auto/);
+  assert.match(rule[1], /min-height:\s*0/);
+  assert.match(rule[1], /max-height:\s*none/);
+  assert.equal(
+    /\.agent-chat-messages\s*\{[^}]*max-height:\s*[\d.]+(?:vh|svh)/.test(narrow),
+    false,
+    'narrow message list must not cap height with a viewport-height maximum'
+  );
+});
+
+test('narrow Agent Chat dialog pins header, footer and composer while only the message list scrolls', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const chrome = narrow.match(/#agent-chat-dialog \.dialog-header,\s*#agent-chat-dialog \.dialog-footer\s*\{([^}]*)\}/);
+  assert.ok(chrome, 'missing narrow Agent Chat header/footer flex rule');
+  assert.match(chrome[1], /flex:\s*0 0 auto/);
+  const body = narrow.match(/#agent-chat-dialog \.dialog-body\s*\{([^}]*)\}/);
+  assert.ok(body, 'missing narrow Agent Chat dialog-body rule');
+  assert.match(body[1], /flex:\s*1 1 auto/);
+  assert.match(body[1], /min-height:\s*0/);
+  assert.match(body[1], /overflow:\s*hidden/);
+  assert.equal(/overflow-y:\s*auto/.test(body[1]), false, 'narrow Agent Chat body must not scroll');
+  const composer = narrow.match(/#agent-chat-dialog \.agent-chat-composer\s*\{([^}]*)\}/);
+  assert.ok(composer, 'missing narrow Agent Chat composer flex rule');
+  assert.match(composer[1], /flex:\s*0 0 auto/);
+  const messages = narrow.match(/\n\s*\.agent-chat-messages\s*\{([^}]*)\}/);
+  assert.ok(messages, 'missing narrow .agent-chat-messages rule');
+  assert.match(messages[1], /overflow-y:\s*auto/);
+});
+
+test('narrow Agent Chat keeps long messages and code inside the dialog width and leaves desktop layout unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const body = narrow.match(/#agent-chat-dialog \.dialog-body\s*\{([^}]*)\}/);
+  assert.ok(body, 'missing narrow Agent Chat dialog-body rule');
+  assert.match(body[1], /min-width:\s*0/);
+  const messages = narrow.match(/\n\s*\.agent-chat-messages\s*\{([^}]*)\}/);
+  assert.ok(messages, 'missing narrow .agent-chat-messages rule');
+  assert.match(messages[1], /min-width:\s*0/);
+  const composer = narrow.match(/#agent-chat-dialog \.agent-chat-composer\s*\{([^}]*)\}/);
+  assert.ok(composer, 'missing narrow Agent Chat composer rule');
+  assert.match(composer[1], /min-width:\s*0/);
+  assert.match(index, /\.agent-chat-bubble\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(index, /\.agent-chat-bubble\s*\{[^}]*min-width:\s*0/);
+  assert.match(index, /\.agent-chat-markdown\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(index, /\.agent-chat-markdown pre\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(index, /\.agent-chat-markdown table\s*\{[^}]*overflow-x:\s*auto/);
+  const desktop = desktopCss(index);
+  assert.match(desktop, /#agent-chat-dialog\s*\{\s*width:\s*min\(64rem,\s*94vw\);\s*\}/);
+  assert.match(desktop, /\.agent-chat-messages\s*\{[^}]*min-height:\s*12rem;[^}]*max-height:\s*55vh;/);
+  assert.equal(/#agent-chat-dialog \.dialog-body/.test(desktop), false);
 });

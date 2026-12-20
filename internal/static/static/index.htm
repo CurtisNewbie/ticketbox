@@ -318,7 +318,11 @@
   .agent-chat-form-field-error { margin: 0; font-size: 12px; }
   @media (max-width: 48rem) {
     #agent-chat-dialog { width: 96vw; max-height: 94vh; max-height: 94svh; }
-    .agent-chat-messages { max-height: 50vh; }
+    #agent-chat-dialog .dialog-header,
+    #agent-chat-dialog .dialog-footer { flex: 0 0 auto; }
+    #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }
+    #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
+    .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-y: auto; }
     #agent-chats-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
     #agent-chats-table thead { display: none; }
     #agent-chats-table tbody { display: flex; flex-direction: column; gap: 8px; }
@@ -3077,6 +3081,7 @@
   function agentChatMessageNode(message) {
     var wrap = document.createElement('div');
     wrap.className = 'agent-chat-message ' + message.role;
+    wrap.setAttribute('data-message-id', message.id);
     if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_COMPACTION) {
       wrap.appendChild(agentChatCompactionNode(message));
       return wrap;
@@ -3625,6 +3630,55 @@
     container.scrollTop = container.scrollHeight;
   }
 
+  function captureAgentChatScrollAnchor(container) {
+    if (!container) {
+      return null;
+    }
+    var containerRect = container.getBoundingClientRect();
+    var nodes = container.querySelectorAll('.agent-chat-message');
+    for (var i = 0; i < nodes.length; i++) {
+      var rect = nodes[i].getBoundingClientRect();
+      if (rect.bottom > containerRect.top) {
+        return TicketboxTicketLogic.agentChatScrollAnchor(
+          container.scrollTop,
+          container.scrollHeight,
+          container.clientHeight,
+          nodes[i].getAttribute('data-message-id'),
+          rect.top - containerRect.top
+        );
+      }
+    }
+    return TicketboxTicketLogic.agentChatScrollAnchor(
+      container.scrollTop,
+      container.scrollHeight,
+      container.clientHeight,
+      '',
+      0
+    );
+  }
+
+  function restoreAgentChatScrollAnchor(container, anchor) {
+    if (!container || !anchor) {
+      return;
+    }
+    var messageTop = null;
+    if (!anchor.atBottom && anchor.messageId) {
+      var nodes = container.querySelectorAll('.agent-chat-message');
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].getAttribute('data-message-id') === anchor.messageId) {
+          messageTop = nodes[i].getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+          break;
+        }
+      }
+    }
+    container.scrollTop = TicketboxTicketLogic.agentChatRestoredScrollTop(
+      anchor,
+      messageTop,
+      container.scrollHeight,
+      container.clientHeight
+    );
+  }
+
   function renderAgentChatMessages() {
     var container = byId('agent-chat-messages');
     container.textContent = '';
@@ -3814,6 +3868,8 @@
       if (seq !== agentChatSeq || openedAgentChatSessionId !== id) {
         return;
       }
+      var container = byId('agent-chat-messages');
+      var anchor = captureAgentChatScrollAnchor(container);
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
       agentChatState.messages = TicketboxTicketLogic.agentChatMergeMessages(agentChatState.messages, page.messages);
       agentChatState.settledForms = TicketboxTicketLogic.agentChatMergeSettledForms(agentChatState.settledForms, page.settledForms);
@@ -3821,6 +3877,7 @@
       agentChatState.pendingForms = page.pendingForms;
       syncAgentChatForms();
       renderAgentChatMessages();
+      restoreAgentChatScrollAnchor(container, anchor);
       renderAgentChatError(null);
     } catch (err) {
       if (seq !== agentChatSeq || openedAgentChatSessionId !== id) {
