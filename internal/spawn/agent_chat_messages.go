@@ -20,11 +20,20 @@ const (
 )
 
 const (
-	openCodeMessageTypeUser      = "user"
-	openCodeMessageTypeAssistant = "assistant"
-	openCodeContentPartTypeText  = "text"
-	agentChatRoleUser            = "user"
-	agentChatRoleAssistant       = "assistant"
+	openCodeMessageTypeUser         = "user"
+	openCodeMessageTypeAssistant    = "assistant"
+	openCodeContentPartTypeText     = "text"
+	openCodeContentPartTypeTool     = "tool"
+	openCodeQuestionToolName        = "question"
+	openCodeQuestionStatusComplete  = "completed"
+	openCodeQuestionStatusError     = "error"
+	openCodeQuestionErrorAborted    = "aborted"
+	agentChatSettledStatusAnswered  = "answered"
+	agentChatSettledStatusDismissed = "dismissed"
+	agentChatSettledLabelAnswered   = "Answered"
+	agentChatSettledLabelDismissed  = "Dismissed"
+	agentChatRoleUser               = "user"
+	agentChatRoleAssistant          = "assistant"
 )
 
 type AgentChatMessage struct {
@@ -42,11 +51,27 @@ type AgentChatPendingForm struct {
 	Fields    []map[string]any `json:"fields"`
 }
 
+type AgentChatSettledQuestion struct {
+	Title   string   `json:"title"`
+	Prompt  string   `json:"prompt"`
+	Answers []string `json:"answers"`
+}
+
+type AgentChatSettledForm struct {
+	ID          string                     `json:"id"`
+	MessageId   string                     `json:"messageId"`
+	CreatedAt   int64                      `json:"createdAt"`
+	Status      string                     `json:"status"`
+	StatusLabel string                     `json:"statusLabel"`
+	Questions   []AgentChatSettledQuestion `json:"questions"`
+}
+
 type AgentChatMessages struct {
 	SessionId    string                 `json:"sessionId"`
 	Messages     []AgentChatMessage     `json:"messages"`
 	NextCursor   *string                `json:"nextCursor"`
 	PendingForms []AgentChatPendingForm `json:"pendingForms"`
+	SettledForms []AgentChatSettledForm `json:"settledForms"`
 }
 
 type openCodeMessagePage struct {
@@ -69,6 +94,34 @@ type openCodeMessage struct {
 type openCodeContentPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Time struct {
+		Created int64 `json:"created"`
+	} `json:"time"`
+	State json.RawMessage `json:"state"`
+}
+
+type openCodeQuestionToolState struct {
+	Status   string          `json:"status"`
+	Input    json.RawMessage `json:"input"`
+	Metadata json.RawMessage `json:"metadata"`
+	Error    json.RawMessage `json:"error"`
+}
+
+type openCodeQuestionToolError struct {
+	Type string `json:"type"`
+}
+
+type openCodeQuestionToolInput struct {
+	Questions []struct {
+		Header   string `json:"header"`
+		Question string `json:"question"`
+	} `json:"questions"`
+}
+
+type openCodeQuestionToolMetadata struct {
+	Answers [][]string `json:"answers"`
 }
 
 func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string) (AgentChatMessages, error) {
@@ -93,9 +146,11 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		return AgentChatMessages{}, err
 	}
 	messages := make([]AgentChatMessage, 0, len(page.Data))
+	settledForms := make([]AgentChatSettledForm, 0)
 	for i := len(page.Data) - 1; i >= 0; i-- {
-		if message, ok := openCodeMessageText(page.Data[i]); ok {
+		if message, forms, ok := openCodeMessageView(page.Data[i]); ok {
 			messages = append(messages, message)
+			settledForms = append(settledForms, forms...)
 		}
 	}
 	var nextCursor *string
@@ -112,6 +167,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		Messages:     messages,
 		NextCursor:   nextCursor,
 		PendingForms: pendingForms,
+		SettledForms: settledForms,
 	}, nil
 }
 
@@ -148,22 +204,83 @@ func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor strin
 	return page, nil
 }
 
-func openCodeMessageText(message openCodeMessage) (AgentChatMessage, bool) {
+func openCodeMessageView(message openCodeMessage) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
-		return AgentChatMessage{ID: message.ID, Role: agentChatRoleUser, Text: message.Text, CreatedAt: message.Time.Created}, true
+		return AgentChatMessage{ID: message.ID, Role: agentChatRoleUser, Text: message.Text, CreatedAt: message.Time.Created}, nil, true
 	case openCodeMessageTypeAssistant:
 		parts := make([]string, 0, len(message.Content))
+		settledForms := make([]AgentChatSettledForm, 0)
 		for _, part := range message.Content {
 			if part.Type == openCodeContentPartTypeText && strings.TrimSpace(part.Text) != "" {
 				parts = append(parts, part.Text)
+				continue
+			}
+			if form, ok := openCodeQuestionSettledForm(message.ID, part); ok {
+				settledForms = append(settledForms, form)
 			}
 		}
-		if len(parts) == 0 {
-			return AgentChatMessage{}, false
+		if len(parts) == 0 && len(settledForms) == 0 {
+			return AgentChatMessage{}, nil, false
 		}
-		return AgentChatMessage{ID: message.ID, Role: agentChatRoleAssistant, Text: strings.Join(parts, "\n\n"), CreatedAt: message.Time.Created}, true
+		return AgentChatMessage{ID: message.ID, Role: agentChatRoleAssistant, Text: strings.Join(parts, "\n\n"), CreatedAt: message.Time.Created}, settledForms, true
 	default:
-		return AgentChatMessage{}, false
+		return AgentChatMessage{}, nil, false
 	}
+}
+
+func openCodeQuestionSettledForm(messageID string, part openCodeContentPart) (AgentChatSettledForm, bool) {
+	if part.Type != openCodeContentPartTypeTool || part.Name != openCodeQuestionToolName || part.ID == "" || messageID == "" {
+		return AgentChatSettledForm{}, false
+	}
+	var state openCodeQuestionToolState
+	if err := json.Unmarshal(part.State, &state); err != nil {
+		return AgentChatSettledForm{}, false
+	}
+	status := ""
+	statusLabel := ""
+	switch state.Status {
+	case openCodeQuestionStatusComplete:
+		status = agentChatSettledStatusAnswered
+		statusLabel = agentChatSettledLabelAnswered
+	case openCodeQuestionStatusError:
+		var toolErr openCodeQuestionToolError
+		if err := json.Unmarshal(state.Error, &toolErr); err != nil || toolErr.Type != openCodeQuestionErrorAborted {
+			return AgentChatSettledForm{}, false
+		}
+		status = agentChatSettledStatusDismissed
+		statusLabel = agentChatSettledLabelDismissed
+	default:
+		return AgentChatSettledForm{}, false
+	}
+	var input openCodeQuestionToolInput
+	if err := json.Unmarshal(state.Input, &input); err != nil || len(input.Questions) == 0 {
+		return AgentChatSettledForm{}, false
+	}
+	var metadata openCodeQuestionToolMetadata
+	if status == agentChatSettledStatusAnswered && len(state.Metadata) > 0 {
+		if err := json.Unmarshal(state.Metadata, &metadata); err != nil {
+			return AgentChatSettledForm{}, false
+		}
+	}
+	questions := make([]AgentChatSettledQuestion, 0, len(input.Questions))
+	for i, question := range input.Questions {
+		answers := make([]string, 0)
+		if i < len(metadata.Answers) && metadata.Answers[i] != nil {
+			answers = append(answers, metadata.Answers[i]...)
+		}
+		questions = append(questions, AgentChatSettledQuestion{
+			Title:   question.Header,
+			Prompt:  question.Question,
+			Answers: answers,
+		})
+	}
+	return AgentChatSettledForm{
+		ID:          part.ID,
+		MessageId:   messageID,
+		CreatedAt:   part.Time.Created,
+		Status:      status,
+		StatusLabel: statusLabel,
+		Questions:   questions,
+	}, true
 }

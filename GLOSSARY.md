@@ -76,8 +76,9 @@ pending question forms. An agent session has at most one Agent Chat; it stays li
 _Avoid_: Agent link, chat session, agent log
 
 **Question Form**:
-A pending question from an opencode agent's question tool, shown inside its **Agent Chat** for the
-user to answer or dismiss.
+A question from an opencode agent's question tool, shown inside its **Agent Chat**. A pending
+**Question Form** waits for the user to answer or dismiss it; a settled one stays in the chat as a
+read-only record of the question and its answer or dismissal.
 _Avoid_: Question dialog, question prompt, form
 
 **Delete**:

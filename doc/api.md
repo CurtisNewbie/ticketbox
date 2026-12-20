@@ -181,6 +181,16 @@
         - "title": (string) 
         - "metadata": (map[string]any) 
         - "fields": ([]map[string]any) 
+      - "settledForms": ([]spawn.AgentChatSettledForm) 
+        - "id": (string) 
+        - "messageId": (string) 
+        - "createdAt": (int64) 
+        - "status": (string) 
+        - "statusLabel": (string) 
+        - "questions": ([]spawn.AgentChatSettledQuestion) 
+          - "title": (string) 
+          - "prompt": (string) 
+          - "answers": ([]string) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/agent-chats/messages?sessionId=&cursor='
@@ -193,6 +203,7 @@
   	Messages []AgentChatMessage `json:"messages"`
   	NextCursor *string `json:"nextCursor"`
   	PendingForms []AgentChatPendingForm `json:"pendingForms"`
+  	SettledForms []AgentChatSettledForm `json:"settledForms"`
   }
 
   type AgentChatMessage struct {
@@ -208,6 +219,21 @@
   	Title string `json:"title"`
   	Metadata map[string]any `json:"metadata"`
   	Fields []map[string]any `json:"fields"`
+  }
+
+  type AgentChatSettledForm struct {
+  	ID string `json:"id"`
+  	MessageId string `json:"messageId"`
+  	CreatedAt int64 `json:"createdAt"`
+  	Status string `json:"status"`
+  	StatusLabel string `json:"statusLabel"`
+  	Questions []AgentChatSettledQuestion `json:"questions"`
+  }
+
+  type AgentChatSettledQuestion struct {
+  	Title string `json:"title"`
+  	Prompt string `json:"prompt"`
+  	Answers []string `json:"answers"`
   }
 
   // Get Agent Chat text message history from the opencode session API
@@ -240,6 +266,7 @@
     messages?: AgentChatMessage[];
     nextCursor?: string;
     pendingForms?: AgentChatPendingForm[];
+    settledForms?: AgentChatSettledForm[];
   }
 
   export interface AgentChatMessage {
@@ -255,6 +282,21 @@
     title?: string;
     metadata?: Map<string,any>;
     fields?: map[string]any[];
+  }
+
+  export interface AgentChatSettledForm {
+    id?: string;
+    messageId?: string;
+    createdAt?: number;
+    status?: string;
+    statusLabel?: string;
+    questions?: AgentChatSettledQuestion[];
+  }
+
+  export interface AgentChatSettledQuestion {
+    title?: string;
+    prompt?: string;
+    answers?: string[];
   }
   ```
 

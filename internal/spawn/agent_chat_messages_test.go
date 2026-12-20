@@ -3,6 +3,7 @@
 package spawn
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -331,6 +332,210 @@ func TestAgentChatMessagesMapsValidationMissingRowAndOpencodeFailures(t *testing
 	}
 }
 
+func TestAgentChatMessagesDerivesDismissedQuestionFormAndIgnoresOtherQuestionParts(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_mixed","time":{"created":3000},"type":"assistant","content":[
+					{"type":"text","text":"Some answer"},
+					{"type":"tool","id":"call_error_other","name":"question","time":{"created":2100},"state":{"status":"error","input":{"questions":[{"header":"Other","question":"Failed?"}]},"error":{"type":"unknown","message":"boom"}}},
+					{"type":"tool","id":"call_running","name":"question","time":{"created":2200},"state":{"status":"running","input":{"questions":[{"header":"Run","question":"Running?"}]}}},
+					{"type":"tool","id":"call_pending","name":"question","time":{"created":2250},"state":{"status":"pending","input":""}},
+					{"type":"tool","id":"call_malformed_missing","name":"question","time":{"created":2300},"state":{"status":"completed","input":{},"metadata":{"answers":[["x"]]}}},
+					{"type":"tool","id":"call_malformed_type","name":"question","time":{"created":2350},"state":{"status":"completed","input":{"questions":"not an array"},"metadata":{"answers":[["x"]]}}},
+					{"type":"tool","id":"call_malformed_empty","name":"question","time":{"created":2400},"state":{"status":"completed","input":{"questions":[]},"metadata":{"answers":[]}}},
+					{"type":"tool","id":"call_non_question","name":"shell","time":{"created":2450},"state":{"status":"error","error":{"type":"aborted","message":"nope"}}}
+				]},
+				{"id":"msg_dismissed","time":{"created":2000},"type":"assistant","content":[
+					{"type":"tool","id":"call_dismissed","name":"question","time":{"created":2500},"state":{"status":"error","input":{"questions":[{"header":"Dismissed header","question":"Dismissed prompt?"},{"header":"","question":"Second prompt?"}]},"error":{"type":"aborted","message":"The user dismissed this question"}}}
+				]}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	u, err := url.Parse(oc.server.URL)
+	if err != nil {
+		t.Fatalf("parse server url: %v", err)
+	}
+	u.Host = net.JoinHostPort("0.0.0.0", u.Port())
+	writeServiceFile(t, home, u.String(), oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	wantMessages := []AgentChatMessage{
+		{ID: "msg_dismissed", Role: "assistant", Text: "", CreatedAt: 2000},
+		{ID: "msg_mixed", Role: "assistant", Text: "Some answer", CreatedAt: 3000},
+	}
+	if len(got.Messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want dismissed anchor and mixed assistant only", got.Messages)
+	}
+	for i := range wantMessages {
+		if got.Messages[i] != wantMessages[i] {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, got.Messages[i], wantMessages[i])
+		}
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	if !strings.Contains(string(raw), `"settledForms":[{`) {
+		t.Fatalf("snapshot JSON = %s, want settledForms array with dismissed form", raw)
+	}
+	if strings.Contains(string(raw), "call_error_other") || strings.Contains(string(raw), "call_running") ||
+		strings.Contains(string(raw), "call_pending") || strings.Contains(string(raw), "call_malformed") ||
+		strings.Contains(string(raw), "call_non_question") {
+		t.Fatalf("snapshot JSON = %s, must omit ignored question parts", raw)
+	}
+	settled := decodeSettledFormsJSON(t, got)
+	if len(settled) != 1 {
+		t.Fatalf("settledForms = %+v, want only aborted question form", settled)
+	}
+	form := settled[0]
+	if form.ID != "call_dismissed" || form.MessageId != "msg_dismissed" || form.CreatedAt != 2500 || form.Status != "dismissed" || form.StatusLabel != "Dismissed" {
+		t.Fatalf("settled form = %+v, want call_dismissed dismissed on msg_dismissed", form)
+	}
+	if len(form.Questions) != 2 ||
+		form.Questions[0].Title != "Dismissed header" || form.Questions[0].Prompt != "Dismissed prompt?" ||
+		form.Questions[0].Answers == nil || len(form.Questions[0].Answers) != 0 ||
+		form.Questions[1].Title != "" || form.Questions[1].Prompt != "Second prompt?" ||
+		form.Questions[1].Answers == nil || len(form.Questions[1].Answers) != 0 {
+		t.Fatalf("settled questions = %+v, want dismissed questions with empty non-null answer arrays", form.Questions)
+	}
+}
+
 func removeServiceFile(home string) error {
 	return os.Remove(filepath.Join(home, ".local", "state", "opencode", "service.json"))
+}
+
+type agentChatSettledFormJSON struct {
+	ID          string `json:"id"`
+	MessageId   string `json:"messageId"`
+	CreatedAt   int64  `json:"createdAt"`
+	Status      string `json:"status"`
+	StatusLabel string `json:"statusLabel"`
+	Questions   []struct {
+		Title   string   `json:"title"`
+		Prompt  string   `json:"prompt"`
+		Answers []string `json:"answers"`
+	} `json:"questions"`
+}
+
+func decodeSettledFormsJSON(t *testing.T, snapshot AgentChatMessages) []agentChatSettledFormJSON {
+	t.Helper()
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	var payload struct {
+		SettledForms []agentChatSettledFormJSON `json:"settledForms"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal snapshot %s: %v", raw, err)
+	}
+	return payload.SettledForms
+}
+
+func TestAgentChatMessagesDerivesAnsweredSettledFormsFromRootHistoryAndKeepsToolOnlyAnchor(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_4","time":{"created":4000},"type":"assistant","content":[{"type":"text","text":"After answer"}]},
+				{"id":"msg_q3","time":{"created":3000},"type":"assistant","content":[
+					{"type":"reasoning","text":"thinking"},
+					{"type":"tool","id":"call_q_1","name":"question","time":{"created":2500},"state":{"status":"completed","input":{"questions":[{"header":"Target","question":"Which target?"},{"header":"Notes","question":"Why?"}]},"metadata":{"answers":[["Prod","Staging"],["custom text"]]}}},
+					{"type":"tool","id":"call_tool","name":"shell","time":{"created":2600},"state":{"status":"completed","input":{"command":"ls"}}},
+					{"type":"tool","id":"call_q_2","name":"question","state":{"status":"completed","input":{"questions":[{"header":"","question":"Single?"}]},"metadata":{"answers":[["Only"]]}}}
+				]},
+				{"id":"msg_3","time":{"created":2000},"type":"user","text":"Question prompt"},
+				{"id":"msg_q1","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_q_0","name":"question","time":{"created":1050},"state":{"status":"completed","input":{"questions":[{"header":"Empty","question":"Missing answer metadata?"}]},"metadata":{}}}
+				]}
+			],
+			"cursor": {"previous":"newer-token","next":"older-token"}
+		}`
+		f.pages["older-token"] = `{
+			"data": [
+				{"id":"msg_old","time":{"created":400},"type":"assistant","content":[
+					{"type":"tool","id":"call_q_old","name":"question","time":{"created":450},"state":{"status":"completed","input":{"questions":[{"header":"Old","question":"Older question?"}]},"metadata":{"answers":[["Earlier"]]}}}
+				]}
+			],
+			"cursor": {"previous":"unused","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	u, err := url.Parse(oc.server.URL)
+	if err != nil {
+		t.Fatalf("parse server url: %v", err)
+	}
+	u.Host = net.JoinHostPort("0.0.0.0", u.Port())
+	writeServiceFile(t, home, u.String(), oc.password)
+
+	first, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages first page: %v", err)
+	}
+	wantMessages := []AgentChatMessage{
+		{ID: "msg_q1", Role: "assistant", Text: "", CreatedAt: 1000},
+		{ID: "msg_3", Role: "user", Text: "Question prompt", CreatedAt: 2000},
+		{ID: "msg_q3", Role: "assistant", Text: "", CreatedAt: 3000},
+		{ID: "msg_4", Role: "assistant", Text: "After answer", CreatedAt: 4000},
+	}
+	if len(first.Messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
+	}
+	for i := range wantMessages {
+		if first.Messages[i] != wantMessages[i] {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, first.Messages[i], wantMessages[i])
+		}
+	}
+	settled := decodeSettledFormsJSON(t, first)
+	if len(settled) != 3 {
+		t.Fatalf("settledForms = %+v, want 3 forms in transcript order", settled)
+	}
+	if settled[0].ID != "call_q_0" || settled[0].MessageId != "msg_q1" || settled[0].CreatedAt != 1050 || settled[0].Status != "answered" || settled[0].StatusLabel != "Answered" ||
+		len(settled[0].Questions) != 1 || settled[0].Questions[0].Title != "Empty" || settled[0].Questions[0].Prompt != "Missing answer metadata?" ||
+		len(settled[0].Questions[0].Answers) != 0 {
+		t.Fatalf("settledForms[0] = %+v, want msg_q1 answered form with empty answers array", settled[0])
+	}
+	if settled[1].ID != "call_q_1" || settled[1].MessageId != "msg_q3" || settled[1].CreatedAt != 2500 || settled[1].Status != "answered" || settled[1].StatusLabel != "Answered" {
+		t.Fatalf("settledForms[1] = %+v, want call_q_1 on msg_q3", settled[1])
+	}
+	if len(settled[1].Questions) != 2 ||
+		settled[1].Questions[0].Title != "Target" || settled[1].Questions[0].Prompt != "Which target?" ||
+		len(settled[1].Questions[0].Answers) != 2 || settled[1].Questions[0].Answers[0] != "Prod" || settled[1].Questions[0].Answers[1] != "Staging" ||
+		settled[1].Questions[1].Title != "Notes" || settled[1].Questions[1].Prompt != "Why?" ||
+		len(settled[1].Questions[1].Answers) != 1 || settled[1].Questions[1].Answers[0] != "custom text" {
+		t.Fatalf("settledForms[1].questions = %+v, want ordered multiple and custom answers", settled[1].Questions)
+	}
+	if settled[2].ID != "call_q_2" || settled[2].MessageId != "msg_q3" || settled[2].CreatedAt != 0 || settled[2].Status != "answered" || settled[2].StatusLabel != "Answered" ||
+		len(settled[2].Questions) != 1 || settled[2].Questions[0].Title != "" || settled[2].Questions[0].Prompt != "Single?" ||
+		len(settled[2].Questions[0].Answers) != 1 || settled[2].Questions[0].Answers[0] != "Only" {
+		t.Fatalf("settledForms[2] = %+v, want second part-order form with zero createdAt", settled[2])
+	}
+
+	older, err := GetAgentChatMessages(rail, db, "ses_chat", "older-token")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages older page: %v", err)
+	}
+	if len(older.Messages) != 1 || older.Messages[0] != (AgentChatMessage{ID: "msg_old", Role: "assistant", Text: "", CreatedAt: 400}) {
+		t.Fatalf("older messages = %+v, want tool-only msg_old anchor with empty text", older.Messages)
+	}
+	olderSettled := decodeSettledFormsJSON(t, older)
+	if len(olderSettled) != 1 || olderSettled[0].ID != "call_q_old" || olderSettled[0].MessageId != "msg_old" ||
+		olderSettled[0].CreatedAt != 450 || olderSettled[0].Status != "answered" || olderSettled[0].StatusLabel != "Answered" {
+		t.Fatalf("older settledForms = %+v, want call_q_old on msg_old", olderSettled)
+	}
 }

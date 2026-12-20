@@ -728,21 +728,82 @@
         }
       });
     }
+    var settledForms = [];
+    if (Array.isArray(payload.settledForms)) {
+      payload.settledForms.forEach(function (form) {
+        var view = agentChatSettledFormView(form);
+        if (view) {
+          settledForms.push(view);
+        }
+      });
+    }
     var nextCursor = typeof payload.nextCursor === 'string' ? payload.nextCursor.trim() : '';
     return {
       sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
       messages: messages,
       nextCursor: nextCursor !== '' ? nextCursor : null,
-      pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : []
+      pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : [],
+      settledForms: settledForms
     };
   }
 
-  function agentChatMergeMessages(current, older) {
+  function agentChatSettledQuestionView(raw) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var answers = [];
+    if (Array.isArray(raw.answers)) {
+      raw.answers.forEach(function (answer) {
+        if (typeof answer === 'string' && answer.trim() !== '') {
+          answers.push(answer);
+        }
+      });
+    }
+    return {
+      title: typeof raw.title === 'string' ? raw.title : '',
+      prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+      answers: answers
+    };
+  }
+
+  function agentChatSettledFormView(raw) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var id = typeof raw.id === 'string' ? raw.id : '';
+    var messageId = typeof raw.messageId === 'string' ? raw.messageId : '';
+    var status = typeof raw.status === 'string' ? raw.status.trim() : '';
+    if (id.trim() === '' || messageId.trim() === '' || status === '' || !Array.isArray(raw.questions)) {
+      return null;
+    }
+    var questions = [];
+    raw.questions.forEach(function (question) {
+      var view = agentChatSettledQuestionView(question);
+      if (view) {
+        questions.push(view);
+      }
+    });
+    if (questions.length === 0) {
+      return null;
+    }
+    var createdAt = typeof raw.createdAt === 'number' && isFinite(raw.createdAt) ? raw.createdAt : 0;
+    var statusLabel = typeof raw.statusLabel === 'string' && raw.statusLabel.trim() !== '' ? raw.statusLabel : status;
+    return {
+      id: id,
+      messageId: messageId,
+      createdAt: createdAt,
+      status: status,
+      statusLabel: statusLabel,
+      questions: questions
+    };
+  }
+
+  function agentChatMergeById(current, older, viewRaw) {
     var currentList = [];
     var currentIds = Object.create(null);
     if (Array.isArray(current)) {
-      current.forEach(function (message) {
-        var view = agentChatMessageView(message);
+      current.forEach(function (raw) {
+        var view = viewRaw(raw);
         if (!view || currentIds[view.id]) {
           return;
         }
@@ -753,8 +814,8 @@
     var olderList = [];
     var seenOlder = Object.create(null);
     if (Array.isArray(older)) {
-      older.forEach(function (message) {
-        var view = agentChatMessageView(message);
+      older.forEach(function (raw) {
+        var view = viewRaw(raw);
         if (!view || currentIds[view.id] || seenOlder[view.id]) {
           return;
         }
@@ -763,6 +824,45 @@
       });
     }
     return olderList.concat(currentList);
+  }
+
+  function agentChatMergeSettledForms(current, older) {
+    return agentChatMergeById(current, older, agentChatSettledFormView);
+  }
+
+  function agentChatAttachSettledForms(messages, forms) {
+    if (!Array.isArray(messages)) {
+      return [];
+    }
+    var byMessage = Object.create(null);
+    if (Array.isArray(forms)) {
+      forms.forEach(function (form) {
+        if (!isPlainObject(form) || typeof form.messageId !== 'string' || form.messageId === '') {
+          return;
+        }
+        if (!byMessage[form.messageId]) {
+          byMessage[form.messageId] = [];
+        }
+        byMessage[form.messageId].push(form);
+      });
+    }
+    var result = [];
+    messages.forEach(function (message) {
+      if (!isPlainObject(message) || typeof message.id !== 'string' || message.id === '') {
+        return;
+      }
+      var copy = {};
+      Object.keys(message).forEach(function (key) {
+        copy[key] = message[key];
+      });
+      copy.settledForms = byMessage[message.id] || [];
+      result.push(copy);
+    });
+    return result;
+  }
+
+  function agentChatMergeMessages(current, older) {
+    return agentChatMergeById(current, older, agentChatMessageView);
   }
 
   function agentChatInputDisabled(historyAvailable, unavailable, sending) {
@@ -1237,30 +1337,6 @@
     };
   }
 
-  function formMetadataValue(value) {
-    if (value === null || value === undefined) {
-      return '';
-    }
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-      return String(value);
-    }
-    try {
-      return JSON.stringify(value);
-    } catch (e) {
-      console.warn('Failed to serialize form metadata value', e);
-      return String(value);
-    }
-  }
-
-  function formMetadataEntries(metadata) {
-    if (!isPlainObject(metadata)) {
-      return [];
-    }
-    return Object.keys(metadata).map(function (key) {
-      return { key: key, value: formMetadataValue(metadata[key]) };
-    });
-  }
-
   function agentChatFormView(form) {
     if (!isPlainObject(form) || typeof form.id !== 'string' || form.id.trim() === '') {
       return null;
@@ -1282,8 +1358,6 @@
       sessionId: form.sessionId,
       title: typeof form.title === 'string' ? form.title : '',
       description: typeof form.description === 'string' ? form.description : '',
-      metadata: isPlainObject(form.metadata) ? form.metadata : null,
-      metadataEntries: formMetadataEntries(form.metadata),
       fields: fields
     };
   }
@@ -2835,6 +2909,8 @@
     agentChatMessagesUrl: agentChatMessagesUrl,
     agentChatMessagesData: agentChatMessagesData,
     agentChatMergeMessages: agentChatMergeMessages,
+    agentChatMergeSettledForms: agentChatMergeSettledForms,
+    agentChatAttachSettledForms: agentChatAttachSettledForms,
     agentChatInputDisabled: agentChatInputDisabled,
     agentChatSendText: agentChatSendText,
     agentChatSendErrorMessage: agentChatSendErrorMessage,

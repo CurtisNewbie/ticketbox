@@ -2803,17 +2803,20 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   ]);
   assert.equal(page.nextCursor, 'older-token');
   assert.deepEqual(page.pendingForms, [{ id: 'frm_1' }]);
+  assert.deepEqual(page.settledForms, []);
   assert.deepEqual(logic.agentChatMessagesData(null), {
     sessionId: '',
     messages: [],
     nextCursor: null,
-    pendingForms: []
+    pendingForms: [],
+    settledForms: []
   });
   assert.deepEqual(logic.agentChatMessagesData({ messages: 'nope', nextCursor: '   ', pendingForms: null }), {
     sessionId: '',
     messages: [],
     nextCursor: null,
-    pendingForms: []
+    pendingForms: [],
+    settledForms: []
   });
 
   const merged = logic.agentChatMergeMessages(
@@ -3158,7 +3161,6 @@ function sampleQuestionForm() {
     id: 'frm_1',
     sessionId: 'ses_child',
     title: 'Deploy plan',
-    metadata: { source: 'plan', nested: { a: 1 } },
     fields: [
       { key: 'env', type: 'string', title: 'Environment', description: 'Target', required: true, options: [{ value: 'dev', label: 'Dev', description: 'Local server' }, { value: 'prod', label: 'Prod' }], custom: true, default: 'dev' },
       { key: 'count', type: 'integer', title: 'Count', minimum: 1, maximum: 5, default: 2 },
@@ -3172,15 +3174,11 @@ function sampleQuestionForm() {
   };
 }
 
-test('agentChatFormView normalizes fields, options, metadata and when conditions', () => {
+test('agentChatFormView normalizes fields, options and when conditions', () => {
   const view = logic.agentChatFormView(sampleQuestionForm());
   assert.equal(view.id, 'frm_1');
   assert.equal(view.sessionId, 'ses_child');
   assert.equal(view.title, 'Deploy plan');
-  assert.deepEqual(view.metadataEntries, [
-    { key: 'source', value: 'plan' },
-    { key: 'nested', value: '{"a":1}' }
-  ]);
   const env = view.fields.find((field) => field.key === 'env');
   assert.equal(env.required, true);
   assert.equal(env.custom, true);
@@ -3364,17 +3362,6 @@ test('form helpers warn on caught errors and keep their fallback results', () =>
   const warnings = [];
   console.warn = (...args) => warnings.push(args);
   try {
-    const circular = {};
-    circular.self = circular;
-    const metadataView = logic.agentChatFormView({
-      id: 'frm_meta',
-      sessionId: 'ses_root',
-      metadata: { loop: circular }
-    });
-    assert.deepEqual(metadataView.metadataEntries, [{ key: 'loop', value: '[object Object]' }]);
-    assert.equal(warnings.length, 1);
-    assert.match(String(warnings[0][0]), /metadata/i);
-
     const uri = logic.agentChatFormBuildAnswer({
       id: 'frm_uri',
       sessionId: 'ses_root',
@@ -3382,8 +3369,8 @@ test('form helpers warn on caught errors and keep their fallback results', () =>
     }, { site: 'not a url' });
     assert.equal(uri.ok, false);
     assert.deepEqual(uri.errors, [{ key: 'site', message: 'Enter a valid URL' }]);
-    assert.equal(warnings.length, 2);
-    assert.match(String(warnings[1][0]), /URI/i);
+    assert.equal(warnings.length, 1);
+    assert.match(String(warnings[0][0]), /URI/i);
 
     const pattern = logic.agentChatFormBuildAnswer({
       id: 'frm_pattern',
@@ -3392,15 +3379,163 @@ test('form helpers warn on caught errors and keep their fallback results', () =>
     }, { code: 'abc' });
     assert.equal(pattern.ok, true);
     assert.equal(pattern.answer.code, 'abc');
-    assert.equal(warnings.length, 3);
-    assert.match(String(warnings[2][0]), /pattern/i);
+    assert.equal(warnings.length, 2);
+    assert.match(String(warnings[1][0]), /pattern/i);
 
     assert.equal(logic.agentChatFormSafeUrl('https://[bad'), '');
-    assert.equal(warnings.length, 4);
-    assert.match(String(warnings[3][0]), /URL/i);
+    assert.equal(warnings.length, 3);
+    assert.match(String(warnings[2][0]), /URL/i);
   } finally {
     console.warn = originalWarn;
   }
+});
+
+test('agentChatMessagesData normalizes settledForms and keeps an empty array when absent', () => {
+  function settledInput(overrides) {
+    return Object.assign({
+      id: 'call_q1',
+      messageId: 'msg_1',
+      createdAt: 2500,
+      status: 'answered',
+      statusLabel: 'Answered',
+      questions: [{ title: 'Target', prompt: 'Which target?', answers: ['Prod', 'Staging'] }]
+    }, overrides);
+  }
+  const data = logic.agentChatMessagesData({
+    sessionId: 'ses_root',
+    messages: [{ id: 'msg_1', role: 'assistant', text: '', createdAt: 1 }],
+    pendingForms: [],
+    settledForms: [
+      settledInput({}),
+      settledInput({
+        id: 'call_q2',
+        createdAt: 2600,
+        status: 'dismissed',
+        statusLabel: 'Dismissed',
+        questions: [{ title: 'Dismissed', prompt: 'Why?', answers: [] }]
+      }),
+      settledInput({ id: 'call_unknown', status: 'cancelled', statusLabel: '', createdAt: 2700 }),
+      null,
+      settledInput({ id: '' }),
+      settledInput({ id: 'call_bad_message', messageId: '' }),
+      settledInput({ id: 'call_bad_status', status: '' }),
+      settledInput({ id: 'call_bad_questions', questions: [] }),
+      settledInput({
+        id: 'call_q3',
+        createdAt: '1000',
+        questions: [{ title: 7, prompt: null, answers: ['ok', 3] }]
+      })
+    ]
+  });
+  assert.deepEqual(data.settledForms, [
+    {
+      id: 'call_q1',
+      messageId: 'msg_1',
+      createdAt: 2500,
+      status: 'answered',
+      statusLabel: 'Answered',
+      questions: [{ title: 'Target', prompt: 'Which target?', answers: ['Prod', 'Staging'] }]
+    },
+    {
+      id: 'call_q2',
+      messageId: 'msg_1',
+      createdAt: 2600,
+      status: 'dismissed',
+      statusLabel: 'Dismissed',
+      questions: [{ title: 'Dismissed', prompt: 'Why?', answers: [] }]
+    },
+    {
+      id: 'call_unknown',
+      messageId: 'msg_1',
+      createdAt: 2700,
+      status: 'cancelled',
+      statusLabel: 'cancelled',
+      questions: [{ title: 'Target', prompt: 'Which target?', answers: ['Prod', 'Staging'] }]
+    },
+    {
+      id: 'call_q3',
+      messageId: 'msg_1',
+      createdAt: 0,
+      status: 'answered',
+      statusLabel: 'Answered',
+      questions: [{ title: '', prompt: '', answers: ['ok'] }]
+    }
+  ]);
+  assert.deepEqual(logic.agentChatMessagesData(null).settledForms, []);
+  assert.deepEqual(logic.agentChatMessagesData({ settledForms: 'bad' }).settledForms, []);
+});
+
+test('agentChatMergeSettledForms merges older pages by id in transcript order', () => {
+  const form = (id, createdAt) => ({
+    id: id,
+    messageId: 'msg_' + id,
+    createdAt: createdAt,
+    status: 'answered',
+    statusLabel: 'Answered',
+    questions: [{ title: 'T', prompt: 'P', answers: ['A'] }]
+  });
+  const current = [form('q2', 200), form('q3', 300)];
+  const older = [form('q0', 0), form('q2', 200), form('q1', 100), form('q0', 0)];
+  assert.deepEqual(
+    logic.agentChatMergeSettledForms(current, older).map((entry) => entry.id),
+    ['q0', 'q1', 'q2', 'q3']
+  );
+  assert.deepEqual(logic.agentChatMergeSettledForms(null, older).map((entry) => entry.id), ['q0', 'q2', 'q1']);
+  assert.deepEqual(logic.agentChatMergeSettledForms(current, null).map((entry) => entry.id), ['q2', 'q3']);
+  assert.deepEqual(logic.agentChatMergeSettledForms(null, null), []);
+});
+
+test('agentChatAttachSettledForms attaches settled cards to owning messages and drops orphans', () => {
+  const form = (id, messageId) => ({
+    id: id,
+    messageId: messageId,
+    createdAt: 100,
+    status: 'answered',
+    statusLabel: 'Answered',
+    questions: [{ title: 'T', prompt: 'P', answers: ['A'] }]
+  });
+  const messages = [
+    { id: 'msg_0', role: 'assistant', text: '', createdAt: 10 },
+    { id: 'msg_1', role: 'user', text: 'hello', createdAt: 20 },
+    { id: 'msg_2', role: 'assistant', text: 'after', createdAt: 30 }
+  ];
+  const forms = [form('q2', 'msg_2'), form('q0', 'msg_0'), form('q_orphan', 'msg_missing')];
+  const attached = logic.agentChatAttachSettledForms(messages, forms);
+  assert.deepEqual(
+    attached.map((message) => ({
+      id: message.id,
+      role: message.role,
+      text: message.text,
+      settledIds: message.settledForms.map((entry) => entry.id)
+    })),
+    [
+      { id: 'msg_0', role: 'assistant', text: '', settledIds: ['q0'] },
+      { id: 'msg_1', role: 'user', text: 'hello', settledIds: [] },
+      { id: 'msg_2', role: 'assistant', text: 'after', settledIds: ['q2'] }
+    ]
+  );
+  assert.deepEqual(
+    logic.agentChatAttachSettledForms(null, forms).map((message) => message.settledForms),
+    []
+  );
+});
+
+test('embedded Agent Chat renders settled question cards inline and fixes question form layout', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.agent-chat-form-option \{ display: flex; flex-direction: row; align-items: flex-start; gap: 6px; font-size: 13px; \}/);
+  assert.match(index, /\.agent-chat-form-option input \{ flex: 0 0 auto; margin: 2px 0 0; \}/);
+  assert.equal(index.includes('agent-chat-form-meta'), false);
+  assert.equal(index.includes('view.metadataEntries'), false);
+  assert.match(index, /agentChatState\.settledForms = \[\]/);
+  assert.match(index, /agentChatState\.settledForms = page\.settledForms/);
+  assert.match(index, /agentChatState\.settledForms = TicketboxTicketLogic\.agentChatMergeSettledForms\(agentChatState\.settledForms, page\.settledForms\)/);
+  assert.match(index, /function agentChatSettledFormNode\(form\)/);
+  assert.match(index, /agentChatAttachSettledForms\(messages, agentChatState\.settledForms\)/);
+  assert.match(index, /status\.textContent = form\.statusLabel/);
+  assert.match(index, /form\.statusLabel[\s\S]*?form\.questions\.forEach[\s\S]*?question\.title[\s\S]*?question\.prompt[\s\S]*?question\.answers\.join\(', '\)/);
+  assert.match(index, /function agentChatFormFieldControl\(view, field, values, pending\) \{[\s\S]*?appendAgentChatFormFieldDescription\(wrap, field\);[\s\S]*?stringOptionsWrap = document\.createElement/);
+  assert.match(index, /FORM_FIELD_TYPE_BOOLEAN\) \{[\s\S]*?agentChatFormFieldLabel\(view, field, controlId\)[\s\S]*?appendAgentChatFormFieldDescription\(wrap, field\);[\s\S]*?checkbox\.type = 'checkbox'/);
+  assert.match(index, /function agentChatMessageNode\(message\) \{[\s\S]*?message\.settledForms[\s\S]*?message\.text !== ''/);
 });
 
 test('embedded Agent Chat renders pending question form cards and posts replies or dismissals', () => {

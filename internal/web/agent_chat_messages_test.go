@@ -33,6 +33,18 @@ type agentChatMessagesData struct {
 		Metadata  map[string]any   `json:"metadata"`
 		Fields    []map[string]any `json:"fields"`
 	} `json:"pendingForms"`
+	SettledForms []struct {
+		ID        string `json:"id"`
+		MessageId string `json:"messageId"`
+		CreatedAt int64  `json:"createdAt"`
+		Status      string `json:"status"`
+		StatusLabel string `json:"statusLabel"`
+		Questions   []struct {
+			Title   string   `json:"title"`
+			Prompt  string   `json:"prompt"`
+			Answers []string `json:"answers"`
+		} `json:"questions"`
+	} `json:"settledForms"`
 }
 
 func removeWebServiceFile() error {
@@ -69,7 +81,8 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 					{"id":"msg_3","time":{"created":3000},"type":"assistant","content":[
 						{"type":"text","text":"Newest **answer**"},
 						{"type":"reasoning","text":"hidden reasoning"},
-						{"type":"tool","id":"call_1","name":"shell","state":{"status":"completed","input":{"command":"secret tool"}}}
+						{"type":"tool","id":"call_1","name":"shell","state":{"status":"completed","input":{"command":"secret tool"}}},
+						{"type":"tool","id":"call_q1","name":"question","time":{"created":2500},"state":{"status":"completed","input":{"questions":[{"header":"Deploy","question":"Which target?"},{"header":"Notes","question":"Anything else?"}]},"metadata":{"answers":[["Prod","Staging"],["none"]]}}}
 					]},
 					{"id":"msg_2","time":{"created":2000},"type":"assistant","content":[
 						{"type":"reasoning","text":"thinking only"}
@@ -120,6 +133,23 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 	}
 	if !strings.Contains(body, `"pendingForms":[]`) {
 		t.Fatalf("response body = %s, want pendingForms empty array", body)
+	}
+	if !strings.Contains(body, `"settledForms":[`) {
+		t.Fatalf("response body = %s, want settledForms array", body)
+	}
+	if len(resp.Data.SettledForms) != 1 {
+		t.Fatalf("settledForms = %+v, want one answered form", resp.Data.SettledForms)
+	}
+	settled := resp.Data.SettledForms[0]
+	if settled.ID != "call_q1" || settled.MessageId != "msg_3" || settled.CreatedAt != 2500 || settled.Status != "answered" || settled.StatusLabel != "Answered" {
+		t.Fatalf("settled form = %+v, want call_q1/msg_3/2500/answered/Answered", settled)
+	}
+	if len(settled.Questions) != 2 ||
+		settled.Questions[0].Title != "Deploy" || settled.Questions[0].Prompt != "Which target?" ||
+		len(settled.Questions[0].Answers) != 2 || settled.Questions[0].Answers[0] != "Prod" || settled.Questions[0].Answers[1] != "Staging" ||
+		settled.Questions[1].Title != "Notes" || settled.Questions[1].Prompt != "Anything else?" ||
+		len(settled.Questions[1].Answers) != 1 || settled.Questions[1].Answers[0] != "none" {
+		t.Fatalf("settled questions = %+v, want ordered questions and answers", settled.Questions)
 	}
 
 	rawOlder := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_chat&cursor="+url.QueryEscape("older_page"), "")
