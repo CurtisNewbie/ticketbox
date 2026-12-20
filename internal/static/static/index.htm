@@ -277,7 +277,8 @@
   .agent-chat-markdown table { min-width: 0; display: block; overflow-x: auto; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
   .agent-chat-form-card,
-  .agent-chat-settled-form {
+  .agent-chat-settled-form,
+  .agent-chat-compaction-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -287,7 +288,8 @@
     background: var(--surface-alt);
     min-width: 0;
   }
-  .agent-chat-form-title { margin: 0; font-size: 14px; font-weight: 600; }
+  .agent-chat-form-title,
+  .agent-chat-compaction-title { margin: 0; font-size: 14px; font-weight: 600; }
   .agent-chat-form-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .agent-chat-form-status { color: var(--text-muted); font-size: 12px; font-weight: 600; }
   .agent-chat-form-description { margin: 0; color: var(--text-muted); font-size: 12px; }
@@ -3058,9 +3060,27 @@
     return card;
   }
 
+  function agentChatCompactionNode(message) {
+    var card = document.createElement('section');
+    card.className = 'agent-chat-compaction-card';
+    var title = document.createElement('h3');
+    title.className = 'agent-chat-compaction-title';
+    title.textContent = 'Compaction';
+    card.appendChild(title);
+    var summary = document.createElement('div');
+    summary.className = 'agent-chat-markdown';
+    summary.innerHTML = TicketboxTicketLogic.agentChatMarkdownHtml(message.text, window.marked, window.DOMPurify);
+    card.appendChild(summary);
+    return card;
+  }
+
   function agentChatMessageNode(message) {
     var wrap = document.createElement('div');
     wrap.className = 'agent-chat-message ' + message.role;
+    if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_COMPACTION) {
+      wrap.appendChild(agentChatCompactionNode(message));
+      return wrap;
+    }
     var settledForms = Array.isArray(message.settledForms) ? message.settledForms : [];
     if (message.text !== '' || settledForms.length === 0) {
       var role = document.createElement('div');

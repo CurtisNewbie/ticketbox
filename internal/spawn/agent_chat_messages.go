@@ -20,20 +20,25 @@ const (
 )
 
 const (
-	openCodeMessageTypeUser         = "user"
-	openCodeMessageTypeAssistant    = "assistant"
-	openCodeContentPartTypeText     = "text"
-	openCodeContentPartTypeTool     = "tool"
-	openCodeQuestionToolName        = "question"
-	openCodeQuestionStatusComplete  = "completed"
-	openCodeQuestionStatusError     = "error"
-	openCodeQuestionErrorAborted    = "aborted"
-	agentChatSettledStatusAnswered  = "answered"
-	agentChatSettledStatusDismissed = "dismissed"
-	agentChatSettledLabelAnswered   = "Answered"
-	agentChatSettledLabelDismissed  = "Dismissed"
-	agentChatRoleUser               = "user"
-	agentChatRoleAssistant          = "assistant"
+	openCodeMessageTypeUser          = "user"
+	openCodeMessageTypeAssistant     = "assistant"
+	openCodeMessageTypeCompaction    = "compaction"
+	openCodeCompactionStatusComplete = "completed"
+	openCodeCompactionTemplateOpen   = "<template>"
+	openCodeCompactionTemplateClose  = "</template>"
+	openCodeContentPartTypeText      = "text"
+	openCodeContentPartTypeTool      = "tool"
+	openCodeQuestionToolName         = "question"
+	openCodeQuestionStatusComplete   = "completed"
+	openCodeQuestionStatusError      = "error"
+	openCodeQuestionErrorAborted     = "aborted"
+	agentChatSettledStatusAnswered   = "answered"
+	agentChatSettledStatusDismissed  = "dismissed"
+	agentChatSettledLabelAnswered    = "Answered"
+	agentChatSettledLabelDismissed   = "Dismissed"
+	agentChatRoleUser                = "user"
+	agentChatRoleAssistant           = "assistant"
+	agentChatRoleCompaction          = "compaction"
 )
 
 type AgentChatMessage struct {
@@ -82,12 +87,14 @@ type openCodeMessagePage struct {
 }
 
 type openCodeMessage struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
-	Time struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Status string `json:"status"`
+	Time   struct {
 		Created int64 `json:"created"`
 	} `json:"time"`
 	Text    string                `json:"text"`
+	Summary string                `json:"summary"`
 	Content []openCodeContentPart `json:"content"`
 }
 
@@ -224,9 +231,26 @@ func openCodeMessageView(message openCodeMessage) (AgentChatMessage, []AgentChat
 			return AgentChatMessage{}, nil, false
 		}
 		return AgentChatMessage{ID: message.ID, Role: agentChatRoleAssistant, Text: strings.Join(parts, "\n\n"), CreatedAt: message.Time.Created}, settledForms, true
+	case openCodeMessageTypeCompaction:
+		summary := openCodeCompactionSummaryText(message.Summary)
+		if message.Status != openCodeCompactionStatusComplete || summary == "" {
+			return AgentChatMessage{}, nil, false
+		}
+		return AgentChatMessage{ID: message.ID, Role: agentChatRoleCompaction, Text: summary, CreatedAt: message.Time.Created}, nil, true
 	default:
 		return AgentChatMessage{}, nil, false
 	}
+}
+
+func openCodeCompactionSummaryText(summary string) string {
+	text := strings.TrimSpace(summary)
+	if len(text) >= len(openCodeCompactionTemplateOpen) && strings.EqualFold(text[:len(openCodeCompactionTemplateOpen)], openCodeCompactionTemplateOpen) {
+		text = strings.TrimSpace(text[len(openCodeCompactionTemplateOpen):])
+	}
+	if len(text) >= len(openCodeCompactionTemplateClose) && strings.EqualFold(text[len(text)-len(openCodeCompactionTemplateClose):], openCodeCompactionTemplateClose) {
+		text = strings.TrimSpace(text[:len(text)-len(openCodeCompactionTemplateClose)])
+	}
+	return text
 }
 
 func openCodeQuestionSettledForm(messageID string, part openCodeContentPart) (AgentChatSettledForm, bool) {

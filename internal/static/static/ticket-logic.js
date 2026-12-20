@@ -28,6 +28,7 @@
   var AGENT_CHAT_EVENT_REFRESH = 'refresh';
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
+  var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
   var FORM_FIELD_TYPE_INTEGER = 'integer';
@@ -702,10 +703,13 @@
     if (typeof message.id !== 'string' || message.id === '') {
       return null;
     }
-    if (message.role !== AGENT_CHAT_ROLE_USER && message.role !== AGENT_CHAT_ROLE_ASSISTANT) {
+    if (message.role !== AGENT_CHAT_ROLE_USER && message.role !== AGENT_CHAT_ROLE_ASSISTANT && message.role !== AGENT_CHAT_ROLE_COMPACTION) {
       return null;
     }
     if (typeof message.text !== 'string') {
+      return null;
+    }
+    if (message.role === AGENT_CHAT_ROLE_COMPACTION && message.text.trim() === '') {
       return null;
     }
     var createdAt = typeof message.createdAt === 'number' && isFinite(message.createdAt) ? message.createdAt : 0;
@@ -2859,6 +2863,7 @@
     AGENT_CHAT_EVENT_REFRESH: AGENT_CHAT_EVENT_REFRESH,
     AGENT_CHAT_ROLE_USER: AGENT_CHAT_ROLE_USER,
     AGENT_CHAT_ROLE_ASSISTANT: AGENT_CHAT_ROLE_ASSISTANT,
+    AGENT_CHAT_ROLE_COMPACTION: AGENT_CHAT_ROLE_COMPACTION,
     FORM_FIELD_TYPE_STRING: FORM_FIELD_TYPE_STRING,
     FORM_FIELD_TYPE_NUMBER: FORM_FIELD_TYPE_NUMBER,
     FORM_FIELD_TYPE_INTEGER: FORM_FIELD_TYPE_INTEGER,

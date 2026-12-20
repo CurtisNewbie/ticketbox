@@ -81,6 +81,11 @@ A question from an opencode agent's question tool, shown inside its **Agent Chat
 read-only record of the question and its answer or dismissal.
 _Avoid_: Question dialog, question prompt, form
 
+**Compaction**:
+An opencode session summary recorded when the user runs `/compact`; shown in its **Agent Chat** as a
+read-only card with the summary.
+_Avoid_: Compact card, summary message, compressed chat
+
 **Delete**:
 Flagging a **Ticket** so it leaves the list while its row and **Status** stay. Reversible.
 _Avoid_: Remove, archive, trash

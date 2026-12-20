@@ -411,6 +411,77 @@ func TestAgentChatMessagesDerivesDismissedQuestionFormAndIgnoresOtherQuestionPar
 	}
 }
 
+func TestAgentChatMessagesMapsCompactionMessagesAndDropsBlankSummaries(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_after","time":{"created":4000},"type":"assistant","content":[{"type":"text","text":"After compaction"}]},
+				{"id":"msg_comp","time":{"created":3500},"type":"compaction","status":"completed","reason":"manual","summary":"<template>\n## Summary\n\nKept **details**\n</template>","model":{"id":"m","providerID":"p"},"tokens":{"input":10},"cost":1},
+				{"id":"msg_comp_failed","time":{"created":3200},"type":"compaction","status":"failed","summary":"Failed summary"},
+				{"id":"msg_comp_blank","time":{"created":3000},"type":"compaction","status":"completed","summary":"   "},
+				{"id":"msg_comp_wrapper_only","time":{"created":2800},"type":"compaction","status":"completed","summary":"<template>   </template>"},
+				{"id":"msg_comp_missing","time":{"created":2500},"type":"compaction","status":"completed"},
+				{"id":"msg_user","time":{"created":2000},"type":"user","text":"Before compaction"}
+			],
+			"cursor": {"previous":"newer-token","next":"older-token"}
+		}`
+		f.pages["older-token"] = `{
+			"data": [
+				{"id":"msg_old_comp","time":{"created":900},"type":"compaction","status":"completed","summary":"Older summary"},
+				{"id":"msg_old_user","time":{"created":800},"type":"user","text":"Older prompt"}
+			],
+			"cursor": {"previous":"unused","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	u, err := url.Parse(oc.server.URL)
+	if err != nil {
+		t.Fatalf("parse server url: %v", err)
+	}
+	u.Host = net.JoinHostPort("0.0.0.0", u.Port())
+	writeServiceFile(t, home, u.String(), oc.password)
+
+	first, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages first page: %v", err)
+	}
+	wantMessages := []AgentChatMessage{
+		{ID: "msg_user", Role: "user", Text: "Before compaction", CreatedAt: 2000},
+		{ID: "msg_comp", Role: "compaction", Text: "## Summary\n\nKept **details**", CreatedAt: 3500},
+		{ID: "msg_after", Role: "assistant", Text: "After compaction", CreatedAt: 4000},
+	}
+	if len(first.Messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
+	}
+	for i := range wantMessages {
+		if first.Messages[i] != wantMessages[i] {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, first.Messages[i], wantMessages[i])
+		}
+	}
+
+	older, err := GetAgentChatMessages(rail, db, "ses_chat", "older-token")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages older page: %v", err)
+	}
+	wantOlder := []AgentChatMessage{
+		{ID: "msg_old_user", Role: "user", Text: "Older prompt", CreatedAt: 800},
+		{ID: "msg_old_comp", Role: "compaction", Text: "Older summary", CreatedAt: 900},
+	}
+	if len(older.Messages) != len(wantOlder) {
+		t.Fatalf("older messages = %+v, want %+v", older.Messages, wantOlder)
+	}
+	for i := range wantOlder {
+		if older.Messages[i] != wantOlder[i] {
+			t.Fatalf("older messages[%d] = %+v, want %+v", i, older.Messages[i], wantOlder[i])
+		}
+	}
+}
+
 func removeServiceFile(home string) error {
 	return os.Remove(filepath.Join(home, ".local", "state", "opencode", "service.json"))
 }

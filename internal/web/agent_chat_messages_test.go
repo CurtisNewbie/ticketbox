@@ -87,6 +87,7 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 					{"id":"msg_2","time":{"created":2000},"type":"assistant","content":[
 						{"type":"reasoning","text":"thinking only"}
 					]},
+					{"id":"msg_compact","time":{"created":1500},"type":"compaction","status":"completed","reason":"manual","summary":"<template>\n## Summary\n\nKept **details**\n</template>","tokens":{"input":10},"cost":1},
 					{"id":"msg_1","time":{"created":1000},"type":"user","text":"First line\nSecond line"}
 				],
 				"cursor": {"previous":"prev","next":"older_page"}
@@ -108,16 +109,20 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 	if resp.Data.SessionId != "ses_web_chat" {
 		t.Fatalf("sessionId = %q, want ses_web_chat", resp.Data.SessionId)
 	}
-	if len(resp.Data.Messages) != 2 {
-		t.Fatalf("messages = %+v, want user and assistant text only", resp.Data.Messages)
+	if len(resp.Data.Messages) != 3 {
+		t.Fatalf("messages = %+v, want user, compaction and assistant", resp.Data.Messages)
 	}
 	if resp.Data.Messages[0].ID != "msg_1" || resp.Data.Messages[0].Role != "user" ||
 		resp.Data.Messages[0].Text != "First line\nSecond line" || resp.Data.Messages[0].CreatedAt != 1000 {
 		t.Fatalf("messages[0] = %+v, want chronological user message", resp.Data.Messages[0])
 	}
-	if resp.Data.Messages[1].ID != "msg_3" || resp.Data.Messages[1].Role != "assistant" ||
-		resp.Data.Messages[1].Text != "Newest **answer**" || resp.Data.Messages[1].CreatedAt != 3000 {
-		t.Fatalf("messages[1] = %+v, want chronological assistant message", resp.Data.Messages[1])
+	if resp.Data.Messages[1].ID != "msg_compact" || resp.Data.Messages[1].Role != "compaction" ||
+		resp.Data.Messages[1].Text != "## Summary\n\nKept **details**" || resp.Data.Messages[1].CreatedAt != 1500 {
+		t.Fatalf("messages[1] = %+v, want chronological compaction message", resp.Data.Messages[1])
+	}
+	if resp.Data.Messages[2].ID != "msg_3" || resp.Data.Messages[2].Role != "assistant" ||
+		resp.Data.Messages[2].Text != "Newest **answer**" || resp.Data.Messages[2].CreatedAt != 3000 {
+		t.Fatalf("messages[2] = %+v, want chronological assistant message", resp.Data.Messages[2])
 	}
 	if resp.Data.NextCursor == nil || *resp.Data.NextCursor != "older_page" {
 		t.Fatalf("nextCursor = %v, want older_page", resp.Data.NextCursor)
@@ -126,7 +131,7 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 		t.Fatalf("pendingForms = %#v, want empty array", resp.Data.PendingForms)
 	}
 	body := raw.Body.String()
-	for _, excluded := range []string{"hidden reasoning", "thinking only", "secret tool", "call_1"} {
+	for _, excluded := range []string{"hidden reasoning", "thinking only", "secret tool", "call_1", "providerID", `"cost"`, `"tokens"`} {
 		if strings.Contains(body, excluded) {
 			t.Fatalf("response body = %s, must omit %q", body, excluded)
 		}

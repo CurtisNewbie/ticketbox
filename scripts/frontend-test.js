@@ -3390,6 +3390,35 @@ test('form helpers warn on caught errors and keep their fallback results', () =>
   }
 });
 
+test('agent chat message helpers normalize compaction messages and drop blank summaries', () => {
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_compaction',
+    messages: [
+      { id: 'u1', role: 'user', text: 'before', createdAt: 10 },
+      { id: 'c1', role: 'compaction', text: '## Summary\n\n**kept**', createdAt: 20 },
+      { id: 'c2', role: 'compaction', text: '   ', createdAt: 30 },
+      { id: 'c3', role: 'compaction', text: 'missing time' }
+    ]
+  });
+  assert.equal(logic.AGENT_CHAT_ROLE_COMPACTION, 'compaction');
+  assert.deepEqual(page.messages, [
+    { id: 'u1', role: 'user', text: 'before', createdAt: 10 },
+    { id: 'c1', role: 'compaction', text: '## Summary\n\n**kept**', createdAt: 20 },
+    { id: 'c3', role: 'compaction', text: 'missing time', createdAt: 0 }
+  ]);
+  const merged = logic.agentChatMergeMessages(
+    [{ id: 'c2', role: 'compaction', text: 'newer', createdAt: 30 }],
+    [
+      { id: 'c1', role: 'compaction', text: 'older', createdAt: 20 },
+      { id: 'c2', role: 'compaction', text: 'duplicate', createdAt: 30 }
+    ]
+  );
+  assert.deepEqual(merged.map((message) => ({ id: message.id, role: message.role, text: message.text })), [
+    { id: 'c1', role: 'compaction', text: 'older' },
+    { id: 'c2', role: 'compaction', text: 'newer' }
+  ]);
+});
+
 test('agentChatMessagesData normalizes settledForms and keeps an empty array when absent', () => {
   function settledInput(overrides) {
     return Object.assign({
@@ -3520,6 +3549,24 @@ test('agentChatAttachSettledForms attaches settled cards to owning messages and 
   );
 });
 
+test('embedded Agent Chat renders compaction messages as read-only summary cards', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.agent-chat-compaction-card[\s\S]*?border: 1px solid var\(--border-soft\)/);
+  assert.match(index, /function agentChatCompactionNode\(message\) \{[\s\S]*?title\.textContent = 'Compaction';[\s\S]*?summary\.className = 'agent-chat-markdown';[\s\S]*?agentChatMarkdownHtml\(message\.text, window\.marked, window\.DOMPurify\)/);
+  assert.match(index, /function agentChatMessageNode\(message\) \{[\s\S]*?AGENT_CHAT_ROLE_COMPACTION\) \{[\s\S]*?agentChatCompactionNode\(message\)\);\s*return wrap;\s*\}\s*var settledForms/);
+  const start = index.indexOf('function agentChatCompactionNode(message)');
+  const end = index.indexOf('function agentChatMessageNode(message)', start);
+  assert.ok(start >= 0 && end > start);
+  const compactionNode = index.slice(start, end);
+  assert.equal(compactionNode.includes('agent-chat-bubble'), false);
+  assert.equal(compactionNode.includes("'Assistant'"), false);
+  assert.equal(compactionNode.includes("'User'"), false);
+  assert.equal(compactionNode.includes('reason'), false);
+  assert.equal(compactionNode.includes('model'), false);
+  assert.equal(compactionNode.includes('tokens'), false);
+  assert.equal(compactionNode.includes('cost'), false);
+});
+
 test('embedded Agent Chat renders settled question cards inline and fixes question form layout', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /\.agent-chat-form-option \{ display: flex; flex-direction: row; align-items: flex-start; gap: 6px; font-size: 13px; \}/);
@@ -3540,7 +3587,7 @@ test('embedded Agent Chat renders settled question cards inline and fixes questi
 
 test('embedded Agent Chat keeps settled question cards separate from pending form removal', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /\.agent-chat-form-card,\s*\.agent-chat-settled-form \{/);
+  assert.match(index, /\.agent-chat-form-card,\s*\.agent-chat-settled-form[^{]*\{/);
   assert.match(index, /card\.className = 'agent-chat-settled-form';/);
   assert.equal(index.includes("card.className = 'agent-chat-form-card agent-chat-settled-form'"), false);
   assert.match(index, /function renderAgentChatForms\(\) \{[\s\S]*?querySelectorAll\('\.agent-chat-form-card'\)/);
