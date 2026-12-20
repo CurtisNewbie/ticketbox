@@ -2678,6 +2678,14 @@ test('Agents tab splits attached count and linked ticket IDs into separate colum
   assert.match(index, /<div class="table-wrap">\s*<table id="agent-chats-table">/);
 });
 
+test('embedded Agents table switches to stacked cards on narrow screens', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
+  assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
+  assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
+  assert.match(index, /var unreadNode = agentChatUnreadNode\(view\);\s*if \(unreadNode\) \{\s*unreadCell\.appendChild\(unreadNode\);/);
+});
+
 test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {
   const page = logic.agentChatMessagesData({
     sessionId: 'ses_a',

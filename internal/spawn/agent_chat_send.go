@@ -13,7 +13,12 @@ import (
 	"gorm.io/gorm"
 )
 
-const ErrCodeAgentSendFailed = "AGENT_SEND_FAILED"
+const (
+	ErrCodeAgentSendFailed       = "AGENT_SEND_FAILED"
+	ErrCodeAgentCommandNotFound  = "AGENT_COMMAND_NOT_FOUND"
+	agentChatCompactCommand      = "compact"
+	agentChatOpenCodeCommandPath = "/command"
+)
 
 type AgentChatSendResult struct {
 	SessionId string `json:"sessionId"`
@@ -46,7 +51,105 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string) (
 	if !ok {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
+	if name, args, ok := parseAgentChatSlashCommand(content); ok {
+		if name == agentChatCompactCommand && args == "" {
+			return compactOpenCodeSession(endpoint, id)
+		}
+		return runOpenCodeCommand(endpoint, id, name, args)
+	}
 	return promptOpenCodeSession(endpoint, id, content)
+}
+
+func parseAgentChatSlashCommand(text string) (string, string, bool) {
+	if !strings.HasPrefix(text, "/") || len(text) < 2 {
+		return "", "", false
+	}
+	rest := text[1:]
+	idx := strings.IndexAny(rest, " \t\r\n")
+	if idx < 0 {
+		return rest, "", true
+	}
+	name := rest[:idx]
+	if name == "" {
+		return "", "", false
+	}
+	return name, strings.TrimSpace(rest[idx+1:]), true
+}
+
+func compactOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (AgentChatSendResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
+	defer cancel()
+	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/compact"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(`{"delivery":"steer"}`))
+	if err != nil {
+		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentSendFailed, err, "Failed to build OpenCode compact request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth("opencode", endpoint.password)
+	resp, err := openCodeHTTPClient.Do(req)
+	if err != nil {
+		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to reach OpenCode service")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentSendFailed, "OpenCode compact request returned status %d", resp.StatusCode)
+	}
+	var decoded openCodePromptResponse
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentSendFailed, err, "Failed to decode OpenCode compact response")
+	}
+	if strings.TrimSpace(decoded.Data.ID) == "" {
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentSendFailed, "OpenCode compact response has no message id")
+	}
+	return AgentChatSendResult{SessionId: sessionId, MessageId: decoded.Data.ID}, nil
+}
+
+func runOpenCodeCommand(endpoint openCodeEndpoint, sessionId, name, args string) (AgentChatSendResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
+	defer cancel()
+	payload, err := json.Marshal(struct {
+		Name     string `json:"name"`
+		Text     string `json:"text"`
+		Delivery string `json:"delivery"`
+	}{Name: name, Text: args, Delivery: "steer"})
+	if err != nil {
+		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentSendFailed, err, "Failed to build OpenCode command request")
+	}
+	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + agentChatOpenCodeCommandPath
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(string(payload)))
+	if err != nil {
+		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentSendFailed, err, "Failed to build OpenCode command request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth("opencode", endpoint.password)
+	resp, err := openCodeHTTPClient.Do(req)
+	if err != nil {
+		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to reach OpenCode service")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		var detail struct {
+			Tag string `json:"_tag"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&detail)
+		if detail.Tag == "CommandNotFoundError" {
+			return AgentChatSendResult{}, codedErr(ErrCodeAgentCommandNotFound, "OpenCode command %q was not found", name)
+		}
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+	}
+	if resp.StatusCode != http.StatusNoContent {
+		return AgentChatSendResult{}, codedErr(ErrCodeAgentSendFailed, "OpenCode command %q returned status %d", name, resp.StatusCode)
+	}
+	return AgentChatSendResult{SessionId: sessionId}, nil
 }
 
 func promptOpenCodeSession(endpoint openCodeEndpoint, sessionId, text string) (AgentChatSendResult, error) {

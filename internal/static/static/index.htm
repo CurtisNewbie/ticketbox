@@ -306,6 +306,18 @@
   @media (max-width: 48rem) {
     #agent-chat-dialog { width: 96vw; max-height: 94vh; }
     .agent-chat-messages { max-height: 50vh; }
+    #agent-chats-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
+    #agent-chats-table thead { display: none; }
+    #agent-chats-table tbody { display: flex; flex-direction: column; gap: 8px; }
+    #agent-chats-table tr { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+    #agent-chats-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
+    #agent-chats-table td[data-label] { width: auto; align-self: stretch; }
+    #agent-chats-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
+    #agent-chats-table td > * { min-width: 0; }
+    #agent-chats-table td:empty { display: none; }
+    #agent-chats-table td.agent-chat-ticket-ids { overflow-wrap: anywhere; }
+    #agent-chats-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+    #agent-chats-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
   }
   td.cut, td.time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title-cell { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
@@ -2730,12 +2742,13 @@
   }
 
   function agentChatUnreadNode(view) {
-    var node = document.createElement('span');
-    if (view.unread) {
-      node.className = 'badge agent-chat-unread';
-      node.textContent = view.unreadLabel;
-      node.setAttribute('aria-label', 'Unread agent activity');
+    if (!view.unread) {
+      return null;
     }
+    var node = document.createElement('span');
+    node.className = 'badge agent-chat-unread';
+    node.textContent = view.unreadLabel;
+    node.setAttribute('aria-label', 'Unread agent activity');
     return node;
   }
 
@@ -2773,6 +2786,7 @@
       });
       var sessionCell = document.createElement('td');
       sessionCell.className = 'cut';
+      sessionCell.setAttribute('data-label', 'Session');
       sessionCell.title = view.sessionId;
       var sessionButton = document.createElement('button');
       sessionButton.type = 'button';
@@ -2787,9 +2801,11 @@
       sessionCell.appendChild(sessionButton);
       tr.appendChild(sessionCell);
       var statusCell = document.createElement('td');
+      statusCell.setAttribute('data-label', 'Status');
       statusCell.appendChild(agentChatStatusNode(view));
       tr.appendChild(statusCell);
       var attachedCell = document.createElement('td');
+      attachedCell.setAttribute('data-label', 'Attached');
       var attached = document.createElement('span');
       attached.className = 'agent-chat-attached';
       attached.textContent = view.attachedLabel;
@@ -2797,13 +2813,19 @@
       tr.appendChild(attachedCell);
       var ticketsCell = document.createElement('td');
       ticketsCell.className = 'cut agent-chat-ticket-ids';
+      ticketsCell.setAttribute('data-label', 'Tickets');
       ticketsCell.textContent = view.attachedTickets;
       ticketsCell.title = view.attachedTickets;
       tr.appendChild(ticketsCell);
       var unreadCell = document.createElement('td');
-      unreadCell.appendChild(agentChatUnreadNode(view));
+      unreadCell.setAttribute('data-label', 'Unread');
+      var unreadNode = agentChatUnreadNode(view);
+      if (unreadNode) {
+        unreadCell.appendChild(unreadNode);
+      }
       tr.appendChild(unreadCell);
       var actionCell = document.createElement('td');
+      actionCell.setAttribute('data-label', 'Actions');
       if (view.removeVisible) {
         var wrap = document.createElement('div');
         wrap.className = 'row-actions';
