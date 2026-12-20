@@ -3909,12 +3909,14 @@ test('window resize auto-grow skips height-only resizes and recalculates only wh
   ]);
 });
 
-test('narrow Agent Chat dialog caps max-height at small viewport height with 94svh', () => {
+test('narrow Agent Chat dialog is a definite non-scrollable 94svh sheet with 94vh fallback', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const narrow = narrowCss(index);
   const rule = narrow.match(/\n\s*#agent-chat-dialog\s*\{([^}]*)\}/);
   assert.ok(rule, 'missing narrow #agent-chat-dialog rule');
+  assert.match(rule[1], /height:\s*94vh;\s*height:\s*94svh/);
   assert.match(rule[1], /max-height:\s*94vh;\s*max-height:\s*94svh/);
+  assert.match(rule[1], /overflow:\s*hidden;\s*overflow:\s*clip/);
 });
 
 test('narrow Agent Chat message list drops the competing viewport max-height cap and fills the dialog body as the scroll region', () => {
@@ -3942,7 +3944,7 @@ test('narrow Agent Chat dialog pins header, footer and composer while only the m
   assert.ok(body, 'missing narrow Agent Chat dialog-body rule');
   assert.match(body[1], /flex:\s*1 1 auto/);
   assert.match(body[1], /min-height:\s*0/);
-  assert.match(body[1], /overflow:\s*hidden/);
+  assert.match(body[1], /overflow:\s*hidden;\s*overflow:\s*clip/);
   assert.equal(/overflow-y:\s*auto/.test(body[1]), false, 'narrow Agent Chat body must not scroll');
   const composer = narrow.match(/#agent-chat-dialog \.agent-chat-composer\s*\{([^}]*)\}/);
   assert.ok(composer, 'missing narrow Agent Chat composer flex rule');
@@ -3950,6 +3952,31 @@ test('narrow Agent Chat dialog pins header, footer and composer while only the m
   const messages = narrow.match(/\n\s*\.agent-chat-messages\s*\{([^}]*)\}/);
   assert.ok(messages, 'missing narrow .agent-chat-messages rule');
   assert.match(messages[1], /overflow-y:\s*auto/);
+});
+
+test('narrow Agent Chat header wraps and constrains items inside the dialog width', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const header = narrow.match(/#agent-chat-dialog \.dialog-header\s*\{([^}]*)\}/);
+  assert.ok(header, 'missing narrow Agent Chat header layout rule');
+  assert.match(header[1], /flex-wrap:\s*wrap/);
+  const heading = narrow.match(/#agent-chat-dialog \.dialog-header h2\s*\{([^}]*)\}/);
+  assert.ok(heading, 'missing narrow Agent Chat heading rule');
+  assert.match(heading[1], /flex:\s*0 0 auto/);
+  const action = narrow.match(/#agent-chat-dialog #agent-chat-close-tmux\s*\{([^}]*)\}/);
+  assert.ok(action, 'missing narrow Agent Chat close tmux rule');
+  assert.match(action[1], /flex:\s*0 0 auto/);
+  const session = narrow.match(/#agent-chat-dialog #agent-chat-session\s*\{([^}]*)\}/);
+  assert.ok(session, 'missing narrow Agent Chat session rule');
+  assert.match(session[1], /flex:\s*0 1 auto/);
+  assert.match(session[1], /min-width:\s*0/);
+  const status = narrow.match(/#agent-chat-dialog #agent-chat-status\s*\{([^}]*)\}/);
+  assert.ok(status, 'missing narrow Agent Chat status rule');
+  assert.match(status[1], /flex:\s*0 1 auto/);
+  assert.match(status[1], /min-width:\s*0/);
+  const pill = narrow.match(/#agent-chat-dialog #agent-chat-status \.session-pill\s*\{([^}]*)\}/);
+  assert.ok(pill, 'missing narrow Agent Chat status pill rule');
+  assert.match(pill[1], /max-width:\s*100%/);
 });
 
 test('narrow Agent Chat keeps long messages and code inside the dialog width and leaves desktop layout unchanged', () => {

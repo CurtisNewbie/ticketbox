@@ -317,10 +317,16 @@
   .agent-chat-form-error { margin: 0; }
   .agent-chat-form-field-error { margin: 0; font-size: 12px; }
   @media (max-width: 48rem) {
-    #agent-chat-dialog { width: 96vw; max-height: 94vh; max-height: 94svh; }
+    #agent-chat-dialog { width: 96vw; height: 94vh; height: 94svh; max-height: 94vh; max-height: 94svh; overflow: hidden; overflow: clip; }
     #agent-chat-dialog .dialog-header,
     #agent-chat-dialog .dialog-footer { flex: 0 0 auto; }
-    #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }
+    #agent-chat-dialog .dialog-header { flex-wrap: wrap; }
+    #agent-chat-dialog .dialog-header h2 { flex: 0 0 auto; }
+    #agent-chat-dialog #agent-chat-close-tmux { flex: 0 0 auto; }
+    #agent-chat-dialog #agent-chat-session { flex: 0 1 auto; min-width: 0; }
+    #agent-chat-dialog #agent-chat-status { flex: 0 1 auto; min-width: 0; }
+    #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
+    #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
     .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-y: auto; }
     #agent-chats-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
