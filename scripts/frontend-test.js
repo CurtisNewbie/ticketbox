@@ -3812,6 +3812,35 @@ function desktopCss(index) {
   return index.replace(/@media \(max-width: 48rem\) \{[\s\S]*?\n  \}/g, '');
 }
 
+function narrowRules(index) {
+  return [...narrowCss(index).matchAll(/\n?\s*([^\n{}][^{}]*?)\s*\{([^{}]*)\}/g)].map((match) => ({
+    selectors: match[1].replace(/\s+/g, ' ').trim().split(',').map((selector) => selector.trim()),
+    body: match[2]
+  }));
+}
+
+const FULL_SCREEN_DIALOG_SELECTORS = [
+  '#agent-chat-dialog',
+  '#create-dialog',
+  '#view-dialog',
+  '#view-dialog.t-comments',
+  '#edit-dialog',
+  '#edit-dialog.t-diff-on',
+  '#edit-dialog.t-review'
+];
+
+function assertFullScreenGeometry(body, label) {
+  assert.match(body, /position:\s*fixed/, label + ' position');
+  assert.match(body, /inset:\s*0/, label + ' inset');
+  assert.match(body, /width:\s*100vw/, label + ' width');
+  assert.match(body, /max-width:\s*none/, label + ' max-width');
+  assert.match(body, /height:\s*100vh;\s*height:\s*100dvh/, label + ' height');
+  assert.match(body, /max-height:\s*none/, label + ' max-height');
+  assert.match(body, /margin:\s*0/, label + ' margin');
+  assert.match(body, /border-radius:\s*0/, label + ' border-radius');
+  assert.match(body, /overflow:\s*hidden/, label + ' overflow');
+}
+
 test('narrow screens wrap tabs and tighten tab button horizontal padding to 8px', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const tabsRule = index.match(/\n  \.tabs\s*\{([^}]*)\}/);
@@ -3909,14 +3938,177 @@ test('window resize auto-grow skips height-only resizes and recalculates only wh
   ]);
 });
 
-test('narrow Agent Chat dialog is a definite non-scrollable 94svh sheet with 94vh fallback', () => {
+test('narrow Agent Chat dialog is full-screen edge-to-edge with 100dvh fallback and no height cap', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const narrow = narrowCss(index);
-  const rule = narrow.match(/\n\s*#agent-chat-dialog\s*\{([^}]*)\}/);
-  assert.ok(rule, 'missing narrow #agent-chat-dialog rule');
-  assert.match(rule[1], /height:\s*94vh;\s*height:\s*94svh/);
-  assert.match(rule[1], /max-height:\s*94vh;\s*max-height:\s*94svh/);
-  assert.match(rule[1], /overflow:\s*hidden;\s*overflow:\s*clip/);
+  const geometry = narrowRules(index).find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog') && /width:\s*100vw/.test(rule.body)
+  );
+  assert.ok(geometry, 'missing narrow full-screen #agent-chat-dialog geometry rule');
+  assertFullScreenGeometry(geometry.body, '#agent-chat-dialog');
+});
+
+test('narrow full-screen selector list covers ticket dialogs and their modes but not compact dialogs, while desktop keeps its widths and rounded corners', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const geometry = narrowRules(index).find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog') && /width:\s*100vw/.test(rule.body)
+  );
+  assert.ok(geometry, 'missing narrow full-screen dialog geometry rule');
+  FULL_SCREEN_DIALOG_SELECTORS.forEach((selector) => {
+    assert.ok(geometry.selectors.includes(selector), 'full-screen selector list missing ' + selector);
+  });
+  [
+    '#confirm-dialog',
+    '#home-option-dialog',
+    '#image-preview-dialog',
+    '#new-picker-dialog'
+  ].forEach((selector) => {
+    assert.equal(geometry.selectors.includes(selector), false, 'full-screen selector list must not include ' + selector);
+  });
+  geometry.selectors.forEach((selector) => {
+    assert.ok(FULL_SCREEN_DIALOG_SELECTORS.includes(selector), 'unexpected full-screen selector ' + selector);
+  });
+
+  const desktop = desktopCss(index);
+  assert.match(desktop, /\n  dialog\s*\{[^}]*border-radius:\s*10px/);
+  assert.match(desktop, /#create-dialog\s*\{\s*width:\s*min\(46rem,\s*94vw\);\s*\}/);
+  assert.match(desktop, /#view-dialog\s*\{\s*width:\s*min\(56rem,\s*94vw\);\s*\}/);
+  assert.match(desktop, /#view-dialog\.t-comments\s*\{\s*width:\s*min\(72rem,\s*94vw\);\s*\}/);
+  assert.match(desktop, /#edit-dialog\s*\{[^}]*--dialog-width:\s*min\(56rem,\s*94vw\);[^}]*width:\s*var\(--dialog-width\);/);
+  assert.match(desktop, /#edit-dialog\.t-diff-on\s*\{\s*--dialog-width:\s*min\(78rem,\s*94vw\);\s*\}/);
+  assert.match(desktop, /#edit-dialog\.t-review\s*\{\s*--dialog-width:\s*min\(64rem,\s*94vw\);\s*\}/);
+  assert.match(desktop, /#agent-chat-dialog\s*\{\s*width:\s*min\(64rem,\s*94vw\);\s*\}/);
+});
+
+test('narrow full-screen ticket dialogs keep fixed chrome, scroll their body, add safe-area padding with zero fallbacks and keep the viewport meta unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const has = (rule, selector) => rule.selectors.includes(selector);
+
+  ['#create-dialog', '#view-dialog', '#edit-dialog'].forEach((dialog) => {
+    const geometry = rules.find((rule) =>
+      rule.selectors.includes(dialog) && /width:\s*100vw/.test(rule.body)
+    );
+    assert.ok(geometry, 'missing narrow full-screen geometry for ' + dialog);
+    assertFullScreenGeometry(geometry.body, dialog);
+    const chrome = rules.find((rule) =>
+      has(rule, dialog + ' .dialog-header') &&
+      has(rule, dialog + ' .dialog-footer') &&
+      /flex:\s*0 0 auto/.test(rule.body)
+    );
+    assert.ok(chrome, 'missing fixed header/footer rule for ' + dialog);
+    const body = rules.find((rule) =>
+      has(rule, dialog + ' .dialog-body') &&
+      /flex:\s*1 1 auto/.test(rule.body) &&
+      /min-height:\s*0/.test(rule.body) &&
+      /min-width:\s*0/.test(rule.body) &&
+      /overflow-y:\s*auto/.test(rule.body)
+    );
+    assert.ok(body, 'missing scrolling body rule for ' + dialog);
+  });
+  const createForm = rules.find((rule) =>
+    has(rule, '#create-dialog form') &&
+    /flex:\s*1 1 auto/.test(rule.body) &&
+    /min-height:\s*0/.test(rule.body)
+  );
+  assert.ok(createForm, 'missing full-height #create-dialog form rule');
+
+  ['#agent-chat-dialog', '#create-dialog', '#view-dialog', '#edit-dialog'].forEach((dialog) => {
+    const header = rules.find((rule) =>
+      has(rule, dialog + ' .dialog-header') &&
+      /env\(safe-area-inset-top,\s*0px\)/.test(rule.body)
+    );
+    assert.ok(header, 'missing safe-area header padding for ' + dialog);
+    const body = rules.find((rule) =>
+      has(rule, dialog + ' .dialog-body') &&
+      /env\(safe-area-inset-left,\s*0px\)/.test(rule.body) &&
+      /env\(safe-area-inset-right,\s*0px\)/.test(rule.body)
+    );
+    assert.ok(body, 'missing safe-area body padding for ' + dialog);
+    const footer = rules.find((rule) =>
+      has(rule, dialog + ' .dialog-footer') &&
+      /env\(safe-area-inset-bottom,\s*0px\)/.test(rule.body)
+    );
+    assert.ok(footer, 'missing safe-area footer padding for ' + dialog);
+  });
+  rules.forEach((rule) => {
+    const envs = rule.body.match(/env\([^)]*\)/g) || [];
+    if (envs.length) {
+      rule.selectors.forEach((selector) => {
+        assert.match(
+          selector,
+          /^#(?:agent-chat-dialog|create-dialog|view-dialog|edit-dialog) \.dialog-(?:header|body|footer)$/,
+          'safe-area padding must target only a full-screen dialog chrome: ' + selector
+        );
+      });
+    }
+    envs.forEach((value) => assert.match(value, /env\(safe-area-inset-(?:top|right|bottom|left),\s*0px\)/));
+  });
+
+  assert.match(index, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  assert.equal((index.match(/<meta\b[^>]*name="viewport"[^>]*>/g) || []).length, 1);
+  assert.equal(index.includes('viewport-fit=cover'), false);
+});
+
+test('pending Question Form base styles enlarge the field title, separate adjacent groups with a divider and widen option spacing while settled cards stay compact', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = desktopCss(index);
+  assert.equal(
+    narrowCss(index).includes('.agent-chat-form-card .agent-chat-form-field-label'),
+    false,
+    'pending Question Form rules must live outside the narrow media query'
+  );
+  const gapOf = (ruleBody) => {
+    const match = ruleBody.match(/(?:row-|column-)?gap:\s*(\d+)px/);
+    assert.ok(match, 'missing px gap in rule: ' + ruleBody);
+    return Number(match[1]);
+  };
+
+  const baseFields = desktop.match(/\n\s*\.agent-chat-form-fields\s*\{([^}]*)\}/);
+  assert.ok(baseFields, 'missing base .agent-chat-form-fields rule');
+  const pendingFields = desktop.match(/\n\s*\.agent-chat-form-card \.agent-chat-form-fields\s*\{([^}]*)\}/);
+  assert.ok(pendingFields, 'missing pending .agent-chat-form-card .agent-chat-form-fields rule');
+  assert.ok(gapOf(pendingFields[1]) > gapOf(baseFields[1]), 'pending question group gap must exceed the base gap');
+
+  const baseField = desktop.match(/\n\s*\.agent-chat-form-field\s*\{([^}]*)\}/);
+  assert.ok(baseField, 'missing base .agent-chat-form-field rule');
+  const pendingField = desktop.match(/\n\s*\.agent-chat-form-card \.agent-chat-form-field\s*\{([^}]*)\}/);
+  assert.ok(pendingField, 'missing pending .agent-chat-form-card .agent-chat-form-field rule');
+  assert.ok(gapOf(pendingField[1]) >= 8, 'pending title/prompt to options gap must be at least 8px');
+  assert.ok(gapOf(pendingField[1]) > gapOf(baseField[1]), 'pending title/prompt to options gap must exceed the base gap');
+  assert.equal(/border-top/.test(pendingField[1]), false, 'pending field must not add a divider above the first group');
+
+  const divider = desktop.match(/\n\s*\.agent-chat-form-card \.agent-chat-form-field \+ \.agent-chat-form-field\s*\{([^}]*)\}/);
+  assert.ok(divider, 'missing divider rule between adjacent pending question groups');
+  assert.match(divider[1], /padding-top:\s*\d+px/);
+  assert.match(divider[1], /border-top:\s*1px solid var\(--border-soft\)/);
+
+  const pendingTitle = desktop.match(/\n\s*\.agent-chat-form-card \.agent-chat-form-field-label\s*\{([^}]*)\}/);
+  assert.ok(pendingTitle, 'missing pending question field title rule');
+  assert.match(pendingTitle[1], /font-size:\s*15px/);
+  assert.match(pendingTitle[1], /font-weight:\s*700/);
+
+  const baseOptions = desktop.match(/\n\s*\.agent-chat-form-options\s*\{([^}]*)\}/);
+  assert.ok(baseOptions, 'missing base .agent-chat-form-options rule');
+  const pendingOptions = desktop.match(/\n\s*\.agent-chat-form-card \.agent-chat-form-options\s*\{([^}]*)\}/);
+  assert.ok(pendingOptions, 'missing pending .agent-chat-form-card .agent-chat-form-options rule');
+  assert.ok(gapOf(pendingOptions[1]) >= 8, 'pending option row gap must be at least 8px');
+  assert.ok(gapOf(pendingOptions[1]) > gapOf(baseOptions[1]), 'pending option row gap must exceed the base gap');
+
+  const baseTitle = desktop.match(/\n\s*\.agent-chat-form-field-label\s*\{([^}]*)\}/);
+  assert.ok(baseTitle, 'missing shared .agent-chat-form-field-label rule');
+  assert.match(baseTitle[1], /font-size:\s*13px/);
+  assert.match(baseTitle[1], /font-weight:\s*600/);
+  const baseDescription = desktop.match(/\n\s*\.agent-chat-form-field-description\s*\{([^}]*)\}/);
+  assert.ok(baseDescription, 'missing shared .agent-chat-form-field-description rule');
+  assert.match(baseDescription[1], /color:\s*var\(--text-muted\)/);
+  assert.match(baseDescription[1], /font-size:\s*12px/);
+  const settledQuestion = desktop.match(/\n\s*\.agent-chat-settled-question\s*\{([^}]*)\}/);
+  assert.ok(settledQuestion, 'missing .agent-chat-settled-question rule');
+  assert.match(settledQuestion[1], /gap:\s*2px/);
+  const optionRule = desktop.match(/\n\s*\.agent-chat-form-option\s*\{([^}]*)\}/);
+  assert.ok(optionRule, 'missing .agent-chat-form-option rule');
+  assert.match(optionRule[1], /font-size:\s*13px/);
+  assert.equal(/\.agent-chat-settled-(?:forms?|question)\s+\.agent-chat-form-field/.test(desktop), false);
 });
 
 test('narrow Agent Chat message list drops the competing viewport max-height cap and fills the dialog body as the scroll region', () => {

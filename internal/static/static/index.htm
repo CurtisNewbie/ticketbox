@@ -309,6 +309,11 @@
   .agent-chat-form-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .agent-chat-form-option-description { color: var(--text-muted); font-size: 12px; }
   .agent-chat-form-option-custom-label { color: var(--text-muted); font-size: 12px; }
+  .agent-chat-form-card .agent-chat-form-fields { gap: 16px; }
+  .agent-chat-form-card .agent-chat-form-field { gap: 8px; }
+  .agent-chat-form-card .agent-chat-form-field + .agent-chat-form-field { padding-top: 16px; border-top: 1px solid var(--border-soft); }
+  .agent-chat-form-card .agent-chat-form-field-label { font-size: 15px; font-weight: 700; }
+  .agent-chat-form-card .agent-chat-form-options { gap: 8px; }
   .agent-chat-settled-question { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .agent-chat-settled-answer { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .agent-chat-form-external { display: flex; flex-direction: column; gap: 2px; }
@@ -317,7 +322,6 @@
   .agent-chat-form-error { margin: 0; }
   .agent-chat-form-field-error { margin: 0; font-size: 12px; }
   @media (max-width: 48rem) {
-    #agent-chat-dialog { width: 96vw; height: 94vh; height: 94svh; max-height: 94vh; max-height: 94svh; overflow: hidden; overflow: clip; }
     #agent-chat-dialog .dialog-header,
     #agent-chat-dialog .dialog-footer { flex: 0 0 auto; }
     #agent-chat-dialog .dialog-header { flex-wrap: wrap; }
@@ -1153,6 +1157,60 @@
     .narrow-group-chevron { transition: none; }
   }
   @media (max-width: 48rem) {
+    #agent-chat-dialog,
+    #create-dialog,
+    #view-dialog,
+    #view-dialog.t-comments,
+    #edit-dialog,
+    #edit-dialog.t-diff-on,
+    #edit-dialog.t-review {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      max-width: none;
+      height: 100vh;
+      height: 100dvh;
+      max-height: none;
+      margin: 0;
+      border-radius: 0;
+      overflow: hidden;
+      overflow: clip;
+    }
+    #create-dialog .dialog-header,
+    #create-dialog .dialog-footer,
+    #view-dialog .dialog-header,
+    #view-dialog .dialog-footer,
+    #edit-dialog .dialog-header,
+    #edit-dialog .dialog-footer {
+      flex: 0 0 auto;
+    }
+    #create-dialog form { flex: 1 1 auto; min-height: 0; }
+    #create-dialog .dialog-body,
+    #view-dialog .dialog-body,
+    #edit-dialog .dialog-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+      overflow-y: auto;
+    }
+    #agent-chat-dialog .dialog-header,
+    #create-dialog .dialog-header,
+    #view-dialog .dialog-header,
+    #edit-dialog .dialog-header {
+      padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 12px calc(16px + env(safe-area-inset-left, 0px));
+    }
+    #agent-chat-dialog .dialog-body,
+    #create-dialog .dialog-body,
+    #view-dialog .dialog-body,
+    #edit-dialog .dialog-body {
+      padding: 16px calc(16px + env(safe-area-inset-right, 0px)) 16px calc(16px + env(safe-area-inset-left, 0px));
+    }
+    #agent-chat-dialog .dialog-footer,
+    #create-dialog .dialog-footer,
+    #view-dialog .dialog-footer,
+    #edit-dialog .dialog-footer {
+      padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+    }
     .tabs button { padding-left: 8px; padding-right: 8px; }
     input, select, textarea { font-size: 16px; }
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
