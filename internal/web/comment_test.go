@@ -35,8 +35,58 @@ func TestCommentEndpointAppendsAndReturnsCreatedComment(t *testing.T) {
 	}
 }
 
+func TestCommentEndpointSourceDefaultsToAgentAcceptsUserAndRejectsInvalid(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	created := createTicket(t, engine, ticket.StatusReady)
+
+	agentResp := postComment(t, engine, created.RecordId, "agent note")
+	if agentResp.Error {
+		t.Fatalf("default comment: %+v", agentResp)
+	}
+	if agentResp.Data.Source != ticket.CommentSourceAgent {
+		t.Fatalf("default source = %q, want %q", agentResp.Data.Source, ticket.CommentSourceAgent)
+	}
+	if agentResp.Data.Id == "" {
+		t.Fatal("default comment id is empty")
+	}
+
+	userBody := fmt.Sprintf(`{"id":%q,"content":"user note","source":"user"}`, created.RecordId)
+	userResp := decodeResp[ticket.Comment](t, serve(t, engine, http.MethodPost, "/ticket/comment", userBody))
+	if userResp.Error {
+		t.Fatalf("user comment: %+v", userResp)
+	}
+	if userResp.Data.Source != ticket.CommentSourceUser {
+		t.Fatalf("user source = %q, want %q", userResp.Data.Source, ticket.CommentSourceUser)
+	}
+	if userResp.Data.Id == "" || userResp.Data.Id == agentResp.Data.Id {
+		t.Fatalf("user comment id = %q, want non-empty id distinct from %q", userResp.Data.Id, agentResp.Data.Id)
+	}
+
+	invalidBody := fmt.Sprintf(`{"id":%q,"content":"bad source","source":"bot"}`, created.RecordId)
+	invalid := decodeResp[ticket.Comment](t, serve(t, engine, http.MethodPost, "/ticket/comment", invalidBody))
+	if !invalid.Error || invalid.ErrorCode != ticket.ErrCodeValidationFailed {
+		t.Fatalf("invalid source response = %+v, want %q", invalid, ticket.ErrCodeValidationFailed)
+	}
+
+	got := getComments(t, engine, created.RecordId)
+	if got.Error {
+		t.Fatalf("comments: %+v", got)
+	}
+	if len(got.Data.Comments) != 2 {
+		t.Fatalf("comments = %+v, want two", got.Data.Comments)
+	}
+	if got.Data.Comments[0].Content != "user note" || got.Data.Comments[0].Source != ticket.CommentSourceUser || got.Data.Comments[0].Id != userResp.Data.Id {
+		t.Fatalf("newest comment = %+v, want user note with id %q source user", got.Data.Comments[0], userResp.Data.Id)
+	}
+	if got.Data.Comments[1].Content != "agent note" || got.Data.Comments[1].Source != ticket.CommentSourceAgent || got.Data.Comments[1].Id != agentResp.Data.Id {
+		t.Fatalf("older comment = %+v, want agent note with id %q source agent", got.Data.Comments[1], agentResp.Data.Id)
+	}
+}
+
 type commentsRespData struct {
-	Comments []ticket.Comment `json:"comments"`
+	Comments  []ticket.Comment `json:"comments"`
+	MaxImages int              `json:"maxImages"`
 }
 
 func getComments(t *testing.T, engine *gin.Engine, id string) miso.GnResp[commentsRespData] {
@@ -55,6 +105,9 @@ func TestListCommentsEndpointReturnsNewestFirstAndEmptyArray(t *testing.T) {
 	}
 	if empty.Data.Comments == nil || len(empty.Data.Comments) != 0 {
 		t.Fatalf("empty comments = %+v, want empty array", empty.Data.Comments)
+	}
+	if empty.Data.MaxImages != 20 {
+		t.Fatalf("empty comments maxImages = %d, want 20", empty.Data.MaxImages)
 	}
 	raw := serve(t, engine, http.MethodGet, "/ticket/comments?id="+created.RecordId, "")
 	if !strings.Contains(raw.Body.String(), `"comments":[]`) {
@@ -128,13 +181,70 @@ func TestListCommentsEndpointAllowsDeletedAndRejectsMissingOrUnknownId(t *testin
 		t.Fatalf("comments = %+v, want comment before delete", got.Data.Comments)
 	}
 
-	for _, query := range []string{"?id=999999", "?id=", ""} {
-		t.Run("query "+query, func(t *testing.T) {
-			resp := decodeResp[any](t, serve(t, engine, http.MethodGet, "/ticket/comments"+query, ""))
-			if !resp.Error || resp.ErrorCode != ticket.ErrCodeTicketNotFound {
-				t.Fatalf("response = %+v, want %q", resp, ticket.ErrCodeTicketNotFound)
+	cases := []struct {
+		query string
+		code  string
+	}{
+		{"?id=999999", ticket.ErrCodeTicketNotFound},
+		{"?id=", ticket.ErrCodeValidationFailed},
+		{"?id=%20%20", ticket.ErrCodeValidationFailed},
+		{"", ticket.ErrCodeValidationFailed},
+	}
+	for _, c := range cases {
+		t.Run("query "+c.query, func(t *testing.T) {
+			resp := decodeResp[any](t, serve(t, engine, http.MethodGet, "/ticket/comments"+c.query, ""))
+			if !resp.Error || resp.ErrorCode != c.code {
+				t.Fatalf("response = %+v, want %q", resp, c.code)
 			}
 		})
+	}
+}
+
+func TestCommentResponsesIncludeSourceLabelAndListMaxImages(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	created := createTicket(t, engine, ticket.StatusReady)
+
+	agentRec := serve(t, engine, http.MethodPost, "/ticket/comment", fmt.Sprintf(`{"id":%q,"content":"agent note"}`, created.RecordId))
+	agentResp := decodeResp[ticket.Comment](t, agentRec)
+	if agentResp.Error {
+		t.Fatalf("agent comment: %+v", agentResp)
+	}
+	if !strings.Contains(agentRec.Body.String(), `"sourceLabel":"Agent"`) {
+		t.Fatalf("agent comment body = %s, want sourceLabel Agent", agentRec.Body.String())
+	}
+
+	userRec := serve(t, engine, http.MethodPost, "/ticket/comment", fmt.Sprintf(`{"id":%q,"content":"user note","source":"user"}`, created.RecordId))
+	userResp := decodeResp[ticket.Comment](t, userRec)
+	if userResp.Error {
+		t.Fatalf("user comment: %+v", userResp)
+	}
+	if !strings.Contains(userRec.Body.String(), `"sourceLabel":"User"`) {
+		t.Fatalf("user comment body = %s, want sourceLabel User", userRec.Body.String())
+	}
+
+	updateRec := serve(t, engine, http.MethodPost, "/ticket/comment/update", fmt.Sprintf(`{"id":%q,"commentId":%q,"content":"edited user note"}`, created.RecordId, userResp.Data.Id))
+	updateResp := decodeResp[ticket.Comment](t, updateRec)
+	if updateResp.Error {
+		t.Fatalf("update comment: %+v", updateResp)
+	}
+	if !strings.Contains(updateRec.Body.String(), `"sourceLabel":"User"`) || updateResp.Data.Source != ticket.CommentSourceUser {
+		t.Fatalf("update comment body = %s, want preserved source user and sourceLabel User", updateRec.Body.String())
+	}
+
+	listRec := serve(t, engine, http.MethodGet, "/ticket/comments?id="+created.RecordId, "")
+	got := decodeResp[commentsRespData](t, listRec)
+	if got.Error {
+		t.Fatalf("comments: %+v", got)
+	}
+	if got.Data.MaxImages != 20 {
+		t.Fatalf("maxImages = %d, want 20", got.Data.MaxImages)
+	}
+	if len(got.Data.Comments) != 2 {
+		t.Fatalf("comments = %+v, want two", got.Data.Comments)
+	}
+	if !strings.Contains(listRec.Body.String(), `"sourceLabel":"User"`) || !strings.Contains(listRec.Body.String(), `"sourceLabel":"Agent"`) {
+		t.Fatalf("comments body = %s, want sourceLabel User and Agent", listRec.Body.String())
 	}
 }
 

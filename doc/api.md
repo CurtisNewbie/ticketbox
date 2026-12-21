@@ -40,6 +40,8 @@
 - [POST /ticket/status](#post-ticketstatus)
 - [POST /ticket/update](#post-ticketupdate)
 - [POST /ticket/comment](#post-ticketcomment)
+- [POST /ticket/comment/update](#post-ticketcommentupdate)
+- [POST /ticket/comment/delete](#post-ticketcommentdelete)
 - [GET /ticket/comments](#get-ticketcomments)
 - [POST /ticket/comments/read](#post-ticketcommentsread)
 - [GET /ticket/attachment](#get-ticketattachment)
@@ -2163,7 +2165,7 @@
 
 ## POST /ticket/image
 
-- Description: Upload a Ticket Image as multipart/form-data with one file part (PNG, JPEG, GIF or WebP up to 10 MiB); returns unbound Ticket Image metadata {id, filename, contentType, size, url} in the standard JSON envelope
+- Description: Upload a Ticket Image as multipart/form-data with one file part (PNG, JPEG, GIF or WebP up to 10 MiB); returns unbound Ticket Image metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through a ticket's imageIds or a comment's imageIds
 - Multipart Form:
   - "file": Ticket Image file
 - JSON Response:
@@ -2188,7 +2190,7 @@
   	Url string `json:"url"`
   }
 
-  // Upload a Ticket Image as multipart/form-data with one file part (PNG, JPEG, GIF or WebP up to 10 MiB); returns unbound Ticket Image metadata {id, filename, contentType, size, url} in the standard JSON envelope
+  // Upload a Ticket Image as multipart/form-data with one file part (PNG, JPEG, GIF or WebP up to 10 MiB); returns unbound Ticket Image metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through a ticket's imageIds or a comment's imageIds
   func UploadTicketImage(rail miso.Rail) (TicketImage, error) {
   	var res miso.GnResp[TicketImage]
   	err := miso.NewDynClient(rail, "/ticket/image", "ticketbox").
@@ -2238,7 +2240,7 @@
 
 ## GET /ticket/image
 
-- Description: Download a Ticket Image's raw bytes with its stored Content-Type, Content-Length and inline Content-Disposition; failures use the standard JSON envelope. Every Ticket entry lists images[] ordered by position, each with relative url /ticket/image?id=<id>; an agent downloads each image by resolving its url against the box base URL and curling it into a temporary folder, e.g. curl -s 'http://127.0.0.1:7788/ticket/image?id=<id>' -o <tmp>/<filename>.
+- Description: Download a Ticket Image's raw bytes with its stored Content-Type, Content-Length and inline Content-Disposition; failures use the standard JSON envelope. Every Ticket entry lists description images[] and every comment lists its images[] ordered by position, each with relative url /ticket/image?id=<id>; comment images are excluded from the ticket description images[] but download through the same endpoint. An agent downloads each image by resolving its url against the box base URL and curling it into a temporary folder, e.g. curl -s 'http://127.0.0.1:7788/ticket/image?id=<id>' -o <tmp>/<filename>.
 - Query Parameter:
   - "id": Ticket Image id
 - cURL:
@@ -2248,7 +2250,7 @@
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
-  // Download a Ticket Image's raw bytes with its stored Content-Type, Content-Length and inline Content-Disposition; failures use the standard JSON envelope. Every Ticket entry lists images[] ordered by position, each with relative url /ticket/image?id=<id>; an agent downloads each image by resolving its url against the box base URL and curling it into a temporary folder, e.g. curl -s 'http://127.0.0.1:7788/ticket/image?id=<id>' -o <tmp>/<filename>.
+  // Download a Ticket Image's raw bytes with its stored Content-Type, Content-Length and inline Content-Disposition; failures use the standard JSON envelope. Every Ticket entry lists description images[] and every comment lists its images[] ordered by position, each with relative url /ticket/image?id=<id>; comment images are excluded from the ticket description images[] but download through the same endpoint. An agent downloads each image by resolving its url against the box base URL and curling it into a temporary folder, e.g. curl -s 'http://127.0.0.1:7788/ticket/image?id=<id>' -o <tmp>/<filename>.
   func DownloadTicketImage(rail miso.Rail, id string) error {
   	var res miso.GnResp[any]
   	err := miso.NewDynClient(rail, "/ticket/image", "ticketbox").
@@ -3888,22 +3890,34 @@
 
 ## POST /ticket/comment
 
-- Description: Append a comment to a ticket
+- Description: Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images (at most 20); content may be empty only when imageIds is non-empty; response includes the created comment with sourceLabel and ordered images[] metadata
 - JSON Request:
     - "id": (string) 
     - "content": (string) 
+    - "source": (string) 
+    - "imageIds": ([]string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
     - "error": (bool) whether the request was successful
     - "data": (Comment) response data
+      - "id": (string) 
       - "content": (string) 
       - "time": (int64) 
+      - "source": (string) 
+      - "sourceLabel": (string) 
+      - "editedAt": (*int64) 
+      - "images": ([]ticket.TicketImage) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/comment' \
     -H 'Content-Type: application/json' \
-    -d '{"content":"","id":""}'
+    -d '{"content":"","id":"","imageIds":[],"source":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3911,14 +3925,29 @@
   type CommentTicketReq struct {
   	RecordId string `json:"id"`
   	Content string `json:"content"`
+  	Source string `json:"source"`
+  	ImageIds []string `json:"imageIds"`
   }
 
   type Comment struct {
+  	Id string `json:"id"`
   	Content string `json:"content"`
   	Time atom.Time `json:"time"`
+  	Source string `json:"source"`
+  	SourceLabel string `json:"sourceLabel"`
+  	EditedAt *atom.Time `json:"editedAt,omitempty"`
+  	Images []TicketImage `json:"images"`
   }
 
-  // Append a comment to a ticket
+  type TicketImage struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
+  // Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images (at most 20); content may be empty only when imageIds is non-empty; response includes the created comment with sourceLabel and ordered images[] metadata
   func CommentTicket(rail miso.Rail, req CommentTicketReq) (Comment, error) {
   	var res miso.GnResp[Comment]
   	err := miso.NewDynClient(rail, "/ticket/comment", "ticketbox").
@@ -3937,6 +3966,8 @@
   export interface CommentTicketReq {
     id?: string;
     content?: string;
+    source?: string;
+    imageIds?: string[];
   }
 
   export interface Resp {
@@ -3947,8 +3978,21 @@
   }
 
   export interface Comment {
+    id?: string;
     content?: string;
     time?: number;
+    source?: string;
+    sourceLabel?: string;
+    editedAt?: number;
+    images?: TicketImage[];
+  }
+
+  export interface TicketImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
   }
   ```
 
@@ -3981,9 +4025,244 @@
   }
   ```
 
+## POST /ticket/comment/update
+
+- Description: Edit a comment's content and images; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images is rejected
+- JSON Request:
+    - "id": (string) 
+    - "commentId": (string) 
+    - "content": (string) 
+    - "imageIds": ([]string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (Comment) response data
+      - "id": (string) 
+      - "content": (string) 
+      - "time": (int64) 
+      - "source": (string) 
+      - "sourceLabel": (string) 
+      - "editedAt": (*int64) 
+      - "images": ([]ticket.TicketImage) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/comment/update' \
+    -H 'Content-Type: application/json' \
+    -d '{"commentId":"","content":"","id":"","imageIds":[]}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type UpdateCommentReq struct {
+  	RecordId string `json:"id"`
+  	CommentId string `json:"commentId"`
+  	Content string `json:"content"`
+  	ImageIds []string `json:"imageIds"`
+  }
+
+  type Comment struct {
+  	Id string `json:"id"`
+  	Content string `json:"content"`
+  	Time atom.Time `json:"time"`
+  	Source string `json:"source"`
+  	SourceLabel string `json:"sourceLabel"`
+  	EditedAt *atom.Time `json:"editedAt,omitempty"`
+  	Images []TicketImage `json:"images"`
+  }
+
+  type TicketImage struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
+  // Edit a comment's content and images; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images is rejected
+  func UpdateComment(rail miso.Rail, req UpdateCommentReq) (Comment, error) {
+  	var res miso.GnResp[Comment]
+  	err := miso.NewDynClient(rail, "/ticket/comment/update", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat Comment
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface UpdateCommentReq {
+    id?: string;
+    commentId?: string;
+    content?: string;
+    imageIds?: string[];
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: Comment;
+  }
+
+  export interface Comment {
+    id?: string;
+    content?: string;
+    time?: number;
+    source?: string;
+    sourceLabel?: string;
+    editedAt?: number;
+    images?: TicketImage[];
+  }
+
+  export interface TicketImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  updateComment() {
+    let req: UpdateCommentReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/comment/update`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: Comment = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/comment/delete
+
+- Description: Permanently delete a comment and its images; returns id, commentCount and unreadCommentCount
+- JSON Request:
+    - "id": (string) 
+    - "commentId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (DeleteCommentRes) response data
+      - "id": (string) 
+      - "commentCount": (int) 
+      - "unreadCommentCount": (int) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/comment/delete' \
+    -H 'Content-Type: application/json' \
+    -d '{"commentId":"","id":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type DeleteCommentReq struct {
+  	RecordId string `json:"id"`
+  	CommentId string `json:"commentId"`
+  }
+
+  type DeleteCommentRes struct {
+  	RecordId string `json:"id"`
+  	CommentCount int `json:"commentCount"`
+  	UnreadCommentCount int `json:"unreadCommentCount"`
+  }
+
+  // Permanently delete a comment and its images; returns id, commentCount and unreadCommentCount
+  func DeleteComment(rail miso.Rail, req DeleteCommentReq) (DeleteCommentRes, error) {
+  	var res miso.GnResp[DeleteCommentRes]
+  	err := miso.NewDynClient(rail, "/ticket/comment/delete", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat DeleteCommentRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface DeleteCommentReq {
+    id?: string;
+    commentId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: DeleteCommentRes;
+  }
+
+  export interface DeleteCommentRes {
+    id?: string;
+    commentCount?: number;
+    unreadCommentCount?: number;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  deleteComment() {
+    let req: DeleteCommentReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/comment/delete`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: DeleteCommentRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
 ## GET /ticket/comments
 
-- Description: List a ticket's comments, newest first
+- Description: List a ticket's comments, newest first, with the per-comment image cap in maxImages; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId>
 - Query Parameter:
   - "id": 
 - JSON Response:
@@ -3992,8 +4271,19 @@
     - "error": (bool) whether the request was successful
     - "data": (ListTicketCommentsRes) response data
       - "comments": ([]ticket.Comment) 
+        - "id": (string) 
         - "content": (string) 
         - "time": (int64) 
+        - "source": (string) 
+        - "sourceLabel": (string) 
+        - "editedAt": (*int64) 
+        - "images": ([]ticket.TicketImage) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
+      - "maxImages": (int) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/comments?id='
@@ -4003,14 +4293,28 @@
   ```go
   type ListTicketCommentsRes struct {
   	Comments []Comment `json:"comments"`
+  	MaxImages int `json:"maxImages"`
   }
 
   type Comment struct {
+  	Id string `json:"id"`
   	Content string `json:"content"`
   	Time atom.Time `json:"time"`
+  	Source string `json:"source"`
+  	SourceLabel string `json:"sourceLabel"`
+  	EditedAt *atom.Time `json:"editedAt,omitempty"`
+  	Images []TicketImage `json:"images"`
   }
 
-  // List a ticket's comments, newest first
+  type TicketImage struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
+  // List a ticket's comments, newest first, with the per-comment image cap in maxImages; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId>
   func ListTicketComments(rail miso.Rail, id string) (ListTicketCommentsRes, error) {
   	var res miso.GnResp[ListTicketCommentsRes]
   	err := miso.NewDynClient(rail, "/ticket/comments", "ticketbox").
@@ -4036,11 +4340,25 @@
 
   export interface ListTicketCommentsRes {
     comments?: Comment[];
+    maxImages?: number;
   }
 
   export interface Comment {
+    id?: string;
     content?: string;
     time?: number;
+    source?: string;
+    sourceLabel?: string;
+    editedAt?: number;
+    images?: TicketImage[];
+  }
+
+  export interface TicketImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
   }
   ```
 

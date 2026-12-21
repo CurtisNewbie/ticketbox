@@ -106,9 +106,9 @@ again.
 
 ## 6. Append and read comments
 
-Comments are append-only notes an agent attaches to a ticket beyond the status remark. They give the
-user two things: a short view of where work stands without reading the terminal, and durable context
-from the user that the ticket should remember.
+Comments are notes an agent attaches to a ticket beyond the status remark; the agent workflow is
+append-only. They give the user two things: a short view of where work stands without reading the
+terminal, and durable context from the user that the ticket should remember.
 
 Append a stage comment at each key point so the ticket alone shows the work's progress:
 
@@ -139,9 +139,23 @@ curl -s -X POST 'http://127.0.0.1:7788/ticket/comment' \
   -d '{"id":"201M9SR9ZX1ACCWSRVHM6RW6PY0","content":"User clarified: the home filter must stay case-insensitive."}'
 ```
 
-The response data is the created comment `{content, time}`. Content is trimmed and must not be
-empty; there is no length cap. Appending leaves the ticket's `updatedAt` and other fields unchanged.
-Comments cannot be edited or deleted, and they are not included in ticket entries.
+The response data is the created comment `{id, content, time, source, sourceLabel, images}`.
+`source` is optional and defaults to `agent`, the value for comments appended through the API; the
+UI appends comments with `source` `user`. The server derives `sourceLabel` from `source`
+(`agent` → `Agent`, `user` → `User`, unknown source returns the raw source value) and the UI renders
+it with a fallback to `source`. Content is trimmed; it
+may be empty only when `imageIds` is non-empty. There is no length cap. Optional `imageIds` is an
+ordered array of up to 20 image ids uploaded first through `POST /ticket/image`; each id must name
+an unbound Ticket Image (an image already attached to a ticket description or another comment is
+rejected). Appending leaves the ticket's `updatedAt` and other description fields unchanged.
+Comments are not included in ticket entries. A user append from the UI advances total and last-read
+counts together, so it does not raise the unread count; agent appends raise unread as before. Failed
+image validation leaves the comment and image ownership unchanged; abandoned unbound uploads are
+removed by the existing unbound-image sweep.
+
+Agents append only. The user edits and deletes comments in the UI through the UI-facing endpoints
+below; an agent normally does not call them, but reads any comment's `editedAt` and sees deleted
+comments disappear.
 
 Read a ticket's comments newest first, including for a deleted ticket:
 
@@ -150,8 +164,43 @@ curl -s 'http://127.0.0.1:7788/ticket/comments?id=201M9SR9ZX1ACCWSRVHM6RW6PY0' \
   | jq '.data.comments[]'
 ```
 
-Each comment carries `content` and `time` (the server time it was added, serialized like the
-ticket's `createdAt`/`updatedAt`). A ticket with no comments returns an empty `comments` array.
+Each comment carries `id`, `content`, `time` (the server time it was added, serialized like the
+ticket's `createdAt`/`updatedAt`), `source` (`agent` or `user`), `sourceLabel` (`Agent` or
+`User`), optional `editedAt` (the server time of the latest edit, absent when the comment was never
+edited), and `images` — the comment's ordered Ticket Image metadata
+`{id, filename, contentType, size, url}` with `[]` when none. The response also carries
+`maxImages`, the server-enforced per-comment image cap (20). The UI uses `maxImages` for its image
+ownership checks instead of a hardcoded cap and falls back to server rejection when the field is
+absent.
+Existing comments were backfilled as `agent`, and existing comments have no images. Comment text
+carries no `[imageN]` placeholders. Comment images are owned by that comment, never appear in the
+ticket's description `images` array, and download through the same `GET /ticket/image?id=<imageId>`
+endpoint as description images. For example, download every image of a ticket's newest comment:
+
+```sh
+tmp=$(mktemp -d)
+curl -s 'http://127.0.0.1:7788/ticket/comments?id=201M9SR9ZX1ACCWSRVHM6RW6PY0' \
+  | jq -r '.data.comments[0].images[] | "\(.url)\t\(.filename)"' \
+  | while IFS=$'\t' read -r url name; do
+      curl -s "http://127.0.0.1:7788${url}" -o "${tmp}/${name}"
+    done
+ls "${tmp}"
+```
+
+A ticket with no comments returns an empty `comments` array.
+
+The user can edit or delete any comment from the UI; both work in every ticket status except
+deleted, where comments stay visible but read-only. Editing keeps the comment's `source` and
+original `time` and sets `editedAt` to server time; the UI shows an `Edited` label with that time
+on hover. `POST /ticket/comment/update` takes `{id, commentId, content, imageIds?}`: omitted or null
+`imageIds` keeps the comment's images, `[]` clears them, and a list replaces them in order
+(existing images of that comment may be kept; new ids must be unbound). The resulting comment must
+have text or images, and at most 20 images are allowed. It returns the updated comment with
+`sourceLabel` and `images`. `POST /ticket/comment/delete` takes `{id, commentId}`, permanently removes the comment
+and its image rows, and returns `{id, commentCount, unreadCommentCount}`. Deleting an unread
+comment lowers total and unread counts; deleting an already-read comment lowers total and the
+last-read marker, keeping unread equal to total minus last-read and never negative. Comment
+counts stay accurate after edits, and failed requests change nothing.
 
 ## Core endpoints
 
@@ -159,9 +208,12 @@ ticket's `createdAt`/`updatedAt`). A ticket with no comments returns an empty `c
 |---|---|
 | `GET /ticket/list?status=ready&home=<repo>&q=<word>&page=1&size=50` | list tickets, filtered and paged |
 | `POST /ticket/status` `{id, status, remark}` | move one ticket along |
-| `POST /ticket/comment` `{id, content}` | append a comment to a ticket |
-| `GET /ticket/comments?id=<recordId>` | read a ticket's comments, newest first |
-| `GET /ticket/image?id=<imageId>` | download a Ticket Image's raw bytes |
+| `POST /ticket/comment` `{id, content, source?, imageIds?}` | append a comment to a ticket; `source` defaults to `agent`, `imageIds` binds ordered unbound Ticket Images (max 20) |
+| `GET /ticket/comments?id=<recordId>` | read a ticket's comments newest first, including each comment's `sourceLabel`, `editedAt` and `images` metadata, plus `maxImages` |
+| `POST /ticket/comment/update` `{id, commentId, content, imageIds?}` | UI-facing comment edit; keeps source and original time, sets `editedAt`; omitted/null `imageIds` keeps images, `[]` clears, a list replaces |
+| `POST /ticket/comment/delete` `{id, commentId}` | UI-facing permanent comment and comment-image removal; returns `{id, commentCount, unreadCommentCount}` |
+| `POST /ticket/image` (multipart `file`) | upload an unbound Ticket Image (PNG, JPEG, GIF, WebP up to 10 MiB) |
+| `GET /ticket/image?id=<imageId>` | download a Ticket Image's raw bytes, including comment images |
 
 ## Ticket Images
 
@@ -194,7 +246,10 @@ ls "${tmp}"
 
 The download returns the exact uploaded bytes with the stored `Content-Type`. Images also remain
 downloadable for deleted tickets returned by `/ticket/deleted`, and survive status changes, delete and
-restore. Ticket Image bytes and metadata are immutable after upload; comments stay text-only.
+restore. The same download endpoint serves comment images listed in each comment's `images` array;
+comment images are excluded from the ticket description's `images` array and are never removed by
+the unbound-image sweep. Ticket Image bytes and metadata are immutable after upload; comment text
+stays plain text with no `[imageN]` placeholders.
 
 `/ticket/create`, `/ticket/update`, `/ticket/delete` and `/ticket/restore` exist but belong to the
 user's side of the box; reach for them only when the user asks for that specific change.
@@ -206,15 +261,24 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
 
 - `VALIDATION_FAILED` — `/ticket/list`: negative `page` or `size`, `size` above 200, a `status` that is
   not one of the five. `/ticket/status`: an unknown target status, or a remark on a move that takes
-  none. `/ticket/comment`: empty or whitespace-only content.
+  none. `/ticket/comments`, `/ticket/comment`, `/ticket/comment/update` and `/ticket/comment/delete`:
+  a blank ticket id. `/ticket/comment`: empty content with no images, a `source` other than `agent`
+  or `user`, more than 20 images, a blank or duplicate image id, or an image already attached to a
+  ticket description or another comment. `/ticket/comment/update`: blank comment id, empty content
+  with no resulting images, more than 20 images, a blank or duplicate image id, or an image already
+  attached to a ticket description or another comment. `/ticket/comment/delete`: blank comment id.
 - `INVALID_TRANSITION` — the target is not in the ticket's `nextStatuses`, most often `ready → done`.
 - `TICKET_READ_ONLY` — `/ticket/update` on a followed, done, closed or deleted ticket; any status move
   on a `done` or deleted ticket; on a `closed` ticket anything but reopening to draft;
-  `/ticket/comment` on a deleted ticket.
-- `TICKET_NOT_FOUND` — the record id is wrong (or missing on `/ticket/comments`); list again rather
-  than retrying.
-- `TICKET_IMAGE_NOT_FOUND` — `/ticket/image` was asked for an image id that does not exist.
-  `/ticket/image` also returns `VALIDATION_FAILED` for a missing id.
+  `/ticket/comment`, `/ticket/comment/update` and `/ticket/comment/delete` on a deleted ticket.
+- `TICKET_NOT_FOUND` — the non-blank record id is unknown on `/ticket/comments`, `/ticket/comment`,
+  `/ticket/comment/update` or `/ticket/comment/delete`; list again rather than retrying. A blank
+  ticket id is `VALIDATION_FAILED` instead.
+- `COMMENT_NOT_FOUND` — `/ticket/comment/update` or `/ticket/comment/delete` named a comment id that
+  does not exist on that ticket.
+- `TICKET_IMAGE_NOT_FOUND` — `/ticket/image` was asked for an image id that does not exist,
+  `/ticket/comment` or `/ticket/comment/update` named an unknown image id. `/ticket/image` also
+  returns `VALIDATION_FAILED` for a missing id.
 
 ## Rules
 

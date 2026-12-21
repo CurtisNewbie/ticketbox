@@ -69,15 +69,16 @@ type UploadImageParam struct {
 }
 
 type ticketImageRow struct {
-	RecordId       string    `gorm:"primaryKey;size:27"`
-	TicketRecordId *string   `gorm:"index:idx_ticket_image_ticket_position,priority:1;index:idx_ticket_image_ticket_created,priority:1"`
-	Position       int       `gorm:"not null;default:0;index:idx_ticket_image_ticket_position,priority:2"`
-	Filename       string    `gorm:"not null;size:255"`
-	ContentType    string    `gorm:"not null;size:64"`
-	Size           int64     `gorm:"not null"`
-	Data           []byte    `gorm:"type:blob;not null"`
-	CreatedAt      atom.Time `gorm:"autoCreateTime;not null;index:idx_ticket_image_ticket_created,priority:2"`
-	UpdatedAt      atom.Time `gorm:"autoUpdateTime;not null"`
+	RecordId        string    `gorm:"primaryKey;size:27"`
+	TicketRecordId  *string   `gorm:"index:idx_ticket_image_ticket_position,priority:1;index:idx_ticket_image_ticket_created,priority:1"`
+	CommentRecordId *string   `gorm:"size:27;index:idx_ticket_image_comment_position,priority:1"`
+	Position        int       `gorm:"not null;default:0;index:idx_ticket_image_ticket_position,priority:2;index:idx_ticket_image_comment_position,priority:2"`
+	Filename        string    `gorm:"not null;size:255"`
+	ContentType     string    `gorm:"not null;size:64"`
+	Size            int64     `gorm:"not null"`
+	Data            []byte    `gorm:"type:blob;not null"`
+	CreatedAt       atom.Time `gorm:"autoCreateTime;not null;index:idx_ticket_image_ticket_created,priority:2"`
+	UpdatedAt       atom.Time `gorm:"autoUpdateTime;not null"`
 }
 
 func (ticketImageRow) TableName() string {
@@ -141,7 +142,30 @@ func validateAndLoadImages(rail miso.Rail, db *gorm.DB, ids []string, ownerTicke
 		if !ok {
 			return nil, ticketImageNotFoundErr(id)
 		}
+		if row.CommentRecordId != nil {
+			return nil, ticketImageAttachedErr(id)
+		}
 		if row.TicketRecordId != nil && (ownerTicketId == "" || *row.TicketRecordId != ownerTicketId) {
+			return nil, ticketImageAttachedErr(id)
+		}
+	}
+	return byId, nil
+}
+
+func validateAndLoadCommentImages(rail miso.Rail, db *gorm.DB, ids []string, ownerCommentId string) (map[string]ticketImageMetaRow, error) {
+	byId, err := loadImageMetaRows(rail, db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		row, ok := byId[id]
+		if !ok {
+			return nil, ticketImageNotFoundErr(id)
+		}
+		if row.TicketRecordId != nil {
+			return nil, ticketImageAttachedErr(id)
+		}
+		if row.CommentRecordId != nil && (ownerCommentId == "" || *row.CommentRecordId != ownerCommentId) {
 			return nil, ticketImageAttachedErr(id)
 		}
 	}
@@ -156,7 +180,7 @@ func loadImageMetaRows(rail miso.Rail, db *gorm.DB, ids []string) (map[string]ti
 	rows := make([]ticketImageMetaRow, 0, len(ids))
 	if _, err := dbquery.NewQuery(rail, db).
 		Table(TableTicketImage).
-		Select("record_id, ticket_record_id, position, filename, content_type, size").
+		Select("record_id, ticket_record_id, comment_record_id, position, filename, content_type, size").
 		In("record_id", ids).
 		Scan(&rows); err != nil {
 		return nil, errs.Wrapf(err, "failed to load Ticket Images")
@@ -205,7 +229,7 @@ func applyTicketImages(rail miso.Rail, db *gorm.DB, ticketId string, ids []strin
 			Table(TableTicketImage).
 			Eq("record_id", id)
 		if row.TicketRecordId == nil {
-			q = q.IsNull("ticket_record_id")
+			q = q.IsNull("ticket_record_id").IsNull("comment_record_id")
 		} else {
 			q = q.Eq("ticket_record_id", ticketId)
 		}
@@ -240,6 +264,7 @@ func attachImages(rail miso.Rail, db *gorm.DB, ticketId string, ids []string, lo
 			Table(TableTicketImage).
 			Eq("record_id", id).
 			IsNull("ticket_record_id").
+			IsNull("comment_record_id").
 			Set("ticket_record_id", ticketId).
 			Set("position", position).
 			Set("updated_at", now).
@@ -256,6 +281,66 @@ func attachImages(rail miso.Rail, db *gorm.DB, ticketId string, ids []string, lo
 	return images, nil
 }
 
+func applyCommentImages(rail miso.Rail, db *gorm.DB, commentId string, ids []string, loaded map[string]ticketImageMetaRow, now atom.Time) ([]TicketImage, error) {
+	for position, id := range ids {
+		row := loaded[id]
+		if row.CommentRecordId != nil && *row.CommentRecordId == commentId && row.Position == position {
+			continue
+		}
+		q := dbquery.NewQuery(rail, db).
+			Table(TableTicketImage).
+			Eq("record_id", id)
+		if row.CommentRecordId == nil {
+			q = q.IsNull("comment_record_id").IsNull("ticket_record_id")
+		} else {
+			q = q.Eq("comment_record_id", commentId).IsNull("ticket_record_id")
+		}
+		affected, err := q.
+			Set("comment_record_id", commentId).
+			Set("position", position).
+			Set("updated_at", now).
+			Update()
+		if err != nil {
+			return nil, errs.Wrapf(err, "failed to attach Ticket Image %s", id)
+		}
+		if affected != 1 {
+			return nil, ticketImageAttachedErr(id)
+		}
+	}
+	detach := dbquery.NewQuery(rail, db).
+		Table(TableTicketImage).
+		Eq("comment_record_id", commentId)
+	if len(ids) > 0 {
+		detach = detach.NotIn("record_id", ids)
+	}
+	if _, err := detach.
+		Set("comment_record_id", nil).
+		Set("position", 0).
+		Set("updated_at", now).
+		Update(); err != nil {
+		return nil, errs.Wrapf(err, "failed to detach removed comment Ticket Images")
+	}
+	return commentImagesFromMeta(ids, loaded), nil
+}
+
+func commentImagesFromMeta(ids []string, loaded map[string]ticketImageMetaRow) []TicketImage {
+	images := make([]TicketImage, 0, len(ids))
+	for _, id := range ids {
+		images = append(images, imageMetaFromRow(loaded[id]))
+	}
+	return images
+}
+
+func deleteCommentImages(rail miso.Rail, db *gorm.DB, commentId string) error {
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableTicketImage).
+		Eq("comment_record_id", commentId).
+		Delete(); err != nil {
+		return errs.Wrapf(err, "failed to delete comment Ticket Images")
+	}
+	return nil
+}
+
 // DeleteUnboundImages requires the caller to hold LockImageLifecycle and a transaction.
 func DeleteUnboundImages(rail miso.Rail, db *gorm.DB, ids []string) error {
 	if len(ids) == 0 {
@@ -265,6 +350,7 @@ func DeleteUnboundImages(rail miso.Rail, db *gorm.DB, ids []string) error {
 		Table(TableTicketImage).
 		In("record_id", ids).
 		IsNull("ticket_record_id").
+		IsNull("comment_record_id").
 		Delete(); err != nil {
 		return errs.Wrapf(err, "failed to delete unbound Ticket Images")
 	}
@@ -282,6 +368,7 @@ func DeleteUnboundImagesBefore(rail miso.Rail, db *gorm.DB, cutoffMillis int64, 
 		Table(TableTicketImage).
 		Select("record_id, created_at").
 		IsNull("ticket_record_id").
+		IsNull("comment_record_id").
 		Scan(&rows); err != nil {
 		return errs.Wrapf(err, "failed to load unbound Ticket Images")
 	}
@@ -370,12 +457,13 @@ func imageMetaFromRow(row ticketImageMetaRow) TicketImage {
 }
 
 type ticketImageMetaRow struct {
-	RecordId       string
-	TicketRecordId *string
-	Position       int
-	Filename       string
-	ContentType    string
-	Size           int64
+	RecordId        string
+	TicketRecordId  *string
+	CommentRecordId *string
+	Position        int
+	Filename        string
+	ContentType     string
+	Size            int64
 }
 
 func loadTicketImages(rail miso.Rail, db *gorm.DB, ticketId string) ([]TicketImage, error) {
@@ -398,7 +486,7 @@ func loadImagesForTickets(rail miso.Rail, db *gorm.DB, ticketIds []string) (map[
 	rows := make([]ticketImageMetaRow, 0)
 	if _, err := dbquery.NewQuery(rail, db).
 		Table(TableTicketImage).
-		Select("record_id, ticket_record_id, position, filename, content_type, size").
+		Select("record_id, ticket_record_id, comment_record_id, position, filename, content_type, size").
 		In("ticket_record_id", ticketIds).
 		Order("ticket_record_id").
 		OrderAsc("position").
@@ -414,4 +502,30 @@ func loadImagesForTickets(rail miso.Rail, db *gorm.DB, ticketIds []string) (map[
 		byTicket[ticketId] = append(byTicket[ticketId], imageMetaFromRow(row))
 	}
 	return byTicket, nil
+}
+
+func loadImagesForComments(rail miso.Rail, db *gorm.DB, commentIds []string) (map[string][]TicketImage, error) {
+	byComment := make(map[string][]TicketImage, len(commentIds))
+	if len(commentIds) == 0 {
+		return byComment, nil
+	}
+	rows := make([]ticketImageMetaRow, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableTicketImage).
+		Select("record_id, ticket_record_id, comment_record_id, position, filename, content_type, size").
+		In("comment_record_id", commentIds).
+		Order("comment_record_id").
+		OrderAsc("position").
+		OrderAsc("record_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to load comment Ticket Images")
+	}
+	for _, row := range rows {
+		if row.CommentRecordId == nil {
+			continue
+		}
+		commentId := *row.CommentRecordId
+		byComment[commentId] = append(byComment[commentId], imageMetaFromRow(row))
+	}
+	return byComment, nil
 }

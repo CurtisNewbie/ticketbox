@@ -4,6 +4,7 @@ package ticket
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -265,6 +266,23 @@ func TestCreateImageValidationLeavesTicketAndImagesUnchanged(t *testing.T) {
 		t.Fatalf("b should remain unbound after failed creates: %v", err)
 	}
 	assertImageOrder(t, "second", entry.Images, []TicketImage{b})
+}
+
+func TestDescriptionImageLimitErrorMessageIsUnchanged(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	_, err := Create(rail, db, CreateParam{
+		Title: "too many", Home: "h", Description: "d", Status: StatusDraft,
+		ImageIds: overLimitImageIds(),
+	})
+	if code := errorCode(err); code != ErrCodeValidationFailed {
+		t.Fatalf("Create over limit err = %v (code %q), want %q", err, code, ErrCodeValidationFailed)
+	}
+	want := fmt.Sprintf("A Ticket can have at most %d images", MaxTicketImages)
+	if msg := errorMsg(err); msg != want {
+		t.Fatalf("Create over limit message = %q, want %q", msg, want)
+	}
 }
 
 func TestCreateRollsBackTicketWhenImageAttachFails(t *testing.T) {

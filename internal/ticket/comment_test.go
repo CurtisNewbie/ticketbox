@@ -2,6 +2,7 @@
 package ticket
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,116 @@ import (
 	"github.com/curtisnewbie/miso/miso"
 	"github.com/curtisnewbie/miso/util/atom"
 )
+
+func TestAppendCommentDefaultsSourceAgentAndAssignsStableId(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	seeded := seedTicket(t, db, StatusReady)
+
+	created, err := AppendComment(rail, db, seeded.RecordId, "first")
+	if err != nil {
+		t.Fatalf("AppendComment: %v", err)
+	}
+	createdFields := jsonFields(t, created)
+	if createdFields["source"] != "agent" {
+		t.Fatalf("source = %v, want %q", createdFields["source"], "agent")
+	}
+	createdId, _ := createdFields["id"].(string)
+	if createdId == "" {
+		t.Fatalf("id = %v, want generated id", createdFields["id"])
+	}
+
+	second, err := AppendComment(rail, db, seeded.RecordId, "second")
+	if err != nil {
+		t.Fatalf("AppendComment second: %v", err)
+	}
+	secondFields := jsonFields(t, second)
+	secondId, _ := secondFields["id"].(string)
+	if secondId == "" || secondId == createdId {
+		t.Fatalf("second id = %q, want non-empty id distinct from %q", secondId, createdId)
+	}
+
+	comments, err := ListComments(rail, db, seeded.RecordId)
+	if err != nil {
+		t.Fatalf("ListComments: %v", err)
+	}
+	rawList, err := json.Marshal(comments)
+	if err != nil {
+		t.Fatalf("marshal comments: %v", err)
+	}
+	var stored []map[string]any
+	if err := json.Unmarshal(rawList, &stored); err != nil {
+		t.Fatalf("unmarshal comments: %v", err)
+	}
+	if len(stored) != 2 {
+		t.Fatalf("comments = %v, want two", stored)
+	}
+	if stored[0]["id"] != secondId || stored[0]["source"] != "agent" {
+		t.Fatalf("newest comment = %v, want id %q source agent", stored[0], secondId)
+	}
+	if stored[1]["id"] != createdId || stored[1]["source"] != "agent" {
+		t.Fatalf("older comment = %v, want id %q source agent", stored[1], createdId)
+	}
+}
+
+func jsonFields(t *testing.T, value any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return fields
+}
+
+func TestAppendCommentAcceptsUserSource(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	seeded := seedTicket(t, db, StatusReady)
+
+	created, err := AppendCommentWithImages(rail, db, AppendCommentParam{RecordId: seeded.RecordId, Content: "from user", Source: "user"})
+	if err != nil {
+		t.Fatalf("AppendComment user: %v", err)
+	}
+	if fields := jsonFields(t, created); fields["source"] != "user" {
+		t.Fatalf("source = %v, want %q", fields["source"], "user")
+	}
+	comments, err := ListComments(rail, db, seeded.RecordId)
+	if err != nil {
+		t.Fatalf("ListComments: %v", err)
+	}
+	if len(comments) != 1 {
+		t.Fatalf("comments = %+v, want one", comments)
+	}
+	if fields := jsonFields(t, comments[0]); fields["source"] != "user" {
+		t.Fatalf("stored source = %v, want %q", fields["source"], "user")
+	}
+}
+
+func TestAppendCommentRejectsInvalidSource(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	seeded := seedTicket(t, db, StatusReady)
+
+	for _, source := range []string{"bot", "Agent", "user-agent"} {
+		t.Run(source, func(t *testing.T) {
+			_, err := AppendCommentWithImages(rail, db, AppendCommentParam{RecordId: seeded.RecordId, Content: "note", Source: source})
+			if code := errorCode(err); code != ErrCodeValidationFailed {
+				t.Fatalf("AppendComment source %q err = %v (code %q), want %q", source, err, code, ErrCodeValidationFailed)
+			}
+		})
+	}
+	comments, err := ListComments(rail, db, seeded.RecordId)
+	if err != nil {
+		t.Fatalf("ListComments: %v", err)
+	}
+	if len(comments) != 0 {
+		t.Fatalf("comments = %+v, want none after rejected sources", comments)
+	}
+}
 
 func TestAppendCommentStoresTrimmedCommentAndReturnsServerTime(t *testing.T) {
 	db := newDB(t)
@@ -220,17 +331,141 @@ func TestListCommentsAllowsDeletedTicket(t *testing.T) {
 	}
 }
 
-func TestListCommentsUnknownOrMissingId(t *testing.T) {
+func TestListCommentsTrimsIdAndRejectsBlankUnknownId(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
+	seeded := seedTicket(t, db, StatusReady)
 
-	for _, id := range []string{"424242", ""} {
-		t.Run("id "+id, func(t *testing.T) {
+	for _, id := range []string{"", "   ", "\t\n"} {
+		t.Run("blank id "+id, func(t *testing.T) {
 			_, err := ListComments(rail, db, id)
-			if code := errorCode(err); code != ErrCodeTicketNotFound {
-				t.Fatalf("ListComments %q err = %v (code %q), want %q", id, err, code, ErrCodeTicketNotFound)
+			if code := errorCode(err); code != ErrCodeValidationFailed {
+				t.Fatalf("ListComments %q err = %v (code %q), want %q", id, err, code, ErrCodeValidationFailed)
 			}
 		})
+	}
+	t.Run("unknown id", func(t *testing.T) {
+		_, err := ListComments(rail, db, "424242")
+		if code := errorCode(err); code != ErrCodeTicketNotFound {
+			t.Fatalf("ListComments unknown err = %v (code %q), want %q", err, code, ErrCodeTicketNotFound)
+		}
+	})
+	t.Run("trimmed id", func(t *testing.T) {
+		comments, err := ListComments(rail, db, "  "+seeded.RecordId+"  ")
+		if err != nil {
+			t.Fatalf("ListComments trimmed: %v", err)
+		}
+		if len(comments) != 0 {
+			t.Fatalf("comments = %+v, want none", comments)
+		}
+	})
+}
+
+func TestAppendCommentWithImagesTrimsTicketIdAndRejectsBlankTicketId(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	seeded := seedTicket(t, db, StatusReady)
+
+	for _, id := range []string{"", "   ", "\t\n"} {
+		t.Run("blank id "+id, func(t *testing.T) {
+			_, err := AppendCommentWithImages(rail, db, AppendCommentParam{RecordId: id, Content: "note"})
+			if code := errorCode(err); code != ErrCodeValidationFailed {
+				t.Fatalf("AppendCommentWithImages %q err = %v (code %q), want %q", id, err, code, ErrCodeValidationFailed)
+			}
+		})
+	}
+	created, err := AppendCommentWithImages(rail, db, AppendCommentParam{
+		RecordId: "  " + seeded.RecordId + "  ",
+		Content:  "  trimmed  ",
+		Source:   CommentSourceUser,
+	})
+	if err != nil {
+		t.Fatalf("AppendCommentWithImages trimmed: %v", err)
+	}
+	if created.Content != "trimmed" || created.Source != CommentSourceUser {
+		t.Fatalf("created = %+v, want trimmed content and user source", created)
+	}
+	comments, err := ListComments(rail, db, seeded.RecordId)
+	if err != nil {
+		t.Fatalf("ListComments: %v", err)
+	}
+	if len(comments) != 1 || comments[0].Id != created.Id {
+		t.Fatalf("comments = %+v, want comment %q", comments, created.Id)
+	}
+}
+
+func TestCommentSourceLabelDerivedFromServerTableAndNotStored(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	seeded := seedTicket(t, db, StatusReady)
+
+	agent, err := AppendComment(rail, db, seeded.RecordId, "agent note")
+	if err != nil {
+		t.Fatalf("AppendComment agent: %v", err)
+	}
+	if fields := jsonFields(t, agent); fields["source"] != CommentSourceAgent || fields["sourceLabel"] != "Agent" {
+		t.Fatalf("agent comment fields = %v, want source agent sourceLabel Agent", fields)
+	}
+
+	user, err := AppendCommentWithImages(rail, db, AppendCommentParam{
+		RecordId: seeded.RecordId,
+		Content:  "user note",
+		Source:   CommentSourceUser,
+	})
+	if err != nil {
+		t.Fatalf("AppendCommentWithImages user: %v", err)
+	}
+	if fields := jsonFields(t, user); fields["source"] != CommentSourceUser || fields["sourceLabel"] != "User" {
+		t.Fatalf("user comment fields = %v, want source user sourceLabel User", fields)
+	}
+
+	updated, err := UpdateComment(rail, db, UpdateCommentParam{
+		RecordId:  seeded.RecordId,
+		CommentId: user.Id,
+		Content:   "edited user note",
+	})
+	if err != nil {
+		t.Fatalf("UpdateComment: %v", err)
+	}
+	if fields := jsonFields(t, updated); fields["source"] != CommentSourceUser || fields["sourceLabel"] != "User" {
+		t.Fatalf("updated comment fields = %v, want source user sourceLabel User", fields)
+	}
+
+	comments, err := ListComments(rail, db, seeded.RecordId)
+	if err != nil {
+		t.Fatalf("ListComments: %v", err)
+	}
+	if len(comments) != 2 {
+		t.Fatalf("comments = %+v, want two", comments)
+	}
+	if fields := jsonFields(t, comments[0]); fields["id"] != user.Id || fields["sourceLabel"] != "User" {
+		t.Fatalf("newest listed comment = %v, want user comment with sourceLabel User", fields)
+	}
+	if fields := jsonFields(t, comments[1]); fields["id"] != agent.Id || fields["sourceLabel"] != "Agent" {
+		t.Fatalf("older listed comment = %v, want agent comment with sourceLabel Agent", fields)
+	}
+
+	var raw string
+	if err := db.Raw(`SELECT comments FROM ticket WHERE record_id = ?`, seeded.RecordId).Scan(&raw).Error; err != nil {
+		t.Fatalf("select stored comments: %v", err)
+	}
+	if strings.Contains(raw, "sourceLabel") {
+		t.Fatalf("stored comments = %s, want sourceLabel not persisted", raw)
+	}
+
+	const unknownRaw = `[{"id":"c-bot","content":"legacy bot","time":1700000000000,"source":"bot"}]`
+	if err := db.Exec(`UPDATE ticket SET comments = ? WHERE record_id = ?`, unknownRaw, seeded.RecordId).Error; err != nil {
+		t.Fatalf("write legacy unknown source: %v", err)
+	}
+	legacy, err := ListComments(rail, db, seeded.RecordId)
+	if err != nil {
+		t.Fatalf("ListComments unknown source: %v", err)
+	}
+	if len(legacy) != 1 {
+		t.Fatalf("legacy comments = %+v, want one", legacy)
+	}
+	if fields := jsonFields(t, legacy[0]); fields["source"] != "bot" || fields["sourceLabel"] != "bot" {
+		t.Fatalf("unknown source comment fields = %v, want raw source label bot", fields)
 	}
 }
 
@@ -326,6 +561,98 @@ func TestKeywordSearchIgnoresCommentContent(t *testing.T) {
 	}
 	if res.Total != 1 || len(res.Tickets) != 1 || res.Tickets[0].RecordId != seeded.RecordId {
 		t.Fatalf("title search = %+v, want the ticket", res)
+	}
+}
+
+func TestAutoMigrateBackfillsCommentIdsAndAgentSourceWithoutChangingCountsOrUpdatedAt(t *testing.T) {
+	db, err := sqlite.NewConn(filepath.Join(t.TempDir(), "legacy.db"), false)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	legacy := `CREATE TABLE ticket (
+		record_id text(27) PRIMARY KEY,
+		title text NOT NULL,
+		home text NOT NULL,
+		description text NOT NULL DEFAULT '',
+		status text NOT NULL,
+		followed_remark text NOT NULL DEFAULT '',
+		done_remark text NOT NULL DEFAULT '',
+		trace_id text(32) NOT NULL DEFAULT '',
+		created_at datetime,
+		created_by text(255) NOT NULL DEFAULT '',
+		updated_at datetime,
+		updated_by text(255) NOT NULL DEFAULT '',
+		deleted numeric NOT NULL DEFAULT 0,
+		comments json NOT NULL DEFAULT '[]',
+		comment_count integer,
+		last_read_comment_count integer,
+		agent_spawn_id text(27)
+	)`
+	if err := db.Exec(legacy).Error; err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	const legacyId = "201M9SR9ZX1ACCWSRVHM6RW6PY0"
+	const legacyComments = `[{"content":"old one","time":1700000000000},{"content":"old two","time":1700000001000}]`
+	if err := db.Exec(`INSERT INTO ticket (record_id, title, home, description, status, comments, comment_count, last_read_comment_count, updated_at) VALUES (?, 'old', 'h', 'd', 'ready', ?, 2, 1, '2024-01-02 03:04:05.123')`, legacyId, legacyComments).Error; err != nil {
+		t.Fatalf("insert legacy row: %v", err)
+	}
+	readState := func() (string, int, int) {
+		t.Helper()
+		var row struct {
+			UpdatedAt string `gorm:"column:updated_at"`
+			Count     int    `gorm:"column:comment_count"`
+			LastRead  int    `gorm:"column:last_read_comment_count"`
+		}
+		if err := db.Raw(`SELECT updated_at, comment_count, last_read_comment_count FROM ticket WHERE record_id = ?`, legacyId).Scan(&row).Error; err != nil {
+			t.Fatalf("select state: %v", err)
+		}
+		return row.UpdatedAt, row.Count, row.LastRead
+	}
+	beforeUpdated, beforeCount, beforeLastRead := readState()
+
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("migrate legacy table: %v", err)
+	}
+
+	comments, err := ListComments(miso.EmptyRail(), db, legacyId)
+	if err != nil {
+		t.Fatalf("ListComments legacy row: %v", err)
+	}
+	if len(comments) != 2 {
+		t.Fatalf("comments = %+v, want two", comments)
+	}
+	if comments[0].Content != "old one" || comments[1].Content != "old two" {
+		t.Fatalf("comments = %+v, want original content and order", comments)
+	}
+	if comments[0].Time.UnixMilli() != 1700000000000 || comments[1].Time.UnixMilli() != 1700000001000 {
+		t.Fatalf("comment times = %v, %v, want original times", comments[0].Time, comments[1].Time)
+	}
+	if comments[0].Id == "" || comments[1].Id == "" || comments[0].Id == comments[1].Id {
+		t.Fatalf("comment ids = %q, %q, want two distinct generated ids", comments[0].Id, comments[1].Id)
+	}
+	if comments[0].Source != CommentSourceAgent || comments[1].Source != CommentSourceAgent {
+		t.Fatalf("comment sources = %q, %q, want %q", comments[0].Source, comments[1].Source, CommentSourceAgent)
+	}
+
+	afterUpdated, afterCount, afterLastRead := readState()
+	if afterUpdated != beforeUpdated || afterCount != beforeCount || afterLastRead != beforeLastRead {
+		t.Fatalf("state after migration = updatedAt %q count %d lastRead %d, want unchanged %q %d %d",
+			afterUpdated, afterCount, afterLastRead, beforeUpdated, beforeCount, beforeLastRead)
+	}
+	if afterCount != 2 || afterLastRead != 1 {
+		t.Fatalf("counts = %d/%d, want legacy counts 2/1 unchanged", afterCount, afterLastRead)
+	}
+
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("second AutoMigrate: %v", err)
+	}
+	again, err := ListComments(miso.EmptyRail(), db, legacyId)
+	if err != nil {
+		t.Fatalf("ListComments after second migrate: %v", err)
+	}
+	if again[0].Id != comments[0].Id || again[1].Id != comments[1].Id {
+		t.Fatalf("ids after second migration = %q, %q, want stable %q, %q",
+			again[0].Id, again[1].Id, comments[0].Id, comments[1].Id)
 	}
 }
 

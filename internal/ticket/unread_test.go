@@ -53,6 +53,59 @@ func TestAppendCommentIncrementsUnreadAndMarkReadResetsIt(t *testing.T) {
 	}
 }
 
+func TestUserAppendAdvancesTotalAndLastReadKeepingUnreadUnchanged(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	created, err := Create(rail, db, CreateParam{
+		Title: "Ticket", Home: "ticketbox", Description: "desc", Status: StatusReady,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	readCounts := func(step string) (int, int, int) {
+		t.Helper()
+		var counts struct {
+			CommentCount         *int
+			LastReadCommentCount *int
+		}
+		if err := db.Raw(`SELECT comment_count, last_read_comment_count FROM ticket WHERE record_id = ?`, created.RecordId).Scan(&counts).Error; err != nil {
+			t.Fatalf("select counts after %s: %v", step, err)
+		}
+		total, lastRead := 0, 0
+		if counts.CommentCount != nil {
+			total = *counts.CommentCount
+		}
+		if counts.LastReadCommentCount != nil {
+			lastRead = *counts.LastReadCommentCount
+		}
+		return total, lastRead, findListEntry(t, rail, db, created.RecordId).UnreadCommentCount
+	}
+
+	if _, err := AppendCommentWithImages(rail, db, AppendCommentParam{RecordId: created.RecordId, Content: "user first", Source: CommentSourceUser}); err != nil {
+		t.Fatalf("AppendComment user first: %v", err)
+	}
+	total, lastRead, unread := readCounts("user first")
+	if total != 1 || lastRead != 1 || unread != 0 {
+		t.Fatalf("after user first = total %d lastRead %d unread %d, want 1 1 0", total, lastRead, unread)
+	}
+
+	if _, err := AppendComment(rail, db, created.RecordId, "agent note"); err != nil {
+		t.Fatalf("AppendComment agent: %v", err)
+	}
+	total, lastRead, unread = readCounts("agent")
+	if total != 2 || lastRead != 1 || unread != 1 {
+		t.Fatalf("after agent = total %d lastRead %d unread %d, want 2 1 1", total, lastRead, unread)
+	}
+
+	if _, err := AppendCommentWithImages(rail, db, AppendCommentParam{RecordId: created.RecordId, Content: "user second", Source: CommentSourceUser}); err != nil {
+		t.Fatalf("AppendComment user second: %v", err)
+	}
+	total, lastRead, unread = readCounts("user second")
+	if total != 3 || lastRead != 2 || unread != 1 {
+		t.Fatalf("after user second = total %d lastRead %d unread %d, want 3 2 1", total, lastRead, unread)
+	}
+}
+
 func TestMarkCommentsReadAllowsDoneAndClosedAndRejectsDeleted(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()

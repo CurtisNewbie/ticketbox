@@ -50,6 +50,7 @@
     closed: 'red'
   };
   var CONTEXT_LINES = 3;
+  var COMMENT_SOURCE_USER = 'user';
   var DESCRIPTION_WRAP_WIDTH = 80;
   var DEFAULT_LIST_PAGE_SIZE = 10;
   var HOME_AUTOCOMPLETE_PAGE_SIZE = 10;
@@ -2198,19 +2199,127 @@
     return Object.prototype.hasOwnProperty.call(STATUS_TONES, value) ? STATUS_TONES[value] : 'gray';
   }
 
-  function commentPanel(comments) {
-    if (!Array.isArray(comments) || comments.length === 0) {
-      return { visible: false, items: [] };
-    }
+  function commentPanel(comments, deleted) {
+    var items = Array.isArray(comments) ? comments.map(function (comment) {
+      var source = comment.source == null ? '' : String(comment.source);
+      var sourceLabel = comment.sourceLabel == null ? '' : String(comment.sourceLabel);
+      var item = {
+        id: comment.id == null ? '' : String(comment.id),
+        time: formatTime(comment.time),
+        content: comment.content == null ? '' : String(comment.content),
+        source: source,
+        badge: sourceLabel !== '' ? sourceLabel : source,
+        images: ticketImages(comment.images)
+      };
+      if (typeof comment.editedAt === 'number' && isFinite(comment.editedAt)) {
+        item.edited = true;
+        item.editedLabel = 'Edited';
+        item.editedAt = formatTime(comment.editedAt);
+      }
+      return item;
+    }) : [];
     return {
-      visible: true,
-      items: comments.map(function (comment) {
-        return {
-          time: formatTime(comment.time),
-          content: comment.content == null ? '' : String(comment.content)
-        };
-      })
+      visible: !deleted || items.length > 0,
+      composerVisible: !deleted,
+      items: items
     };
+  }
+
+  function commentUpdatePayload(ticketId, commentId, content, images) {
+    return {
+      id: typeof ticketId === 'string' ? ticketId : '',
+      commentId: typeof commentId === 'string' ? commentId : '',
+      content: typeof content === 'string' ? content.trim() : '',
+      imageIds: stagedImageIds(images)
+    };
+  }
+
+  function commentDeletePayload(ticketId, commentId) {
+    return {
+      id: typeof ticketId === 'string' ? ticketId : '',
+      commentId: typeof commentId === 'string' ? commentId : ''
+    };
+  }
+
+  function commentDeleteConfirm() {
+    return {
+      title: 'Delete Comment',
+      message: 'Delete this comment? The comment and its images are removed permanently and cannot be recovered.',
+      okLabel: 'Delete'
+    };
+  }
+
+  function commentEditStart(comment) {
+    var data = comment && typeof comment === 'object' ? comment : {};
+    return {
+      commentId: data.id == null ? '' : String(data.id),
+      content: data.content == null ? '' : String(data.content),
+      images: ticketImages(data.images)
+    };
+  }
+
+  function commentErrorMessage(err) {
+    return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
+      ? err.message
+      : 'Comment failed';
+  }
+
+  function commentEditResult(err) {
+    if (err) {
+      return { close: false, error: commentErrorMessage(err) };
+    }
+    return { close: true, error: '' };
+  }
+
+  function commentAppendPayload(ticketId, content, images) {
+    return {
+      id: typeof ticketId === 'string' ? ticketId : '',
+      content: typeof content === 'string' ? content.trim() : '',
+      source: COMMENT_SOURCE_USER,
+      imageIds: stagedImageIds(images)
+    };
+  }
+
+  function commentMaxImages(data) {
+    var d = data && typeof data === 'object' ? data : {};
+    return typeof d.maxImages === 'number' && isFinite(d.maxImages) && d.maxImages > 0
+      ? Math.floor(d.maxImages)
+      : 0;
+  }
+
+  function commentComposerCheck(content, images, maxImages) {
+    var text = typeof content === 'string' ? content.trim() : '';
+    var list = ticketImages(images);
+    var cap = commentMaxImages({ maxImages: maxImages });
+    if (cap > 0 && list.length > cap) {
+      return { valid: false, error: 'At most ' + cap + ' images are allowed' };
+    }
+    if (text === '' && list.length === 0) {
+      return { valid: false, error: 'Content is required' };
+    }
+    return { valid: true, error: '' };
+  }
+
+  function commentImageLimitExceeded(images, pending, incoming, maxImages) {
+    var cap = commentMaxImages({ maxImages: maxImages });
+    if (cap === 0) {
+      return false;
+    }
+    var count = ticketImages(images).length;
+    if (typeof pending === 'number' && isFinite(pending) && pending > 0) {
+      count += Math.floor(pending);
+    }
+    if (typeof incoming === 'number' && isFinite(incoming) && incoming > 0) {
+      count += Math.floor(incoming);
+    }
+    return count > cap;
+  }
+
+  function commentComposerResult(err) {
+    if (err) {
+      return { clear: false, error: commentErrorMessage(err) };
+    }
+    return { clear: true, error: '' };
   }
 
   async function loadTicketComments(ticketId, loadComments, markRead, isCurrent, render, deleted) {
@@ -2218,7 +2327,7 @@
     if (!isCurrent()) {
       return { loaded: false, marked: false };
     }
-    render(data && data.comments);
+    render(data && data.comments, commentMaxImages(data));
     if (deleted) {
       return { loaded: true, marked: false };
     }
@@ -2712,6 +2821,9 @@
         var editable = config.editable ? config.editable() : true;
         return imageEditingEligible(editable, config.state.pending);
       },
+      canAccept: function (count) {
+        return config.canAccept ? config.canAccept(count) : true;
+      },
       captureInsertion: function () {
         return hooks.captureInsertion();
       },
@@ -3042,6 +3154,16 @@
     formatTime: formatTime,
     formatShortTime: formatShortTime,
     commentPanel: commentPanel,
+    commentAppendPayload: commentAppendPayload,
+    commentUpdatePayload: commentUpdatePayload,
+    commentDeletePayload: commentDeletePayload,
+    commentDeleteConfirm: commentDeleteConfirm,
+    commentEditStart: commentEditStart,
+    commentEditResult: commentEditResult,
+    commentMaxImages: commentMaxImages,
+    commentComposerCheck: commentComposerCheck,
+    commentImageLimitExceeded: commentImageLimitExceeded,
+    commentComposerResult: commentComposerResult,
     loadTicketComments: loadTicketComments,
     homeOptionSearchKeyword: homeOptionSearchKeyword,
     homeOptionSearchEligible: homeOptionSearchEligible,

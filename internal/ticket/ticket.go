@@ -55,6 +55,7 @@ const (
 	ErrCodeInvalidTransition = "INVALID_TRANSITION"
 	ErrCodeTicketNotFound    = "TICKET_NOT_FOUND"
 	ErrCodeTicketReadOnly    = "TICKET_READ_ONLY"
+	ErrCodeCommentNotFound   = "COMMENT_NOT_FOUND"
 )
 
 type Status struct {
@@ -150,8 +151,38 @@ type Entry struct {
 }
 
 type Comment struct {
-	Content string    `json:"content"`
-	Time    atom.Time `json:"time"`
+	Id          string        `json:"id"`
+	Content     string        `json:"content"`
+	Time        atom.Time     `json:"time"`
+	Source      string        `json:"source"`
+	SourceLabel string        `json:"sourceLabel"`
+	EditedAt    *atom.Time    `json:"editedAt,omitempty"`
+	Images      []TicketImage `json:"images"`
+}
+
+type storedComment struct {
+	Id       string     `json:"id"`
+	Content  string     `json:"content"`
+	Time     atom.Time  `json:"time"`
+	Source   string     `json:"source"`
+	EditedAt *atom.Time `json:"editedAt,omitempty"`
+}
+
+const (
+	CommentSourceAgent = "agent"
+	CommentSourceUser  = "user"
+)
+
+var commentSourceLabels = map[string]string{
+	CommentSourceAgent: "Agent",
+	CommentSourceUser:  "User",
+}
+
+func commentSourceLabel(source string) string {
+	if label, ok := commentSourceLabels[source]; ok {
+		return label
+	}
+	return source
 }
 
 func AutoMigrate(db *gorm.DB) error {
@@ -167,7 +198,10 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&AgentChat{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_chat table")
 	}
-	return backfillCommentCounts(miso.EmptyRail(), db)
+	if err := backfillCommentCounts(miso.EmptyRail(), db); err != nil {
+		return err
+	}
+	return backfillCommentIdentity(miso.EmptyRail(), db)
 }
 
 func backfillCommentCounts(rail miso.Rail, db *gorm.DB) error {
@@ -198,6 +232,56 @@ func backfillCommentCounts(rail miso.Rail, db *gorm.DB) error {
 				Set("last_read_comment_count", count).
 				UpdateAny(); err != nil {
 				return errs.Wrapf(err, "failed to backfill comment counts of ticket %s", row.RecordId)
+			}
+		}
+		return nil
+	})
+}
+
+func backfillCommentIdentity(rail miso.Rail, db *gorm.DB) error {
+	type legacyRow struct {
+		RecordId string `gorm:"column:record_id"`
+		Comments string `gorm:"column:comments"`
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		rows := make([]legacyRow, 0)
+		if _, err := dbquery.NewQuery(rail, tx).
+			Table(TableTicket).
+			Select("record_id, comments").
+			Where("comments IS NOT NULL AND comments != '' AND comments != '[]'").
+			Scan(&rows); err != nil {
+			return errs.Wrapf(err, "failed to load tickets for comment identity backfill")
+		}
+		for _, row := range rows {
+			comments, err := decodeComments(row.Comments)
+			if err != nil {
+				return err
+			}
+			changed := false
+			for i := range comments {
+				if comments[i].Id == "" {
+					comments[i].Id = idutil.New()
+					changed = true
+				}
+				if comments[i].Source == "" {
+					comments[i].Source = CommentSourceAgent
+					changed = true
+				}
+			}
+			if !changed {
+				continue
+			}
+			encoded, err := encodeComments(comments)
+			if err != nil {
+				return errs.Wrapf(err, "failed to encode comments of ticket %s", row.RecordId)
+			}
+			if err := dbquery.NewQuery(rail, tx).
+				Table(TableTicket).
+				Eq("record_id", row.RecordId).
+				NotInsertModelFields().
+				Set("comments", encoded).
+				UpdateAny(); err != nil {
+				return errs.Wrapf(err, "failed to backfill comment identity of ticket %s", row.RecordId)
 			}
 		}
 		return nil
@@ -742,10 +826,39 @@ func validationErr(msg string, args ...any) error {
 	return errs.NewErrfCode(ErrCodeValidationFailed, msg, args...)
 }
 
+type AppendCommentParam struct {
+	RecordId string
+	Content  string
+	Source   string
+	ImageIds []string
+}
+
 func AppendComment(rail miso.Rail, db *gorm.DB, recordId string, content string) (Comment, error) {
-	content = strings.TrimSpace(content)
-	if content == "" {
+	return AppendCommentWithImages(rail, db, AppendCommentParam{
+		RecordId: recordId,
+		Content:  content,
+	})
+}
+
+func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) (Comment, error) {
+	recordId := strings.TrimSpace(p.RecordId)
+	if recordId == "" {
+		return Comment{}, validationErr("Ticket id is required")
+	}
+	content := strings.TrimSpace(p.Content)
+	if content == "" && len(p.ImageIds) == 0 {
 		return Comment{}, validationErr("Content is required")
+	}
+	source := strings.TrimSpace(p.Source)
+	if source == "" {
+		source = CommentSourceAgent
+	}
+	if source != CommentSourceAgent && source != CommentSourceUser {
+		return Comment{}, validationErr("Unknown comment source %q", source)
+	}
+	if len(p.ImageIds) > 0 {
+		unlockImages := LockImageLifecycle()
+		defer unlockImages()
 	}
 	unlock := ticketLocks.Lock(recordId)
 	defer unlock()
@@ -763,19 +876,44 @@ func AppendComment(rail miso.Rail, db *gorm.DB, recordId string, content string)
 		if err != nil {
 			return err
 		}
-		comment = Comment{Content: content, Time: atom.Now()}
+		if err := validateImageIds(p.ImageIds); err != nil {
+			return err
+		}
+		loaded, err := validateAndLoadCommentImages(rail, tx, p.ImageIds, "")
+		if err != nil {
+			return err
+		}
+		now := atom.Now()
+		comment = Comment{
+			Id:          idutil.New(),
+			Content:     content,
+			Time:        now,
+			Source:      source,
+			SourceLabel: commentSourceLabel(source),
+			Images:      make([]TicketImage, 0),
+		}
+		if len(p.ImageIds) > 0 {
+			attached, err := applyCommentImages(rail, tx, comment.Id, p.ImageIds, loaded, now)
+			if err != nil {
+				return err
+			}
+			comment.Images = attached
+		}
 		comments = slices.Insert(comments, 0, comment)
-		encoded, err := json.Marshal(comments)
+		encoded, err := encodeComments(comments)
 		if err != nil {
 			return errs.Wrapf(err, "failed to encode comments of ticket %s", recordId)
 		}
-		if err := dbquery.NewQuery(rail, tx).
+		update := dbquery.NewQuery(rail, tx).
 			Table(TableTicket).
 			Eq("record_id", recordId).
 			NotInsertModelFields().
-			Set("comments", string(encoded)).
-			Set("comment_count", len(comments)).
-			UpdateAny(); err != nil {
+			Set("comments", encoded).
+			Set("comment_count", len(comments))
+		if source == CommentSourceUser {
+			update = update.Set("last_read_comment_count", intValue(t.LastReadCommentCount)+1)
+		}
+		if err := update.UpdateAny(); err != nil {
 			return errs.Wrapf(err, "failed to append comment to ticket %s", recordId)
 		}
 		return nil
@@ -785,6 +923,216 @@ func AppendComment(rail miso.Rail, db *gorm.DB, recordId string, content string)
 	}
 	notifyTicketChanged()
 	return comment, nil
+}
+
+type UpdateCommentParam struct {
+	RecordId  string
+	CommentId string
+	Content   string
+	ImageIds  []string
+}
+
+func commentNotFoundErr(id string) error {
+	return errs.NewErrfCode(ErrCodeCommentNotFound, "Comment %s not found", id)
+}
+
+func commentIndex(comments []Comment, id string) int {
+	for i := range comments {
+		if comments[i].Id == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func UpdateComment(rail miso.Rail, db *gorm.DB, p UpdateCommentParam) (Comment, error) {
+	recordId := strings.TrimSpace(p.RecordId)
+	if recordId == "" {
+		return Comment{}, validationErr("Ticket id is required")
+	}
+	commentId := strings.TrimSpace(p.CommentId)
+	if commentId == "" {
+		return Comment{}, validationErr("Comment id is required")
+	}
+	content := strings.TrimSpace(p.Content)
+	if p.ImageIds != nil {
+		unlockImages := LockImageLifecycle()
+		defer unlockImages()
+	}
+	unlock := ticketLocks.Lock(recordId)
+	defer unlock()
+
+	var updated Comment
+	err := db.Transaction(func(tx *gorm.DB) error {
+		t, err := loadTicket(rail, tx, recordId)
+		if err != nil {
+			return err
+		}
+		if t.Deleted {
+			return readOnlyErr(t)
+		}
+		comments, err := decodeComments(t.Comments)
+		if err != nil {
+			return err
+		}
+		idx := commentIndex(comments, commentId)
+		if idx < 0 {
+			return commentNotFoundErr(commentId)
+		}
+		var images []TicketImage
+		var loaded map[string]ticketImageMetaRow
+		if p.ImageIds != nil {
+			if err := validateImageIds(p.ImageIds); err != nil {
+				return err
+			}
+			if content == "" && len(p.ImageIds) == 0 {
+				return validationErr("Content is required")
+			}
+			loaded, err = validateAndLoadCommentImages(rail, tx, p.ImageIds, commentId)
+			if err != nil {
+				return err
+			}
+		} else {
+			existing, err := loadImagesForComments(rail, tx, []string{commentId})
+			if err != nil {
+				return err
+			}
+			images = existing[commentId]
+			if images == nil {
+				images = make([]TicketImage, 0)
+			}
+			if content == "" && len(images) == 0 {
+				return validationErr("Content is required")
+			}
+		}
+		now := atom.Now()
+		if p.ImageIds != nil {
+			applied, err := applyCommentImages(rail, tx, commentId, p.ImageIds, loaded, now)
+			if err != nil {
+				return err
+			}
+			images = applied
+		}
+		comment := comments[idx]
+		comment.Content = content
+		comment.EditedAt = &now
+		comment.Images = images
+		comments[idx] = comment
+		encoded, err := encodeComments(comments)
+		if err != nil {
+			return errs.Wrapf(err, "failed to encode comments of ticket %s", recordId)
+		}
+		if err := dbquery.NewQuery(rail, tx).
+			Table(TableTicket).
+			Eq("record_id", recordId).
+			NotInsertModelFields().
+			Set("comments", encoded).
+			UpdateAny(); err != nil {
+			return errs.Wrapf(err, "failed to update comment on ticket %s", recordId)
+		}
+		updated = comment
+		return nil
+	})
+	if err != nil {
+		return Comment{}, err
+	}
+	notifyTicketChanged()
+	return updated, nil
+}
+
+type DeleteCommentParam struct {
+	RecordId  string
+	CommentId string
+}
+
+type DeleteCommentResult struct {
+	RecordId           string
+	CommentCount       int
+	UnreadCommentCount int
+}
+
+func DeleteComment(rail miso.Rail, db *gorm.DB, p DeleteCommentParam) (DeleteCommentResult, error) {
+	recordId := strings.TrimSpace(p.RecordId)
+	if recordId == "" {
+		return DeleteCommentResult{}, validationErr("Ticket id is required")
+	}
+	commentId := strings.TrimSpace(p.CommentId)
+	if commentId == "" {
+		return DeleteCommentResult{}, validationErr("Comment id is required")
+	}
+	unlockImages := LockImageLifecycle()
+	defer unlockImages()
+	unlock := ticketLocks.Lock(recordId)
+	defer unlock()
+
+	var result DeleteCommentResult
+	err := db.Transaction(func(tx *gorm.DB) error {
+		t, err := loadTicket(rail, tx, recordId)
+		if err != nil {
+			return err
+		}
+		if t.Deleted {
+			return readOnlyErr(t)
+		}
+		comments, err := decodeComments(t.Comments)
+		if err != nil {
+			return err
+		}
+		idx := commentIndex(comments, commentId)
+		if idx < 0 {
+			return commentNotFoundErr(commentId)
+		}
+		totalBefore := len(comments)
+		lastRead := intValue(t.LastReadCommentCount)
+		if lastRead < 0 {
+			lastRead = 0
+		}
+		if lastRead > totalBefore {
+			lastRead = totalBefore
+		}
+		wasUnread := idx < totalBefore-lastRead
+		comments = slices.Delete(comments, idx, idx+1)
+		totalAfter := len(comments)
+		lastReadAfter := lastRead
+		if !wasUnread {
+			lastReadAfter--
+		}
+		if lastReadAfter < 0 {
+			lastReadAfter = 0
+		}
+		if lastReadAfter > totalAfter {
+			lastReadAfter = totalAfter
+		}
+		unreadAfter := totalAfter - lastReadAfter
+		if err := deleteCommentImages(rail, tx, commentId); err != nil {
+			return err
+		}
+		encoded, err := encodeComments(comments)
+		if err != nil {
+			return errs.Wrapf(err, "failed to encode comments of ticket %s", recordId)
+		}
+		if err := dbquery.NewQuery(rail, tx).
+			Table(TableTicket).
+			Eq("record_id", recordId).
+			NotInsertModelFields().
+			Set("comments", encoded).
+			Set("comment_count", totalAfter).
+			Set("last_read_comment_count", lastReadAfter).
+			UpdateAny(); err != nil {
+			return errs.Wrapf(err, "failed to delete comment on ticket %s", recordId)
+		}
+		result = DeleteCommentResult{
+			RecordId:           recordId,
+			CommentCount:       totalAfter,
+			UnreadCommentCount: unreadAfter,
+		}
+		return nil
+	})
+	if err != nil {
+		return DeleteCommentResult{}, err
+	}
+	notifyTicketChanged()
+	return result, nil
 }
 
 type MarkCommentsReadResult struct {
@@ -828,11 +1176,53 @@ func MarkCommentsRead(rail miso.Rail, db *gorm.DB, recordId string) (MarkComment
 }
 
 func ListComments(rail miso.Rail, db *gorm.DB, recordId string) ([]Comment, error) {
-	t, err := loadTicket(rail, db, recordId)
+	id := strings.TrimSpace(recordId)
+	if id == "" {
+		return nil, validationErr("Ticket id is required")
+	}
+	t, err := loadTicket(rail, db, id)
 	if err != nil {
 		return nil, err
 	}
-	return decodeComments(t.Comments)
+	comments, err := decodeComments(t.Comments)
+	if err != nil {
+		return nil, err
+	}
+	commentIds := make([]string, 0, len(comments))
+	for i := range comments {
+		comments[i].Images = make([]TicketImage, 0)
+		if comments[i].Id != "" {
+			commentIds = append(commentIds, comments[i].Id)
+		}
+	}
+	imagesByComment, err := loadImagesForComments(rail, db, commentIds)
+	if err != nil {
+		return nil, err
+	}
+	for i := range comments {
+		if images, ok := imagesByComment[comments[i].Id]; ok {
+			comments[i].Images = images
+		}
+	}
+	return comments, nil
+}
+
+func encodeComments(comments []Comment) (string, error) {
+	stored := make([]storedComment, len(comments))
+	for i, comment := range comments {
+		stored[i] = storedComment{
+			Id:       comment.Id,
+			Content:  comment.Content,
+			Time:     comment.Time,
+			Source:   comment.Source,
+			EditedAt: comment.EditedAt,
+		}
+	}
+	encoded, err := json.Marshal(stored)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
 }
 
 func decodeComments(raw string) ([]Comment, error) {
@@ -845,6 +1235,9 @@ func decodeComments(raw string) ([]Comment, error) {
 	}
 	if comments == nil {
 		comments = make([]Comment, 0)
+	}
+	for i := range comments {
+		comments[i].SourceLabel = commentSourceLabel(comments[i].Source)
 	}
 	return comments, nil
 }

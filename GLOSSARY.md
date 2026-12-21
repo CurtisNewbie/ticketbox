@@ -10,8 +10,15 @@ An idea together with the approach already decided for working on it.
 _Avoid_: Note, card, task, issue
 
 **Comment**:
-An append-only note an agent attaches to a **Ticket** through the API, carrying its time and content.
+A note attached to a **Ticket** through the API or the UI, carrying its time, content, **Comment
+Source** and optional **Ticket Images**. Comments appear newest first. The user can edit or delete
+any comment from the UI; an edited comment keeps its original time and records its edit time.
 _Avoid_: Remark, Note, Log entry
+
+**Comment Source**:
+Who created a **Comment**: `agent` for comments added through the API, `user` for comments added in
+the UI. Editing a comment keeps its source.
+_Avoid_: Author, Poster
 
 **Ticket box**:
 The collection of all non-deleted **Tickets**, browsed through the list or the deleted view.
@@ -100,8 +107,9 @@ kept in the browser and mirrored to the server.
 _Avoid_: Draft, autosave, backup
 
 **Ticket Image**:
-An image attached to a **Ticket**'s description, stored in the ticket box and returned with the
-ticket's metadata. Images can be added or removed while the ticket's fields are editable.
+An image attached to a **Ticket**'s description or to a **Comment**, stored in the ticket box and
+returned with its owner's metadata. Description images can be added or removed while the ticket's
+fields are editable; a comment's images can be changed while that comment is edited.
 _Avoid_: Attachment, Photo, Screenshot, Picture
 
 **Image Placeholder**:

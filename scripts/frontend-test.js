@@ -230,26 +230,29 @@ test('field descriptors keep Title, Home and Description ordering', () => {
   ]);
 });
 
-test('commentPanel hides when there are no comments', () => {
-  assert.deepEqual(logic.commentPanel([]), { visible: false, items: [] });
-  assert.deepEqual(logic.commentPanel(null), { visible: false, items: [] });
-  assert.deepEqual(logic.commentPanel(undefined), { visible: false, items: [] });
+test('commentPanel shows the panel and composer for empty non-deleted comments and hides a deleted empty panel', () => {
+  assert.deepEqual(logic.commentPanel([], false), { visible: true, composerVisible: true, items: [] });
+  assert.deepEqual(logic.commentPanel(null, false), { visible: true, composerVisible: true, items: [] });
+  assert.deepEqual(logic.commentPanel(undefined, false), { visible: true, composerVisible: true, items: [] });
+  assert.deepEqual(logic.commentPanel([], true), { visible: false, composerVisible: false, items: [] });
+  assert.deepEqual(logic.commentPanel(null, true), { visible: false, composerVisible: false, items: [] });
 });
 
 test('commentPanel keeps server newest-first order, including equal timestamps', () => {
   const newer = new Date(1700000060000).toLocaleString();
   const older = new Date(1700000000000).toLocaleString();
   const panel = logic.commentPanel([
-    { content: 'later append', time: 1700000060000 },
-    { content: 'earlier append', time: 1700000060000 },
-    { content: 'older', time: 1700000000000 }
+    { id: 'c1', content: 'later append', time: 1700000060000, source: 'agent', sourceLabel: 'Agent' },
+    { id: 'c2', content: 'earlier append', time: 1700000060000, source: 'agent', sourceLabel: 'Agent' },
+    { id: 'c3', content: 'older', time: 1700000000000, source: 'agent', sourceLabel: 'Agent' }
   ]);
   assert.deepEqual(panel, {
     visible: true,
+    composerVisible: true,
     items: [
-      { time: newer, content: 'later append' },
-      { time: newer, content: 'earlier append' },
-      { time: older, content: 'older' }
+      { id: 'c1', time: newer, content: 'later append', source: 'agent', badge: 'Agent', images: [] },
+      { id: 'c2', time: newer, content: 'earlier append', source: 'agent', badge: 'Agent', images: [] },
+      { id: 'c3', time: older, content: 'older', source: 'agent', badge: 'Agent', images: [] }
     ]
   });
 });
@@ -258,16 +261,300 @@ test('commentPanel preserves the order returned by the server', () => {
   const first = new Date(1700000000000).toLocaleString();
   const second = new Date(1700000060000).toLocaleString();
   const panel = logic.commentPanel([
-    { content: 'first', time: 1700000000000 },
-    { content: 'second', time: 1700000060000 }
+    { id: 'first-id', content: 'first', time: 1700000000000, source: 'user', sourceLabel: 'User' },
+    { id: 'second-id', content: 'second', time: 1700000060000, source: 'agent', sourceLabel: 'Agent' }
   ]);
   assert.deepEqual(panel, {
     visible: true,
+    composerVisible: true,
     items: [
-      { time: first, content: 'first' },
-      { time: second, content: 'second' }
+      { id: 'first-id', time: first, content: 'first', source: 'user', badge: 'User', images: [] },
+      { id: 'second-id', time: second, content: 'second', source: 'agent', badge: 'Agent', images: [] }
     ]
   });
+});
+
+test('commentPanel maps ordered comment images into thumbnails and returns an empty array when absent', () => {
+  const time = new Date(1700000000000).toLocaleString();
+  const panel = logic.commentPanel([
+    {
+      id: 'c1',
+      content: 'with image',
+      time: 1700000000000,
+      source: 'user',
+      sourceLabel: 'User',
+      images: [
+        { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 2, url: '/ticket/image?id=img-b' },
+        { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' }
+      ]
+    },
+    { id: 'c2', content: 'plain', time: 1700000000000, source: 'agent', sourceLabel: 'Agent' }
+  ]);
+  assert.deepEqual(panel.items, [
+    {
+      id: 'c1',
+      time,
+      content: 'with image',
+      source: 'user',
+      badge: 'User',
+      images: [
+        { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 2, url: '/ticket/image?id=img-b' },
+        { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' }
+      ]
+    },
+    { id: 'c2', time, content: 'plain', source: 'agent', badge: 'Agent', images: [] }
+  ]);
+});
+
+test('commentPanel renders server sourceLabel and falls back to the raw source', () => {
+  const time = new Date(1700000000000).toLocaleString();
+  const panel = logic.commentPanel([
+    { id: 'u1', content: 'from user', time: 1700000000000, source: 'user', sourceLabel: 'User' },
+    { id: 'a1', content: 'from agent', time: 1700000000000, source: 'agent', sourceLabel: 'Agent' },
+    { id: 'x1', content: 'custom label', time: 1700000000000, source: 'agent', sourceLabel: 'Helper' },
+    { id: 'b1', content: 'unknown source', time: 1700000000000, source: 'bot' },
+    { content: 'legacy', time: 1700000000000 }
+  ]);
+  assert.deepEqual(panel.items, [
+    { id: 'u1', time, content: 'from user', source: 'user', badge: 'User', images: [] },
+    { id: 'a1', time, content: 'from agent', source: 'agent', badge: 'Agent', images: [] },
+    { id: 'x1', time, content: 'custom label', source: 'agent', badge: 'Helper', images: [] },
+    { id: 'b1', time, content: 'unknown source', source: 'bot', badge: 'bot', images: [] },
+    { id: '', time, content: 'legacy', source: '', badge: '', images: [] }
+  ]);
+});
+
+test('commentAppendPayload sends user source with trimmed content', () => {
+  assert.deepEqual(logic.commentAppendPayload('t1', '  hello  '), { id: 't1', content: 'hello', source: 'user', imageIds: [] });
+  assert.deepEqual(logic.commentAppendPayload('t1', null), { id: 't1', content: '', source: 'user', imageIds: [] });
+  assert.deepEqual(logic.commentAppendPayload('t1', undefined), { id: 't1', content: '', source: 'user', imageIds: [] });
+});
+
+test('commentAppendPayload sends user source, trimmed content and ordered imageIds', () => {
+  const a = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const b = { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 2, url: '/ticket/image?id=img-b' };
+  assert.deepEqual(logic.commentAppendPayload('t1', '  hello  ', [b, a]), {
+    id: 't1',
+    content: 'hello',
+    source: 'user',
+    imageIds: ['img-b', 'img-a']
+  });
+  assert.deepEqual(logic.commentAppendPayload('t1', '', [a]), {
+    id: 't1',
+    content: '',
+    source: 'user',
+    imageIds: ['img-a']
+  });
+});
+
+test('commentComposerCheck consumes the server maxImages and invents no cap when absent', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const twenty = Array.from({ length: 20 }, (_, i) => image('img-' + i));
+  const twentyOne = Array.from({ length: 21 }, (_, i) => image('img-' + i));
+  assert.equal(logic.COMMENT_MAX_IMAGES, undefined);
+  assert.deepEqual(logic.commentComposerCheck('  hello  ', [], 20), { valid: true, error: '' });
+  assert.deepEqual(logic.commentComposerCheck('   ', [image('a')], 20), { valid: true, error: '' });
+  assert.deepEqual(logic.commentComposerCheck('hello', twenty, 20), { valid: true, error: '' });
+  assert.deepEqual(logic.commentComposerCheck('   ', [], 20), { valid: false, error: 'Content is required' });
+  assert.deepEqual(logic.commentComposerCheck(null, null, 20), { valid: false, error: 'Content is required' });
+  assert.deepEqual(logic.commentComposerCheck('hello', twentyOne, 20), {
+    valid: false,
+    error: 'At most 20 images are allowed'
+  });
+  assert.deepEqual(logic.commentComposerCheck('hello', twentyOne, 3), {
+    valid: false,
+    error: 'At most 3 images are allowed'
+  });
+  assert.deepEqual(logic.commentComposerCheck('hello', twentyOne), { valid: true, error: '' });
+  assert.deepEqual(logic.commentComposerCheck('hello', twentyOne, 0), { valid: true, error: '' });
+  assert.deepEqual(logic.commentComposerCheck('hello', twentyOne, null), { valid: true, error: '' });
+});
+
+test('commentImageLimitExceeded accounts for staged, pending and incoming images against the server maxImages', () => {
+  const images = (count) => Array.from({ length: count }, (_, i) => ({
+    id: 'img-' + i, filename: 'img-' + i + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-' + i
+  }));
+  assert.equal(logic.commentImageLimitExceeded(images(19), 0, 1, 20), false);
+  assert.equal(logic.commentImageLimitExceeded(images(20), 0, 1, 20), true);
+  assert.equal(logic.commentImageLimitExceeded(images(19), 1, 0, 20), false);
+  assert.equal(logic.commentImageLimitExceeded(images(19), 1, 1, 20), true);
+  assert.equal(logic.commentImageLimitExceeded(null, 0, 21, 20), true);
+  assert.equal(logic.commentImageLimitExceeded(null, 'x', 0, 20), false);
+  assert.equal(logic.commentImageLimitExceeded(null, 0, 21), false);
+  assert.equal(logic.commentImageLimitExceeded(null, 0, 21, 0), false);
+});
+
+test('frontend comment composer reuses image attach controls, staged thumbnails and posted comment thumbnails', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const comments = index.match(/<aside id="v-comments"[\s\S]*?<\/aside>/);
+  assert.ok(comments, 'missing comments aside');
+  assert.match(comments[0], /id="v-comment-form"/);
+  assert.match(comments[0], /id="v-comment-image-pick"/);
+  const fileInput = comments[0].match(/<input[^>]*id="v-comment-image-file"[^>]*>/);
+  assert.ok(fileInput, 'missing comment image file input');
+  assert.match(fileInput[0], /type="file"/);
+  assert.match(fileInput[0], /accept="image\/\*"/);
+  assert.match(fileInput[0], /\bmultiple\b/);
+  assert.match(comments[0], /id="v-comment-images"/);
+  assert.match(index, /function renderCommentImages\(\)/);
+  assert.match(index, /commentAppendPayload\(ticket\.id, typed, commentImages\)/);
+  assert.match(index, /commentComposerCheck\(typed, commentImages, viewCommentMaxImages\)/);
+  assert.match(index, /commentImageLimitExceeded\(commentImages, commentImageState\.pending, count, viewCommentMaxImages\)/);
+  assert.match(index, /viewCommentMaxImages = maxImages/);
+  assert.match(index, /badge\.textContent = item\.badge/);
+  assert.match(index, /onImagePaste\(event, commentImageFlow\)/);
+  assert.match(index, /onImageDrop\(event, commentImageFlow, commentInput\)/);
+  assert.match(index, /function renderViewComments\(comments\) \{[\s\S]*?item\.images\.forEach\([\s\S]*?imageThumbNode\([\s\S]*?\}/);
+  assert.match(index, /imageThumbNode\(image, image\.filename \|\| 'Ticket Image', null\)/);
+});
+
+test('frontend comments expose Edit and Delete actions, inline edit composer, confirmation, refetch and edited tooltip', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const comments = index.match(/<aside id="v-comments"[\s\S]*?<\/aside>/);
+  assert.ok(comments, 'missing comments aside');
+  assert.match(comments[0], /<template id="v-comment-edit-template">[\s\S]*id="v-comment-edit-input"[\s\S]*id="v-comment-edit-image-pick"[\s\S]*id="v-comment-edit-image-file"[\s\S]*id="v-comment-edit-images"[\s\S]*id="v-comment-edit-cancel"[\s\S]*id="v-comment-edit-save"[\s\S]*<\/template>/);
+  const editInput = comments[0].match(/<textarea[^>]*id="v-comment-edit-input"[^>]*>/);
+  assert.ok(editInput, 'missing inline edit textarea');
+  assert.match(editInput[0], /autocorrect="off"/);
+  assert.match(editInput[0], /autocapitalize="off"/);
+  assert.match(editInput[0], /spellcheck="false"/);
+  assert.match(editInput[0], /autocomplete="off"/);
+  assert.match(index, /function renderCommentEditImages\(\)/);
+  assert.match(index, /editCommentImageFlow/);
+  assert.match(index, /commentComposerCheck\(content, images, viewCommentMaxImages\)/);
+  assert.match(index, /commentUpdatePayload\(ticket\.id, commentId, content, images\)/);
+  assert.match(index, /postJson\('\/ticket\/comment\/update'/);
+  assert.match(index, /commentEditResult\(/);
+  assert.match(index, /function startCommentEdit\(item\)/);
+  assert.match(index, /function cancelCommentEdit\(\)/);
+  assert.match(index, /function saveCommentEdit\(/);
+  assert.match(index, /function deleteComment\(item\)/);
+  assert.match(index, /commentDeleteConfirm\(\)/);
+  assert.match(index, /askConfirm\(confirm\.title, confirm\.message, confirm\.okLabel, true\)/);
+  assert.match(index, /commentDeletePayload\(ticket\.id, /);
+  assert.match(index, /postJson\('\/ticket\/comment\/delete'/);
+  assert.match(index, /item\.editedLabel/);
+  assert.match(index, /item\.editedAt/);
+  assert.match(index, /if \(!deleted && !editing\) \{[\s\S]*?Edit[\s\S]*?Delete/);
+  assert.match(index, /function saveCommentEdit\([\s\S]*?loadViewComments\(/);
+  assert.match(index, /commentEditResult\(saveError\)/);
+  assert.match(index, /function deleteComment\(item\) \{[\s\S]*?deleteCommentPending = true;[\s\S]*?refresh\(state\.page\);[\s\S]*?loadViewComments\(/);
+  assert.equal(/row\.unreadCommentCount\s*=/.test(index), false);
+});
+
+test('frontend comment mutations guard double-submit and block conflicting controls while pending', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var commentSubmitPending = false;/);
+  assert.match(index, /var deleteCommentPending = false;/);
+  assert.match(index, /function syncCommentMutationState\(\)/);
+  assert.match(index, /function syncCommentControls\(\)/);
+  assert.match(index, /button\.disabled = !TicketboxTicketLogic\.saveEligible\(commentImageState\.pending, commentMutationPending\(\)\)/);
+  assert.match(index, /if \(commentMutationPending\(\) \|\| button\.disabled\) \{\s*return;/);
+  assert.match(index, /function saveCommentEdit\(\) \{[\s\S]*?if \(!ticket \|\| ticket\.restorable \|\| !editingCommentId \|\| commentMutationPending\(\)\) \{[\s\S]*?var commentId = editingCommentId;[\s\S]*?var content = editingCommentContent;[\s\S]*?var images = editingCommentImages;[\s\S]*?await postJson\('\/ticket\/comment\/update', TicketboxTicketLogic\.commentUpdatePayload\(ticket\.id, commentId, content, images\)\)/);
+  assert.match(index, /function startCommentEdit\(item\) \{[\s\S]*?editingCommentId !== ''[\s\S]*?return;[\s\S]*?editingCommentId = state\.commentId;/);
+  assert.match(index, /if \(!deleted && !editing\) \{/);
+  assert.match(index, /function deleteComment\(item\) \{[\s\S]*?commentMutationPending\(\) \|\| editingCommentId !== ''/);
+  assert.match(index, /deleteCommentPending = true;[\s\S]*?await postJson\('\/ticket\/comment\/delete'/);
+  assert.match(index, /commentSubmitPending = true;[\s\S]*?await postJson\('\/ticket\/comment'/);
+});
+
+test('commentComposerResult reports clear and error message without echoing typed text', () => {
+  assert.deepEqual(logic.commentComposerResult(null), { clear: true, error: '' });
+  assert.deepEqual(logic.commentComposerResult(new Error('Content is required')), {
+    clear: false,
+    error: 'Content is required'
+  });
+  assert.deepEqual(logic.commentComposerResult({}), { clear: false, error: 'Comment failed' });
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8'), /commentComposerResult\(postError\)/);
+});
+
+test('frontend comment composer action rows keep their button gap', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const actions = index.match(/\.comment-composer-actions \{([^}]*)\}/);
+  assert.ok(actions, 'missing .comment-composer-actions rule');
+  assert.match(actions[1], /display:\s*flex/);
+  assert.match(actions[1], /gap:\s*8px/);
+});
+
+test('frontend comment edit success re-enables the comment composer', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function saveCommentEdit\(\) \{[\s\S]*?clearCommentEdit\(\);\s*renderViewComments\(currentViewComments\);\s*syncCommentMutationState\(\);\s*if \(byId\('view-dialog'\)\.open/);
+});
+
+test('commentPanel maps an editedAt into an Edited label with formatted edit time and omits it when unedited', () => {
+  const time = new Date(1700000000000).toLocaleString();
+  const edited = new Date(1700000090000).toLocaleString();
+  const panel = logic.commentPanel([
+    { id: 'c1', content: 'edited text', time: 1700000000000, source: 'user', sourceLabel: 'User', editedAt: 1700000090000 },
+    { id: 'c2', content: 'plain text', time: 1700000000000, source: 'agent', sourceLabel: 'Agent' }
+  ]);
+  assert.deepEqual(panel.items, [
+    {
+      id: 'c1',
+      time,
+      content: 'edited text',
+      source: 'user',
+      badge: 'User',
+      images: [],
+      edited: true,
+      editedLabel: 'Edited',
+      editedAt: edited
+    },
+    { id: 'c2', time, content: 'plain text', source: 'agent', badge: 'Agent', images: [] }
+  ]);
+  assert.equal(Object.prototype.hasOwnProperty.call(panel.items[1], 'editedAt'), false);
+});
+
+test('commentUpdatePayload sends trimmed content and ordered replacement imageIds', () => {
+  const a = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const b = { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 2, url: '/ticket/image?id=img-b' };
+  assert.deepEqual(logic.commentUpdatePayload('t1', 'c1', '  edited  ', [b, a]), {
+    id: 't1',
+    commentId: 'c1',
+    content: 'edited',
+    imageIds: ['img-b', 'img-a']
+  });
+  assert.deepEqual(logic.commentUpdatePayload('t1', 'c1', null, []), {
+    id: 't1',
+    commentId: 'c1',
+    content: '',
+    imageIds: []
+  });
+  assert.deepEqual(logic.commentUpdatePayload(null, undefined, 'x'), {
+    id: '',
+    commentId: '',
+    content: 'x',
+    imageIds: []
+  });
+});
+
+test('commentDeletePayload names the ticket and comment and commentDeleteConfirm states the consequence', () => {
+  assert.deepEqual(logic.commentDeletePayload('t1', 'c1'), { id: 't1', commentId: 'c1' });
+  assert.deepEqual(logic.commentDeletePayload(null, null), { id: '', commentId: '' });
+  const confirm = logic.commentDeleteConfirm();
+  assert.equal(confirm.title, 'Delete Comment');
+  assert.equal(confirm.okLabel, 'Delete');
+  assert.match(confirm.message, /permanently/);
+  assert.match(confirm.message, /images/);
+});
+
+test('commentEditStart copies the comment into editable state and commentEditResult reports close and error', () => {
+  const a = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const edit = logic.commentEditStart({
+    id: 'c1', content: 'original', images: [a]
+  });
+  assert.deepEqual(edit, { commentId: 'c1', content: 'original', images: [a] });
+  assert.deepEqual(logic.commentEditStart(null), { commentId: '', content: '', images: [] });
+
+  const failure = logic.commentEditResult(new Error('Comment is empty'));
+  assert.deepEqual(failure, { close: false, error: 'Comment is empty' });
+  assert.equal(Object.prototype.hasOwnProperty.call(failure, 'edit'), false);
+
+  const fallback = logic.commentEditResult({});
+  assert.deepEqual(fallback, { close: false, error: 'Comment failed' });
+
+  const success = logic.commentEditResult(null);
+  assert.deepEqual(success, { close: true, error: '' });
 });
 
 test('resolveTheme keeps dark and falls back to light for missing or invalid values', () => {
@@ -1311,6 +1598,14 @@ test('imageFlow canEnqueue requires an editable target and no pending uploads', 
   assert.equal(readonly.flow.canEnqueue(), false);
 });
 
+test('imageFlow canAccept defaults to true and delegates to a configured image limit check', () => {
+  const harness = makeImageFlowHarness();
+  assert.equal(harness.flow.canAccept(5), true);
+  const limited = makeImageFlowHarness({ canAccept: (count) => count <= 2 });
+  assert.equal(limited.flow.canAccept(2), true);
+  assert.equal(limited.flow.canAccept(3), false);
+});
+
 test('imageFlow captureInsertion delegates to the textarea selection hook', () => {
   const harness = makeImageFlowHarness();
   assert.deepEqual(harness.flow.captureInsertion(), { start: 1, end: 2, inserted: 0 });
@@ -1926,15 +2221,25 @@ test('loadTicketComments loads Comments, renders them and only then marks the Ti
     },
     async (id) => { events.push(['markRead', id]); },
     () => true,
-    (comments) => { events.push(['render', comments]); }
+    (comments, maxImages) => { events.push(['render', comments, maxImages]); }
   );
   await Promise.resolve();
   assert.deepEqual(events, [['load', 't1']]);
   const comments = [{ content: 'note', time: 1700000000000 }];
-  resolveLoad({ comments });
+  resolveLoad({ comments, maxImages: 20 });
   const result = await pending;
-  assert.deepEqual(events, [['load', 't1'], ['render', comments], ['markRead', 't1']]);
+  assert.deepEqual(events, [['load', 't1'], ['render', comments, 20], ['markRead', 't1']]);
   assert.deepEqual(result, { loaded: true, marked: true });
+
+  const absentEvents = [];
+  await logic.loadTicketComments(
+    't1',
+    async () => ({ comments: [] }),
+    async () => {},
+    () => true,
+    (rendered, maxImages) => { absentEvents.push([rendered, maxImages]); }
+  );
+  assert.deepEqual(absentEvents, [[[], 0]]);
 });
 
 test('loadTicketComments skips render and mark read when stale or load fails', async () => {
