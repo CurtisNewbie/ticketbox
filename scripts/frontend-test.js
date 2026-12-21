@@ -3579,6 +3579,266 @@ test('embedded Agent Chat composer wires Enter, Shift+Enter, IME, sending guard 
   assert.match(index, /TicketboxTicketLogic\.agentChatInputDisabled\([\s\S]*?agentChatState\.sending/);
 });
 
+// Seam: embedded Agent Chat open/send functions executed in a VM with fake DOM and stubbed dialog/render/load calls.
+
+function extractEmbeddedFunction(indexSource, signature) {
+  const start = indexSource.indexOf(signature);
+  assert.ok(start !== -1, 'missing ' + signature);
+  const end = indexSource.indexOf('\n  }', start);
+  assert.ok(end !== -1, 'unterminated ' + signature);
+  return indexSource.slice(start, end + 4);
+}
+
+function deferredPromise() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeAgentChatOpenHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {')
+  ].join('\n\n');
+  const composer = { value: config.composerValue || '', disabled: false };
+  const session = { textContent: '' };
+  const dialog = { id: 'agent-chat-dialog' };
+  const elements = {
+    'agent-chat-input': composer,
+    'agent-chat-session': session,
+    'agent-chat-dialog': dialog
+  };
+  const renderValues = [];
+  const showDialogValues = [];
+  const dialogIds = [];
+  const loadCalls = [];
+  const readCalls = [];
+  const refreshCalls = [];
+  const postJson = config.postJson || function () {
+    return Promise.resolve({});
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = { textContent: '' };
+      }
+      return elements[id];
+    },
+    newAgentChatState() {
+      return {
+        messages: [],
+        nextCursor: null,
+        pendingForms: [],
+        settledForms: [],
+        formValues: {},
+        formFieldErrors: {},
+        formErrors: {},
+        formPending: {},
+        historyAvailable: true,
+        unavailable: false,
+        loadingOlder: false,
+        live: logic.agentChatEmptyLive(),
+        sending: false,
+        sendErrorMessage: '',
+        loadErrorMessage: '',
+        scrollToBottom: false
+      };
+    },
+    renderAgentChatStatus() {},
+    agentChatEntryView() {
+      return {};
+    },
+    loadOpenedAgentChatEntry() {},
+    renderAgentChatMessages() {
+      renderValues.push(composer.value);
+    },
+    renderAgentChatError() {},
+    renderAgentChatSendError(message) {
+      sandbox.agentChatState.sendErrorMessage = message || '';
+    },
+    updateAgentChatControls() {},
+    showDialog(target) {
+      dialogIds.push(target.id);
+      showDialogValues.push(composer.value);
+    },
+    markAgentChatRead(id) {
+      readCalls.push(id);
+    },
+    loadAgentChat(id, reset) {
+      loadCalls.push([id, reset]);
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      refreshCalls.push(quiet);
+      return Promise.resolve();
+    },
+    postJson,
+    openedAgentChatSessionId: '',
+    openedAgentChatEntry: null,
+    agentChatEntrySeq: 0,
+    agentChatSeq: 0,
+    agentChatState: null
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat' });
+  return {
+    sandbox,
+    composer,
+    session,
+    renderValues,
+    showDialogValues,
+    dialogIds,
+    loadCalls,
+    readCalls,
+    refreshCalls
+  };
+}
+
+test('embedded Agent Chat open clears the shared composer before showing the dialog or rendering state', () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const harness = makeAgentChatOpenHarness(indexSource, { composerValue: 'draft for ses_a' });
+  harness.sandbox.openAgentChat(' ses_a ');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.session.textContent, 'ses_a');
+  assert.equal(harness.composer.value, '');
+  assert.deepEqual(harness.renderValues, ['']);
+  assert.deepEqual(harness.showDialogValues, ['']);
+  assert.deepEqual(harness.dialogIds, ['agent-chat-dialog']);
+
+  harness.composer.value = 'text typed in ses_a';
+  harness.sandbox.openAgentChat('ses_b');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.composer.value, '');
+  assert.deepEqual(harness.renderValues, ['', '']);
+  assert.deepEqual(harness.showDialogValues, ['', '']);
+
+  harness.composer.value = 'text typed in ses_b';
+  harness.sandbox.openAgentChat('ses_b');
+  assert.equal(harness.composer.value, '');
+  assert.deepEqual(harness.renderValues, ['', '', '']);
+  assert.deepEqual(harness.showDialogValues, ['', '', '']);
+});
+
+test('embedded Agent Chat open ignores blank and whitespace session ids without changing composer or dialog', () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const harness = makeAgentChatOpenHarness(indexSource);
+  harness.sandbox.openAgentChat('ses_a');
+  harness.composer.value = 'keep this draft';
+  const state = harness.sandbox.agentChatState;
+  const before = {
+    session: harness.sandbox.openedAgentChatSessionId,
+    seq: harness.sandbox.agentChatSeq,
+    entrySeq: harness.sandbox.agentChatEntrySeq,
+    renders: harness.renderValues.length,
+    dialogs: harness.showDialogValues.length,
+    loads: harness.loadCalls.length,
+    reads: harness.readCalls.length,
+    refreshes: harness.refreshCalls.length
+  };
+  ['', '   ', '\t\n \n'].forEach((id) => harness.sandbox.openAgentChat(id));
+  assert.equal(harness.composer.value, 'keep this draft');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, before.session);
+  assert.equal(harness.sandbox.agentChatState, state);
+  assert.equal(harness.sandbox.agentChatSeq, before.seq);
+  assert.equal(harness.sandbox.agentChatEntrySeq, before.entrySeq);
+  assert.equal(harness.renderValues.length, before.renders);
+  assert.equal(harness.showDialogValues.length, before.dialogs);
+  assert.equal(harness.loadCalls.length, before.loads);
+  assert.equal(harness.readCalls.length, before.reads);
+  assert.equal(harness.refreshCalls.length, before.refreshes);
+});
+
+test('stale Agent Chat send outcomes after switching sessions do not restore or clear the new composer', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const pending = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    postJson(url, body) {
+      const deferred = deferredPromise();
+      pending.push({ url, body, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  harness.composer.value = 'sent text from ses_a';
+  const failedSend = harness.sandbox.sendAgentChatMessage();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].url, '/ticket/agent-chats/messages');
+  assert.equal(pending[0].body.sessionId, 'ses_a');
+  assert.equal(pending[0].body.text, 'sent text from ses_a');
+
+  harness.sandbox.openAgentChat('ses_b');
+  harness.composer.value = 'unsent text in ses_b';
+  const stateB = harness.sandbox.agentChatState;
+  pending[0].reject(new Error('OpenCode service is offline'));
+  await failedSend;
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.sandbox.agentChatState, stateB);
+  assert.equal(harness.composer.value, 'unsent text in ses_b');
+  assert.equal(stateB.sendErrorMessage, '');
+  assert.equal(stateB.sending, false);
+
+  const succeededSend = harness.sandbox.sendAgentChatMessage();
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].body.sessionId, 'ses_b');
+  assert.equal(pending[1].body.text, 'unsent text in ses_b');
+  harness.sandbox.openAgentChat('ses_c');
+  harness.composer.value = 'unsent text in ses_c';
+  const stateC = harness.sandbox.agentChatState;
+  pending[1].resolve({});
+  await succeededSend;
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_c');
+  assert.equal(harness.sandbox.agentChatState, stateC);
+  assert.equal(harness.composer.value, 'unsent text in ses_c');
+  assert.equal(stateC.sendErrorMessage, '');
+  assert.equal(stateC.sending, false);
+  assert.equal(harness.loadCalls.filter((call) => call[0] === 'ses_b' && call[1] === false).length, 0);
+});
+
+test('failed Agent Chat send keeps the text and send error for the same open session', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const pending = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    postJson(url, body) {
+      const deferred = deferredPromise();
+      pending.push({ url, body, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  harness.composer.value = '  retry me  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].url, '/ticket/agent-chats/messages');
+  assert.equal(pending[0].body.sessionId, 'ses_a');
+  assert.equal(pending[0].body.text, 'retry me');
+  const state = harness.sandbox.agentChatState;
+  pending[0].reject(new Error('OpenCode service is offline'));
+  await send;
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.sandbox.agentChatState, state);
+  assert.equal(harness.composer.value, '  retry me  ');
+  assert.equal(state.sendErrorMessage, 'OpenCode service is offline');
+  assert.equal(state.sending, false);
+});
+
 test('agentChatEventPayload parses delta and refresh events and matches only the active session', () => {
   assert.deepEqual(
     logic.agentChatEventPayload('{"sessionId":"ses_a","type":"delta","assistantMessageId":"msg_1","ordinal":0,"delta":"Hel"}'),

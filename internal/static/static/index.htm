@@ -4128,6 +4128,7 @@
     if (id === '') {
       return;
     }
+    byId('agent-chat-input').value = '';
     openedAgentChatSessionId = id;
     openedAgentChatEntry = null;
     agentChatEntrySeq++;
