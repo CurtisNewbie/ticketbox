@@ -435,11 +435,144 @@ test('frontend comments expose Edit and Delete actions, inline edit composer, co
   assert.match(index, /postJson\('\/ticket\/comment\/delete'/);
   assert.match(index, /item\.editedLabel/);
   assert.match(index, /item\.editedAt/);
-  assert.match(index, /if \(!deleted && !editing\) \{[\s\S]*?Edit[\s\S]*?Delete/);
+  assert.match(index, /if \(!deleted && !editing && item\.id !== ''\) \{[\s\S]*?editButton\.textContent = 'Edit';[\s\S]*?deleteButton\.textContent = 'Delete';[\s\S]*?toggleButton\.setAttribute\('aria-label', 'Comment Actions'\);[\s\S]*?actions\.appendChild\(toggleButton\);/);
   assert.match(index, /function saveCommentEdit\([\s\S]*?loadViewComments\(/);
   assert.match(index, /commentEditResult\(saveError\)/);
   assert.match(index, /function deleteComment\(item\) \{[\s\S]*?deleteCommentPending = true;[\s\S]*?refresh\(state\.page\);[\s\S]*?loadViewComments\(/);
   assert.equal(/row\.unreadCommentCount\s*=/.test(index), false);
+});
+
+test('frontend comment rows expose an icon-only Comment Actions toggle with inline three-dot SVG and hover, focus, touch and open visibility', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const comments = index.match(/<aside id="v-comments"[\s\S]*?<\/aside>/);
+  assert.ok(comments, 'missing comments aside');
+  const iconTemplate = comments[0].match(/<template id="v-comment-actions-icon-template">([\s\S]*?)<\/template>/);
+  assert.ok(iconTemplate, 'missing comment actions icon template');
+  assert.match(iconTemplate[1], /<svg\b[^>]*aria-hidden="true"/);
+  const circles = [...iconTemplate[1].matchAll(/<circle\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"/g)];
+  assert.equal(circles.length, 3, 'icon must have three dots');
+  assert.equal(new Set(circles.map((match) => match[2])).size, 1, 'dots must sit on one horizontal line');
+  assert.equal(new Set(circles.map((match) => match[1])).size, 3, 'dots must be distinct horizontally');
+
+  assert.match(index, /toggleButton\.className = 'copy-icon-button comment-actions-toggle';/);
+  assert.match(index, /toggleButton\.setAttribute\('aria-label', 'Comment Actions'\);/);
+  assert.match(index, /toggleButton\.title = 'Comment Actions';/);
+  assert.match(index, /var actionButtons = document\.createElement\('div'\);\s*actionButtons\.className = 'comment-action-buttons';/);
+  assert.match(index, /editButton\.textContent = 'Edit';/);
+  assert.match(index, /deleteButton\.textContent = 'Delete';/);
+  assert.match(index, /toggleButton\.disabled = editingCommentId !== '' \|\| commentMutationPending\(\);/);
+  assert.match(index, /Array\.prototype\.forEach\.call\(list\.querySelectorAll\('\.comment-actions button'\), function \(button\) \{\s*button\.disabled = disabled;\s*\}\);/);
+
+  const hoverMedia = index.match(/\n  @media \(hover: hover\) \{([\s\S]*?)\n  \}/);
+  assert.ok(hoverMedia, 'missing @media (hover: hover) reveal rules');
+  assert.match(hoverMedia[1], /\.comment-actions-toggle\s*\{[^}]*opacity:\s*0/);
+  assert.match(hoverMedia[1], /\.comment:hover \.comment-actions-toggle/);
+  assert.match(hoverMedia[1], /\.comment:focus-within \.comment-actions-toggle/);
+  assert.match(hoverMedia[1], /\.comment\.comment-actions-open \.comment-actions-toggle/);
+  assert.ok(index.includes('@media (hover: hover)'), 'no-hover devices must keep the icon outside the hidden rule');
+
+  const actionsRule = index.match(/\.comment-actions \{([^}]*)\}/);
+  assert.ok(actionsRule, 'missing .comment-actions rule');
+  assert.match(actionsRule[1], /gap:\s*6px/);
+  const buttonsRule = index.match(/\.comment-action-buttons \{([^}]*)\}/);
+  assert.ok(buttonsRule, 'missing .comment-action-buttons rule');
+  assert.match(buttonsRule[1], /gap:\s*6px/);
+  const actionButtonRule = index.match(/\.comment-actions \.comment-action-buttons button \{([^}]*)\}/);
+  assert.ok(actionButtonRule, 'missing Edit/Delete button styling rule');
+  assert.match(actionButtonRule[1], /padding:\s*2px 8px/);
+  assert.match(actionButtonRule[1], /font-size:\s*12px/);
+  const activeRule = index.match(/\.comment-actions \.comment-actions-toggle\[aria-expanded="true"\] \{([^}]*)\}/);
+  assert.ok(activeRule, 'missing expanded toggle active style');
+  assert.match(activeRule[1], /color:\s*var\(--text\)/);
+  assert.match(index, /\.copy-icon-button:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
+});
+
+test('frontend comment actions project open state through one entry helper used by render and sync', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const helper = index.match(/function applyCommentActionsEntryOpen\(entry, open\) \{[\s\S]*?\n  \}/);
+  assert.ok(helper, 'missing applyCommentActionsEntryOpen');
+  assert.match(helper[0], /entry\.classList\.toggle\('comment-actions-open', open\);/);
+  assert.match(helper[0], /toggle\.setAttribute\('aria-expanded', String\(open\)\);/);
+  assert.match(helper[0], /buttons\.hidden = !open;/);
+  const syncFn = index.match(/function syncCommentActionsOpen\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(syncFn, 'missing syncCommentActionsOpen');
+  assert.match(syncFn[0], /applyCommentActionsEntryOpen\(entry, open\);/);
+  assert.equal(/entry\.classList\.toggle\(|setAttribute\('aria-expanded'|buttons\.hidden/.test(syncFn[0].replace(/applyCommentActionsEntryOpen\(entry, open\);/, '')), false, 'sync must not duplicate open projection');
+  const renderFn = index.match(/function renderViewComments\(comments\) \{[\s\S]*?\n  \}/);
+  assert.ok(renderFn, 'missing renderViewComments');
+  assert.match(renderFn[0], /applyCommentActionsEntryOpen\(entry, item\.id !== '' && item\.id === openCommentActionsId\);/);
+  assert.equal(/actionButtons\.hidden =|toggleButton\.setAttribute\('aria-expanded'/.test(renderFn[0]), false, 'render must not duplicate open projection');
+});
+
+test('frontend comment actions toggle ignores pointer events at rest and restores them on hover, focus and open', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const hoverMedia = index.match(/\n  @media \(hover: hover\) \{([\s\S]*?)\n  \}/);
+  assert.ok(hoverMedia, 'missing @media (hover: hover) reveal rules');
+  const restRule = hoverMedia[1].match(/\.comment-actions-toggle\s*\{([^}]*)\}/);
+  assert.ok(restRule, 'missing hidden toggle rest rule');
+  assert.match(restRule[1], /opacity:\s*0/);
+  assert.match(restRule[1], /pointer-events:\s*none/);
+  const revealRule = hoverMedia[1].match(/\.comment:hover \.comment-actions-toggle,\s*\.comment:focus-within \.comment-actions-toggle,\s*\.comment\.comment-actions-open \.comment-actions-toggle\s*\{([^}]*)\}/);
+  assert.ok(revealRule, 'missing hover, focus and open reveal rule');
+  assert.match(revealRule[1], /opacity:\s*1/);
+  assert.match(revealRule[1], /pointer-events:\s*auto/);
+  assert.equal(/visibility:\s*hidden|display:\s*none/.test(restRule[1]), false, 'hidden toggle must stay keyboard focusable');
+});
+
+test('commentActionsEscapeAction closes open comments only on Escape while the view dialog is topmost', () => {
+  assert.equal(logic.commentActionsEscapeAction(true, false, 'c1', true, false), 'close');
+  assert.equal(logic.commentActionsEscapeAction(true, false, '', true, false), 'ignore');
+  assert.equal(logic.commentActionsEscapeAction(false, false, 'c1', true, false), 'ignore');
+  assert.equal(logic.commentActionsEscapeAction(true, true, 'c1', true, false), 'ignore');
+  assert.equal(logic.commentActionsEscapeAction(true, false, 'c1', false, false), 'ignore');
+  assert.equal(logic.commentActionsEscapeAction(true, false, 'c1', true, true), 'ignore');
+});
+
+test('frontend comment actions dismiss on outside click and Escape and return focus to the reveal icon', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function toggleCommentActions\(item\) \{[\s\S]*?openCommentActionsId = TicketboxTicketLogic\.commentActionsOpenId\(openCommentActionsId, item\.id\);[\s\S]*?syncCommentActionsOpen\(\);/);
+  assert.match(index, /document\.addEventListener\('click', function \(event\) \{[\s\S]*?if \(openCommentActionsId === '' \|\| editingCommentId !== ''\) \{\s*return;\s*\}[\s\S]*?var topmost = topmostOpenDialog\(\);[\s\S]*?if \(!topmost \|\| topmost\.id !== 'view-dialog'\) \{\s*return;\s*\}[\s\S]*?var targetDialog = event\.target && event\.target\.closest \? event\.target\.closest\('dialog'\) : null;[\s\S]*?if \(targetDialog && targetDialog\.id !== 'view-dialog'\) \{\s*return;\s*\}[\s\S]*?var entry = commentActionsEntry\(openCommentActionsId\);[\s\S]*?querySelector\('\.comment-actions'\)[\s\S]*?contains\(event\.target\)[\s\S]*?closeCommentActions\(\);/);
+  assert.match(index, /var commentAction = TicketboxTicketLogic\.commentActionsEscapeAction\(\s*event\.key === 'Escape',\s*event\.defaultPrevented,\s*openCommentActionsId,\s*!!topmost && topmost\.id === 'view-dialog',\s*editingCommentId !== ''\s*\);/);
+  assert.match(index, /if \(commentAction === 'close'\) \{[\s\S]*?var focusInActions = !!\(group && active && group\.contains\(active\)\);[\s\S]*?event\.preventDefault\(\);\s*closeCommentActions\(\);[\s\S]*?if \(focusInActions\) \{[\s\S]*?querySelector\('\.comment-actions-toggle'\)[\s\S]*?\.focus\(\);[\s\S]*?\}\s*return;\s*\}/);
+});
+
+test('frontend comment rows render no actions block for deleted tickets or legacy comments without an id', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const renderFn = index.match(/function renderViewComments\(comments\) \{[\s\S]*?\n  \}/);
+  assert.ok(renderFn, 'missing renderViewComments');
+  const gate = renderFn[0].match(/if \(!deleted && !editing && item\.id !== ''\) \{([\s\S]*?)\n      \}/);
+  assert.ok(gate, 'missing deleted, editing and empty-id guard for comment actions');
+  assert.match(gate[1], /var actions = document\.createElement\('div'\);/);
+  assert.match(gate[1], /actions\.className = 'comment-actions';/);
+  assert.match(gate[1], /toggleButton\.className = 'copy-icon-button comment-actions-toggle';/);
+  assert.match(gate[1], /editButton\.textContent = 'Edit';/);
+  assert.match(gate[1], /deleteButton\.textContent = 'Delete';/);
+  const outside = renderFn[0].replace(gate[0], '');
+  assert.equal(/comment-actions/.test(outside), false, 'no comment action controls may render outside the guard');
+});
+
+test('frontend comment actions reset on comment reload, edit start/cancel/save and successful delete while delete cancel and failure keep them open', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const loadFn = index.match(/async function loadViewComments\(ticketId\) \{[\s\S]*?\n  \}/);
+  assert.ok(loadFn, 'missing loadViewComments');
+  assert.match(loadFn[0], /openCommentActionsId = '';[\s\S]*?renderViewComments\(\[\]\);/);
+  const clearFn = index.match(/function clearCommentEdit\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(clearFn, 'missing clearCommentEdit');
+  assert.match(clearFn[0], /openCommentActionsId = '';/);
+  const startFn = index.match(/function startCommentEdit\(item\) \{[\s\S]*?\n  \}/);
+  assert.ok(startFn, 'missing startCommentEdit');
+  assert.match(startFn[0], /openCommentActionsId = '';[\s\S]*?editingCommentId = state\.commentId;[\s\S]*?renderViewComments\(currentViewComments\);/);
+  const cancelFn = index.match(/function cancelCommentEdit\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(cancelFn, 'missing cancelCommentEdit');
+  assert.match(cancelFn[0], /clearCommentEdit\(\);[\s\S]*?renderViewComments\(currentViewComments\);/);
+  const saveFn = index.match(/async function saveCommentEdit\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(saveFn, 'missing saveCommentEdit');
+  assert.match(saveFn[0], /clearCommentEdit\(\);[\s\S]*?renderViewComments\(currentViewComments\);/);
+  const deleteFn = index.match(/async function deleteComment\(item\) \{[\s\S]*?\n  \}/);
+  assert.ok(deleteFn, 'missing deleteComment');
+  assert.equal(/openCommentActionsId\s*=/.test(deleteFn[0]), false, 'delete cancel and failure must leave open actions alone');
+  assert.match(deleteFn[0], /if \(!\(await askConfirm\([\s\S]*?\)\)\) \{\s*return;\s*\}[\s\S]*?await loadViewComments\(ticket\.id\);/);
+  assert.match(index, /function toggleCommentActions\(item\) \{[\s\S]*?!canComment\(\)[\s\S]*?editingCommentId !== ''/);
 });
 
 test('frontend comment mutations guard double-submit and block conflicting controls while pending', () => {
@@ -452,7 +585,7 @@ test('frontend comment mutations guard double-submit and block conflicting contr
   assert.match(index, /if \(commentMutationPending\(\) \|\| button\.disabled\) \{\s*return;/);
   assert.match(index, /function saveCommentEdit\(\) \{[\s\S]*?if \(!ticket \|\| ticket\.restorable \|\| !editingCommentId \|\| commentMutationPending\(\)\) \{[\s\S]*?var commentId = editingCommentId;[\s\S]*?var content = editingCommentContent;[\s\S]*?var images = editingCommentImages;[\s\S]*?await postJson\('\/ticket\/comment\/update', TicketboxTicketLogic\.commentUpdatePayload\(ticket\.id, commentId, content, images\)\)/);
   assert.match(index, /function startCommentEdit\(item\) \{[\s\S]*?editingCommentId !== ''[\s\S]*?return;[\s\S]*?editingCommentId = state\.commentId;/);
-  assert.match(index, /if \(!deleted && !editing\) \{/);
+  assert.match(index, /if \(!deleted && !editing && item\.id !== ''\) \{/);
   assert.match(index, /function deleteComment\(item\) \{[\s\S]*?commentMutationPending\(\) \|\| editingCommentId !== ''/);
   assert.match(index, /deleteCommentPending = true;[\s\S]*?await postJson\('\/ticket\/comment\/delete'/);
   assert.match(index, /commentSubmitPending = true;[\s\S]*?await postJson\('\/ticket\/comment'/);
@@ -555,6 +688,15 @@ test('commentEditStart copies the comment into editable state and commentEditRes
 
   const success = logic.commentEditResult(null);
   assert.deepEqual(success, { close: true, error: '' });
+});
+
+test('commentActionsOpenId opens one comment at a time and closes on the same id or reset', () => {
+  assert.equal(logic.commentActionsOpenId('', 'c1'), 'c1');
+  assert.equal(logic.commentActionsOpenId('c1', 'c1'), '');
+  assert.equal(logic.commentActionsOpenId('c1', 'c2'), 'c2');
+  assert.equal(logic.commentActionsOpenId('c2', ''), '');
+  assert.equal(logic.commentActionsOpenId(null, 'c1'), 'c1');
+  assert.equal(logic.commentActionsOpenId('c1', null), '');
 });
 
 test('resolveTheme keeps dark and falls back to light for missing or invalid values', () => {

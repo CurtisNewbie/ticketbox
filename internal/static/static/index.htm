@@ -793,8 +793,16 @@
   }
   .comment-time { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
   .comment-edited { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-  .comment-actions { display: flex; gap: 6px; margin-left: auto; }
-  .comment-actions button { padding: 2px 8px; font-size: 12px; }
+  .comment-actions { display: flex; align-items: center; flex: none; gap: 6px; margin-left: auto; }
+  .comment-action-buttons { display: flex; gap: 6px; }
+  .comment-actions .comment-action-buttons button { padding: 2px 8px; font-size: 12px; }
+  .comment-actions .comment-actions-toggle[aria-expanded="true"] { background: var(--surface-alt); border-color: var(--border-strong); color: var(--text); }
+  @media (hover: hover) {
+    .comment-actions-toggle { opacity: 0; pointer-events: none; }
+    .comment:hover .comment-actions-toggle,
+    .comment:focus-within .comment-actions-toggle,
+    .comment.comment-actions-open .comment-actions-toggle { opacity: 1; pointer-events: auto; }
+  }
   .comment-edit-form { margin-top: 4px; }
   .comment-content { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   @media (max-width: 54rem) {
@@ -1549,6 +1557,13 @@
           <button id="v-comment-submit" class="primary" type="submit">Comment</button>
         </div>
       </form>
+      <template id="v-comment-actions-icon-template">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <circle cx="3" cy="8" r="1.5" fill="currentColor"/>
+          <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
+          <circle cx="13" cy="8" r="1.5" fill="currentColor"/>
+        </svg>
+      </template>
       <div id="v-comments-list" class="comments-list"></div>
       <template id="v-comment-edit-template">
         <form class="comment-composer comment-edit-form">
@@ -1771,6 +1786,7 @@
   var currentViewComments = [];
   var viewCommentMaxImages = 0;
   var editingCommentId = '';
+  var openCommentActionsId = '';
   var editingCommentContent = '';
   var editingCommentImages = [];
   var editingCommentPending = false;
@@ -6898,6 +6914,7 @@
   async function loadViewComments(ticketId) {
     var seq = ++viewCommentsSeq;
     var deleted = !!(openedViewTicket && openedViewTicket.restorable);
+    openCommentActionsId = '';
     renderViewComments([]);
     try {
       await TicketboxTicketLogic.loadTicketComments(
@@ -6925,6 +6942,60 @@
     }
   }
 
+  function commentActionsEntry(id) {
+    if (id === '') {
+      return null;
+    }
+    var list = byId('v-comments-list');
+    if (!list) {
+      return null;
+    }
+    var entries = list.querySelectorAll('.comment');
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].getAttribute('data-comment-id') === id) {
+        return entries[i];
+      }
+    }
+    return null;
+  }
+
+  function applyCommentActionsEntryOpen(entry, open) {
+    entry.classList.toggle('comment-actions-open', open);
+    var toggle = entry.querySelector('.comment-actions-toggle');
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+    var buttons = entry.querySelector('.comment-action-buttons');
+    if (buttons) {
+      buttons.hidden = !open;
+    }
+  }
+
+  function syncCommentActionsOpen() {
+    var list = byId('v-comments-list');
+    if (!list) {
+      return;
+    }
+    Array.prototype.forEach.call(list.querySelectorAll('.comment'), function (entry) {
+      var open = entry.getAttribute('data-comment-id') === openCommentActionsId &&
+        openCommentActionsId !== '';
+      applyCommentActionsEntryOpen(entry, open);
+    });
+  }
+
+  function closeCommentActions() {
+    openCommentActionsId = '';
+    syncCommentActionsOpen();
+  }
+
+  function toggleCommentActions(item) {
+    if (!canComment() || !item || !item.id || editingCommentId !== '') {
+      return;
+    }
+    openCommentActionsId = TicketboxTicketLogic.commentActionsOpenId(openCommentActionsId, item.id);
+    syncCommentActionsOpen();
+  }
+
   function renderViewComments(comments) {
     currentViewComments = comments;
     var deleted = !!(openedViewTicket && openedViewTicket.restorable);
@@ -6935,6 +7006,7 @@
     panel.items.forEach(function (item) {
       var entry = document.createElement('div');
       entry.className = 'comment';
+      entry.setAttribute('data-comment-id', item.id);
       var meta = document.createElement('div');
       meta.className = 'comment-meta';
       var badge = document.createElement('span');
@@ -6953,9 +7025,11 @@
         meta.appendChild(edited);
       }
       var editing = !deleted && item.id !== '' && item.id === editingCommentId;
-      if (!deleted && !editing) {
+      if (!deleted && !editing && item.id !== '') {
         var actions = document.createElement('div');
         actions.className = 'comment-actions';
+        var actionButtons = document.createElement('div');
+        actionButtons.className = 'comment-action-buttons';
         var editButton = document.createElement('button');
         editButton.type = 'button';
         editButton.textContent = 'Edit';
@@ -6971,11 +7045,27 @@
         deleteButton.addEventListener('click', function () {
           deleteComment(item);
         });
-        actions.appendChild(editButton);
-        actions.appendChild(deleteButton);
+        actionButtons.appendChild(editButton);
+        actionButtons.appendChild(deleteButton);
+        actions.appendChild(actionButtons);
+        var toggleButton = document.createElement('button');
+        toggleButton.type = 'button';
+        toggleButton.className = 'copy-icon-button comment-actions-toggle';
+        toggleButton.setAttribute('aria-label', 'Comment Actions');
+        toggleButton.title = 'Comment Actions';
+        toggleButton.disabled = editingCommentId !== '' || commentMutationPending();
+        var iconTemplate = byId('v-comment-actions-icon-template');
+        if (iconTemplate && iconTemplate.content && iconTemplate.content.firstElementChild) {
+          toggleButton.appendChild(iconTemplate.content.firstElementChild.cloneNode(true));
+        }
+        toggleButton.addEventListener('click', function () {
+          toggleCommentActions(item);
+        });
+        actions.appendChild(toggleButton);
         meta.appendChild(actions);
       }
       entry.appendChild(meta);
+      applyCommentActionsEntryOpen(entry, item.id !== '' && item.id === openCommentActionsId);
       if (!editing) {
         var content = document.createElement('p');
         content.className = 'comment-content';
@@ -7058,6 +7148,7 @@
     }
     showError('v-error', '');
     editCommentImageFlow.reset([]);
+    openCommentActionsId = '';
     var state = TicketboxTicketLogic.commentEditStart(item);
     editingCommentId = state.commentId;
     editingCommentContent = state.content;
@@ -7069,6 +7160,7 @@
     editingCommentId = '';
     editingCommentContent = '';
     editingCommentImages = [];
+    openCommentActionsId = '';
     if (typeof editCommentImageFlow !== 'undefined') {
       editCommentImageFlow.reset([]);
     }
@@ -8207,6 +8299,25 @@
       }
       setStatusMenu(false);
     });
+    document.addEventListener('click', function (event) {
+      if (openCommentActionsId === '' || editingCommentId !== '') {
+        return;
+      }
+      var topmost = topmostOpenDialog();
+      if (!topmost || topmost.id !== 'view-dialog') {
+        return;
+      }
+      var targetDialog = event.target && event.target.closest ? event.target.closest('dialog') : null;
+      if (targetDialog && targetDialog.id !== 'view-dialog') {
+        return;
+      }
+      var entry = commentActionsEntry(openCommentActionsId);
+      var group = entry ? entry.querySelector('.comment-actions') : null;
+      if (group && group.contains(event.target)) {
+        return;
+      }
+      closeCommentActions();
+    });
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape' || byId('status-menu').hidden) {
         return;
@@ -8218,6 +8329,28 @@
     });
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
+      var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(
+        event.key === 'Escape',
+        event.defaultPrevented,
+        openCommentActionsId,
+        !!topmost && topmost.id === 'view-dialog',
+        editingCommentId !== ''
+      );
+      if (commentAction === 'close') {
+        var openEntry = commentActionsEntry(openCommentActionsId);
+        var active = document.activeElement;
+        var group = openEntry ? openEntry.querySelector('.comment-actions') : null;
+        var focusInActions = !!(group && active && group.contains(active));
+        event.preventDefault();
+        closeCommentActions();
+        if (focusInActions) {
+          var toggle = openEntry.querySelector('.comment-actions-toggle');
+          if (toggle) {
+            toggle.focus();
+          }
+        }
+        return;
+      }
       var action = TicketboxTicketLogic.escapeKeyAction(
         event.key === 'Escape',
         event.defaultPrevented,

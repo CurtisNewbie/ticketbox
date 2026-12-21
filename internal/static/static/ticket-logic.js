@@ -2285,6 +2285,25 @@
     };
   }
 
+  function commentActionsOpenId(currentId, toggledId) {
+    var current = typeof currentId === 'string' ? currentId : '';
+    var toggled = typeof toggledId === 'string' ? toggledId : '';
+    if (toggled === '') {
+      return '';
+    }
+    return current === toggled ? '' : toggled;
+  }
+
+  function commentActionsEscapeAction(isEscape, handled, openId, viewDialogTopmost, editing) {
+    if (!isEscape || handled) {
+      return 'ignore';
+    }
+    if (typeof openId !== 'string' || openId === '' || editing) {
+      return 'ignore';
+    }
+    return viewDialogTopmost ? 'close' : 'ignore';
+  }
+
   function commentEditStart(comment) {
     var data = comment && typeof comment === 'object' ? comment : {};
     return {
@@ -3195,6 +3214,8 @@
     commentUpdatePayload: commentUpdatePayload,
     commentDeletePayload: commentDeletePayload,
     commentDeleteConfirm: commentDeleteConfirm,
+    commentActionsOpenId: commentActionsOpenId,
+    commentActionsEscapeAction: commentActionsEscapeAction,
     commentEditStart: commentEditStart,
     commentEditResult: commentEditResult,
     commentMaxImages: commentMaxImages,
