@@ -1523,8 +1523,6 @@
         </dl>
         <div class="agent-attachment-actions">
           <span id="v-agent-unread" class="agent-unread-badge" hidden>Agent</span>
-          <button id="v-agent-show" class="primary" type="button" hidden>Show Agent</button>
-          <button id="v-agent-chat" type="button" hidden>Chat</button>
         </div>
       </div>
       <dl class="detail">
@@ -1576,6 +1574,8 @@
       </label>
       <button id="v-spawn" class="primary" type="button">Spawn</button>
     </div>
+    <button id="v-agent-show" class="primary" type="button" hidden>Show Agent</button>
+    <button id="v-agent-chat" type="button" hidden>Chat</button>
     <button id="v-close" type="button">Close</button>
   </footer>
 </dialog>
@@ -2848,10 +2848,12 @@
     if (icon) {
       pill.appendChild(icon);
     }
-    var label = document.createElement('span');
-    label.className = 'session-pill-label';
-    label.textContent = status.label;
-    pill.appendChild(label);
+    if (!status.iconOnly) {
+      var label = document.createElement('span');
+      label.className = 'session-pill-label';
+      label.textContent = status.label;
+      pill.appendChild(label);
+    }
     return pill;
   }
 
@@ -4154,12 +4156,13 @@
   }
 
   function openTicketAgentChat() {
-    var attachment = openedViewTicket && openedViewTicket.agentAttachment;
-    var chatButton = TicketboxTicketLogic.agentChatButtonState(attachment, false);
+    var ticket = openedViewTicket;
+    var chatButton = TicketboxTicketLogic.agentChatButtonState(ticket, false);
     if (!chatButton.visible || chatButton.disabled) {
       return;
     }
-    openAgentChat(attachment.sessionId);
+    var sessionId = typeof ticket.agentChatSessionId === 'string' ? ticket.agentChatSessionId.trim() : '';
+    openAgentChat(sessionId);
   }
 
   function targetTakesRemark(value) {
@@ -4275,7 +4278,9 @@
       return;
     }
     openedViewTicket.agentAttachment = match.agentAttachment || null;
+    openedViewTicket.agentChatSessionId = match.agentChatSessionId || '';
     renderViewAgentAttachment(openedViewTicket.agentAttachment);
+    syncAgentChatButton(openedViewTicket);
     syncViewSpawnControls(openedViewTicket);
   }
 
@@ -4292,7 +4297,9 @@
       return;
     }
     openedViewTicket.agentAttachment = data && data.agentAttachment ? data.agentAttachment : null;
+    openedViewTicket.agentChatSessionId = data && typeof data.agentChatSessionId === 'string' ? data.agentChatSessionId : '';
     renderViewAgentAttachment(openedViewTicket.agentAttachment);
+    syncAgentChatButton(openedViewTicket);
     syncViewSpawnControls(openedViewTicket);
   }
 
@@ -4527,7 +4534,7 @@
   }
 
   function narrowAgentIndicator(ticket, deleted) {
-    var status = TicketboxTicketLogic.agentSessionStatusView(ticket.agentAttachment, deleted);
+    var status = TicketboxTicketLogic.agentRowSessionStatusView(ticket.agentAttachment, deleted);
     return agentStatusIndicatorNode(status);
   }
 
@@ -7209,6 +7216,7 @@
     setDetailRow('v-done-remark', !!ticket.doneRemark);
     renderViewImages(ticket.images);
     renderViewAgentAttachment(ticket.agentAttachment);
+    syncAgentChatButton(ticket);
   }
 
   function renderViewAgentAttachment(attachment) {
@@ -7219,7 +7227,6 @@
     byId('v-agent-tmux-window').textContent = view.tmuxWindow;
     renderViewAgentStatus(attachment, view);
     syncAgentShowButton(attachment);
-    syncAgentChatButton(attachment);
     var unread = TicketboxTicketLogic.agentUnreadBadgeView(attachment, false);
     byId('v-agent-unread').hidden = !unread.visible;
   }
@@ -7243,8 +7250,8 @@
     byId('v-agent-show').disabled = state.disabled;
   }
 
-  function syncAgentChatButton(attachment) {
-    var state = TicketboxTicketLogic.agentChatButtonState(attachment, false);
+  function syncAgentChatButton(ticket) {
+    var state = TicketboxTicketLogic.agentChatButtonState(ticket, false);
     byId('v-agent-chat').hidden = !state.visible;
     byId('v-agent-chat').disabled = state.disabled;
   }
@@ -8416,6 +8423,7 @@
       byId('v-comment-input').value = '';
       commentImageFlow.reset([]);
       renderViewAgentAttachment(null);
+      syncAgentChatButton(null);
       showError('v-error', '');
     });
     byId('agent-chat-dialog').addEventListener('close', function () {

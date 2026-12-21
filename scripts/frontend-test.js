@@ -2175,7 +2175,8 @@ test('ticketTableRow exposes the Title cell Agent status pill only for running n
     tone: 'waiting',
     icon: 'alert',
     glyph: '!',
-    accessibleLabel: 'Waiting',
+    iconOnly: true,
+    accessibleLabel: 'Waiting \u00b7 opencode \u00b7 dev:win',
     tooltip: 'Waiting \u00b7 opencode \u00b7 dev:win'
   });
   const unknownRunning = logic.ticketTableRow(Object.assign({}, base, {
@@ -2598,10 +2599,10 @@ test('embedded frontend clears cached Agent summary on tab switch before renderi
 
 test('embedded frontend renders state pills and plain Agent Attached indicators in wide rows, narrow rows, and the View dialog', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /TicketboxTicketLogic\.agentSessionStatusView\(ticket\.agentAttachment, deleted\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentRowSessionStatusView\(ticket\.agentAttachment, deleted\)/);
   assert.match(index, /function agentStatusIndicatorNode\(status\) \{[\s\S]*?status\.kind === 'pill'[\s\S]*?agentAttachedNode\(status\)[\s\S]*?\}/);
   assert.match(index, /wrap\.appendChild\(indicator\);/);
-  assert.match(index, /function narrowAgentIndicator\(ticket, deleted\) \{[\s\S]*?TicketboxTicketLogic\.agentSessionStatusView\(ticket\.agentAttachment, deleted\)/);
+  assert.match(index, /function narrowAgentIndicator\(ticket, deleted\) \{[\s\S]*?TicketboxTicketLogic\.agentRowSessionStatusView\(ticket\.agentAttachment, deleted\)/);
   assert.match(index, /function renderViewAgentStatus\(attachment, view\) \{[\s\S]*?TicketboxTicketLogic\.agentSessionStatusView\(attachment\)[\s\S]*?dd\.appendChild\(agentSessionPillNode\(status\)\)[\s\S]*?dd\.textContent = view\.stateLabel/);
   assert.match(index, /renderViewAgentStatus\(attachment, view\);/);
 });
@@ -3157,9 +3158,9 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   assert.equal(logic.agentChatLoadOlderVisible(null, false), false);
   assert.equal(logic.agentChatLoadOlderVisible('   ', false), false);
 
-  assert.deepEqual(logic.agentChatButtonState({ sessionId: 'ses_a' }, false), { visible: true, disabled: false });
-  assert.deepEqual(logic.agentChatButtonState({ sessionId: 'ses_a' }, true), { visible: true, disabled: true });
-  assert.deepEqual(logic.agentChatButtonState({ sessionId: '  ' }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_a' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_a' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: '  ' }, false), { visible: false, disabled: true });
   assert.deepEqual(logic.agentChatButtonState(null, false), { visible: false, disabled: true });
 
   assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'x' }), {
@@ -3300,7 +3301,7 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /addEventListener\('click', function \(\) \{ loadAgentChat\(openedAgentChatSessionId, false\); \}\)/);
   assert.match(index, /openAgentChat\(view\.sessionId\)/);
   assert.match(index, /function openTicketAgentChat\(/);
-  assert.match(index, /openAgentChat\(attachment\.sessionId\)/);
+  assert.match(index, /openAgentChat\(sessionId\)/);
 });
 
 test('agentChatComposerKeyAction sends on Enter, inserts newline on Shift+Enter and ignores IME composition', () => {
@@ -4610,4 +4611,108 @@ test('narrow Agent Chat keeps long messages and code inside the dialog width and
   assert.match(desktop, /#agent-chat-dialog\s*\{\s*width:\s*min\(64rem,\s*94vw\);\s*\}/);
   assert.match(desktop, /\.agent-chat-messages\s*\{[^}]*min-height:\s*12rem;[^}]*max-height:\s*55vh;/);
   assert.equal(/#agent-chat-dialog \.dialog-body/.test(desktop), false);
+});
+
+test('ticket table row status pill is icon-only with full status in tooltip and accessible label', () => {
+  const base = { id: 't1', title: 'Title', status: 'followed', home: 'ticketbox', updatedAt: 1700000000000 };
+  const attachment = {
+    agent: 'opencode',
+    tmuxSession: 'dev',
+    tmuxWindow: 'win',
+    running: true,
+    sessionStatus: 'waiting',
+    sessionStatusLabel: 'Waiting'
+  };
+  const status = logic.ticketTableRow(Object.assign({}, base, { agentAttachment: attachment }))[1].agentStatus;
+  assert.deepEqual(status, {
+    visible: true,
+    kind: 'pill',
+    value: 'waiting',
+    label: 'Waiting',
+    tone: 'waiting',
+    icon: 'alert',
+    glyph: '!',
+    iconOnly: true,
+    accessibleLabel: 'Waiting \u00b7 opencode \u00b7 dev:win',
+    tooltip: 'Waiting \u00b7 opencode \u00b7 dev:win'
+  });
+  const states = [
+    ['working', 'Working', 'working', 'spinner', ''],
+    ['idle', 'Idle', 'idle', 'dot', ''],
+    ['error', 'Error', 'error', 'cross', '\u00d7']
+  ];
+  states.forEach(([value, label, tone, icon, glyph]) => {
+    const view = logic.ticketTableRow(Object.assign({}, base, {
+      agentAttachment: Object.assign({}, attachment, { sessionStatus: value, sessionStatusLabel: label })
+    }))[1].agentStatus;
+    assert.equal(view.iconOnly, true);
+    assert.equal(view.tone, tone);
+    assert.equal(view.icon, icon);
+    assert.equal(view.glyph, glyph);
+    assert.equal(view.accessibleLabel, label + ' \u00b7 opencode \u00b7 dev:win');
+    assert.equal(view.tooltip, label + ' \u00b7 opencode \u00b7 dev:win');
+  });
+  const attached = logic.ticketTableRow(Object.assign({}, base, {
+    agentAttachment: Object.assign({}, attachment, { sessionStatus: '', sessionStatusLabel: '' })
+  }))[1].agentStatus;
+  assert.equal(attached.kind, 'attached');
+  assert.equal(attached.label, 'Agent Attached');
+  assert.equal(attached.iconOnly, undefined);
+});
+
+test('agentRowSessionStatusView is icon-only for known pill states and leaves other views standard', () => {
+  assert.equal(typeof logic.agentRowSessionStatusView, 'function');
+  assert.equal(typeof logic.agentSessionStatusView, 'function');
+  const attachment = {
+    agent: 'opencode',
+    tmuxSession: 'dev',
+    tmuxWindow: 'win',
+    running: true,
+    sessionStatus: 'waiting',
+    sessionStatusLabel: 'Waiting'
+  };
+  assert.equal(logic.agentSessionStatusView(attachment).iconOnly, undefined);
+  assert.equal(logic.agentSessionStatusView(attachment).accessibleLabel, 'Waiting');
+  assert.equal(logic.agentSessionStatusView(attachment).tooltip, 'Waiting \u00b7 opencode \u00b7 dev:win');
+  const row = logic.agentRowSessionStatusView(attachment, false);
+  assert.equal(row.iconOnly, true);
+  assert.equal(row.accessibleLabel, 'Waiting \u00b7 opencode \u00b7 dev:win');
+  assert.equal(row.tooltip, 'Waiting \u00b7 opencode \u00b7 dev:win');
+  const attached = logic.agentRowSessionStatusView(Object.assign({}, attachment, { sessionStatus: '' }), false);
+  assert.equal(attached.kind, 'attached');
+  assert.equal(attached.label, 'Agent Attached');
+  assert.equal(attached.iconOnly, undefined);
+  assert.equal(logic.agentRowSessionStatusView(attachment, true).visible, false);
+});
+
+test('embedded frontend renders icon-only row status pills only in wide and narrow ticket list rows', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function agentSessionPillNode\(status\) \{[\s\S]*?if \(!status\.iconOnly\) \{[\s\S]*?session-pill-label[\s\S]*?\}/);
+  assert.match(index, /function narrowAgentIndicator\(ticket, deleted\) \{[\s\S]*?agentRowSessionStatusView\(ticket\.agentAttachment, deleted\)/);
+  assert.match(index, /function renderViewAgentStatus\(attachment, view\) \{[\s\S]*?TicketboxTicketLogic\.agentSessionStatusView\(attachment\)[\s\S]*?dd\.appendChild\(agentSessionPillNode\(status\)\)/);
+});
+
+test('agentChatButtonState follows the persisted Ticket link including Done and hides when absent or deleted', () => {
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_link', status: 'done' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_link', status: 'done' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_link', status: 'ready', restorable: true }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: '  ', status: 'done' }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState({ status: 'ready' }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatButtonState(null, false), { visible: false, disabled: true });
+});
+
+test('View Ticket footer places Show Agent, Chat and Close on the right with Spawn left and unread in the attachment block', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const footer = viewDialog.match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/)[1];
+  assert.match(footer, /id="v-spawn-controls"[\s\S]*?id="v-agent-show"[\s\S]*?id="v-agent-chat"[\s\S]*?id="v-close"/);
+  const beforeFooter = viewDialog.slice(0, viewDialog.indexOf('<footer'));
+  const attachment = beforeFooter.slice(beforeFooter.indexOf('id="v-agent-attachment"'));
+  assert.match(attachment, /id="v-agent-unread"/);
+  assert.equal(attachment.includes('id="v-agent-show"'), false);
+  assert.equal(attachment.includes('id="v-agent-chat"'), false);
+  assert.match(index, /function openTicketAgentChat\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatButtonState\(ticket, false\)[\s\S]*?agentChatSessionId/);
+  assert.match(index, /function syncAgentChatButton\(ticket\) \{[\s\S]*?TicketboxTicketLogic\.agentChatButtonState\(ticket, false\)/);
+  assert.match(index, /openedViewTicket\.agentChatSessionId = data && typeof data\.agentChatSessionId === 'string' \? data\.agentChatSessionId : '';/);
+  assert.match(index, /openedViewTicket\.agentChatSessionId = match\.agentChatSessionId \|\| '';/);
 });

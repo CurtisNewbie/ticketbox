@@ -91,7 +91,8 @@ type TicketAttachmentReq struct {
 }
 
 type TicketAttachmentRes struct {
-	AgentAttachment *ticket.AgentAttachment `json:"agentAttachment"`
+	AgentAttachment    *ticket.AgentAttachment `json:"agentAttachment"`
+	AgentChatSessionId string                  `json:"agentChatSessionId"`
 }
 
 type ListTicketCommentsRes struct {
@@ -373,11 +374,11 @@ func MarkCommentsRead(inb *miso.Inbound, req TicketIDReq) (MarkCommentsReadRes, 
 // misoapi-http: GET /ticket/attachment
 // misoapi-desc: Fetch a ticket's current Agent Attachment
 func GetTicketAttachment(inb *miso.Inbound, req TicketAttachmentReq) (TicketAttachmentRes, error) {
-	attachment, err := spawn.GetAgentAttachment(inb.Rail(), sqlite.GetDB(), req.RecordId, spawnChecker)
+	attachment, err := spawn.GetTicketAttachment(inb.Rail(), sqlite.GetDB(), req.RecordId, spawnChecker)
 	if err != nil {
 		return TicketAttachmentRes{}, err
 	}
-	return TicketAttachmentRes{AgentAttachment: attachment}, nil
+	return TicketAttachmentRes{AgentAttachment: attachment.AgentAttachment, AgentChatSessionId: attachment.AgentChatSessionId}, nil
 }
 
 // misoapi-http: GET /ticket/list

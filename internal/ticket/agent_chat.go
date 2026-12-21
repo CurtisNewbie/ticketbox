@@ -88,6 +88,13 @@ func currentAgentChatAttachments(rail miso.Rail, db *gorm.DB) (map[string]*agent
 	for _, remark := range remarkTickets {
 		add(remark.SessionId, defaultAgentChatAgent, []string{remark.TicketId})
 	}
+	links, err := listNonDeletedAgentChatLinks(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	for _, link := range links {
+		add(link.SessionId, defaultAgentChatAgent, []string{link.TicketId})
+	}
 	for _, item := range result {
 		sort.Strings(item.ticketIds)
 	}

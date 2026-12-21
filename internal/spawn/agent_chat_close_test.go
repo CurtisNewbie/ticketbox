@@ -188,6 +188,9 @@ func TestCloseAgentChatTmuxRemovesDetachedChatRow(t *testing.T) {
 	if err := db.Exec("UPDATE ticket SET agent_spawn_id = NULL WHERE record_id = ?", tk.RecordId).Error; err != nil {
 		t.Fatalf("detach fixture ticket: %v", err)
 	}
+	if err := db.Exec("DELETE FROM "+ticket.TableAgentChatTicketLink+" WHERE ticket_id = ?", tk.RecordId).Error; err != nil {
+		t.Fatalf("clear fixture ticket link: %v", err)
+	}
 	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check: %v", err)

@@ -3346,6 +3346,7 @@
         - "sessionStatusLabel": (string) 
         - "sessionId": (string) 
         - "unread": (bool) 
+      - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/create' \
@@ -3380,6 +3381,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -3449,6 +3451,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {
@@ -3541,6 +3544,7 @@
         - "sessionStatusLabel": (string) 
         - "sessionId": (string) 
         - "unread": (bool) 
+      - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/status' \
@@ -3573,6 +3577,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -3640,6 +3645,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {
@@ -3734,6 +3740,7 @@
         - "sessionStatusLabel": (string) 
         - "sessionId": (string) 
         - "unread": (bool) 
+      - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/update' \
@@ -3768,6 +3775,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -3837,6 +3845,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {
@@ -4502,6 +4511,7 @@
         - "sessionStatusLabel": (string) 
         - "sessionId": (string) 
         - "unread": (bool) 
+      - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/attachment?id='
@@ -4511,6 +4521,7 @@
   ```go
   type TicketAttachmentRes struct {
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type AgentAttachment struct {
@@ -4550,6 +4561,7 @@
 
   export interface TicketAttachmentRes {
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface AgentAttachment {
@@ -4648,6 +4660,7 @@
           - "sessionStatusLabel": (string) 
           - "sessionId": (string) 
           - "unread": (bool) 
+        - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/list?page=&size=&q=&home=&status='
@@ -4690,6 +4703,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -4774,6 +4788,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {
@@ -4884,6 +4899,7 @@
           - "sessionStatusLabel": (string) 
           - "sessionId": (string) 
           - "unread": (bool) 
+        - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/deleted?page=&size=&q=&home=&status='
@@ -4926,6 +4942,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -5010,6 +5027,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {
@@ -5104,6 +5122,7 @@
         - "sessionStatusLabel": (string) 
         - "sessionId": (string) 
         - "unread": (bool) 
+      - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/delete' \
@@ -5134,6 +5153,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -5199,6 +5219,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {
@@ -5289,6 +5310,7 @@
         - "sessionStatusLabel": (string) 
         - "sessionId": (string) 
         - "unread": (bool) 
+      - "agentChatSessionId": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/restore' \
@@ -5319,6 +5341,7 @@
   	Images []TicketImage `json:"images"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
   }
 
   type TicketImage struct {
@@ -5384,6 +5407,7 @@
     images?: TicketImage[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
   }
 
   export interface TicketImage {

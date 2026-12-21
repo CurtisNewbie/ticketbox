@@ -76,6 +76,22 @@ func TestAgentChatRegistryUpsertsUniqueSessionsAndKeepsDetachedRows(t *testing.T
 	if err != nil {
 		t.Fatalf("ListAgentChats after clear: %v", err)
 	}
+	var linked *AgentChatEntry
+	for i := range again {
+		if again[i].SessionId == "ses_stored" {
+			linked = &again[i]
+		}
+	}
+	if linked == nil || !slices.Equal(linked.AttachedTicketIds, []string{stored.RecordId}) {
+		t.Fatalf("link retained after done = %+v, want attached to %s", linked, stored.RecordId)
+	}
+	if _, err := Delete(rail, db, stored.RecordId); err != nil {
+		t.Fatalf("Delete stored: %v", err)
+	}
+	again, err = ListAgentChats(rail, db)
+	if err != nil {
+		t.Fatalf("ListAgentChats after delete: %v", err)
+	}
 	var detached *AgentChatEntry
 	for i := range again {
 		if again[i].SessionId == "ses_stored" {
@@ -83,7 +99,7 @@ func TestAgentChatRegistryUpsertsUniqueSessionsAndKeepsDetachedRows(t *testing.T
 		}
 	}
 	if detached == nil {
-		t.Fatalf("chats after clear = %+v, detached ses_stored row must remain", again)
+		t.Fatalf("chats after delete = %+v, detached ses_stored row must remain", again)
 	}
 	if detached.AttachedTicketIds == nil || len(detached.AttachedTicketIds) != 0 {
 		t.Fatalf("detached attachedTicketIds = %#v, want empty non-nil slice", detached.AttachedTicketIds)
@@ -139,11 +155,8 @@ func TestListAgentChatsOrdersAttachedThenNewestThenSessionId(t *testing.T) {
 	}
 	for _, sessionId := range []string{"ses_a", "ses_b"} {
 		tk := tickets[sessionId]
-		if _, err := Transition(rail, db, tk.RecordId, StatusFollowed, ""); err != nil {
-			t.Fatalf("Transition %s followed: %v", sessionId, err)
-		}
-		if _, err := Transition(rail, db, tk.RecordId, StatusDone, "done"); err != nil {
-			t.Fatalf("Transition %s done: %v", sessionId, err)
+		if _, err := Delete(rail, db, tk.RecordId); err != nil {
+			t.Fatalf("Delete %s: %v", sessionId, err)
 		}
 	}
 	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
@@ -212,6 +225,12 @@ func TestRemoveAgentChatValidationNotFoundAttachedAndDetached(t *testing.T) {
 	}
 	if removed.SessionId != "ses_attached" {
 		t.Fatalf("removed sessionId = %q, want ses_attached", removed.SessionId)
+	}
+	if _, err := RemoveAgentChat(rail, db, "ses_remark"); errorCode(err) != ErrCodeAgentChatAttached {
+		t.Fatalf("remark link retained after ready err = %v (code %q), want %q", err, errorCode(err), ErrCodeAgentChatAttached)
+	}
+	if _, err := Delete(rail, db, remark.RecordId); err != nil {
+		t.Fatalf("Delete remark ticket: %v", err)
 	}
 	if _, err := RemoveAgentChat(rail, db, "ses_remark"); err != nil {
 		t.Fatalf("detached remark remove: %v", err)

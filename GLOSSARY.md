@@ -79,7 +79,9 @@ _Avoid_: Agent link, spawn record, agent session
 **Agent Chat**:
 The user-facing conversation with one opencode agent session, carrying its text messages and
 pending question forms. An agent session has at most one Agent Chat; it stays listed after its
-**Agent Attachment** clears until the user removes it.
+**Agent Attachment** clears until the user removes it. A **Ticket** keeps a link to its latest
+**Agent Chat** across **Agent Attachment** clearing; the link clears when the **Ticket** is
+**Deleted**, and a linked non-deleted **Ticket** counts as attached to the **Agent Chat**.
 _Avoid_: Agent link, chat session, agent log
 
 **Question Form**:

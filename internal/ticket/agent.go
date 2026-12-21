@@ -63,9 +63,7 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 		if id == "" {
 			return validationErr("Ticket id is required")
 		}
-		if !containsString(ticketIds, id) {
-			ticketIds = append(ticketIds, id)
-		}
+		ticketIds = appendUnique(ticketIds, id)
 	}
 	spawn := AgentSpawn{
 		RecordId:       idutil.New(),
@@ -77,6 +75,7 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 		CreatedAt:      atom.Now(),
 	}
 	oldSessionIds := make([]string, 0, len(ticketIds))
+	oldLinkSessionIds := make([]string, 0, len(ticketIds))
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if _, err := dbquery.NewQuery(rail, tx).Table(TableAgentSpawn).Create(&spawn); err != nil {
 			return errs.Wrapf(err, "failed to create agent spawn")
@@ -84,12 +83,14 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 		oldSpawnIds := make([]string, 0, len(ticketIds))
 		for _, ticketId := range ticketIds {
 			var row struct {
-				AgentSpawnId *string
+				AgentSpawnId       *string `gorm:"column:agent_spawn_id"`
+				AgentChatSessionId *string `gorm:"column:agent_chat_session_id"`
 			}
 			n, err := dbquery.NewQuery(rail, tx).
-				Table(TableTicket).
-				Select("agent_spawn_id").
-				Eq("record_id", ticketId).
+				Table(TableTicket+" ticket").
+				Select("ticket.agent_spawn_id, link.session_id AS agent_chat_session_id").
+				Joins("LEFT JOIN "+TableAgentChatTicketLink+" link ON link.ticket_id = ticket.record_id").
+				Eq("ticket.record_id", ticketId).
 				Scan(&row)
 			if err != nil {
 				return errs.Wrapf(err, "failed to load ticket %s", ticketId)
@@ -97,9 +98,10 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 			if n < 1 {
 				return errs.NewErrfCode(ErrCodeTicketNotFound, "Ticket %s not found", ticketId)
 			}
-			if row.AgentSpawnId != nil && *row.AgentSpawnId != "" && *row.AgentSpawnId != spawn.RecordId && !containsString(oldSpawnIds, *row.AgentSpawnId) {
-				oldSpawnIds = append(oldSpawnIds, *row.AgentSpawnId)
+			if row.AgentSpawnId != nil && *row.AgentSpawnId != "" && *row.AgentSpawnId != spawn.RecordId {
+				oldSpawnIds = appendUnique(oldSpawnIds, *row.AgentSpawnId)
 			}
+			oldLinkSessionIds = appendUnique(oldLinkSessionIds, derefString(row.AgentChatSessionId))
 			if err := dbquery.NewQuery(rail, tx).
 				Table(TableTicket).
 				Eq("record_id", ticketId).
@@ -108,14 +110,17 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 				UpdateAny(); err != nil {
 				return errs.Wrapf(err, "failed to record Agent Attachment for ticket %s", ticketId)
 			}
+			if err := setAgentChatLink(rail, tx, ticketId, p.SessionId); err != nil {
+				return err
+			}
 		}
 		for _, oldSpawnId := range oldSpawnIds {
 			sessionId, err := AgentSpawnSessionId(rail, tx, oldSpawnId)
 			if err != nil {
 				return err
 			}
-			if sessionId != "" && !containsString(oldSessionIds, sessionId) {
-				oldSessionIds = append(oldSessionIds, sessionId)
+			if sessionId != "" {
+				oldSessionIds = appendUnique(oldSessionIds, sessionId)
 			}
 			if err := deleteOrphanAgentSpawn(rail, tx, oldSpawnId); err != nil {
 				return err
@@ -127,10 +132,9 @@ func RecordAgentAttachments(rail miso.Rail, db *gorm.DB, p RecordAgentAttachment
 		return err
 	}
 	NotifyAgentAttachmentsChanged(ticketIds)
-	chatSessionIds := append([]string(nil), oldSessionIds...)
-	if p.SessionId != "" && !containsString(chatSessionIds, p.SessionId) {
-		chatSessionIds = append(chatSessionIds, p.SessionId)
-	}
+	chatSessionIds := appendUnique(nil, oldSessionIds...)
+	chatSessionIds = appendUnique(chatSessionIds, oldLinkSessionIds...)
+	chatSessionIds = appendUnique(chatSessionIds, p.SessionId)
 	NotifyAgentChatsChanged(chatSessionIds)
 	return nil
 }
@@ -322,4 +326,13 @@ func containsString(list []string, value string) bool {
 		}
 	}
 	return false
+}
+
+func appendUnique(list []string, values ...string) []string {
+	for _, value := range values {
+		if value != "" && !containsString(list, value) {
+			list = append(list, value)
+		}
+	}
+	return list
 }

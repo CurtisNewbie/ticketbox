@@ -124,6 +124,7 @@ type Ticket struct {
 	LastReadCommentCount *int             `json:"-" gorm:"column:last_read_comment_count"`
 	AgentSpawnId         *string          `json:"-" gorm:"size:27;index"`
 	AgentAttachment      *AgentAttachment `json:"-" gorm:"-"`
+	AgentChatSessionId   string           `json:"-" gorm:"-"`
 }
 
 func (Ticket) TableName() string {
@@ -147,6 +148,7 @@ type Entry struct {
 	Images             []TicketImage    `json:"images"`
 	UnreadCommentCount int              `json:"unreadCommentCount"`
 	AgentAttachment    *AgentAttachment `json:"agentAttachment"`
+	AgentChatSessionId string           `json:"agentChatSessionId"`
 	AgentSpawnId       string           `json:"-"`
 }
 
@@ -198,10 +200,20 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&AgentChat{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_chat table")
 	}
+	linkTableExisted := db.Migrator().HasTable(&AgentChatTicketLink{})
+	if err := db.AutoMigrate(&AgentChatTicketLink{}); err != nil {
+		return errs.Wrapf(err, "failed to migrate agent_chat_ticket_link table")
+	}
 	if err := backfillCommentCounts(miso.EmptyRail(), db); err != nil {
 		return err
 	}
-	return backfillCommentIdentity(miso.EmptyRail(), db)
+	if err := backfillCommentIdentity(miso.EmptyRail(), db); err != nil {
+		return err
+	}
+	if linkTableExisted {
+		return nil
+	}
+	return backfillAgentChatTicketLinks(miso.EmptyRail(), db)
 }
 
 func backfillCommentCounts(rail miso.Rail, db *gorm.DB) error {
@@ -382,6 +394,18 @@ func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, rem
 			return Entry{}, err
 		}
 	}
+	oldLinkSession, err := FindAgentChatSessionId(rail, db, t.RecordId)
+	if err != nil {
+		return Entry{}, err
+	}
+	newLinkSession := oldLinkSession
+	remarkSession := ""
+	if target == StatusFollowed {
+		remarkSession = RemarkSessionId(remark)
+		if remarkSession != "" {
+			newLinkSession = remarkSession
+		}
+	}
 	beforeRemarkSession := remarkAttachmentSessionId(t)
 	afterTransition := t
 	afterTransition.Status = target
@@ -395,36 +419,65 @@ func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, rem
 	images, cleared, err := updateTicketWithAttachmentClear(rail, db, &t, clearAttachment, func(q *dbquery.Query) *dbquery.Query {
 		update := q.Set("status", target).Set("updated_at", now)
 		return applyRemark(update, &t, target, remark)
+	}, func(tx *gorm.DB) error {
+		if remarkSession == "" {
+			return nil
+		}
+		return setAgentChatLink(rail, tx, t.RecordId, remarkSession)
 	}, "failed to update status of ticket %s")
 	if err != nil {
 		return Entry{}, err
 	}
-	if cleared || beforeRemarkSession != afterRemarkSession {
-		notifyAgentAttachmentSessionChange(t.RecordId, storedSession, beforeRemarkSession, afterRemarkSession, cleared)
+	change := agentAttachmentChange{
+		ticketId:            t.RecordId,
+		storedSession:       storedSession,
+		beforeRemarkSession: beforeRemarkSession,
+		afterRemarkSession:  afterRemarkSession,
+		beforeLinkSession:   oldLinkSession,
+		afterLinkSession:    newLinkSession,
+		cleared:             cleared,
+	}
+	if change.changed() {
+		notifyAgentAttachmentSessionChange(change)
 	}
 	t.Status = target
+	t.AgentChatSessionId = newLinkSession
 	t.UpdatedAt = now
 	return toEntry(t, images), nil
 }
 
-func notifyAgentAttachmentSessionChange(ticketId, storedSession, beforeRemarkSession, afterRemarkSession string, cleared bool) {
-	NotifyAgentAttachmentsChanged([]string{ticketId})
-	chatSessionIds := make([]string, 0, 3)
-	if cleared && storedSession != "" {
-		chatSessionIds = append(chatSessionIds, storedSession)
+type agentAttachmentChange struct {
+	ticketId            string
+	storedSession       string
+	beforeRemarkSession string
+	afterRemarkSession  string
+	beforeLinkSession   string
+	afterLinkSession    string
+	cleared             bool
+}
+
+func (c agentAttachmentChange) changed() bool {
+	return c.cleared ||
+		c.beforeRemarkSession != c.afterRemarkSession ||
+		c.beforeLinkSession != c.afterLinkSession
+}
+
+func notifyAgentAttachmentSessionChange(c agentAttachmentChange) {
+	NotifyAgentAttachmentsChanged([]string{c.ticketId})
+	chatSessionIds := make([]string, 0, 5)
+	if c.cleared {
+		chatSessionIds = appendUnique(chatSessionIds, c.storedSession)
 	}
-	if beforeRemarkSession != afterRemarkSession {
-		if beforeRemarkSession != "" {
-			chatSessionIds = append(chatSessionIds, beforeRemarkSession)
-		}
-		if afterRemarkSession != "" {
-			chatSessionIds = append(chatSessionIds, afterRemarkSession)
-		}
+	if c.beforeRemarkSession != c.afterRemarkSession {
+		chatSessionIds = appendUnique(chatSessionIds, c.beforeRemarkSession, c.afterRemarkSession)
+	}
+	if c.beforeLinkSession != c.afterLinkSession {
+		chatSessionIds = appendUnique(chatSessionIds, c.beforeLinkSession, c.afterLinkSession)
 	}
 	NotifyAgentChatsChanged(chatSessionIds)
 }
 
-func updateTicketWithAttachmentClear(rail miso.Rail, db *gorm.DB, t *Ticket, clearAttachment bool, buildUpdate func(*dbquery.Query) *dbquery.Query, failureMsg string) ([]TicketImage, bool, error) {
+func updateTicketWithAttachmentClear(rail miso.Rail, db *gorm.DB, t *Ticket, clearAttachment bool, buildUpdate func(*dbquery.Query) *dbquery.Query, afterUpdate func(*gorm.DB) error, failureMsg string) ([]TicketImage, bool, error) {
 	clearedSpawnId := ""
 	if clearAttachment && t.AgentSpawnId != nil && *t.AgentSpawnId != "" {
 		clearedSpawnId = *t.AgentSpawnId
@@ -439,6 +492,11 @@ func updateTicketWithAttachmentClear(rail miso.Rail, db *gorm.DB, t *Ticket, cle
 		}
 		if err := update.UpdateAny(); err != nil {
 			return errs.Wrapf(err, failureMsg, t.RecordId)
+		}
+		if afterUpdate != nil {
+			if err := afterUpdate(tx); err != nil {
+				return err
+			}
 		}
 		if clearedSpawnId != "" {
 			if err := deleteOrphanAgentSpawn(rail, tx, clearedSpawnId); err != nil {
@@ -544,6 +602,11 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	}
 	notifyTicketChanged()
 	t.Title, t.Home, t.Description = title, home, description
+	linkSession, err := FindAgentChatSessionId(rail, db, p.RecordId)
+	if err != nil {
+		return Entry{}, err
+	}
+	t.AgentChatSessionId = linkSession
 	t.UpdatedAt = now
 	return toEntry(t, images), nil
 }
@@ -617,6 +680,10 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 		return Entry{}, err
 	}
 	if t.Deleted == deleted {
+		t.AgentChatSessionId, err = FindAgentChatSessionId(rail, db, recordId)
+		if err != nil {
+			return Entry{}, err
+		}
 		images, err := loadTicketImages(rail, db, recordId)
 		if err != nil {
 			return Entry{}, err
@@ -628,6 +695,14 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 	if err != nil {
 		return Entry{}, err
 	}
+	oldLinkSession, err := FindAgentChatSessionId(rail, db, recordId)
+	if err != nil {
+		return Entry{}, err
+	}
+	newLinkSession := oldLinkSession
+	if deleted {
+		newLinkSession = ""
+	}
 	beforeRemarkSession := remarkAttachmentSessionId(t)
 	afterChange := t
 	afterChange.Deleted = deleted
@@ -635,14 +710,29 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 	afterRemarkSession := remarkAttachmentSessionId(afterChange)
 	images, cleared, err := updateTicketWithAttachmentClear(rail, db, &t, true, func(q *dbquery.Query) *dbquery.Query {
 		return q.Set("deleted", deleted).Set("updated_at", now)
+	}, func(tx *gorm.DB) error {
+		if !deleted {
+			return nil
+		}
+		return deleteAgentChatLink(rail, tx, recordId)
 	}, "failed to update delete flag of ticket %s")
 	if err != nil {
 		return Entry{}, err
 	}
-	if cleared || beforeRemarkSession != afterRemarkSession {
-		notifyAgentAttachmentSessionChange(t.RecordId, storedSession, beforeRemarkSession, afterRemarkSession, cleared)
+	change := agentAttachmentChange{
+		ticketId:            t.RecordId,
+		storedSession:       storedSession,
+		beforeRemarkSession: beforeRemarkSession,
+		afterRemarkSession:  afterRemarkSession,
+		beforeLinkSession:   oldLinkSession,
+		afterLinkSession:    newLinkSession,
+		cleared:             cleared,
+	}
+	if change.changed() {
+		notifyAgentAttachmentSessionChange(change)
 	}
 	t.Deleted = deleted
+	t.AgentChatSessionId = newLinkSession
 	t.UpdatedAt = now
 	return toEntry(t, images), nil
 }
@@ -727,11 +817,13 @@ func list(rail miso.Rail, db *gorm.DB, p ListParam, deleted bool) (ListResult, e
 		AgentTmuxSession    *string `gorm:"column:agent_spawn_tmux_session"`
 		AgentTmuxWindowName *string `gorm:"column:agent_spawn_tmux_window_name"`
 		AgentSessionId      *string `gorm:"column:agent_spawn_session_id"`
+		AgentChatSessionId  *string `gorm:"column:agent_chat_session_id"`
 	}
 	rows := make([]listRow, 0, p.Size)
 	page := applyFilters(dbquery.NewQuery(rail, db)).
-		Select("ticket.*, spawn.agent AS agent_spawn_agent, spawn.tmux_session AS agent_spawn_tmux_session, spawn.tmux_window_name AS agent_spawn_tmux_window_name, spawn.session_id AS agent_spawn_session_id").
-		Joins("LEFT JOIN " + TableAgentSpawn + " spawn ON spawn.record_id = ticket.agent_spawn_id")
+		Select("ticket.*, spawn.agent AS agent_spawn_agent, spawn.tmux_session AS agent_spawn_tmux_session, spawn.tmux_window_name AS agent_spawn_tmux_window_name, spawn.session_id AS agent_spawn_session_id, link.session_id AS agent_chat_session_id").
+		Joins("LEFT JOIN " + TableAgentSpawn + " spawn ON spawn.record_id = ticket.agent_spawn_id").
+		Joins("LEFT JOIN " + TableAgentChatTicketLink + " link ON link.ticket_id = ticket.record_id")
 	if deleted {
 		page = page.OrderDesc("ticket.created_at")
 	} else {
@@ -747,6 +839,7 @@ func list(rail miso.Rail, db *gorm.DB, p ListParam, deleted bool) (ListResult, e
 	tickets := make([]Ticket, 0, len(rows))
 	for _, row := range rows {
 		t := row.Ticket
+		t.AgentChatSessionId = derefString(row.AgentChatSessionId)
 		if t.AgentSpawnId != nil && *t.AgentSpawnId != "" && row.AgentName != nil {
 			t.AgentAttachment = &AgentAttachment{
 				Agent:       *row.AgentName,
@@ -1268,6 +1361,7 @@ func toEntry(t Ticket, images []TicketImage) Entry {
 		Images:             images,
 		UnreadCommentCount: unreadCommentCountOf(t),
 		AgentAttachment:    t.AgentAttachment,
+		AgentChatSessionId: t.AgentChatSessionId,
 		AgentSpawnId:       derefString(t.AgentSpawnId),
 	}
 }

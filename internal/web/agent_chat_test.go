@@ -131,13 +131,24 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusDone); resp.Error {
 		t.Fatalf("stored done: %+v", resp)
 	}
+	linked := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""))
+	if linked.Error {
+		t.Fatalf("GET /ticket/agent-chats after done: %+v", linked)
+	}
+	linkedChat := findAgentChat(linked.Data.Chats, sessionId)
+	if linkedChat == nil || linkedChat.AttachedTicketIds == nil || len(linkedChat.AttachedTicketIds) != 1 || linkedChat.AttachedTicketIds[0] != tk.RecordId {
+		t.Fatalf("linked done chat = %+v, want attached to %s", linkedChat, tk.RecordId)
+	}
+	if resp := postID(t, engine, "/ticket/delete", tk.RecordId); resp.Error {
+		t.Fatalf("delete done ticket: %+v", resp)
+	}
 	after := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""))
 	if after.Error {
-		t.Fatalf("GET /ticket/agent-chats after clear: %+v", after)
+		t.Fatalf("GET /ticket/agent-chats after delete: %+v", after)
 	}
 	detached := findAgentChat(after.Data.Chats, sessionId)
 	if detached == nil {
-		t.Fatalf("chats after clear = %+v, detached row must remain", after.Data.Chats)
+		t.Fatalf("chats after delete = %+v, detached row must remain", after.Data.Chats)
 	}
 	if detached.AttachedTicketIds == nil || len(detached.AttachedTicketIds) != 0 {
 		t.Fatalf("detached attachedTicketIds = %#v, want empty array", detached.AttachedTicketIds)
@@ -146,7 +157,7 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 		t.Fatalf("detached status = %+v, want not running and empty status", detached)
 	}
 	if len(after.Data.Chats) != 2 || after.Data.Chats[0].SessionId != "ses_remark_web" {
-		t.Fatalf("ordered chats after clear = %+v, want attached remark first", after.Data.Chats)
+		t.Fatalf("ordered chats after delete = %+v, want attached remark first", after.Data.Chats)
 	}
 	if raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""); !strings.Contains(raw.Body.String(), `"attachedTicketIds":[]`) {
 		t.Fatalf("body = %s, want empty attachedTicketIds array", raw.Body.String())
@@ -193,6 +204,12 @@ func TestRemoveAgentChatEndpointFailureCodesAndDetachedRemoval(t *testing.T) {
 	}
 	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusDone); resp.Error {
 		t.Fatalf("done: %+v", resp)
+	}
+	if resp := postRemove(sessionId); !resp.Error || resp.ErrorCode != ticket.ErrCodeAgentChatAttached {
+		t.Fatalf("linked done remove = %+v, want %s", resp, ticket.ErrCodeAgentChatAttached)
+	}
+	if resp := postID(t, engine, "/ticket/delete", tk.RecordId); resp.Error {
+		t.Fatalf("delete: %+v", resp)
 	}
 	ok := postRemove(sessionId)
 	if ok.Error || ok.Data.SessionId != sessionId {
@@ -298,6 +315,9 @@ func TestTicketEventsEmitsAgentChatsChanged(t *testing.T) {
 	}
 	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusDone); resp.Error {
 		t.Fatalf("done: %+v", resp)
+	}
+	if resp := postID(t, engine, "/ticket/delete", tk.RecordId); resp.Error {
+		t.Fatalf("delete: %+v", resp)
 	}
 	srv := newTicketServer(t)
 	sub := openTicketEvents(t, srv.URL)

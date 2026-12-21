@@ -83,7 +83,7 @@ func TestAgentChatRemovedDetachedSessionIsNotFoundWithoutRecreation(t *testing.T
 	if resp := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", "")); resp.Error {
 		t.Fatalf("initial list: %+v", resp)
 	}
-	if resp := postStatus(t, engine, remarkTicket.RecordId, ticket.StatusReady); resp.Error {
+	if resp := postID(t, engine, "/ticket/delete", remarkTicket.RecordId); resp.Error {
 		t.Fatalf("detach remark: %+v", resp)
 	}
 	if resp := decodeResp[removeAgentChatData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/remove",

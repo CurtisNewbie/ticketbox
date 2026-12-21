@@ -450,6 +450,20 @@
     };
   }
 
+  function agentRowSessionStatusView(attachment, deleted) {
+    var view = agentSessionStatusView(attachment, deleted);
+    if (!view.visible || view.kind !== 'pill') {
+      return view;
+    }
+    var rowView = {};
+    Object.keys(view).forEach(function (key) {
+      rowView[key] = view[key];
+    });
+    rowView.iconOnly = true;
+    rowView.accessibleLabel = view.tooltip;
+    return rowView;
+  }
+
   function agentChatView(chat) {
     if (!chat || typeof chat !== 'object' || typeof chat.sessionId !== 'string' || chat.sessionId === '') {
       return null;
@@ -1251,9 +1265,12 @@
     return restored;
   }
 
-  function agentChatButtonState(attachment, pending) {
-    var sessionId = attachment && typeof attachment.sessionId === 'string' ? attachment.sessionId.trim() : '';
-    var visible = sessionId !== '';
+  function agentChatButtonState(ticket, pending) {
+    var deleted = !!(ticket && typeof ticket === 'object' && (ticket.deleted === true || ticket.restorable === true));
+    var sessionId = ticket && typeof ticket === 'object' && typeof ticket.agentChatSessionId === 'string'
+      ? ticket.agentChatSessionId.trim()
+      : '';
+    var visible = !deleted && sessionId !== '';
     return {
       visible: visible,
       disabled: !!pending || !visible
@@ -2017,7 +2034,7 @@
       if (column.key === COLUMN_KEY_TITLE) {
         cell.tooltip = titleTooltip(source.title, source.id);
         cell.unreadBadge = unreadBadgeView(deleted ? 0 : source.unreadCommentCount);
-        var statusView = agentSessionStatusView(source.agentAttachment, deleted);
+        var statusView = agentRowSessionStatusView(source.agentAttachment, deleted);
         var rawUnread = !!(source.agentAttachment && typeof source.agentAttachment === 'object' && source.agentAttachment.unread === true);
         if (rawUnread) {
           var unreadView = agentUnreadBadgeView(source.agentAttachment, deleted);
@@ -3126,6 +3143,7 @@
     agentSummaryBarView: agentSummaryBarView,
     loadAgentSummary: loadAgentSummary,
     agentSessionStatusView: agentSessionStatusView,
+    agentRowSessionStatusView: agentRowSessionStatusView,
     agentShowButtonState: agentShowButtonState,
     agentShowRequestAction: agentShowRequestAction,
     agentShowErrorMessage: agentShowErrorMessage,

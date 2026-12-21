@@ -172,8 +172,8 @@ func TestAgentChatDetachedUnreadKeepsRowAndRemoveClearsUnread(t *testing.T) {
 	if _, err := ListAgentChats(rail, db); err != nil {
 		t.Fatalf("ListAgentChats: %v", err)
 	}
-	if _, err := Transition(rail, db, tk.RecordId, StatusReady, ""); err != nil {
-		t.Fatalf("Transition ready: %v", err)
+	if _, err := Delete(rail, db, tk.RecordId); err != nil {
+		t.Fatalf("Delete: %v", err)
 	}
 	sessionEvents, unsubscribeSessions := SubscribeAgentChatChanges()
 	t.Cleanup(unsubscribeSessions)

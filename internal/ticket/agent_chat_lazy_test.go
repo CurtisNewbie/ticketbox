@@ -140,8 +140,8 @@ func TestMarkAgentChatUnreadLazilyCreatesForAttachedAndIgnoresUnattached(t *test
 	if _, err := Transition(rail, db, detached.RecordId, StatusFollowed, "session=ses_lazy_unread_detached"); err != nil {
 		t.Fatalf("Transition detached followed: %v", err)
 	}
-	if _, err := Transition(rail, db, detached.RecordId, StatusReady, ""); err != nil {
-		t.Fatalf("Transition detached ready: %v", err)
+	if _, err := Delete(rail, db, detached.RecordId); err != nil {
+		t.Fatalf("Delete detached: %v", err)
 	}
 	deleted := seedTicket(t, db, StatusReady)
 	recordAttachment(t, rail, db, []string{deleted.RecordId}, "ses_lazy_unread_deleted", "@2", "window")

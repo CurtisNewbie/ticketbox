@@ -196,6 +196,23 @@ func ListTickets(rail miso.Rail, db *gorm.DB, p ticket.ListParam, deleted bool, 
 	return res, nil
 }
 
+type TicketAttachment struct {
+	AgentAttachment    *ticket.AgentAttachment
+	AgentChatSessionId string
+}
+
+func GetTicketAttachment(rail miso.Rail, db *gorm.DB, ticketId string, checker *Checker) (TicketAttachment, error) {
+	attachment, err := GetAgentAttachment(rail, db, ticketId, checker)
+	if err != nil {
+		return TicketAttachment{}, err
+	}
+	sessionId, err := ticket.FindAgentChatSessionId(rail, db, ticketId)
+	if err != nil {
+		return TicketAttachment{}, err
+	}
+	return TicketAttachment{AgentAttachment: attachment, AgentChatSessionId: sessionId}, nil
+}
+
 func GetAgentAttachment(rail miso.Rail, db *gorm.DB, ticketId string, checker *Checker) (*ticket.AgentAttachment, error) {
 	id, err := requireTicketId(ticketId)
 	if err != nil {
