@@ -10,8 +10,24 @@ import (
 	"github.com/curtisnewbie/miso/miso"
 )
 
+type ListAgentChatsReq struct {
+	Page int `json:"page" form:"page"`
+	Size int `json:"size" form:"size"`
+}
+
 type ListAgentChatsRes struct {
+	Page  int                     `json:"page"`
+	Size  int                     `json:"size"`
+	Total int64                   `json:"total"`
 	Chats []ticket.AgentChatEntry `json:"chats"`
+}
+
+type GetAgentChatEntryReq struct {
+	SessionId string `json:"sessionId" form:"sessionId"`
+}
+
+type GetAgentChatEntryRes struct {
+	Chat ticket.AgentChatEntry `json:"chat"`
 }
 
 type GetAgentChatMessagesReq struct {
@@ -62,13 +78,23 @@ type DismissAgentChatFormReq struct {
 }
 
 // misoapi-http: GET /ticket/agent-chats
-// misoapi-desc: List Agent Chats with current attachments and cached agent status
-func ListAgentChats(inb *miso.Inbound) (ListAgentChatsRes, error) {
-	chats, err := spawn.ListAgentChats(inb.Rail(), sqlite.GetDB(), spawnChecker)
+// misoapi-desc: List Agent Chats, paged, with current attachments and cached agent status
+func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {
+	res, err := spawn.ListAgentChatsPaged(inb.Rail(), sqlite.GetDB(), spawnChecker, spawn.AgentChatListParam{Page: req.Page, Size: req.Size})
 	if err != nil {
 		return ListAgentChatsRes{}, err
 	}
-	return ListAgentChatsRes{Chats: chats}, nil
+	return ListAgentChatsRes{Page: res.Page, Size: res.Size, Total: res.Total, Chats: res.Chats}, nil
+}
+
+// misoapi-http: GET /ticket/agent-chats/entry
+// misoapi-desc: Get one Agent Chat with current attachments and cached agent status
+func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentChatEntryRes, error) {
+	chat, err := spawn.GetAgentChatEntry(inb.Rail(), sqlite.GetDB(), spawnChecker, req.SessionId)
+	if err != nil {
+		return GetAgentChatEntryRes{}, err
+	}
+	return GetAgentChatEntryRes{Chat: chat}, nil
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages

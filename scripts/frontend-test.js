@@ -4931,3 +4931,217 @@ test('View Ticket footer places Show Agent, Chat and Close on the right with Spa
   assert.match(index, /openedViewTicket\.agentChatSessionId = data && typeof data\.agentChatSessionId === 'string' \? data\.agentChatSessionId : '';/);
   assert.match(index, /openedViewTicket\.agentChatSessionId = match\.agentChatSessionId \|\| '';/);
 });
+
+test('agentChatListUrl builds paged list requests and agentChatListData normalizes responses', () => {
+  assert.equal(
+    logic.agentChatListUrl(2, logic.DEFAULT_LIST_PAGE_SIZE),
+    '/ticket/agent-chats?page=2&size=10'
+  );
+  assert.equal(logic.agentChatListUrl(1, 10), '/ticket/agent-chats?page=1&size=10');
+  assert.deepEqual(
+    logic.agentChatListData({ page: 2, size: 10, total: 21, chats: [{ sessionId: 'ses_a' }] }),
+    { page: 2, size: 10, total: 21, chats: [{ sessionId: 'ses_a' }] }
+  );
+  assert.deepEqual(logic.agentChatListData(null), { page: 1, size: 0, total: 0, chats: [] });
+  assert.deepEqual(
+    logic.agentChatListData({ page: -1, size: 'x', total: null, chats: null }),
+    { page: 1, size: 0, total: 0, chats: [] }
+  );
+  assert.equal(logic.agentChatEntryUrl(' ses_a '), '/ticket/agent-chats/entry?sessionId=ses_a');
+  assert.equal(logic.agentChatEntryUrl('  '), '');
+});
+
+test('agentChatPager labels pages and disables bounds with singular agent chat wording', () => {
+  assert.deepEqual(logic.agentChatPager(1, 10, 0), {
+    page: 1,
+    pages: 1,
+    label: 'Page 1 of 1 \u00b7 0 agent chats',
+    prevDisabled: true,
+    nextDisabled: true
+  });
+  assert.deepEqual(logic.agentChatPager(1, 10, 1), {
+    page: 1,
+    pages: 1,
+    label: 'Page 1 of 1 \u00b7 1 agent chat',
+    prevDisabled: true,
+    nextDisabled: true
+  });
+  assert.deepEqual(logic.agentChatPager(2, 10, 21), {
+    page: 2,
+    pages: 3,
+    label: 'Page 2 of 3 \u00b7 21 agent chats',
+    prevDisabled: false,
+    nextDisabled: false
+  });
+  const last = logic.agentChatPager(3, 10, 21);
+  assert.equal(last.prevDisabled, false);
+  assert.equal(last.nextDisabled, true);
+});
+
+test('agentChatClampPage clamps out-of-range pages and resolves zero total to page 1', () => {
+  assert.equal(logic.agentChatClampPage(4, 10, 21), 3);
+  assert.equal(logic.agentChatClampPage(2, 10, 21), 2);
+  assert.equal(logic.agentChatClampPage(3, 10, 0), 1);
+  assert.equal(logic.agentChatClampPage(1, 10, 0), 1);
+  assert.equal(logic.agentChatClampPage(2, 10, 10), 1);
+  assert.equal(logic.agentChatClampPage(2, 0, 21), 1);
+});
+
+test('agentChatLoadPage clamps an out-of-range page and refetches with the effective response size', async () => {
+  const urls = [];
+  const responses = [
+    { page: 4, size: 8, total: 21, chats: [] },
+    { page: 3, size: 8, total: 21, chats: [{ sessionId: 'ses_last' }] }
+  ];
+  const data = await logic.agentChatLoadPage(4, 10, async (url) => {
+    urls.push(url);
+    if (responses.length === 0) {
+      throw new Error('unexpected request ' + url);
+    }
+    return responses.shift();
+  });
+  assert.deepEqual(urls, [
+    '/ticket/agent-chats?page=4&size=10',
+    '/ticket/agent-chats?page=3&size=8'
+  ]);
+  assert.equal(data.page, 3);
+  assert.deepEqual(data.chats, [{ sessionId: 'ses_last' }]);
+});
+
+test('agentChatLoadPage resolves zero total to page 1 and refetches it', async () => {
+  const urls = [];
+  const responses = [
+    { page: 4, size: 10, total: 0, chats: [] },
+    { page: 1, size: 10, total: 0, chats: [] }
+  ];
+  const data = await logic.agentChatLoadPage(4, 10, async (url) => {
+    urls.push(url);
+    if (responses.length === 0) {
+      throw new Error('unexpected request ' + url);
+    }
+    return responses.shift();
+  });
+  assert.deepEqual(urls, [
+    '/ticket/agent-chats?page=4&size=10',
+    '/ticket/agent-chats?page=1&size=10'
+  ]);
+  assert.deepEqual(data, { page: 1, size: 10, total: 0, chats: [] });
+});
+
+test('agentChatStatusSource prefers the loaded page entry then the opened off-page entry', () => {
+  const onPage = { sessionId: 'ses_on', sessionStatus: 'working' };
+  const offPage = { sessionId: 'ses_off', sessionStatus: 'waiting' };
+  const page = { chats: [onPage] };
+  assert.deepEqual(logic.agentChatStatusSource('ses_on', page, offPage), onPage);
+  assert.deepEqual(logic.agentChatStatusSource('ses_off', page, offPage), offPage);
+  assert.equal(logic.agentChatStatusSource('ses_missing', page, offPage), null);
+  assert.equal(logic.agentChatStatusSource('ses_other', page, { sessionId: 'ses_off' }), null);
+  assert.equal(logic.agentChatStatusSource('', page, offPage), null);
+  assert.deepEqual(logic.agentChatStatusSource('ses_off', null, offPage), offPage);
+});
+
+test('embedded Agents tab pages through Agent Chats with the shared pager and preserves the current page on refresh and events', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const agentsView = index.match(/<section id="agents-view"[\s\S]*?<\/section>/)[0];
+  assert.match(
+    agentsView,
+    /<footer class="pager">\s*<button id="agents-prev" type="button" disabled>Previous<\/button>\s*<span id="agents-page-info"><\/span>\s*<button id="agents-next" type="button" disabled>Next<\/button>\s*<\/footer>/
+  );
+  assert.match(index, /var agentPage = \{/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatPager\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatLoadPage\(/);
+  assert.equal(index.includes("requestData('/ticket/agent-chats')"), false);
+
+  const loadStart = index.indexOf('async function loadAgentChats(');
+  const loadEnd = index.indexOf('async function refreshAgentChats(', loadStart);
+  assert.ok(loadStart !== -1 && loadEnd !== -1, 'missing loadAgentChats');
+  const loadBody = index.slice(loadStart, loadEnd);
+  assert.match(loadBody, /TicketboxTicketLogic\.agentChatLoadPage\(/);
+  assert.equal(loadBody.includes('TicketboxTicketLogic.agentChatClampPage('), false);
+
+  const switchStart = index.indexOf('async function switchTab(tab)');
+  const switchEnd = index.indexOf('function statusLabel(', switchStart);
+  assert.ok(switchStart !== -1 && switchEnd !== -1, 'missing switchTab');
+  const switchBody = index.slice(switchStart, switchEnd);
+  assert.match(switchBody, /if \(tab === TicketboxTicketLogic\.TAB_AGENTS\) \{[\s\S]*?agentPage\.page = 1;[\s\S]*?refreshAgentChats\(false\);/);
+
+  assert.match(index, /byId\('agents-refresh'\)\.addEventListener\('click', function \(\) \{ refreshAgentChats\(false\); \}\);/);
+  assert.match(index, /byId\('agents-prev'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshAgentChats\(false, agentPage\.page - 1\);/);
+  assert.match(index, /byId\('agents-next'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshAgentChats\(false, agentPage\.page \+ 1\);/);
+
+  const renderStart = index.indexOf('function renderAgentChats()');
+  const renderEnd = index.indexOf('async function loadAgentChats(', renderStart);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderAgentChats');
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.ok(renderBody.indexOf('renderAgentChatPager()') !== -1, 'renderAgentChats must render pager');
+  assert.ok(
+    renderBody.indexOf('renderAgentChatPager()') < renderBody.indexOf('if (views.length === 0)'),
+    'renderAgentChats must render pager even when empty'
+  );
+});
+
+test('embedded Agents pager disables both buttons and ignores clicks while a page navigation is pending', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var agentChatPagePending = false;/);
+
+  const pagerStart = index.indexOf('function renderAgentChatPager()');
+  const pagerEnd = index.indexOf('function renderAgentChats()', pagerStart);
+  assert.ok(pagerStart !== -1 && pagerEnd !== -1, 'missing renderAgentChatPager');
+  const pagerBody = index.slice(pagerStart, pagerEnd);
+  assert.match(pagerBody, /byId\('agents-prev'\)\.disabled = pager\.prevDisabled \|\| agentChatPagePending;/);
+  assert.match(pagerBody, /byId\('agents-next'\)\.disabled = pager\.nextDisabled \|\| agentChatPagePending;/);
+
+  const prevStart = index.indexOf("byId('agents-prev').addEventListener('click'");
+  const nextStart = index.indexOf("byId('agents-next').addEventListener('click'", prevStart);
+  const refreshStart = index.indexOf("byId('remote-refresh').addEventListener('click'", nextStart);
+  assert.ok(prevStart !== -1 && nextStart !== -1 && refreshStart !== -1, 'missing Agents pager handlers');
+  const prevBody = index.slice(prevStart, nextStart);
+  const nextBody = index.slice(nextStart, refreshStart);
+  assert.match(prevBody, /if \(agentChatPagePending\) \{\s*return;\s*\}/);
+  assert.match(prevBody, /refreshAgentChats\(false, agentPage\.page - 1\);/);
+  assert.match(nextBody, /if \(agentChatPagePending\) \{\s*return;\s*\}/);
+  assert.match(nextBody, /refreshAgentChats\(false, agentPage\.page \+ 1\);/);
+
+  const refreshFnStart = index.indexOf('async function refreshAgentChats(');
+  const refreshFnEnd = index.indexOf('async function removeAgentChat(', refreshFnStart);
+  assert.ok(refreshFnStart !== -1 && refreshFnEnd !== -1, 'missing refreshAgentChats');
+  const refreshFnBody = index.slice(refreshFnStart, refreshFnEnd);
+  assert.match(refreshFnBody, /if \(pagerPending && agentChatPagePending\) \{\s*return;\s*\}/);
+  assert.match(refreshFnBody, /if \(pagerPending\) \{\s*agentChatPagePending = true;\s*renderAgentChatPager\(\);\s*\}/);
+  assert.match(refreshFnBody, /finally \{\s*if \(pagerPending\) \{\s*agentChatPagePending = false;\s*renderAgentChatPager\(\);\s*\}\s*\}/);
+});
+
+test('embedded Agent Chat header status uses single-entry lookup for off-page sessions and clears when not found', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var openedAgentChatEntry = null;/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatEntryUrl\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatStatusSource\(/);
+  assert.match(index, /function loadOpenedAgentChatEntry\(/);
+
+  const openStart = index.indexOf('function openAgentChat(sessionId) {');
+  const openEnd = index.indexOf('function markAgentChatRead(', openStart);
+  assert.ok(openStart !== -1 && openEnd !== -1, 'missing openAgentChat');
+  const openBody = index.slice(openStart, openEnd);
+  assert.match(openBody, /openedAgentChatEntry = null;/);
+  assert.match(openBody, /loadOpenedAgentChatEntry\(id\)/);
+
+  const lookupStart = index.indexOf('async function loadOpenedAgentChatEntry(');
+  const lookupEnd = index.indexOf('function renderAgentChatStatus(', lookupStart);
+  assert.ok(lookupStart !== -1 && lookupEnd !== -1, 'missing loadOpenedAgentChatEntry');
+  const lookupBody = index.slice(lookupStart, lookupEnd);
+  assert.match(lookupBody, /openedAgentChatEntry = null;/);
+  assert.match(lookupBody, /console\.warn/);
+  assert.match(lookupBody, /renderAgentChatStatus\(/);
+
+  const chatsChangedStart = index.indexOf("ticketEvents.addEventListener('agent-chats-changed'");
+  const chatsChangedEnd = index.indexOf("ticketEvents.addEventListener('agent-chat', onAgentChatEvent)", chatsChangedStart);
+  assert.ok(chatsChangedStart !== -1 && chatsChangedEnd !== -1, 'missing agent-chats-changed handler');
+  const chatsChangedHandler = index.slice(chatsChangedStart, chatsChangedEnd);
+  assert.match(chatsChangedHandler, /loadOpenedAgentChatEntry\(openedAgentChatSessionId\)/);
+
+  const attachStart = index.indexOf("ticketEvents.addEventListener('agent-attachments-changed'");
+  const attachEnd = index.indexOf("ticketEvents.addEventListener('agent-chats-changed'", attachStart);
+  assert.ok(attachStart !== -1 && attachEnd !== -1, 'missing agent-attachments-changed handler');
+  const attachHandler = index.slice(attachStart, attachEnd);
+  assert.match(attachHandler, /if \(openedAgentChatSessionId !== ''\) \{\s*loadOpenedAgentChatEntry\(openedAgentChatSessionId\);\s*\}/);
+});

@@ -24,6 +24,7 @@ scripts/install.sh      // builds Ticketbox.app and installs it into /Applicatio
 conf.yml                // miso config, embedded into the binary; a conf.yml in cwd still overrides it
 internal/server/        // bootstrap wiring, callbacks, version
 internal/config/        // props and defaults; sqlite path
+internal/paging/        // shared list paging validation, limits and defaults
 internal/ticket/        // ticket model, queries, transitions
 internal/homeoption/    // Home Option model, queries and CRUD
 internal/remote/        // Remote access: One-time Links, QR origins, Remote Session storage and revocation

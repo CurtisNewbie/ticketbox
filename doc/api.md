@@ -3,6 +3,7 @@
 ## Contents
 
 - [GET /ticket/agent-chats](#get-ticketagent-chats)
+- [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/forms/reply](#post-ticketagent-chatsformsreply)
@@ -52,12 +53,18 @@
 
 ## GET /ticket/agent-chats
 
-- Description: List Agent Chats with current attachments and cached agent status
+- Description: List Agent Chats, paged, with current attachments and cached agent status
+- Query Parameter:
+  - "page": 
+  - "size": 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
     - "error": (bool) whether the request was successful
     - "data": (ListAgentChatsRes) response data
+      - "page": (int) 
+      - "size": (int) 
+      - "total": (int64) 
       - "chats": ([]ticket.AgentChatEntry) 
         - "sessionId": (string) 
         - "sessionName": (string) 
@@ -75,12 +82,15 @@
         - "createdAt": (int64) 
 - cURL:
   ```sh
-  curl -X GET 'http://localhost:7788/ticket/agent-chats'
+  curl -X GET 'http://localhost:7788/ticket/agent-chats?page=&size='
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
   type ListAgentChatsRes struct {
+  	Page int `json:"page"`
+  	Size int `json:"size"`
+  	Total int64 `json:"total"`
   	Chats []AgentChatEntry `json:"chats"`
   }
 
@@ -104,10 +114,12 @@
   	Home string `json:"home"`
   }
 
-  // List Agent Chats with current attachments and cached agent status
-  func ListAgentChats(rail miso.Rail) (ListAgentChatsRes, error) {
+  // List Agent Chats, paged, with current attachments and cached agent status
+  func ListAgentChats(rail miso.Rail, page string, size string) (ListAgentChatsRes, error) {
   	var res miso.GnResp[ListAgentChatsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats", "ticketbox").
+  		AddQuery("page", page).
+  		AddQuery("size", size).
   		Get().
   		Json(&res)
   	if err != nil {
@@ -128,6 +140,9 @@
   }
 
   export interface ListAgentChatsRes {
+    page?: number;
+    size?: number;
+    total?: number;
     chats?: AgentChatEntry[];
   }
 
@@ -163,7 +178,9 @@
   ) {}
 
   listAgentChats() {
-    this.http.get<any>(`/ticketbox/ticket/agent-chats`)
+    let page: any | null = null;
+    let size: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats?page=${page}&size=${size}`)
       .subscribe({
         next: (resp) => {
           if (resp.error) {
@@ -171,6 +188,140 @@
             return;
           }
           let dat: ListAgentChatsRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/entry
+
+- Description: Get one Agent Chat with current attachments and cached agent status
+- Query Parameter:
+  - "sessionId": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (GetAgentChatEntryRes) response data
+      - "chat": (AgentChatEntry) 
+        - "sessionId": (string) 
+        - "sessionName": (string) 
+        - "agent": (string) 
+        - "unread": (bool) 
+        - "attachedTicketIds": ([]string) 
+        - "attachedTickets": ([]ticket.AgentChatAttachedTicket) 
+          - "id": (string) 
+          - "title": (string) 
+          - "home": (string) 
+        - "running": (bool) 
+        - "canCloseTmux": (bool) 
+        - "sessionStatus": (string) 
+        - "sessionStatusLabel": (string) 
+        - "createdAt": (int64) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/entry?sessionId='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type GetAgentChatEntryRes struct {
+  	Chat AgentChatEntry `json:"chat"`
+  }
+
+  type AgentChatEntry struct {
+  	SessionId string `json:"sessionId"`
+  	SessionName string `json:"sessionName"`
+  	Agent string `json:"agent"`
+  	Unread bool `json:"unread"`
+  	AttachedTicketIds []string `json:"attachedTicketIds"`
+  	AttachedTickets []AgentChatAttachedTicket `json:"attachedTickets"`
+  	Running bool `json:"running"`
+  	CanCloseTmux bool `json:"canCloseTmux"`
+  	SessionStatus string `json:"sessionStatus"`
+  	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	CreatedAt atom.Time `json:"createdAt"`
+  }
+
+  type AgentChatAttachedTicket struct {
+  	Id string `json:"id"`
+  	Title string `json:"title"`
+  	Home string `json:"home"`
+  }
+
+  // Get one Agent Chat with current attachments and cached agent status
+  func GetAgentChatEntry(rail miso.Rail, sessionId string) (GetAgentChatEntryRes, error) {
+  	var res miso.GnResp[GetAgentChatEntryRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/entry", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat GetAgentChatEntryRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: GetAgentChatEntryRes;
+  }
+
+  export interface GetAgentChatEntryRes {
+    chat?: AgentChatEntry;
+  }
+
+  export interface AgentChatEntry {
+    sessionId?: string;
+    sessionName?: string;
+    agent?: string;
+    unread?: boolean;
+    attachedTicketIds?: string[];
+    attachedTickets?: AgentChatAttachedTicket[];
+    running?: boolean;
+    canCloseTmux?: boolean;
+    sessionStatus?: string;
+    sessionStatusLabel?: string;
+    createdAt?: number;
+  }
+
+  export interface AgentChatAttachedTicket {
+    id?: string;
+    title?: string;
+    home?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  getAgentChatEntry() {
+    let sessionId: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/entry?sessionId=${sessionId}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: GetAgentChatEntryRes = resp.data;
         },
         error: (err) => {
           console.log(err)

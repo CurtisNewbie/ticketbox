@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/CurtisNewbie/ticketbox/internal/paging"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/miso"
@@ -46,8 +47,8 @@ const (
 	MaxTitleLen = 512
 	MaxHomeLen  = 512
 
-	DefaultSize = 15
-	MaxSize     = 200
+	DefaultSize = paging.DefaultSize
+	MaxSize     = paging.MaxSize
 )
 
 const (
@@ -762,21 +763,12 @@ func ListDeleted(rail miso.Rail, db *gorm.DB, p ListParam) (ListResult, error) {
 }
 
 func list(rail miso.Rail, db *gorm.DB, p ListParam, deleted bool) (ListResult, error) {
-	if p.Page < 0 {
-		return ListResult{}, validationErr("Page must not be negative")
+	normPage, normSize, err := paging.Normalize(p.Page, p.Size)
+	if err != nil {
+		return ListResult{}, err
 	}
-	if p.Size < 0 {
-		return ListResult{}, validationErr("Size must not be negative")
-	}
-	if p.Size > MaxSize {
-		return ListResult{}, validationErr("Size must be at most %d", MaxSize)
-	}
-	if p.Page == 0 {
-		p.Page = 1
-	}
-	if p.Size == 0 {
-		p.Size = DefaultSize
-	}
+	p.Page = normPage
+	p.Size = normSize
 	for _, status := range p.Statuses {
 		if !validStatus(status) {
 			return ListResult{}, validationErr("Unknown status %q", status)

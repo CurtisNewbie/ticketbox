@@ -5,6 +5,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/CurtisNewbie/ticketbox/internal/paging"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/miso"
@@ -18,8 +19,8 @@ const TableHomeOption = "home_option"
 const (
 	MaxNameLen = 512
 
-	DefaultSize = 15
-	MaxSize     = 200
+	DefaultSize = paging.DefaultSize
+	MaxSize     = paging.MaxSize
 )
 
 const (
@@ -242,21 +243,12 @@ type ListResult struct {
 }
 
 func List(rail miso.Rail, db *gorm.DB, p ListParam) (ListResult, error) {
-	if p.Page < 0 {
-		return ListResult{}, validationErr("Page must not be negative")
+	page, size, err := paging.Normalize(p.Page, p.Size)
+	if err != nil {
+		return ListResult{}, err
 	}
-	if p.Size < 0 {
-		return ListResult{}, validationErr("Size must not be negative")
-	}
-	if p.Size > MaxSize {
-		return ListResult{}, validationErr("Size must be at most %d", MaxSize)
-	}
-	if p.Page == 0 {
-		p.Page = 1
-	}
-	if p.Size == 0 {
-		p.Size = DefaultSize
-	}
+	p.Page = page
+	p.Size = size
 	keyword := foldName(strings.TrimSpace(p.Keyword))
 
 	applyFilters := func(q *dbquery.Query) *dbquery.Query {

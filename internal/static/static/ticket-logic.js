@@ -659,8 +659,33 @@
     });
   }
 
+  function agentChatListUrl(page, size) {
+    var params = new URLSearchParams();
+    params.set('page', page);
+    params.set('size', size);
+    return '/ticket/agent-chats?' + params.toString();
+  }
+
+  function agentChatEntryUrl(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return '';
+    }
+    return '/ticket/agent-chats/entry?sessionId=' + encodeURIComponent(id);
+  }
+
+  function agentChatListData(data) {
+    var d = data && typeof data === 'object' ? data : {};
+    return {
+      page: nonNegativeCount(d.page) || 1,
+      size: nonNegativeCount(d.size),
+      total: nonNegativeCount(d.total),
+      chats: Array.isArray(d.chats) ? d.chats : []
+    };
+  }
+
   function agentChatListView(data) {
-    var chats = data && typeof data === 'object' && Array.isArray(data.chats) ? data.chats : [];
+    var chats = agentChatListData(data).chats;
     var views = [];
     chats.forEach(function (chat) {
       var view = agentChatView(chat);
@@ -669,6 +694,64 @@
       }
     });
     return views;
+  }
+
+  function agentChatPageCount(size, total) {
+    var pageSize = nonNegativeCount(size);
+    var count = nonNegativeCount(total);
+    return pageSize > 0 ? Math.max(1, Math.ceil(count / pageSize)) : 1;
+  }
+
+  function agentChatPager(page, size, total) {
+    var current = nonNegativeCount(page) || 1;
+    var count = nonNegativeCount(total);
+    var pages = agentChatPageCount(size, total);
+    return {
+      page: current,
+      pages: pages,
+      label: 'Page ' + current + ' of ' + pages + ' \u00b7 ' + count + (count === 1 ? ' agent chat' : ' agent chats'),
+      prevDisabled: current <= 1,
+      nextDisabled: current >= pages
+    };
+  }
+
+  function agentChatClampPage(page, size, total) {
+    var current = nonNegativeCount(page) || 1;
+    return Math.min(current, agentChatPageCount(size, total));
+  }
+
+  async function agentChatLoadPage(page, size, fetchPage) {
+    var targetPage = nonNegativeCount(page) || 1;
+    var requestSize = nonNegativeCount(size) || DEFAULT_LIST_PAGE_SIZE;
+    var data;
+    var clamped;
+    do {
+      var raw = await fetchPage(agentChatListUrl(targetPage, requestSize));
+      data = agentChatListData(raw);
+      var effectiveSize = data.size > 0 ? data.size : requestSize;
+      clamped = agentChatClampPage(data.page, effectiveSize, data.total);
+      targetPage = clamped;
+      requestSize = effectiveSize;
+    } while (clamped !== data.page);
+    return data;
+  }
+
+  function agentChatStatusSource(sessionId, pageData, openedEntry) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return null;
+    }
+    var chats = agentChatListData(pageData).chats;
+    for (var i = 0; i < chats.length; i++) {
+      var chat = chats[i];
+      if (chat && typeof chat === 'object' && chat.sessionId === id) {
+        return chat;
+      }
+    }
+    if (openedEntry && typeof openedEntry === 'object' && openedEntry.sessionId === id) {
+      return openedEntry;
+    }
+    return null;
   }
 
   function agentChatRemoveConfirm(sessionId) {
@@ -703,7 +786,12 @@
     if (previous === null || previous === undefined || next === null || next === undefined) {
       return previous !== next;
     }
-    return JSON.stringify(agentChatListView(previous)) !== JSON.stringify(agentChatListView(next));
+    var previousData = agentChatListData(previous);
+    var nextData = agentChatListData(next);
+    if (previousData.page !== nextData.page || previousData.size !== nextData.size || previousData.total !== nextData.total) {
+      return true;
+    }
+    return JSON.stringify(agentChatListView(previousData)) !== JSON.stringify(agentChatListView(nextData));
   }
 
   function agentChatsChangedSessionIds(data) {
@@ -3139,6 +3227,13 @@
     agentChatListChanged: agentChatListChanged,
     agentChatView: agentChatView,
     agentChatListView: agentChatListView,
+    agentChatListUrl: agentChatListUrl,
+    agentChatEntryUrl: agentChatEntryUrl,
+    agentChatListData: agentChatListData,
+    agentChatPager: agentChatPager,
+    agentChatClampPage: agentChatClampPage,
+    agentChatLoadPage: agentChatLoadPage,
+    agentChatStatusSource: agentChatStatusSource,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
