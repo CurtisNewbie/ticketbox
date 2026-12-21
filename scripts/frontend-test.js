@@ -5165,3 +5165,279 @@ test('embedded Agent Chat header status uses single-entry lookup for off-page se
   const attachHandler = index.slice(attachStart, attachEnd);
   assert.match(attachHandler, /if \(openedAgentChatSessionId !== ''\) \{\s*loadOpenedAgentChatEntry\(openedAgentChatSessionId\);\s*\}/);
 });
+
+test('followUpButtonState shows Follow-Up on every non-deleted ticket and hides it for deleted tickets or pending states', () => {
+  assert.deepEqual(logic.followUpButtonState({ id: 't1', restorable: false }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.followUpButtonState({ id: 't1' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.followUpButtonState({ id: 't1', restorable: true }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.followUpButtonState({ id: 't1', restorable: false }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.followUpButtonState(null, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.followUpButtonState(undefined, true), { visible: false, disabled: true });
+});
+
+test('followUpReferenceLabel and followUpCreateDialogState prefill only Home and the fixed reference', () => {
+  assert.equal(logic.followUpReferenceLabel('  prev-id  ', { title: '  Earlier title  ' }), 'prev-id \u00b7 Earlier title');
+  assert.equal(logic.followUpReferenceLabel('prev-id', null), 'prev-id');
+  assert.equal(logic.followUpReferenceLabel('prev-id', { title: '   ' }), 'prev-id');
+  assert.equal(logic.followUpReferenceLabel('   ', { title: 'Earlier title' }), '');
+  assert.equal(logic.followUpReferenceLabel(null, { title: 'Earlier title' }), '');
+
+  const previous = {
+    id: '  prev-id  ',
+    title: 'Earlier title',
+    home: 'ticketbox',
+    description: 'must not prefill',
+    status: 'ready',
+    images: [{ id: 'img-1' }]
+  };
+  assert.deepEqual(logic.followUpCreateDialogState(previous), {
+    followUpOf: 'prev-id',
+    home: 'ticketbox',
+    referenceLabel: 'prev-id \u00b7 Earlier title'
+  });
+  assert.deepEqual(logic.followUpCreateDialogState({ id: 'prev-id' }), {
+    followUpOf: 'prev-id',
+    home: '',
+    referenceLabel: 'prev-id'
+  });
+  assert.deepEqual(logic.followUpCreateDialogState(null), { followUpOf: '', home: '', referenceLabel: '' });
+  assert.deepEqual(logic.followUpCreateDialogState({ id: '   ', title: 'Earlier', home: 'repo' }), {
+    followUpOf: '',
+    home: '',
+    referenceLabel: ''
+  });
+});
+
+test('followUpViewLink resolves previous tickets into enabled links, disabled deleted links and unresolved id fallbacks', () => {
+  const previous = { id: 'prev-id', title: 'Earlier title', restorable: false };
+  const deleted = { id: 'prev-id', title: 'Earlier title', restorable: true };
+  assert.deepEqual(logic.followUpViewLink('', previous), { visible: false, link: false, disabled: true, id: '', label: '' });
+  assert.deepEqual(logic.followUpViewLink('   ', previous), { visible: false, link: false, disabled: true, id: '', label: '' });
+  assert.deepEqual(logic.followUpViewLink('  prev-id  ', previous), {
+    visible: true,
+    link: true,
+    disabled: false,
+    id: 'prev-id',
+    label: 'prev-id \u00b7 Earlier title'
+  });
+  assert.deepEqual(logic.followUpViewLink('prev-id', deleted), {
+    visible: true,
+    link: false,
+    disabled: true,
+    id: 'prev-id',
+    label: 'prev-id \u00b7 Earlier title'
+  });
+  assert.deepEqual(logic.followUpViewLink('prev-id', null), {
+    visible: true,
+    link: false,
+    disabled: true,
+    id: 'prev-id',
+    label: 'prev-id'
+  });
+  assert.deepEqual(logic.followUpViewLink('prev-id', {}), {
+    visible: true,
+    link: false,
+    disabled: true,
+    id: 'prev-id',
+    label: 'prev-id'
+  });
+  assert.deepEqual(logic.followUpViewLink('prev-id', { title: 'Earlier title' }), {
+    visible: true,
+    link: false,
+    disabled: true,
+    id: 'prev-id',
+    label: 'prev-id \u00b7 Earlier title'
+  });
+});
+
+test('embedded Follow-Up dialog markup and wiring prefills Home, keeps read-only reference and resets normal New Ticket', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+
+  const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const referenceRow = createDialog.match(/id="f-follow-up-row"[\s\S]*?<\/dl>/);
+  assert.ok(referenceRow, 'missing fixed Follow-Up Of row in create dialog');
+  assert.match(referenceRow[0], /Follow-Up Of/);
+  assert.match(referenceRow[0], /id="f-follow-up-value"/);
+  assert.equal(/<input\b|<textarea\b|<select\b/.test(referenceRow[0]), false, 'Follow-Up Of row must be read-only');
+  assert.match(createDialog, /id="f-follow-up-row"[^>]*\bhidden\b/);
+
+  const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
+  assert.match(viewDialog, /<button[^>]*id="v-follow-up"[^>]*>Follow-Up<\/button>/);
+  assert.match(viewDialog, /<dt[^>]*>Follow-Up Of<\/dt>[\s\S]*?id="v-follow-up-of"[^>]*\bhidden\b/);
+  const followLink = viewDialog.match(/<button[^>]*id="v-follow-up-link"[^>]*>/);
+  assert.ok(followLink, 'missing Follow-Up Of link button');
+  assert.match(followLink[0], /\bdisabled\b/);
+
+  assert.match(index, /function syncViewFollowUpButton\(ticket\) \{\s*var state = TicketboxTicketLogic\.followUpButtonState\(ticket, viewActionPending\);\s*var button = byId\('v-follow-up'\);\s*button\.hidden = !state\.visible;\s*button\.disabled = state\.disabled;\s*\}/);
+  assert.match(index, /function openFollowUpDialog\(previous\) \{[\s\S]*?TicketboxTicketLogic\.followUpCreateDialogState\(previous\)[\s\S]*?resetCreateFormFields\(\)[\s\S]*?byId\('f-home'\)\.value = followUp\.home;[\s\S]*?setCreateFollowUpReference\(followUp\.followUpOf, previous\);[\s\S]*?showDialog\(byId\('create-dialog'\)\);[\s\S]*?byId\('f-title'\)\.focus\(\);/);
+  const openFollowStart = index.indexOf('function openFollowUpDialog(previous) {');
+  const openFollowEnd = index.indexOf('\n  function closeDialog() {', openFollowStart);
+  assert.ok(openFollowStart !== -1 && openFollowEnd !== -1, 'missing openFollowUpDialog');
+  assert.equal(/closeView\(\)/.test(index.slice(openFollowStart, openFollowEnd)), false, 'opening Follow-Up must leave View open underneath');
+  assert.match(index, /function openDialog\(\) \{[\s\S]*?resetCreateFollowUpReference\(\);[\s\S]*?showDialog\(byId\('create-dialog'\)\);/);
+  assert.match(index, /function openFollowUpFromView\(\) \{[\s\S]*?TicketboxTicketLogic\.followUpButtonState\(ticket, viewActionPending\)[\s\S]*?openFollowUpDialog\(ticket\);/);
+  assert.match(index, /byId\('v-follow-up'\)\.addEventListener\('click', openFollowUpFromView\);/);
+  assert.match(index, /function closeDialog\(\) \{\s*setCreateStatusMenu\(false\);\s*closeDialogElement\(byId\('create-dialog'\)\);\s*\}/);
+});
+
+test('embedded Follow-Up create sends followUpOf, closes both dialogs and refreshes page 1 on success, and keeps dialogs open on failure', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const submitStart = index.indexOf('async function submitCreate(event) {');
+  const submitEnd = index.indexOf('\n  function init() {', submitStart);
+  assert.ok(submitStart !== -1 && submitEnd !== -1, 'missing submitCreate');
+  const submit = index.slice(submitStart, submitEnd);
+  assert.match(submit, /var wasFollowUp = TicketboxTicketLogic\.normalizeFollowUpOf\(createFollowUpOf\) !== '';/);
+  assert.match(submit, /followUpOf: createFollowUpOf/);
+  assert.match(submit, /catch \(err\) \{\s*showError\('form-error', err\.message\);\s*return;\s*\}/);
+  const success = submit.slice(submit.indexOf('var currentEditId = createNewEditId;'));
+  assert.match(success, /closeDialog\(\);[\s\S]*?if \(wasFollowUp\) \{\s*closeView\(\);\s*\}[\s\S]*?await refresh\(1\);/);
+  assert.equal(/closeView\(\)/.test(submit.slice(0, submit.indexOf('var currentEditId = createNewEditId;'))), false, 'failed create must keep View open');
+  assert.match(index, /byId\('create-dialog'\)\.addEventListener\('close', function \(\) \{[\s\S]*?flushNewTicketEditSave\(\);[\s\S]*?resetCreateFollowUpReference\(\);/);
+});
+
+test('embedded new-ticket drafts keep followUpOf locally and on the server and restore the reference row', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function newTicketEditFields\(\) \{[\s\S]*?followUpOf: createFollowUpOf/);
+
+  const readStart = index.indexOf('function readStoredNewTicketEdit(recordId) {');
+  const readEnd = index.indexOf('function writeStoredNewTicketEdit(edit) {', readStart);
+  const readBody = index.slice(readStart, readEnd);
+  assert.match(readBody, /edit\.followUpOf = TicketboxTicketLogic\.normalizeFollowUpOf\(edit\.followUpOf\);/);
+
+  const writeStart = index.indexOf('function writeStoredNewTicketEdit(edit) {');
+  const writeEnd = index.indexOf('function dropStoredNewTicketEdit(', writeStart);
+  const writeBody = index.slice(writeStart, writeEnd);
+  assert.match(writeBody, /followUpOf: TicketboxTicketLogic\.normalizeFollowUpOf\(edit\.followUpOf\)/);
+
+  const localStart = index.indexOf('function saveNewTicketEditLocal() {');
+  const localEnd = index.indexOf('function scheduleNewTicketEditSave()', localStart);
+  const localBody = index.slice(localStart, localEnd);
+  assert.match(localBody, /existing\.followUpOf === fields\.followUpOf/);
+  assert.match(localBody, /existing\.followUpOf = fields\.followUpOf;/);
+  assert.match(localBody, /followUpOf: fields\.followUpOf/);
+
+  const serverStoreStart = index.indexOf('function storeServerNewTicketEdit(server) {');
+  const serverStoreEnd = index.indexOf('async function syncNewTicketEdit(sent)', serverStoreStart);
+  const serverStore = index.slice(serverStoreStart, serverStoreEnd);
+  assert.match(serverStore, /followUpOf: TicketboxTicketLogic\.normalizeFollowUpOf\(server\.followUpOf\)/);
+
+  const syncStart = index.indexOf('async function syncNewTicketEdit(sent) {');
+  const syncEnd = index.indexOf('async function syncNewTicketEditDeletion(', syncStart);
+  const syncBody = index.slice(syncStart, syncEnd);
+  assert.match(syncBody, /followUpOf: TicketboxTicketLogic\.normalizeFollowUpOf\(sent\.followUpOf\)/);
+
+  const resumeStart = index.indexOf('function resumeNewTicketEdit() {');
+  const resumeEnd = index.indexOf('function resetCreateFormFields()', resumeStart);
+  const resumeBody = index.slice(resumeStart, resumeEnd);
+  assert.match(resumeBody, /restoreCreateFollowUpReference\(edit\.followUpOf\)/);
+
+  const restoreStart = index.indexOf('function restoreCreateFollowUpReference(followUpOf) {');
+  const restoreEnd = index.indexOf('function resetCreateFollowUpReference(', restoreStart);
+  const restoreBody = index.slice(restoreStart, restoreEnd);
+  assert.match(restoreBody, /setCreateFollowUpReference\(id, null\)/);
+  assert.match(restoreBody, /requestData\('\/ticket\/get\?id=' \+ encodeURIComponent\(id\)\)/);
+  assert.match(restoreBody, /\.catch\(function \(err\) \{[\s\S]*?setCreateFollowUpReference\(id, null\)/);
+});
+
+test('embedded View resolves Follow-Up Of through GET /ticket/get and opens or disables the previous View', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const renderStart = index.indexOf('function renderViewTicket(ticket) {');
+  const renderEnd = index.indexOf('function renderViewAgentAttachment(', renderStart);
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.match(renderBody, /syncViewFollowUpButton\(ticket\);/);
+  assert.match(renderBody, /renderViewFollowUp\(ticket\);/);
+
+  const followStart = index.indexOf('function renderViewFollowUp(ticket) {');
+  const followEnd = index.indexOf('function renderViewAgentAttachment(', followStart);
+  const followBody = index.slice(followStart, followEnd);
+  assert.ok(followStart !== -1 && followEnd !== -1, 'missing renderViewFollowUp');
+  assert.match(followBody, /requestData\('\/ticket\/get\?id=' \+ encodeURIComponent\(followUpOf\)\)/);
+  assert.match(followBody, /TicketboxTicketLogic\.followUpViewLink\(followUpOf, previous\)/);
+  assert.match(followBody, /\.catch\(function \(err\) \{[\s\S]*?TicketboxTicketLogic\.followUpViewLink\(followUpOf, null\)/);
+
+  const applyStart = index.indexOf('function applyViewFollowUpLink(view) {');
+  const applyEnd = index.indexOf('function renderViewFollowUp(', applyStart);
+  const applyBody = index.slice(applyStart, applyEnd);
+  assert.match(applyBody, /setDetailRow\('v-follow-up-of', view\.visible\)/);
+  assert.match(applyBody, /byId\('v-follow-up-link'\)\.disabled = view\.disabled;/);
+  assert.match(applyBody, /byId\('v-follow-up-link'\)\.textContent = view\.label;/);
+
+  const clickStart = index.indexOf('function openFollowUpPrevious() {');
+  const clickEnd = index.indexOf('function openFollowUpFromView()', clickStart);
+  const clickBody = index.slice(clickStart, clickEnd);
+  assert.match(clickBody, /openView\(previous\);/);
+  assert.match(clickBody, /previous\.restorable/);
+  assert.match(index, /byId\('v-follow-up-link'\)\.addEventListener\('click', openFollowUpPrevious\);/);
+
+  const pendingStart = index.indexOf('function setViewActionPending(pending) {');
+  const pendingEnd = index.indexOf('async function deleteTicket()', pendingStart);
+  const pendingBody = index.slice(pendingStart, pendingEnd);
+  assert.match(pendingBody, /syncViewFollowUpButton\(openedViewTicket\);/);
+});
+
+test('embedded Follow-Up lookups warn on failure and keep degraded UI', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+
+  const restoreStart = index.indexOf('function restoreCreateFollowUpReference(followUpOf) {');
+  const restoreEnd = index.indexOf('function resetCreateFollowUpReference(', restoreStart);
+  assert.ok(restoreStart !== -1 && restoreEnd !== -1, 'missing restoreCreateFollowUpReference');
+  const restoreBody = index.slice(restoreStart, restoreEnd);
+  assert.match(restoreBody, /\.catch\(function \(err\) \{\s*console\.warn\([\s\S]*?err\);[\s\S]*?setCreateFollowUpReference\(id, null\)/);
+
+  const followStart = index.indexOf('function renderViewFollowUp(ticket) {');
+  const followEnd = index.indexOf('function openFollowUpPrevious()', followStart);
+  assert.ok(followStart !== -1 && followEnd !== -1, 'missing renderViewFollowUp');
+  const followBody = index.slice(followStart, followEnd);
+  assert.match(followBody, /\.catch\(function \(err\) \{\s*console\.warn\([\s\S]*?err\);[\s\S]*?TicketboxTicketLogic\.followUpViewLink\(followUpOf, null\)/);
+});
+
+test('Follow-Up dialog stacks above View and cancel or Escape closes only create while pending create blocks cancel', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /byId\('cancel'\)\.addEventListener\('click', closeDialog\);/);
+  assert.match(index, /function closeDialog\(\) \{\s*setCreateStatusMenu\(false\);\s*closeDialogElement\(byId\('create-dialog'\)\);\s*\}/);
+  assert.match(index, /bindBackdropClose\('create-dialog', closeDialog\);/);
+  const openFollowStart = index.indexOf('function openFollowUpDialog(previous) {');
+  const openFollowEnd = index.indexOf('\n  function closeDialog() {', openFollowStart);
+  assert.ok(openFollowStart !== -1 && openFollowEnd !== -1, 'missing openFollowUpDialog');
+  const openFollowBody = index.slice(openFollowStart, openFollowEnd);
+  assert.match(openFollowBody, /showDialog\(byId\('create-dialog'\)\);/);
+  assert.equal(/closeView\(\)/.test(openFollowBody), false, 'opening Follow-Up must leave View open underneath');
+
+  const harness = makeDialogStackHarness(140);
+  const view = fakeDialog('view-dialog');
+  const create = fakeDialog('create-dialog');
+  harness.stack.show(view);
+  harness.stack.show(create);
+  assert.equal(harness.stack.topmost(), create);
+  assert.equal(view.open, true);
+  assert.equal(create.open, true);
+  assert.equal(harness.locked, true);
+
+  harness.stack.close(harness.stack.topmost());
+  assert.equal(create.open, false);
+  assert.equal(view.open, true);
+  assert.equal(harness.stack.topmost(), view);
+  assert.equal(harness.locked, true);
+
+  harness.stack.show(create);
+  const blocked = logic.escapeKeyAction(true, false, true, logic.dialogBlocksCancel('create-dialog', { createSubmitPending: true }));
+  assert.equal(blocked, 'consume');
+  assert.equal(create.open, true);
+  assert.equal(view.open, true);
+
+  const closable = logic.escapeKeyAction(true, false, !!harness.stack.topmost(), logic.dialogBlocksCancel('create-dialog', {}));
+  assert.equal(closable, 'close');
+  if (closable === 'close') {
+    harness.stack.close(harness.stack.topmost());
+  }
+  assert.equal(create.open, false);
+  assert.equal(view.open, true);
+  assert.equal(harness.stack.topmost(), view);
+
+  harness.stack.show(create);
+  harness.stack.close(create);
+  harness.stack.close(view);
+  assert.equal(view.open, false);
+  assert.equal(harness.stack.topmost(), null);
+  assert.equal(harness.locked, false);
+});

@@ -32,6 +32,7 @@ type SaveNewTicketEditReq struct {
 	Status      string   `json:"status"`
 	EditedAt    int64    `json:"editedAt"`
 	ImageIds    []string `json:"imageIds"`
+	FollowUpOf  string   `json:"followUpOf"`
 }
 
 type ListTicketEditsReq struct{}
@@ -102,6 +103,7 @@ func SaveNewTicketEdit(inb *miso.Inbound, req SaveNewTicketEditReq) (editdraft.N
 		Status:      req.Status,
 		EditedAt:    req.EditedAt,
 		ImageIds:    req.ImageIds,
+		FollowUpOf:  req.FollowUpOf,
 	})
 }
 

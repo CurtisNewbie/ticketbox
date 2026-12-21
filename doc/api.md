@@ -38,6 +38,7 @@
 - [GET /ticket/agent-summary](#get-ticketagent-summary)
 - [GET /ticket/events](#get-ticketevents)
 - [POST /ticket/create](#post-ticketcreate)
+- [GET /ticket/get](#get-ticketget)
 - [POST /ticket/status](#post-ticketstatus)
 - [POST /ticket/update](#post-ticketupdate)
 - [POST /ticket/comment](#post-ticketcomment)
@@ -1544,6 +1545,7 @@
     - "status": (string) 
     - "editedAt": (int64) 
     - "imageIds": ([]string) 
+    - "followUpOf": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -1554,6 +1556,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "followUpOf": (string) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -1565,7 +1568,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/edit-draft/new/save' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"recordId":"","status":"","title":""}'
+    -d '{"description":"","editedAt":0,"followUpOf":"","home":"","imageIds":[],"recordId":"","status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -1578,6 +1581,7 @@
   	Status string `json:"status"`
   	EditedAt int64 `json:"editedAt"`
   	ImageIds []string `json:"imageIds"`
+  	FollowUpOf string `json:"followUpOf"`
   }
 
   type NewTicketEditEntry struct {
@@ -1586,6 +1590,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -1622,6 +1627,7 @@
     status?: string;
     editedAt?: number;
     imageIds?: string[];
+    followUpOf?: string;
   }
 
   export interface Resp {
@@ -1637,6 +1643,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -1693,6 +1700,7 @@
         - "home": (string) 
         - "description": (string) 
         - "status": (string) 
+        - "followUpOf": (string) 
         - "editedAt": (int64) 
         - "images": ([]ticket.TicketImage) 
           - "id": (string) 
@@ -1717,6 +1725,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -1762,6 +1771,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3477,13 +3487,14 @@
 
 ## POST /ticket/create
 
-- Description: Create a ticket in draft or ready
+- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
 - JSON Request:
     - "title": (string) 
     - "home": (string) 
     - "description": (string) 
     - "status": (string) 
     - "imageIds": ([]string) 
+    - "followUpOf": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3494,6 +3505,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -3523,7 +3535,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/create' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","home":"","imageIds":[],"status":"","title":""}'
+    -d '{"description":"","followUpOf":"","home":"","imageIds":[],"status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3534,6 +3546,7 @@
   	Description string `json:"description"`
   	Status string `json:"status"`
   	ImageIds []string `json:"imageIds"`
+  	FollowUpOf string `json:"followUpOf"`
   }
 
   type Entry struct {
@@ -3542,6 +3555,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -3575,7 +3589,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Create a ticket in draft or ready
+  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
   func CreateTicket(rail miso.Rail, req CreateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/create", "ticketbox").
@@ -3597,6 +3611,7 @@
     description?: string;
     status?: string;
     imageIds?: string[];
+    followUpOf?: string;
   }
 
   export interface Resp {
@@ -3612,6 +3627,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -3675,6 +3691,188 @@
   }
   ```
 
+## GET /ticket/get
+
+- Description: Fetch one ticket Entry by record id, including deleted tickets with restorable true
+- Query Parameter:
+  - "id": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (Entry) response data
+      - "id": (string) 
+      - "title": (string) 
+      - "home": (string) 
+      - "description": (string) 
+      - "status": (string) 
+      - "followUpOf": (string) 
+      - "followedRemark": (string) 
+      - "doneRemark": (string) 
+      - "createdAt": (int64) 
+      - "updatedAt": (int64) 
+      - "editable": (bool) 
+      - "deletable": (bool) 
+      - "restorable": (bool) 
+      - "nextStatuses": ([]string) 
+      - "images": ([]ticket.TicketImage) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+      - "unreadCommentCount": (int) 
+      - "agentAttachment": (*ticket.AgentAttachment) 
+        - "agent": (string) 
+        - "tmuxSession": (string) 
+        - "tmuxWindow": (string) 
+        - "running": (bool) 
+        - "sessionStatus": (string) 
+        - "sessionStatusLabel": (string) 
+        - "sessionId": (string) 
+        - "unread": (bool) 
+      - "agentChatSessionId": (string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/get?id='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type Entry struct {
+  	RecordId string `json:"id"`
+  	Title string `json:"title"`
+  	Home string `json:"home"`
+  	Description string `json:"description"`
+  	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
+  	FollowedRemark string `json:"followedRemark"`
+  	DoneRemark string `json:"doneRemark"`
+  	CreatedAt atom.Time `json:"createdAt"`
+  	UpdatedAt atom.Time `json:"updatedAt"`
+  	Editable bool `json:"editable"`
+  	Deletable bool `json:"deletable"`
+  	Restorable bool `json:"restorable"`
+  	NextStatuses []string `json:"nextStatuses"`
+  	Images []TicketImage `json:"images"`
+  	UnreadCommentCount int `json:"unreadCommentCount"`
+  	AgentAttachment *AgentAttachment `json:"agentAttachment"`
+  	AgentChatSessionId string `json:"agentChatSessionId"`
+  }
+
+  type TicketImage struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
+  type AgentAttachment struct {
+  	Agent string `json:"agent"`
+  	TmuxSession string `json:"tmuxSession"`
+  	TmuxWindow string `json:"tmuxWindow"`
+  	Running bool `json:"running"`
+  	SessionStatus string `json:"sessionStatus"`
+  	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	SessionId string `json:"sessionId"`
+  	Unread bool `json:"unread"`
+  }
+
+  // Fetch one ticket Entry by record id, including deleted tickets with restorable true
+  func GetTicket(rail miso.Rail, id string) (Entry, error) {
+  	var res miso.GnResp[Entry]
+  	err := miso.NewDynClient(rail, "/ticket/get", "ticketbox").
+  		AddQuery("id", id).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat Entry
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: Entry;
+  }
+
+  export interface Entry {
+    id?: string;
+    title?: string;
+    home?: string;
+    description?: string;
+    status?: string;
+    followUpOf?: string;
+    followedRemark?: string;
+    doneRemark?: string;
+    createdAt?: number;
+    updatedAt?: number;
+    editable?: boolean;
+    deletable?: boolean;
+    restorable?: boolean;
+    nextStatuses?: string[];
+    images?: TicketImage[];
+    unreadCommentCount?: number;
+    agentAttachment?: AgentAttachment;
+    agentChatSessionId?: string;
+  }
+
+  export interface TicketImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+  }
+
+  export interface AgentAttachment {
+    agent?: string;
+    tmuxSession?: string;
+    tmuxWindow?: string;
+    running?: boolean;
+    sessionStatus?: string;
+    sessionStatusLabel?: string;
+    sessionId?: string;
+    unread?: boolean;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  getTicket() {
+    let id: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/get?id=${id}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: Entry = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
 ## POST /ticket/status
 
 - Description: Move a ticket to another status
@@ -3692,6 +3890,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -3738,6 +3937,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -3806,6 +4006,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -3888,6 +4089,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -3936,6 +4138,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -4006,6 +4209,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -4808,6 +5012,7 @@
         - "home": (string) 
         - "description": (string) 
         - "status": (string) 
+        - "followUpOf": (string) 
         - "followedRemark": (string) 
         - "doneRemark": (string) 
         - "createdAt": (int64) 
@@ -4864,6 +5069,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -4949,6 +5155,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -5047,6 +5254,7 @@
         - "home": (string) 
         - "description": (string) 
         - "status": (string) 
+        - "followUpOf": (string) 
         - "followedRemark": (string) 
         - "doneRemark": (string) 
         - "createdAt": (int64) 
@@ -5103,6 +5311,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -5188,6 +5397,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -5270,6 +5480,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -5314,6 +5525,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -5380,6 +5592,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -5458,6 +5671,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -5502,6 +5716,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -5568,6 +5783,7 @@
     home?: string;
     description?: string;
     status?: string;
+    followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;

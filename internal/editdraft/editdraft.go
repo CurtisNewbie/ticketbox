@@ -16,12 +16,8 @@ const (
 	TableTicketEdit    = "ticket_edit"
 	TableNewTicketEdit = "new_ticket_edit"
 
-	RecordIdLen      = 27
-	RetentionMillis  = int64(7 * 24 * 60 * 60 * 1000)
-	recordIdPrefix   = '2'
-	recordIdAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-	recordIdFormatMsg = "RecordId must be %d characters: leading 2 and 26 Crockford base32 characters"
+	RecordIdLen     = ticket.RecordIdLen
+	RetentionMillis = int64(7 * 24 * 60 * 60 * 1000)
 )
 
 type ticketEdit struct {
@@ -58,6 +54,7 @@ type newTicketEditPayload struct {
 	Description string   `json:"description"`
 	Status      string   `json:"status"`
 	ImageIds    []string `json:"imageIds"`
+	FollowUpOf  string   `json:"followUpOf"`
 }
 
 type TicketEditEntry struct {
@@ -86,6 +83,7 @@ type NewTicketEditEntry struct {
 	Home        string               `json:"home"`
 	Description string               `json:"description"`
 	Status      string               `json:"status"`
+	FollowUpOf  string               `json:"followUpOf"`
 	EditedAt    int64                `json:"editedAt"`
 	Images      []ticket.TicketImage `json:"images"`
 }
@@ -98,6 +96,7 @@ type NewTicketEditParam struct {
 	Status      string
 	EditedAt    int64
 	ImageIds    []string
+	FollowUpOf  string
 }
 
 func AutoMigrate(db *gorm.DB) error {
@@ -120,6 +119,7 @@ func SaveNewTicketEdit(rail miso.Rail, db *gorm.DB, p NewTicketEditParam) (NewTi
 	title := strings.TrimSpace(p.Title)
 	home := strings.TrimSpace(p.Home)
 	description := strings.TrimSpace(p.Description)
+	followUpOf := strings.TrimSpace(p.FollowUpOf)
 	imageIds := normalizeImageIds(p.ImageIds)
 	if err := validateNewTicketEdit(p.RecordId, title, home, p.Status, len(imageIds) > 0); err != nil {
 		return NewTicketEditEntry{}, err
@@ -149,6 +149,7 @@ func SaveNewTicketEdit(rail miso.Rail, db *gorm.DB, p NewTicketEditParam) (NewTi
 			Description: description,
 			Status:      p.Status,
 			ImageIds:    imageIds,
+			FollowUpOf:  followUpOf,
 		})
 		if err != nil {
 			return errs.Wrapf(err, "failed to encode new ticket edit payload")
@@ -540,6 +541,7 @@ func newToEntry(rail miso.Rail, db *gorm.DB, row newTicketEdit) (NewTicketEditEn
 		Home:        payload.Home,
 		Description: payload.Description,
 		Status:      payload.Status,
+		FollowUpOf:  payload.FollowUpOf,
 		EditedAt:    row.EditedAt,
 		Images:      images,
 	}, nil
@@ -578,13 +580,8 @@ func creatableStatus(status string) bool {
 }
 
 func validateRecordId(recordId string) error {
-	if len(recordId) != RecordIdLen || recordId[0] != recordIdPrefix {
-		return errs.NewErrfCode(ticket.ErrCodeValidationFailed, recordIdFormatMsg, RecordIdLen)
-	}
-	for i := 1; i < len(recordId); i++ {
-		if strings.IndexByte(recordIdAlphabet, recordId[i]) < 0 {
-			return errs.NewErrfCode(ticket.ErrCodeValidationFailed, recordIdFormatMsg, RecordIdLen)
-		}
+	if !ticket.IsValidRecordId(recordId) {
+		return errs.NewErrfCode(ticket.ErrCodeValidationFailed, ticket.RecordIdFormatMessage())
 	}
 	return nil
 }

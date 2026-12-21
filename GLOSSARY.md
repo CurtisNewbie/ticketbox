@@ -41,6 +41,17 @@ A **Ticket** an agent has taken up. Its fields are frozen while it is followed; 
 done, return to ready, or close.
 _Avoid_: In progress, claimed, taken
 
+**Follow-Up Ticket**:
+A **Ticket** created from another **Ticket**'s View dialog, referencing that earlier ticket as its
+**Previous Ticket**. A ticket may have many **Follow-Up Tickets**; a **Follow-Up Ticket** may itself
+have **Follow-Up Tickets**.
+_Avoid_: Child ticket, Sub-ticket, Linked ticket
+
+**Previous Ticket**:
+The **Ticket** a **Follow-Up Ticket** references. Only its record id is stored on the **Follow-Up
+Ticket**; its details are not copied into the follow-up ticket.
+_Avoid_: Parent ticket, Original ticket, Source ticket
+
 **Done**:
 A **Ticket** whose work is finished. Terminal: no **Status** leaves it.
 _Avoid_: Complete, closed, resolved

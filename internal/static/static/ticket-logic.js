@@ -2319,6 +2319,52 @@
     return options.length > 0 && typeof options[0].value === 'string' ? options[0].value : '';
   }
 
+  function normalizeFollowUpOf(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  function followUpReferenceLabel(id, previous) {
+    var normalized = normalizeFollowUpOf(id);
+    if (normalized === '') {
+      return '';
+    }
+    var title = previous && typeof previous.title === 'string' ? previous.title.trim() : '';
+    return title === '' ? normalized : normalized + ' \u00b7 ' + title;
+  }
+
+  function followUpButtonState(ticket, pending) {
+    var visible = !!(ticket && !ticket.restorable);
+    return { visible: visible, disabled: !!pending || !visible };
+  }
+
+  function followUpCreateDialogState(previous) {
+    var id = previous && typeof previous === 'object' ? normalizeFollowUpOf(previous.id) : '';
+    if (id === '') {
+      return { followUpOf: '', home: '', referenceLabel: '' };
+    }
+    return {
+      followUpOf: id,
+      home: previous && typeof previous.home === 'string' ? previous.home : '',
+      referenceLabel: followUpReferenceLabel(id, previous)
+    };
+  }
+
+  function followUpViewLink(followUpOf, previous) {
+    var id = normalizeFollowUpOf(followUpOf);
+    if (id === '') {
+      return { visible: false, link: false, disabled: true, id: '', label: '' };
+    }
+    var target = previous && typeof previous === 'object' ? previous : null;
+    var link = !!target && target.restorable === false;
+    return {
+      visible: true,
+      link: link,
+      disabled: !link,
+      id: id,
+      label: followUpReferenceLabel(id, target)
+    };
+  }
+
   function statusTone(value) {
     return Object.prototype.hasOwnProperty.call(STATUS_TONES, value) ? STATUS_TONES[value] : 'gray';
   }
@@ -3358,6 +3404,11 @@
     newTicketUnsavedEditEligible: newTicketUnsavedEditEligible,
     creatableStatusOptions: creatableStatusOptions,
     defaultNewTicketStatus: defaultNewTicketStatus,
+    normalizeFollowUpOf: normalizeFollowUpOf,
+    followUpReferenceLabel: followUpReferenceLabel,
+    followUpButtonState: followUpButtonState,
+    followUpCreateDialogState: followUpCreateDialogState,
+    followUpViewLink: followUpViewLink,
     clipboardFiles: clipboardFiles,
     ticketImagesEqual: ticketImagesEqual,
     imageChanges: imageChanges,

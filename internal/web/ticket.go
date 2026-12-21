@@ -19,6 +19,7 @@ type CreateTicketReq struct {
 	Description string   `json:"description"`
 	Status      string   `json:"status"`
 	ImageIds    []string `json:"imageIds"`
+	FollowUpOf  string   `json:"followUpOf"`
 }
 
 type ListTicketReq struct {
@@ -55,6 +56,10 @@ type UpdateTicketReq struct {
 
 type TicketIDReq struct {
 	RecordId string `json:"id"`
+}
+
+type GetTicketReq struct {
+	RecordId string `json:"id" form:"id"`
 }
 
 type CommentTicketReq struct {
@@ -283,7 +288,7 @@ func watchRemoteSession(rail miso.Rail, r *http.Request) <-chan struct{} {
 }
 
 // misoapi-http: POST /ticket/create
-// misoapi-desc: Create a ticket in draft or ready
+// misoapi-desc: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
 func CreateTicket(inb *miso.Inbound, req CreateTicketReq) (ticket.Entry, error) {
 	return ticket.Create(inb.Rail(), sqlite.GetDB(), ticket.CreateParam{
 		Title:       req.Title,
@@ -291,7 +296,14 @@ func CreateTicket(inb *miso.Inbound, req CreateTicketReq) (ticket.Entry, error) 
 		Description: req.Description,
 		Status:      req.Status,
 		ImageIds:    req.ImageIds,
+		FollowUpOf:  req.FollowUpOf,
 	})
+}
+
+// misoapi-http: GET /ticket/get
+// misoapi-desc: Fetch one ticket Entry by record id, including deleted tickets with restorable true
+func GetTicket(inb *miso.Inbound, req GetTicketReq) (ticket.Entry, error) {
+	return spawn.GetTicket(inb.Rail(), sqlite.GetDB(), req.RecordId, spawnChecker)
 }
 
 // misoapi-http: POST /ticket/status

@@ -145,8 +145,41 @@ func ListTickets(rail miso.Rail, db *gorm.DB, p ticket.ListParam, deleted bool, 
 	if err != nil {
 		return ticket.ListResult{}, err
 	}
-	for i := range res.Tickets {
-		entry := &res.Tickets[i]
+	if err := applyTicketAttachments(rail, db, res.Tickets, deleted, checker); err != nil {
+		return ticket.ListResult{}, err
+	}
+	return res, nil
+}
+
+func GetTicket(rail miso.Rail, db *gorm.DB, recordId string, checker *Checker) (ticket.Entry, error) {
+	entry, err := ticket.Get(rail, db, recordId)
+	if err != nil {
+		return ticket.Entry{}, err
+	}
+	entries := []ticket.Entry{entry}
+	if err := applyTicketAttachments(rail, db, entries, entry.Restorable, checker); err != nil {
+		return ticket.Entry{}, err
+	}
+	return entries[0], nil
+}
+
+func applyTicketAttachments(rail miso.Rail, db *gorm.DB, entries []ticket.Entry, deleted bool, checker *Checker) error {
+	for i := range entries {
+		entry := &entries[i]
+		if entry.AgentSpawnId != "" && entry.AgentAttachment == nil {
+			spawn, attached, err := ticket.FindAgentSpawn(rail, db, entry.RecordId)
+			if err != nil {
+				return err
+			}
+			if attached {
+				entry.AgentAttachment = &ticket.AgentAttachment{
+					Agent:       spawn.Agent,
+					TmuxSession: spawn.TmuxSession,
+					TmuxWindow:  spawn.TmuxWindowName,
+					SessionId:   spawn.SessionId,
+				}
+			}
+		}
 		if entry.AgentAttachment != nil && entry.AgentSpawnId != "" {
 			if checker != nil {
 				entry.AgentAttachment.Running = checker.Running(entry.AgentSpawnId)
@@ -176,24 +209,24 @@ func ListTickets(rail miso.Rail, db *gorm.DB, p ticket.ListParam, deleted bool, 
 			applyAttachmentSessionStatus(entry.AgentAttachment, checker.sessionStatus(sessionId))
 		}
 	}
-	sessionIds := make([]string, 0, len(res.Tickets))
-	for i := range res.Tickets {
-		attachment := res.Tickets[i].AgentAttachment
+	sessionIds := make([]string, 0, len(entries))
+	for i := range entries {
+		attachment := entries[i].AgentAttachment
 		if attachment != nil && attachment.SessionId != "" {
 			sessionIds = append(sessionIds, attachment.SessionId)
 		}
 	}
 	unreadBySession, err := ticket.AgentChatUnreadBySessionIds(rail, db, sessionIds)
 	if err != nil {
-		return ticket.ListResult{}, err
+		return err
 	}
-	for i := range res.Tickets {
-		attachment := res.Tickets[i].AgentAttachment
+	for i := range entries {
+		attachment := entries[i].AgentAttachment
 		if attachment != nil {
 			attachment.Unread = unreadBySession[attachment.SessionId]
 		}
 	}
-	return res, nil
+	return nil
 }
 
 type TicketAttachment struct {

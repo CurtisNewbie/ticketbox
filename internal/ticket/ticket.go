@@ -2,6 +2,7 @@ package ticket
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -49,6 +50,12 @@ const (
 
 	DefaultSize = paging.DefaultSize
 	MaxSize     = paging.MaxSize
+)
+
+const (
+	RecordIdLen      = 27
+	recordIdPrefix   = '2'
+	recordIdAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 )
 
 const (
@@ -112,6 +119,7 @@ type Ticket struct {
 	Home                 string           `json:"home" gorm:"not null"`
 	Description          string           `json:"description" gorm:"not null;default:''"`
 	Status               string           `json:"status" gorm:"not null;index:idx_ticket_status_created,priority:1"`
+	FollowUpOf           string           `json:"followUpOf" gorm:"not null;default:''"`
 	FollowedRemark       string           `json:"followedRemark" gorm:"not null;default:''"`
 	DoneRemark           string           `json:"doneRemark" gorm:"not null;default:''"`
 	TraceId              string           `json:"traceId" gorm:"size:32;not null;default:''"`
@@ -138,6 +146,7 @@ type Entry struct {
 	Home               string           `json:"home"`
 	Description        string           `json:"description"`
 	Status             string           `json:"status"`
+	FollowUpOf         string           `json:"followUpOf"`
 	FollowedRemark     string           `json:"followedRemark"`
 	DoneRemark         string           `json:"doneRemark"`
 	CreatedAt          atom.Time        `json:"createdAt"`
@@ -189,6 +198,10 @@ func commentSourceLabel(source string) string {
 }
 
 func AutoMigrate(db *gorm.DB) error {
+	// GORM's prepared SELECT * keeps the pre-ALTER column list after AutoMigrate adds a column.
+	if prepared, ok := db.ConnPool.(*gorm.PreparedStmtDB); ok {
+		defer prepared.Close()
+	}
 	if err := db.AutoMigrate(&Ticket{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate ticket table")
 	}
@@ -307,6 +320,7 @@ type CreateParam struct {
 	Description string
 	Status      string
 	ImageIds    []string
+	FollowUpOf  string
 }
 
 func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
@@ -318,6 +332,7 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 		Home:                 strings.TrimSpace(p.Home),
 		Description:          strings.TrimSpace(p.Description),
 		Status:               p.Status,
+		FollowUpOf:           strings.TrimSpace(p.FollowUpOf),
 		CreatedAt:            now,
 		UpdatedAt:            now,
 		CommentCount:         &zero,
@@ -335,6 +350,9 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 
 	images := make([]TicketImage, 0, len(p.ImageIds))
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := validatePreviousTicket(rail, tx, t.FollowUpOf); err != nil {
+			return err
+		}
 		if err := validateImageIds(p.ImageIds); err != nil {
 			return err
 		}
@@ -660,6 +678,26 @@ func loadTicket(rail miso.Rail, db *gorm.DB, recordId string) (Ticket, error) {
 	return t, nil
 }
 
+func Get(rail miso.Rail, db *gorm.DB, recordId string) (Entry, error) {
+	id := strings.TrimSpace(recordId)
+	if err := validateTicketRecordId(id); err != nil {
+		return Entry{}, err
+	}
+	t, err := loadTicket(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	t.AgentChatSessionId, err = FindAgentChatSessionId(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	images, err := loadTicketImages(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	return toEntry(t, images), nil
+}
+
 // Delete flags a ticket from any status, leaving its row and status untouched. Flagging an already
 // flagged ticket is a no-op.
 func Delete(rail miso.Rail, db *gorm.DB, recordId string) (Entry, error) {
@@ -889,6 +927,56 @@ func creatableStatusList() string {
 		}
 	}
 	return strings.Join(labels, " or ")
+}
+
+func validatePreviousTicket(rail miso.Rail, db *gorm.DB, followUpOf string) error {
+	if followUpOf == "" {
+		return nil
+	}
+	if err := validateTicketRecordId(followUpOf); err != nil {
+		return validationErr("Previous Ticket %s is invalid", followUpOf)
+	}
+	var previous struct {
+		Deleted bool `gorm:"column:deleted"`
+	}
+	n, err := dbquery.NewQuery(rail, db).Table(TableTicket).Select("deleted").Eq("record_id", followUpOf).Limit(1).Scan(&previous)
+	if err != nil {
+		return errs.Wrapf(err, "failed to load previous ticket %s", followUpOf)
+	}
+	if n < 1 {
+		return validationErr("Previous Ticket %s does not exist", followUpOf)
+	}
+	if previous.Deleted {
+		return validationErr("Previous Ticket %s is deleted", followUpOf)
+	}
+	return nil
+}
+
+func RecordIdFormatMessage() string {
+	return fmt.Sprintf("RecordId must be %d characters: leading %c and %d Crockford base32 characters",
+		RecordIdLen, recordIdPrefix, RecordIdLen-1)
+}
+
+func IsValidRecordId(id string) bool {
+	if len(id) != RecordIdLen || id[0] != recordIdPrefix {
+		return false
+	}
+	for i := 1; i < len(id); i++ {
+		if strings.IndexByte(recordIdAlphabet, id[i]) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func validateTicketRecordId(id string) error {
+	if id == "" {
+		return validationErr("Ticket id is required")
+	}
+	if !IsValidRecordId(id) {
+		return validationErr("Ticket id %q is invalid", id)
+	}
+	return nil
 }
 
 func validateFields(title, home string) error {
@@ -1342,6 +1430,7 @@ func toEntry(t Ticket, images []TicketImage) Entry {
 		Home:               t.Home,
 		Description:        t.Description,
 		Status:             t.Status,
+		FollowUpOf:         t.FollowUpOf,
 		FollowedRemark:     t.FollowedRemark,
 		DoneRemark:         t.DoneRemark,
 		CreatedAt:          t.CreatedAt,
