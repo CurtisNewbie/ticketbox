@@ -476,6 +476,26 @@
         }
       });
     }
+    var ticketTitles = [];
+    var homes = [];
+    if (Array.isArray(chat.attachedTickets)) {
+      chat.attachedTickets.forEach(function (ticket) {
+        if (!ticket || typeof ticket !== 'object') {
+          return;
+        }
+        var title = typeof ticket.title === 'string' ? ticket.title.trim() : '';
+        if (title !== '') {
+          ticketTitles.push(title);
+        }
+        var home = typeof ticket.home === 'string' ? ticket.home.trim() : '';
+        if (home !== '' && homes.indexOf(home) === -1) {
+          homes.push(home);
+        }
+      });
+    }
+    var sessionName = typeof chat.sessionName === 'string' && chat.sessionName.trim() !== ''
+      ? chat.sessionName.trim()
+      : chat.sessionId;
     var running = chat.running === true;
     var agent = typeof chat.agent === 'string' && chat.agent !== '' ? chat.agent : SPAWN_DEFAULT_AGENT;
     var statusView = agentSessionStatusView({
@@ -493,13 +513,15 @@
     var canCloseTmux = running && chat.canCloseTmux === true;
     return {
       sessionId: chat.sessionId,
+      sessionName: sessionName,
       agent: agent,
       unread: unread,
       unreadLabel: unread ? 'Unread' : '',
       attachedTicketIds: attachedTicketIds,
       attachedCount: attachedCount,
       attachedLabel: attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'),
-      attachedTickets: attachedTicketIds.join(', '),
+      home: homes.join(', '),
+      attachedTickets: ticketTitles.join(', '),
       running: running,
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
@@ -511,19 +533,19 @@
 
   function agentChatCloseTmuxState(chat, pending) {
     var view = agentChatView(chat);
-    var visible = !!(view && view.running);
+    var visible = !!(view && view.running && view.attachedCount > 0);
     return {
       visible: visible,
       disabled: !!pending || !visible || view.canCloseTmux !== true
     };
   }
 
-  function agentChatCloseTmuxConfirm(sessionId) {
-    var id = typeof sessionId === 'string' ? sessionId : '';
+  function agentChatCloseTmuxConfirm(sessionName) {
+    var name = typeof sessionName === 'string' ? sessionName : '';
     return {
       title: 'Close Tmux Window',
       okLabel: 'Close Tmux',
-      message: 'Close the tmux window for Agent Chat "' + id + '"? The agent stops.'
+      message: 'Close the tmux window for Agent Chat "' + name + '"? The agent stops.'
     };
   }
 
@@ -670,13 +692,10 @@
     };
   }
 
-  function agentChatStatusKey(view, pending) {
-    var button = agentChatCloseTmuxState(view, pending);
+  function agentChatStatusKey(view) {
     return JSON.stringify([
       view && view.status ? view.status : null,
-      view ? view.stateLabel : '',
-      button.visible,
-      button.disabled
+      view ? view.stateLabel : ''
     ]);
   }
 

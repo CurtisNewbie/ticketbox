@@ -34,16 +34,24 @@ func (AgentChat) TableName() string {
 	return TableAgentChat
 }
 
+type AgentChatAttachedTicket struct {
+	Id    string `json:"id"`
+	Title string `json:"title"`
+	Home  string `json:"home"`
+}
+
 type AgentChatEntry struct {
-	SessionId          string    `json:"sessionId"`
-	Agent              string    `json:"agent"`
-	Unread             bool      `json:"unread"`
-	AttachedTicketIds  []string  `json:"attachedTicketIds"`
-	Running            bool      `json:"running"`
-	CanCloseTmux       bool      `json:"canCloseTmux"`
-	SessionStatus      string    `json:"sessionStatus"`
-	SessionStatusLabel string    `json:"sessionStatusLabel"`
-	CreatedAt          atom.Time `json:"createdAt"`
+	SessionId          string                    `json:"sessionId"`
+	SessionName        string                    `json:"sessionName"`
+	Agent              string                    `json:"agent"`
+	Unread             bool                      `json:"unread"`
+	AttachedTicketIds  []string                  `json:"attachedTicketIds"`
+	AttachedTickets    []AgentChatAttachedTicket `json:"attachedTickets"`
+	Running            bool                      `json:"running"`
+	CanCloseTmux       bool                      `json:"canCloseTmux"`
+	SessionStatus      string                    `json:"sessionStatus"`
+	SessionStatusLabel string                    `json:"sessionStatusLabel"`
+	CreatedAt          atom.Time                 `json:"createdAt"`
 }
 
 type agentChatAttachment struct {
@@ -322,11 +330,16 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChatEntry, error) {
 		}
 		entries = append(entries, AgentChatEntry{
 			SessionId:         row.SessionId,
+			SessionName:       row.SessionId,
 			Agent:             row.Agent,
 			Unread:            row.Unread,
 			AttachedTicketIds: ticketIds,
+			AttachedTickets:   make([]AgentChatAttachedTicket, 0),
 			CreatedAt:         row.CreatedAt,
 		})
+	}
+	if err := applyAgentChatAttachedTicketDetails(rail, db, entries); err != nil {
+		return nil, err
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		iAttached := len(entries[i].AttachedTicketIds) > 0
@@ -340,6 +353,48 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChatEntry, error) {
 		return entries[i].SessionId < entries[j].SessionId
 	})
 	return entries, nil
+}
+
+func applyAgentChatAttachedTicketDetails(rail miso.Rail, db *gorm.DB, entries []AgentChatEntry) error {
+	ids := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, entry := range entries {
+		for _, id := range entry.AttachedTicketIds {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	details := make(map[string]AgentChatAttachedTicket, len(ids))
+	if len(ids) > 0 {
+		var rows []struct {
+			RecordId string `gorm:"column:record_id"`
+			Title    string `gorm:"column:title"`
+			Home     string `gorm:"column:home"`
+		}
+		if _, err := dbquery.NewQuery(rail, db).
+			Table(TableTicket).
+			Select("record_id, title, home").
+			In("record_id", ids).
+			Scan(&rows); err != nil {
+			return errs.Wrapf(err, "failed to list attached tickets for Agent Chats")
+		}
+		for _, row := range rows {
+			details[row.RecordId] = AgentChatAttachedTicket{Id: row.RecordId, Title: row.Title, Home: row.Home}
+		}
+	}
+	for i := range entries {
+		entry := &entries[i]
+		attached := make([]AgentChatAttachedTicket, 0, len(entry.AttachedTicketIds))
+		for _, id := range entry.AttachedTicketIds {
+			if detail, ok := details[id]; ok {
+				attached = append(attached, detail)
+			}
+		}
+		entry.AttachedTickets = attached
+	}
+	return nil
 }
 
 type AgentChatReadResult struct {

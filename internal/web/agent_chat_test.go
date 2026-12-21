@@ -179,8 +179,13 @@ func TestRemoveAgentChatEndpointFailureCodesAndDetachedRemoval(t *testing.T) {
 
 	postRemove := func(sessionId string) miso.GnResp[removeAgentChatData] {
 		t.Helper()
-		return decodeResp[removeAgentChatData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/remove",
+		before := oc.requestCount()
+		resp := decodeResp[removeAgentChatData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/remove",
 			fmt.Sprintf(`{"sessionId":%q}`, sessionId)))
+		if after := oc.requestCount(); after != before {
+			t.Fatalf("opencode requests after remove %q = %d, want unchanged %d", sessionId, after, before)
+		}
+		return resp
 	}
 
 	if resp := postRemove("  "); !resp.Error || resp.ErrorCode != ticket.ErrCodeValidationFailed {
@@ -194,10 +199,6 @@ func TestRemoveAgentChatEndpointFailureCodesAndDetachedRemoval(t *testing.T) {
 	}
 	if resp := postRemove(sessionId); !resp.Error || resp.ErrorCode != ticket.ErrCodeAgentChatAttached {
 		t.Fatalf("attached remove = %+v, want %s", resp, ticket.ErrCodeAgentChatAttached)
-	}
-	requestsBefore := oc.requestCount()
-	if requestsBefore != 0 {
-		t.Fatalf("opencode requests before remove = %d, want 0", requestsBefore)
 	}
 	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusFollowed); resp.Error {
 		t.Fatalf("followed: %+v", resp)
@@ -214,9 +215,6 @@ func TestRemoveAgentChatEndpointFailureCodesAndDetachedRemoval(t *testing.T) {
 	ok := postRemove(sessionId)
 	if ok.Error || ok.Data.SessionId != sessionId {
 		t.Fatalf("detached remove = %+v, want success sessionId", ok)
-	}
-	if oc.requestCount() != requestsBefore {
-		t.Fatalf("opencode requests after remove = %d, want unchanged %d", oc.requestCount(), requestsBefore)
 	}
 	if resp := postRemove(sessionId); !resp.Error || resp.ErrorCode != ticket.ErrCodeAgentChatNotFound {
 		t.Fatalf("second remove = %+v, want %s", resp, ticket.ErrCodeAgentChatNotFound)

@@ -60,9 +60,14 @@
     - "data": (ListAgentChatsRes) response data
       - "chats": ([]ticket.AgentChatEntry) 
         - "sessionId": (string) 
+        - "sessionName": (string) 
         - "agent": (string) 
         - "unread": (bool) 
         - "attachedTicketIds": ([]string) 
+        - "attachedTickets": ([]ticket.AgentChatAttachedTicket) 
+          - "id": (string) 
+          - "title": (string) 
+          - "home": (string) 
         - "running": (bool) 
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
@@ -81,14 +86,22 @@
 
   type AgentChatEntry struct {
   	SessionId string `json:"sessionId"`
+  	SessionName string `json:"sessionName"`
   	Agent string `json:"agent"`
   	Unread bool `json:"unread"`
   	AttachedTicketIds []string `json:"attachedTicketIds"`
+  	AttachedTickets []AgentChatAttachedTicket `json:"attachedTickets"`
   	Running bool `json:"running"`
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
   	CreatedAt atom.Time `json:"createdAt"`
+  }
+
+  type AgentChatAttachedTicket struct {
+  	Id string `json:"id"`
+  	Title string `json:"title"`
+  	Home string `json:"home"`
   }
 
   // List Agent Chats with current attachments and cached agent status
@@ -120,14 +133,22 @@
 
   export interface AgentChatEntry {
     sessionId?: string;
+    sessionName?: string;
     agent?: string;
     unread?: boolean;
     attachedTicketIds?: string[];
+    attachedTickets?: AgentChatAttachedTicket[];
     running?: boolean;
     canCloseTmux?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
     createdAt?: number;
+  }
+
+  export interface AgentChatAttachedTicket {
+    id?: string;
+    title?: string;
+    home?: string;
   }
   ```
 

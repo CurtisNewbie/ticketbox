@@ -1,6 +1,8 @@
 package spawn
 
 import (
+	"strings"
+
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
 	"gorm.io/gorm"
@@ -11,9 +13,7 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 	if err != nil {
 		return nil, err
 	}
-	if checker == nil {
-		return entries, nil
-	}
+	titles := openCodeSessionTitles(rail)
 	attached, err := ticket.ListAttachedAgentsNonDeleted(rail, db)
 	if err != nil {
 		return nil, err
@@ -26,10 +26,16 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 	}
 	for i := range entries {
 		entry := &entries[i]
-		if len(entry.AttachedTicketIds) == 0 {
+		spawns := spawnsBySession[entry.SessionId]
+		var remarkState remarkAgentState
+		hasRemark := false
+		if checker != nil {
+			remarkState, hasRemark = checker.remark(entry.SessionId)
+		}
+		entry.SessionName = resolveAgentChatSessionName(entry.SessionId, titles[entry.SessionId], spawns, checker, remarkState, hasRemark)
+		if checker == nil || len(entry.AttachedTicketIds) == 0 {
 			continue
 		}
-		spawns := spawnsBySession[entry.SessionId]
 		running := false
 		canClose := false
 		for _, spawn := range spawns {
@@ -41,9 +47,9 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 				canClose = true
 			}
 		}
-		if state, ok := checker.remark(entry.SessionId); ok && state.Running {
+		if hasRemark && remarkState.Running {
 			running = true
-			if _, target := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); target {
+			if _, target := tmuxWindowTargetKey(remarkState.TmuxSession, remarkState.TmuxWindowId); target {
 				canClose = true
 			}
 		}
@@ -70,4 +76,53 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 		entry.SessionStatusLabel = sessionStatusLabel(status)
 	}
 	return entries, nil
+}
+
+func openCodeSessionTitles(rail miso.Rail) map[string]string {
+	titles := make(map[string]string)
+	endpoint, ok := readOpenCodeEndpoint(rail)
+	if !ok {
+		return titles
+	}
+	sessions, err := fetchOpenCodeSessionList(endpoint)
+	if err != nil {
+		rail.Warnf("Failed to fetch OpenCode session titles: %v", err)
+		return titles
+	}
+	for _, session := range sessions {
+		id := strings.TrimSpace(session.ID)
+		title := strings.TrimSpace(session.Title)
+		if id != "" && title != "" {
+			titles[id] = title
+		}
+	}
+	return titles
+}
+
+func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState remarkAgentState, hasRemark bool) string {
+	if title = strings.TrimSpace(title); title != "" {
+		return title
+	}
+	firstWindow := ""
+	for _, spawn := range spawns {
+		name := strings.TrimSpace(spawn.TmuxWindowName)
+		if name == "" {
+			continue
+		}
+		if checker != nil && checker.Running(spawn.RecordId) {
+			return name
+		}
+		if firstWindow == "" {
+			firstWindow = name
+		}
+	}
+	if firstWindow != "" {
+		return firstWindow
+	}
+	if hasRemark {
+		if name := strings.TrimSpace(remarkState.TmuxWindowName); name != "" {
+			return name
+		}
+	}
+	return sessionId
 }

@@ -209,19 +209,20 @@
   #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 20%; }
   #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 20%; }
   #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 25%; }
-  #agent-chats-table { min-width: 68rem; }
-  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 24%; }
-  #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 14%; }
+  #agent-chats-table { min-width: 78rem; }
+  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 20%; }
+  #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 12%; }
   #agent-chats-table th:nth-child(3), #agent-chats-table td:nth-child(3) { width: 12%; }
-  #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 28%; }
-  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 8%; }
-  #agent-chats-table th:nth-child(6), #agent-chats-table td:nth-child(6) { width: 14%; }
+  #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 10%; }
+  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 22%; }
+  #agent-chats-table th:nth-child(6), #agent-chats-table td:nth-child(6) { width: 8%; }
+  #agent-chats-table th:nth-child(7), #agent-chats-table td:nth-child(7) { width: 16%; }
   #agent-chats-table tbody tr { height: 44px; }
   #agent-chats-table tbody td { vertical-align: middle; }
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   .agent-chat-attached { white-space: nowrap; }
-  .agent-chat-ticket-ids { color: var(--text-muted); font-size: 12px; }
+  .agent-chat-ticket-titles { color: var(--text-muted); font-size: 12px; }
   .agent-chat-unread { background: var(--danger-bg); color: var(--danger-text); }
   .agent-chat-row { cursor: pointer; }
   .agent-chat-session-button {
@@ -326,7 +327,6 @@
     #agent-chat-dialog .dialog-footer { flex: 0 0 auto; }
     #agent-chat-dialog .dialog-header { flex-wrap: wrap; }
     #agent-chat-dialog .dialog-header h2 { flex: 0 0 auto; }
-    #agent-chat-dialog #agent-chat-close-tmux { flex: 0 0 auto; }
     #agent-chat-dialog #agent-chat-session { flex: 0 1 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status { flex: 0 1 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
@@ -343,7 +343,7 @@
     #agent-chats-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
     #agent-chats-table td > * { min-width: 0; }
     #agent-chats-table td:empty { display: none; }
-    #agent-chats-table td.agent-chat-ticket-ids { overflow-wrap: anywhere; }
+    #agent-chats-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
     #agent-chats-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
     #agent-chats-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
   }
@@ -1362,6 +1362,7 @@
         <thead>
           <tr>
             <th>Session</th>
+            <th>Home</th>
             <th>Status</th>
             <th>Attached</th>
             <th>Tickets</th>
@@ -1585,7 +1586,6 @@
     <h2>Agent Chat</h2>
     <span id="agent-chat-session"></span>
     <span id="agent-chat-status"></span>
-    <button id="agent-chat-close-tmux" class="danger" type="button" hidden>Close Tmux</button>
   </header>
   <div class="dialog-body">
     <div id="agent-chat-error-row" class="agent-chat-error-row" hidden>
@@ -1807,6 +1807,7 @@
   var agentChats = null;
   var agentChatsSeq = 0;
   var agentChatRemovePending = false;
+  var agentChatClosePending = false;
   var agentChatReadPending = {};
   var agentChatReadAgain = {};
   var openedAgentChatSessionId = '';
@@ -1829,8 +1830,6 @@
       live: TicketboxTicketLogic.agentChatEmptyLive(),
       sending: false,
       sendErrorMessage: '',
-      closeTmuxPending: false,
-      closeTmuxErrorMessage: '',
       loadErrorMessage: '',
       scrollToBottom: false
     };
@@ -2979,7 +2978,7 @@
     if (views.length === 0) {
       var row = document.createElement('tr');
       var cell = document.createElement('td');
-      cell.colSpan = 6;
+      cell.colSpan = 7;
       cell.className = 'empty';
       cell.textContent = 'No agent chats yet.';
       row.appendChild(cell);
@@ -3002,7 +3001,7 @@
       var sessionButton = document.createElement('button');
       sessionButton.type = 'button';
       sessionButton.className = 'agent-chat-session-button';
-      sessionButton.textContent = view.sessionId;
+      sessionButton.textContent = view.sessionName;
       sessionButton.title = view.sessionId;
       sessionButton.setAttribute('aria-label', 'Open Agent Chat ' + view.sessionId);
       sessionButton.addEventListener('click', function (event) {
@@ -3011,6 +3010,12 @@
       });
       sessionCell.appendChild(sessionButton);
       tr.appendChild(sessionCell);
+      var homeCell = document.createElement('td');
+      homeCell.className = 'cut';
+      homeCell.setAttribute('data-label', 'Home');
+      homeCell.textContent = view.home;
+      homeCell.title = view.home;
+      tr.appendChild(homeCell);
       var statusCell = document.createElement('td');
       statusCell.className = 'agent-chat-status-cell';
       statusCell.setAttribute('data-label', 'Status');
@@ -3024,7 +3029,7 @@
       attachedCell.appendChild(attached);
       tr.appendChild(attachedCell);
       var ticketsCell = document.createElement('td');
-      ticketsCell.className = 'cut agent-chat-ticket-ids';
+      ticketsCell.className = 'cut agent-chat-ticket-titles';
       ticketsCell.setAttribute('data-label', 'Tickets');
       ticketsCell.textContent = view.attachedTickets;
       ticketsCell.title = view.attachedTickets;
@@ -3038,19 +3043,34 @@
       tr.appendChild(unreadCell);
       var actionCell = document.createElement('td');
       actionCell.setAttribute('data-label', 'Actions');
-      if (view.removeVisible) {
+      var closeState = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatClosePending);
+      if (closeState.visible || view.removeVisible) {
         var wrap = document.createElement('div');
         wrap.className = 'row-actions';
-        var remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'danger';
-        remove.textContent = 'Remove';
-        remove.disabled = agentChatRemovePending;
-        remove.setAttribute('aria-label', 'Remove Agent Chat ' + view.sessionId);
-        remove.addEventListener('click', function () {
-          removeAgentChat(view.sessionId);
-        });
-        wrap.appendChild(remove);
+        if (closeState.visible) {
+          var close = document.createElement('button');
+          close.type = 'button';
+          close.className = 'danger';
+          close.textContent = 'Close Tmux';
+          close.disabled = closeState.disabled;
+          close.setAttribute('aria-label', 'Close Tmux for ' + view.sessionName);
+          close.addEventListener('click', function () {
+            closeAgentRowTmux(view.sessionId);
+          });
+          wrap.appendChild(close);
+        }
+        if (view.removeVisible) {
+          var remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'danger';
+          remove.textContent = 'Remove';
+          remove.disabled = agentChatRemovePending;
+          remove.setAttribute('aria-label', 'Remove Agent Chat ' + view.sessionId);
+          remove.addEventListener('click', function () {
+            removeAgentChat(view.sessionId);
+          });
+          wrap.appendChild(remove);
+        }
         actionCell.appendChild(wrap);
       }
       tr.appendChild(actionCell);
@@ -3115,7 +3135,7 @@
   }
 
   function renderAgentChatErrorRow() {
-    var message = agentChatState.loadErrorMessage || agentChatState.sendErrorMessage || agentChatState.closeTmuxErrorMessage || '';
+    var message = agentChatState.loadErrorMessage || agentChatState.sendErrorMessage || '';
     byId('agent-chat-error-row').hidden = !message;
     showError('agent-chat-error', message);
     byId('agent-chat-retry').hidden = !agentChatState.loadErrorMessage;
@@ -3151,7 +3171,7 @@
   function renderAgentChatStatus(sessionId) {
     var host = byId('agent-chat-status');
     var view = agentChatEntryView(sessionId);
-    var key = TicketboxTicketLogic.agentChatStatusKey(view, agentChatState.closeTmuxPending);
+    var key = TicketboxTicketLogic.agentChatStatusKey(view);
     if (host.getAttribute('data-render-key') !== key) {
       host.textContent = '';
       host.setAttribute('data-render-key', key);
@@ -3159,48 +3179,35 @@
         host.appendChild(agentChatStatusNode(view));
       }
     }
-    var button = byId('agent-chat-close-tmux');
-    var state = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatState.closeTmuxPending);
-    button.hidden = !state.visible;
-    button.disabled = state.disabled;
   }
 
-  async function closeAgentChatTmux() {
-    var id = openedAgentChatSessionId;
-    var state = agentChatState;
-    if (id === '' || state.closeTmuxPending) {
+  async function closeAgentRowTmux(sessionId) {
+    if (agentChatClosePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
       return;
     }
-    var view = agentChatEntryView(id);
-    var buttonState = TicketboxTicketLogic.agentChatCloseTmuxState(view, state.closeTmuxPending);
+    var view = agentChatEntryView(sessionId);
+    var buttonState = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatClosePending);
     if (!buttonState.visible || buttonState.disabled) {
       return;
     }
-    var confirm = TicketboxTicketLogic.agentChatCloseTmuxConfirm(id);
+    var confirm = TicketboxTicketLogic.agentChatCloseTmuxConfirm(view.sessionName);
     var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
-    if (!ok || state !== agentChatState || openedAgentChatSessionId !== id || state.closeTmuxPending) {
+    if (!ok || agentChatClosePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
       return;
     }
-    state.closeTmuxPending = true;
-    state.closeTmuxErrorMessage = '';
-    renderAgentChatErrorRow();
-    renderAgentChatStatus(id);
+    agentChatClosePending = true;
+    showError('agents-error', '');
+    renderAgentChats();
     try {
-      await postJson('/ticket/agent-chats/tmux/close', { sessionId: id });
-      if (state !== agentChatState || openedAgentChatSessionId !== id) {
-        return;
-      }
-      closeAgentChat();
-      await refreshAgentChats(true);
+      await postJson('/ticket/agent-chats/tmux/close', { sessionId: sessionId });
     } catch (err) {
-      if (state !== agentChatState || openedAgentChatSessionId !== id) {
-        return;
-      }
-      state.closeTmuxPending = false;
-      state.closeTmuxErrorMessage = TicketboxTicketLogic.agentChatCloseTmuxErrorMessage(err);
-      renderAgentChatErrorRow();
-      renderAgentChatStatus(id);
+      showError('agents-error', TicketboxTicketLogic.agentChatCloseTmuxErrorMessage(err));
+      return;
+    } finally {
+      agentChatClosePending = false;
+      renderAgentChats();
     }
+    await refreshAgentChats(false);
   }
 
   function agentChatSettledFormNode(form) {
@@ -4511,7 +4518,6 @@
     if (agent) {
       meta.appendChild(agent);
     }
-    meta.appendChild(narrowTime('Created', ticket.createdAt));
     meta.appendChild(narrowTime('Updated', ticket.updatedAt));
     main.appendChild(meta);
     row.appendChild(main);
@@ -8436,7 +8442,6 @@
       updateAgentChatControls();
     });
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
-    byId('agent-chat-close-tmux').addEventListener('click', closeAgentChatTmux);
     byId('agent-chat-retry').addEventListener('click', function () { loadAgentChat(openedAgentChatSessionId, false); });
     byId('agent-chat-older').addEventListener('click', loadOlderAgentChat);
     byId('agent-chat-input').addEventListener('keydown', onAgentChatInputKeydown);

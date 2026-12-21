@@ -950,6 +950,16 @@ test('ticket table title tooltip uses the short id alone when the title is empty
   assert.equal(shortId[1].tooltip, 'Fix login bug \u00b7 201MA0TN');
 });
 
+test('narrow ticket rows omit Created At and keep Updated At', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const start = index.indexOf('function narrowRow(ticket, tickets, deleted) {');
+  const end = index.indexOf('function narrowHomeChip(ticket)', start);
+  assert.ok(start !== -1 && end !== -1, 'missing narrowRow function');
+  const body = index.slice(start, end);
+  assert.equal(body.includes("narrowTime('Created'"), false, 'narrow row must not render Created At');
+  assert.match(body, /narrowTime\('Updated', ticket\.updatedAt\)/);
+});
+
 test('ticketListUrl sends home only when selected for live and deleted lists', () => {
   assert.equal(
     logic.ticketListUrl('tickets', 2, 20, '  ticketbox  ', ['ready', 'draft'], ''),
@@ -2831,22 +2841,29 @@ test('agentChatView maps session status, unread, linked tickets and remove visib
   assert.equal(logic.TAB_AGENTS, 'agents');
   const attached = logic.agentChatView({
     sessionId: 'ses_a',
+    sessionName: 'Session A',
     agent: 'opencode',
     unread: true,
     attachedTicketIds: ['t1', 't2', 't1'],
+    attachedTickets: [
+      { id: 't1', title: 'First Ticket', home: 'home-a' },
+      { id: 't2', title: 'Second Ticket', home: 'home-b' }
+    ],
     running: true,
     sessionStatus: 'working',
     sessionStatusLabel: 'Working',
     createdAt: 1700000000000
   });
   assert.equal(attached.sessionId, 'ses_a');
+  assert.equal(attached.sessionName, 'Session A');
   assert.equal(attached.agent, 'opencode');
   assert.equal(attached.unread, true);
   assert.equal(attached.unreadLabel, 'Unread');
   assert.deepEqual(attached.attachedTicketIds, ['t1', 't2']);
   assert.equal(attached.attachedCount, 2);
   assert.equal(attached.attachedLabel, '2 tickets');
-  assert.equal(attached.attachedTickets, 't1, t2');
+  assert.equal(attached.home, 'home-a, home-b');
+  assert.equal(attached.attachedTickets, 'First Ticket, Second Ticket');
   assert.equal(attached.running, true);
   assert.equal(attached.stateLabel, 'Working');
   assert.equal(attached.status.kind, 'pill');
@@ -2859,17 +2876,20 @@ test('agentChatView maps session status, unread, linked tickets and remove visib
     agent: '',
     unread: false,
     attachedTicketIds: [],
+    attachedTickets: [],
     running: false,
     sessionStatus: '',
     sessionStatusLabel: '',
     createdAt: 1700000000000
   });
+  assert.equal(detached.sessionName, 'ses_b');
   assert.equal(detached.agent, 'opencode');
   assert.equal(detached.unread, false);
   assert.equal(detached.unreadLabel, '');
   assert.equal(detached.attachedCount, 0);
   assert.equal(detached.attachedLabel, '0 tickets');
   assert.equal(detached.attachedTickets, '');
+  assert.equal(detached.home, '');
   assert.equal(detached.running, false);
   assert.equal(detached.stateLabel, 'Not Running');
   assert.equal(detached.status, null);
@@ -2880,15 +2900,48 @@ test('agentChatView maps session status, unread, linked tickets and remove visib
     agent: 'opencode',
     unread: false,
     attachedTicketIds: ['t3'],
+    attachedTickets: [{ id: 't3', title: 'Third Ticket', home: 'home-c' }],
     running: true,
     sessionStatus: ''
   });
   assert.equal(runningUnknown.stateLabel, 'Running');
   assert.equal(runningUnknown.attachedLabel, '1 ticket');
+  assert.equal(runningUnknown.attachedTickets, 'Third Ticket');
+  assert.equal(runningUnknown.home, 'home-c');
   assert.equal(runningUnknown.removeVisible, false);
 
   assert.equal(logic.agentChatView(null), null);
   assert.equal(logic.agentChatView({ sessionId: '' }), null);
+});
+
+test('agentChatView displays session names, distinct ticket homes and comma-separated ticket titles', () => {
+  const view = logic.agentChatView({
+    sessionId: 'ses_a',
+    sessionName: '  Fix login  ',
+    attachedTicketIds: ['t1', 't2', 't3', 't4'],
+    attachedTickets: [
+      { id: 't1', title: 'First Ticket', home: 'home-a' },
+      { id: 't2', title: 'Second Ticket', home: 'home-b' },
+      { id: 't3', title: 'Third Ticket', home: 'home-a' },
+      { id: 't4', title: '', home: 'home-c' }
+    ],
+    running: true,
+    canCloseTmux: true
+  });
+  assert.equal(view.sessionName, 'Fix login');
+  assert.equal(view.home, 'home-a, home-b, home-c');
+  assert.equal(view.attachedTickets, 'First Ticket, Second Ticket, Third Ticket');
+  assert.equal(view.attachedCount, 4);
+
+  const fallback = logic.agentChatView({ sessionId: 'ses_b', sessionName: '   ', attachedTicketIds: [], attachedTickets: [] });
+  assert.equal(fallback.sessionName, 'ses_b');
+  assert.equal(fallback.home, '');
+  assert.equal(fallback.attachedTickets, '');
+
+  const noDetails = logic.agentChatView({ sessionId: 'ses_c', attachedTicketIds: ['t1', 't2'] });
+  assert.equal(noDetails.attachedTickets, '');
+  assert.equal(noDetails.home, '');
+  assert.equal(noDetails.attachedCount, 2);
 });
 
 test('agentChatListView normalizes chat rows and filters invalid entries', () => {
@@ -2946,20 +2999,25 @@ test('agentChatView exposes canCloseTmux only for running closable chats', () =>
   assert.equal(stopped.canCloseTmux, false);
 });
 
-test('agentChatCloseTmuxState shows the header action only for running chats and disables when pending or unclosable', () => {
-  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: true }, false), {
+test('agentChatCloseTmuxState shows the row action only for running attached chats and disables when pending or unclosable', () => {
+  const attached = { sessionId: 'ses_a', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] };
+  assert.deepEqual(logic.agentChatCloseTmuxState(attached, false), {
     visible: true,
     disabled: false
   });
-  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: true }, true), {
+  assert.deepEqual(logic.agentChatCloseTmuxState(attached, true), {
     visible: true,
     disabled: true
   });
-  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: false }, false), {
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: false, attachedTicketIds: ['t1'] }, false), {
     visible: true,
     disabled: true
   });
-  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: false, canCloseTmux: true }, false), {
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: true, canCloseTmux: true, attachedTicketIds: [] }, false), {
+    visible: false,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: false, canCloseTmux: true, attachedTicketIds: ['t1'] }, false), {
     visible: false,
     disabled: true
   });
@@ -2969,12 +3027,11 @@ test('agentChatCloseTmuxState shows the header action only for running chats and
   });
 });
 
-test('agentChatCloseTmuxConfirm names only the Agent Chat session and the consequence', () => {
-  const confirm = logic.agentChatCloseTmuxConfirm('ses_a');
+test('agentChatCloseTmuxConfirm names the displayed session name and the consequence', () => {
+  const confirm = logic.agentChatCloseTmuxConfirm('Fix Login Bug');
   assert.equal(confirm.title, 'Close Tmux Window');
   assert.equal(confirm.okLabel, 'Close Tmux');
-  assert.match(confirm.message, /Agent Chat "ses_a"/);
-  assert.match(confirm.message, /agent stops/i);
+  assert.equal(confirm.message, 'Close the tmux window for Agent Chat "Fix Login Bug"? The agent stops.');
 });
 
 test('agentChatCloseTmuxErrorMessage returns server messages with a fallback', () => {
@@ -2982,20 +3039,28 @@ test('agentChatCloseTmuxErrorMessage returns server messages with a fallback', (
   assert.equal(logic.agentChatCloseTmuxErrorMessage(null), 'Close Tmux failed');
 });
 
-test('embedded Agent Chat header wires Close Tmux confirmation, pending guard, close and refresh', () => {
+test('embedded Agent Chat dialog header omits the Close Tmux control', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /id="agent-chat-close-tmux"[^>]*>Close Tmux</);
-  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxState\(/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxConfirm\(/);
-  assert.match(index, /postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: id \}\)/);
-  assert.match(index, /function closeAgentChatTmux\(/);
-  assert.match(index, /addEventListener\('click', closeAgentChatTmux\)/);
-  assert.match(index, /closeAgentChat\(\);\s*await refreshAgentChats\(true\)/);
-  assert.match(index, /\.closeTmuxPending = true/);
-  assert.match(index, /\.closeTmuxPending = false/);
-  assert.match(index, /\.closeTmuxErrorMessage/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(/);
-  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?refreshAgentChats\(true\)/);
+  assert.equal(index.includes('agent-chat-close-tmux'), false);
+  assert.equal(index.includes('closeAgentChatTmux'), false);
+});
+
+test('embedded Agents row action wires Close Tmux confirm, pending guard, refresh and Agents error row', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var closeState = TicketboxTicketLogic\.agentChatCloseTmuxState\(view, agentChatClosePending\);/);
+  assert.match(index, /close\.textContent = 'Close Tmux';/);
+  assert.match(index, /close\.disabled = closeState\.disabled;/);
+  assert.match(index, /closeAgentRowTmux\(view\.sessionId\)/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxConfirm\(view\.sessionName\)/);
+  const start = index.indexOf('async function closeAgentRowTmux(sessionId) {');
+  const end = index.indexOf('function agentChatSettledFormNode(form)', start);
+  assert.ok(start !== -1 && end !== -1, 'missing closeAgentRowTmux');
+  const body = index.slice(start, end);
+  assert.match(body, /try \{\s*await postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: sessionId \}\);\s*\} catch \(err\) \{\s*showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*return;\s*\} finally \{\s*agentChatClosePending = false;\s*renderAgentChats\(\);\s*\}\s*await refreshAgentChats\(false\);/);
+  assert.match(body, /showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\)/);
+  assert.equal(body.includes('await loadAgentChats(false)'), false);
+  assert.equal(body.includes('closeAgentChat('), false);
+  assert.equal(body.includes('openAgentChat('), false);
 });
 
 test('agentChatFormDismissConfirm names the form, session and cancel consequence', () => {
@@ -3054,22 +3119,32 @@ test('embedded Agents tab renders agent chats, refreshes live and removes detach
   assert.match(index, /loadAgentChats\(/);
 });
 
-test('Agents tab splits attached count and linked ticket IDs into separate columns', () => {
+test('Agents columns show Session, Home, Status, Attached, Tickets, Unread, Actions with titles, home and session name', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /<th>Session<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<th>Unread<\/th>\s*<th>Actions<\/th>/);
-  assert.match(index, /cell\.colSpan = 6;/);
-  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?tr\.appendChild\(ticketsCell\);/);
+  assert.match(index, /<th>Session<\/th>\s*<th>Home<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<th>Unread<\/th>\s*<th>Actions<\/th>/);
+  assert.match(index, /cell\.colSpan = 7;/);
+  assert.match(index, /sessionCell\.title = view\.sessionId;/);
+  assert.match(index, /sessionButton\.textContent = view\.sessionName;/);
+  assert.match(index, /sessionButton\.title = view\.sessionId;/);
+  assert.match(index, /sessionButton\.setAttribute\('aria-label', 'Open Agent Chat ' \+ view\.sessionId\)/);
+  assert.match(index, /tr\.appendChild\(sessionCell\);[\s\S]*?var homeCell = document\.createElement\('td'\);[\s\S]*?homeCell\.setAttribute\('data-label', 'Home'\);[\s\S]*?homeCell\.textContent = view\.home;[\s\S]*?tr\.appendChild\(homeCell\);[\s\S]*?var statusCell = document\.createElement\('td'\);/);
+  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);/);
+  assert.match(index, /ticketsCell\.className = 'cut agent-chat-ticket-titles';/);
   assert.equal(/agent-chat-tickets/.test(index), false);
-  assert.match(index, /#agent-chats-table \{ min-width: 68rem; \}/);
-  assert.match(index, /#agent-chats-table th:nth-child\(6\), #agent-chats-table td:nth-child\(6\) \{ width: 14%; \}/);
+  assert.equal(/agent-chat-home/.test(index), false);
+  assert.match(index, /#agent-chats-table \{ min-width: 78rem; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(5\), #agent-chats-table td:nth-child\(5\) \{ width: 22%; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(7\), #agent-chats-table td:nth-child\(7\) \{ width: 16%; \}/);
   assert.match(index, /<div class="table-wrap">\s*<table id="agent-chats-table">/);
 });
 
-test('embedded Agents table switches to stacked cards on narrow screens', () => {
+test('embedded Agents table switches to stacked cards on narrow screens with wrapping ticket titles', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
   assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
+  assert.match(index, /homeCell\.setAttribute\('data-label', 'Home'\)/);
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
+  assert.match(index, /#agent-chats-table td\.agent-chat-ticket-titles \{ overflow-wrap: anywhere; \}/);
   assert.match(index, /var unreadNode = agentChatUnreadNode\(view\);\s*if \(unreadNode\) \{\s*unreadCell\.appendChild\(unreadNode\);/);
 });
 
@@ -4067,7 +4142,7 @@ test('agentChatEventReadTarget marks read only on refresh events for the selecte
   assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, '', true), '');
 });
 
-test('agentChatStatusKey changes only when the displayed status or close-tmux state changes', () => {
+test('agentChatStatusKey changes only when the displayed status changes', () => {
   const working = {
     sessionId: 'ses_a',
     status: {
@@ -4102,10 +4177,9 @@ test('agentChatStatusKey changes only when the displayed status or close-tmux st
     running: true,
     canCloseTmux: true
   };
-  assert.equal(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(same, false));
-  assert.notEqual(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(idle, false));
-  assert.notEqual(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(working, true));
-  assert.notEqual(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(null, false));
+  assert.equal(logic.agentChatStatusKey(working), logic.agentChatStatusKey(same));
+  assert.notEqual(logic.agentChatStatusKey(working), logic.agentChatStatusKey(idle));
+  assert.notEqual(logic.agentChatStatusKey(working), logic.agentChatStatusKey(null));
 });
 
 test('agentChatListChanged compares fetched Agents data without rebuilding on equal snapshots', () => {
@@ -4147,7 +4221,7 @@ test('embedded Agent Chat updates only the streamed message and preserves an unc
     /agentChatState\.live = TicketboxTicketLogic\.agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*scrollAgentChatToBottom\(\);/
   );
   assert.equal(eventBody.includes('renderAgentChatMessages()'), false);
-  assert.match(index, /var key = TicketboxTicketLogic\.agentChatStatusKey\(view, agentChatState\.closeTmuxPending\);/);
+  assert.match(index, /var key = TicketboxTicketLogic\.agentChatStatusKey\(view\);/);
   assert.match(
     index,
     /if \(host\.getAttribute\('data-render-key'\) !== key\) \{[\s\S]*?host\.textContent = '';[\s\S]*?host\.setAttribute\('data-render-key', key\);/
@@ -4575,8 +4649,7 @@ test('narrow Agent Chat header wraps and constrains items inside the dialog widt
   assert.ok(heading, 'missing narrow Agent Chat heading rule');
   assert.match(heading[1], /flex:\s*0 0 auto/);
   const action = narrow.match(/#agent-chat-dialog #agent-chat-close-tmux\s*\{([^}]*)\}/);
-  assert.ok(action, 'missing narrow Agent Chat close tmux rule');
-  assert.match(action[1], /flex:\s*0 0 auto/);
+  assert.equal(action, null, 'narrow Agent Chat must not style a dialog-header Close Tmux control');
   const session = narrow.match(/#agent-chat-dialog #agent-chat-session\s*\{([^}]*)\}/);
   assert.ok(session, 'missing narrow Agent Chat session rule');
   assert.match(session[1], /flex:\s*0 1 auto/);
