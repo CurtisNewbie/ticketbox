@@ -255,6 +255,8 @@
   .agent-chat-empty { margin: 0; color: var(--text-muted); }
   .agent-chat-message { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .agent-chat-role { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+  .agent-chat-message.assistant .agent-chat-role { align-self: flex-start; }
+  .agent-chat-message.user .agent-chat-role { align-self: flex-end; }
   .agent-chat-bubble {
     padding: 8px 10px;
     border: 1px solid var(--border-soft);
@@ -262,11 +264,14 @@
     background: var(--surface);
     overflow-wrap: anywhere;
     min-width: 0;
+    max-width: 85%;
+    align-self: flex-start;
   }
   .agent-chat-message.user .agent-chat-bubble {
     white-space: pre-wrap;
     background: var(--accent-bg);
     border-color: var(--accent-bg-soft);
+    align-self: flex-end;
   }
   .agent-chat-markdown { overflow-wrap: anywhere; }
   .agent-chat-markdown > :first-child { margin-top: 0; }
