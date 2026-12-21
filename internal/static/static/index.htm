@@ -2953,9 +2953,12 @@
       if (seq !== agentChatsSeq) {
         return;
       }
+      var changed = TicketboxTicketLogic.agentChatListChanged(agentChats, data);
       agentChats = data;
       showError('agents-error', '');
-      renderAgentChats();
+      if (changed) {
+        renderAgentChats();
+      }
       if (openedAgentChatSessionId !== '') {
         renderAgentChatStatus(openedAgentChatSessionId);
       }
@@ -3035,10 +3038,14 @@
 
   function renderAgentChatStatus(sessionId) {
     var host = byId('agent-chat-status');
-    host.textContent = '';
     var view = agentChatEntryView(sessionId);
-    if (view) {
-      host.appendChild(agentChatStatusNode(view));
+    var key = TicketboxTicketLogic.agentChatStatusKey(view, agentChatState.closeTmuxPending);
+    if (host.getAttribute('data-render-key') !== key) {
+      host.textContent = '';
+      host.setAttribute('data-render-key', key);
+      if (view) {
+        host.appendChild(agentChatStatusNode(view));
+      }
     }
     var button = byId('agent-chat-close-tmux');
     var state = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatState.closeTmuxPending);
@@ -3721,18 +3728,25 @@
     );
   }
 
+  function findAgentChatMessageNode(container, messageId) {
+    var nodes = container.querySelectorAll('.agent-chat-message');
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute('data-message-id') === messageId) {
+        return nodes[i];
+      }
+    }
+    return null;
+  }
+
   function restoreAgentChatScrollAnchor(container, anchor) {
     if (!container || !anchor) {
       return;
     }
     var messageTop = null;
     if (!anchor.atBottom && anchor.messageId) {
-      var nodes = container.querySelectorAll('.agent-chat-message');
-      for (var i = 0; i < nodes.length; i++) {
-        if (nodes[i].getAttribute('data-message-id') === anchor.messageId) {
-          messageTop = nodes[i].getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-          break;
-        }
+      var node = findAgentChatMessageNode(container, anchor.messageId);
+      if (node) {
+        messageTop = node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
       }
     }
     container.scrollTop = TicketboxTicketLogic.agentChatRestoredScrollTop(
@@ -3743,11 +3757,15 @@
     );
   }
 
+  function agentChatMergedMessages() {
+    var messages = TicketboxTicketLogic.agentChatMergeLiveMessages(agentChatState.messages, agentChatState.live);
+    return TicketboxTicketLogic.agentChatAttachSettledForms(messages, agentChatState.settledForms);
+  }
+
   function renderAgentChatMessages() {
     var container = byId('agent-chat-messages');
     container.textContent = '';
-    var messages = TicketboxTicketLogic.agentChatMergeLiveMessages(agentChatState.messages, agentChatState.live);
-    messages = TicketboxTicketLogic.agentChatAttachSettledForms(messages, agentChatState.settledForms);
+    var messages = agentChatMergedMessages();
     var hasForms = Array.isArray(agentChatState.pendingForms) && agentChatState.pendingForms.length > 0;
     if (messages.length === 0) {
       if (agentChatState.historyAvailable && !hasForms) {
@@ -3762,6 +3780,50 @@
       });
     }
     renderAgentChatForms();
+  }
+
+  function renderAgentChatDeltaMessage(messageId) {
+    var id = typeof messageId === 'string' ? messageId.trim() : '';
+    if (id === '') {
+      return;
+    }
+    var messages = agentChatMergedMessages();
+    var index = -1;
+    for (var i = 0; i < messages.length; i++) {
+      if (messages[i].id === id) {
+        index = i;
+        break;
+      }
+    }
+    if (index === -1) {
+      renderAgentChatMessages();
+      return;
+    }
+    var container = byId('agent-chat-messages');
+    var existing = findAgentChatMessageNode(container, id);
+    var node = agentChatMessageNode(messages[index]);
+    if (existing) {
+      existing.parentNode.replaceChild(node, existing);
+      return;
+    }
+    if (container.querySelector('.agent-chat-empty')) {
+      container.textContent = '';
+    }
+    var nextNode = null;
+    for (var j = index + 1; j < messages.length; j++) {
+      nextNode = findAgentChatMessageNode(container, messages[j].id);
+      if (nextNode) {
+        break;
+      }
+    }
+    if (!nextNode) {
+      nextNode = container.querySelector('.agent-chat-form-card');
+    }
+    if (nextNode) {
+      container.insertBefore(node, nextNode);
+    } else {
+      container.appendChild(node);
+    }
   }
 
   function updateAgentChatControls() {
@@ -3965,17 +4027,17 @@
     if (!payload || !TicketboxTicketLogic.agentChatEventMatches(payload, openedAgentChatSessionId)) {
       return;
     }
-    var readId = TicketboxTicketLogic.agentChatActivityReadTarget(payload.sessionId, openedAgentChatSessionId, !document.hidden);
-    if (readId !== '') {
-      markAgentChatRead(readId);
-    }
     if (payload.type === TicketboxTicketLogic.AGENT_CHAT_EVENT_DELTA) {
       agentChatState.live = TicketboxTicketLogic.agentChatApplyDelta(agentChatState.live, payload);
-      renderAgentChatMessages();
+      renderAgentChatDeltaMessage(payload.assistantMessageId);
       scrollAgentChatToBottom();
       return;
     }
     if (payload.type === TicketboxTicketLogic.AGENT_CHAT_EVENT_REFRESH) {
+      var readId = TicketboxTicketLogic.agentChatEventReadTarget(payload, openedAgentChatSessionId, !document.hidden);
+      if (readId !== '') {
+        markAgentChatRead(readId);
+      }
       agentChatState.scrollToBottom = true;
       loadAgentChat(payload.sessionId, false);
     }
@@ -7950,12 +8012,6 @@
       if (ids.length === 0) {
         return;
       }
-      ids.forEach(function (id) {
-        var readId = TicketboxTicketLogic.agentChatActivityReadTarget(id, openedAgentChatSessionId, !document.hidden);
-        if (readId !== '') {
-          markAgentChatRead(readId);
-        }
-      });
       if (TicketboxTicketLogic.agentChatsRefreshEligible(state.tab, TicketboxTicketLogic.TRIGGER_EVENT)) {
         refreshAgentChats(true);
       }

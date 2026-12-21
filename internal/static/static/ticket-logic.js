@@ -536,6 +536,13 @@
     return id;
   }
 
+  function agentChatEventReadTarget(payload, selectedSessionId, documentVisible) {
+    if (!payload || typeof payload !== 'object' || payload.type !== AGENT_CHAT_EVENT_REFRESH) {
+      return '';
+    }
+    return agentChatActivityReadTarget(payload.sessionId, selectedSessionId, documentVisible);
+  }
+
   function agentChatVisibilityReadTarget(selectedSessionId, documentVisible) {
     if (documentVisible !== true) {
       return '';
@@ -646,6 +653,23 @@
       okLabel: 'Dismiss',
       message: 'Dismiss "' + title + '" (' + id + ') for session "' + sessionId + '"? This cancels the question form so the agent can continue.'
     };
+  }
+
+  function agentChatStatusKey(view, pending) {
+    var button = agentChatCloseTmuxState(view, pending);
+    return JSON.stringify([
+      view && view.status ? view.status : null,
+      view ? view.stateLabel : '',
+      button.visible,
+      button.disabled
+    ]);
+  }
+
+  function agentChatListChanged(previous, next) {
+    if (previous === null || previous === undefined || next === null || next === undefined) {
+      return previous !== next;
+    }
+    return JSON.stringify(agentChatListView(previous)) !== JSON.stringify(agentChatListView(next));
   }
 
   function agentChatsChangedSessionIds(data) {
@@ -2942,7 +2966,10 @@
     agentAttachmentView: agentAttachmentView,
     agentUnreadBadgeView: agentUnreadBadgeView,
     agentChatActivityReadTarget: agentChatActivityReadTarget,
+    agentChatEventReadTarget: agentChatEventReadTarget,
     agentChatVisibilityReadTarget: agentChatVisibilityReadTarget,
+    agentChatStatusKey: agentChatStatusKey,
+    agentChatListChanged: agentChatListChanged,
     agentChatView: agentChatView,
     agentChatListView: agentChatListView,
     agentChatRemoveConfirm: agentChatRemoveConfirm,

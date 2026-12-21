@@ -3185,7 +3185,7 @@ test('embedded Agent Chat scrolls to the bottom when initial history renders aft
 test('embedded Agent Chat scrolls to the bottom after sending and during live activity', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /renderAgentChatSendError\(outcome\.error\);\s*agentChatState\.scrollToBottom = true;\s*loadAgentChat\(id, false\);/);
-  assert.match(index, /agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatMessages\(\);\s*scrollAgentChatToBottom\(\);/);
+  assert.match(index, /agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*scrollAgentChatToBottom\(\);/);
   assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?agentChatState\.scrollToBottom = true;\s*loadAgentChat\(payload\.sessionId, false\);/);
 });
 
@@ -3198,7 +3198,11 @@ test('embedded Agent Chat load older anchors the visible message and preserves a
   );
   assert.match(
     index,
-    /function restoreAgentChatScrollAnchor\(container, anchor\) \{[\s\S]*?anchor\.atBottom[\s\S]*?getAttribute\('data-message-id'\)[\s\S]*?TicketboxTicketLogic\.agentChatRestoredScrollTop\(/
+    /function restoreAgentChatScrollAnchor\(container, anchor\) \{[\s\S]*?anchor\.atBottom[\s\S]*?findAgentChatMessageNode\(container, anchor\.messageId\)[\s\S]*?TicketboxTicketLogic\.agentChatRestoredScrollTop\(/
+  );
+  assert.match(
+    index,
+    /function findAgentChatMessageNode\(container, messageId\) \{[\s\S]*?getAttribute\('data-message-id'\) === messageId/
   );
   const start = index.indexOf('async function loadOlderAgentChat()');
   assert.ok(start !== -1, 'missing loadOlderAgentChat');
@@ -3724,15 +3728,124 @@ test('embedded frontend shows separate agent activity badges on rows and View at
   assert.match(index, /TicketboxTicketLogic\.agentUnreadBadgeView\(attachment, false\)/);
 });
 
-test('embedded frontend marks selected Agent Chat read on open, visible activity and visibility change with safe errors', () => {
+test('embedded frontend marks selected Agent Chat read on open, settled refresh and visibility change without per-activity loop', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /postJson\('\/ticket\/agent-chats\/read', \{ sessionId: id \}\)/);
   assert.match(index, /function markAgentChatRead\(sessionId\)/);
   assert.match(index, /console\.warn\('Failed to mark Agent Chat read/);
   assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?markAgentChatRead\(id\)/);
-  assert.match(index, /function onAgentChatEvent\(event\) \{[\s\S]*?agentChatActivityReadTarget\(payload\.sessionId, openedAgentChatSessionId, !document\.hidden\)/);
+  assert.match(index, /function onAgentChatEvent\(event\) \{[\s\S]*?agentChatEventReadTarget\(payload, openedAgentChatSessionId, !document\.hidden\)/);
   assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden\)/);
-  assert.match(index, /agentChatsChangedSessionIds\(event\.data\)[\s\S]*?agentChatActivityReadTarget\(/);
+  const chatsChangedStart = index.indexOf("ticketEvents.addEventListener('agent-chats-changed'");
+  const chatsChangedEnd = index.indexOf("ticketEvents.addEventListener('agent-chat', onAgentChatEvent)", chatsChangedStart);
+  assert.ok(chatsChangedStart !== -1 && chatsChangedEnd !== -1, 'missing agent-chats-changed handler');
+  const chatsChangedHandler = index.slice(chatsChangedStart, chatsChangedEnd);
+  assert.equal(chatsChangedHandler.includes('markAgentChatRead'), false);
+  assert.equal(chatsChangedHandler.includes('agentChatActivityReadTarget'), false);
+});
+
+test('agentChatEventReadTarget marks read only on refresh events for the selected visible chat', () => {
+  assert.equal(
+    logic.agentChatEventReadTarget(
+      { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm1', ordinal: 0, delta: 'x' },
+      'ses_a',
+      true
+    ),
+    ''
+  );
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, 'ses_a', true), 'ses_a');
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: ' ses_a ', type: 'refresh' }, ' ses_a ', true), 'ses_a');
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, 'ses_a', false), '');
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, 'ses_b', true), '');
+  assert.equal(logic.agentChatEventReadTarget(null, 'ses_a', true), '');
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, '', true), '');
+});
+
+test('agentChatStatusKey changes only when the displayed status or close-tmux state changes', () => {
+  const working = {
+    sessionId: 'ses_a',
+    status: {
+      kind: 'pill',
+      value: 'working',
+      label: 'Working',
+      tone: 'working',
+      icon: 'spinner',
+      glyph: '',
+      accessibleLabel: 'Working',
+      tooltip: 'Working \u00b7 dev @0:1'
+    },
+    running: true,
+    canCloseTmux: true
+  };
+  const same = {
+    ...working,
+    status: { ...working.status }
+  };
+  const idle = {
+    sessionId: 'ses_a',
+    status: {
+      kind: 'pill',
+      value: 'idle',
+      label: 'Idle',
+      tone: 'idle',
+      icon: 'dot',
+      glyph: '',
+      accessibleLabel: 'Idle',
+      tooltip: 'Idle \u00b7 dev @0:1'
+    },
+    running: true,
+    canCloseTmux: true
+  };
+  assert.equal(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(same, false));
+  assert.notEqual(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(idle, false));
+  assert.notEqual(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(working, true));
+  assert.notEqual(logic.agentChatStatusKey(working, false), logic.agentChatStatusKey(null, false));
+});
+
+test('agentChatListChanged compares fetched Agents data without rebuilding on equal snapshots', () => {
+  assert.equal(logic.agentChatListChanged(null, { chats: [] }), true);
+  assert.equal(
+    logic.agentChatListChanged(
+      { chats: [{ sessionId: 'ses_a', unread: false }] },
+      { chats: [{ sessionId: 'ses_a', unread: false }] }
+    ),
+    false
+  );
+  assert.equal(
+    logic.agentChatListChanged(
+      { chats: [{ sessionId: 'ses_a', unread: false }] },
+      { chats: [{ sessionId: 'ses_a', unread: true }] }
+    ),
+    true
+  );
+  assert.equal(
+    logic.agentChatListChanged(
+      { chats: [{ sessionId: 'ses_a', unread: false, agent: 'opencode' }] },
+      { chats: [{ unread: false, sessionId: 'ses_a', agent: 'opencode' }] }
+    ),
+    false
+  );
+});
+
+test('embedded Agent Chat updates only the streamed message and preserves an unchanged status pill DOM', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function renderAgentChatDeltaMessage\(messageId\)/);
+  assert.match(index, /var changed = TicketboxTicketLogic\.agentChatListChanged\(agentChats, data\);/);
+  assert.match(index, /if \(changed\) \{\s*renderAgentChats\(\);\s*\}/);
+  const eventStart = index.indexOf('function onAgentChatEvent(event)');
+  const eventEnd = index.indexOf('function openTicketAgentChat()', eventStart);
+  assert.ok(eventStart !== -1 && eventEnd !== -1, 'missing onAgentChatEvent');
+  const eventBody = index.slice(eventStart, eventEnd);
+  assert.match(
+    eventBody,
+    /agentChatState\.live = TicketboxTicketLogic\.agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*scrollAgentChatToBottom\(\);/
+  );
+  assert.equal(eventBody.includes('renderAgentChatMessages()'), false);
+  assert.match(index, /var key = TicketboxTicketLogic\.agentChatStatusKey\(view, agentChatState\.closeTmuxPending\);/);
+  assert.match(
+    index,
+    /if \(host\.getAttribute\('data-render-key'\) !== key\) \{[\s\S]*?host\.textContent = '';[\s\S]*?host\.setAttribute\('data-render-key', key\);/
+  );
 });
 
 test('wrapDescription leaves lines at most 80 characters unchanged and greedily wraps longer lines at spaces without trailing spaces', () => {
