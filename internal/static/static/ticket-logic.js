@@ -602,6 +602,17 @@
     return typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
   }
 
+  function agentChatUnreadDotVisible(chat, openedSessionId, documentVisible) {
+    if (!chat || typeof chat !== 'object' || chat.unread !== true) {
+      return false;
+    }
+    var id = typeof chat.sessionId === 'string' ? chat.sessionId.trim() : '';
+    if (id === '') {
+      return false;
+    }
+    return agentChatActivityReadTarget(id, openedSessionId, documentVisible) === '';
+  }
+
   function agentAttachmentView(attachment) {
     if (!attachment || typeof attachment !== 'object') {
       return {
@@ -1362,12 +1373,19 @@
     return typeof value === 'number' && isFinite(value) ? value : 0;
   }
 
+  function agentChatAtBottom(scrollTop, scrollHeight, clientHeight) {
+    var top = finiteNumber(scrollTop);
+    var height = finiteNumber(scrollHeight);
+    var viewport = finiteNumber(clientHeight);
+    return height > 0 && top + viewport >= height - 1;
+  }
+
   function agentChatScrollAnchor(scrollTop, scrollHeight, clientHeight, messageId, messageOffset) {
     var top = finiteNumber(scrollTop);
     var height = finiteNumber(scrollHeight);
     var viewport = finiteNumber(clientHeight);
     return {
-      atBottom: height > 0 && top + viewport >= height - 1,
+      atBottom: agentChatAtBottom(top, height, viewport),
       messageId: typeof messageId === 'string' ? messageId : '',
       offset: finiteNumber(messageOffset),
       scrollTop: top,
@@ -3292,6 +3310,7 @@
     agentChatActivityReadTarget: agentChatActivityReadTarget,
     agentChatEventReadTarget: agentChatEventReadTarget,
     agentChatVisibilityReadTarget: agentChatVisibilityReadTarget,
+    agentChatUnreadDotVisible: agentChatUnreadDotVisible,
     agentChatStatusKey: agentChatStatusKey,
     agentChatListChanged: agentChatListChanged,
     agentChatView: agentChatView,
@@ -3333,6 +3352,7 @@
     agentChatMergeLiveMessages: agentChatMergeLiveMessages,
     agentChatLoadOlderVisible: agentChatLoadOlderVisible,
     agentChatScrollAnchor: agentChatScrollAnchor,
+    agentChatAtBottom: agentChatAtBottom,
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
     agentChatButtonState: agentChatButtonState,
     agentChatErrorView: agentChatErrorView,

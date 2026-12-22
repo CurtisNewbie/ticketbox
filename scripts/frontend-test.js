@@ -3848,7 +3848,8 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
   elements['agent-row-menu'].hidden = true;
   const sandbox = {
     TicketboxTicketLogic: logic,
-    document: { createElement: interactiveElement },
+    document: { hidden: false, createElement: interactiveElement },
+    openedAgentChatSessionId: '',
     window: {
       innerWidth: 1024,
       innerHeight: 768,
@@ -3988,7 +3989,7 @@ test('Agents columns show Session, Home, Status, Attached, Tickets with titles, 
   assert.match(index, /sessionButton\.textContent = view\.sessionName;/);
   assert.match(index, /sessionButton\.title = view\.sessionId;/);
   assert.match(index, /sessionButton\.setAttribute\('aria-label', 'Open Agent Chat ' \+ view\.sessionId\)/);
-  assert.match(index, /var unreadDot = agentChatUnreadDotNode\(view\);\s*if \(unreadDot\) \{\s*sessionTitle\.appendChild\(unreadDot\);\s*\}/);
+  assert.match(index, /var unreadDot = TicketboxTicketLogic\.agentChatUnreadDotVisible\(view, openedAgentChatSessionId, !document\.hidden\)\s*\?\s*agentChatUnreadDotNode\(view\)\s*:\s*null;\s*if \(unreadDot\) \{\s*sessionTitle\.appendChild\(unreadDot\);\s*\}/);
   assert.equal(/unreadCell/.test(index), false);
   assert.equal(/data-label', 'Unread'/.test(index), false);
   assert.match(index, /tr\.appendChild\(sessionCell\);[\s\S]*?var homeCell = document\.createElement\('td'\);[\s\S]*?homeCell\.setAttribute\('data-label', 'Home'\);[\s\S]*?homeCell\.textContent = view\.home;[\s\S]*?tr\.appendChild\(homeCell\);[\s\S]*?var statusCell = document\.createElement\('td'\);/);
@@ -4022,7 +4023,8 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
   const elements = { 'agent-chats': tbody };
   const sandbox = {
     TicketboxTicketLogic: logic,
-    document: { createElement: fakeDomElement },
+    document: { hidden: false, createElement: fakeDomElement },
+    openedAgentChatSessionId: '',
     byId(id) {
       if (!elements[id]) {
         elements[id] = fakeDomElement('div');
@@ -4071,6 +4073,25 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
   const readRow = tbody.children[1];
   assert.equal(readRow.children.length, 5);
   assert.equal(flattenFakeDom(readRow.children[0]).some((node) => node.className === 'agent-chat-unread-dot'), false);
+
+  sandbox.openedAgentChatSessionId = 'ses_unread';
+  sandbox.document.hidden = false;
+  sandbox.renderAgentChats();
+  assert.equal(
+    flattenFakeDom(tbody.children[0].children[0]).some((node) => node.className === 'agent-chat-unread-dot'),
+    false,
+    'open visible chat must not show its unread dot'
+  );
+  sandbox.openedAgentChatSessionId = '';
+  sandbox.document.hidden = true;
+  sandbox.renderAgentChats();
+  assert.equal(
+    flattenFakeDom(tbody.children[0].children[0]).some((node) => node.className === 'agent-chat-unread-dot'),
+    true,
+    'hidden page must keep the server unread dot'
+  );
+  sandbox.openedAgentChatSessionId = '';
+  sandbox.document.hidden = false;
 
   sandbox.agentChats = { page: 1, size: 10, total: 0, chats: [] };
   sandbox.renderAgentChats();
@@ -4333,6 +4354,14 @@ test('agentChatScrollAnchor detects at-bottom and normalizes the visible message
     scrollTop: 0,
     scrollHeight: 0
   });
+});
+
+test('agentChatAtBottom detects whether the message list is following the bottom', () => {
+  assert.equal(logic.agentChatAtBottom(700, 1000, 300), true);
+  assert.equal(logic.agentChatAtBottom(531, 800, 269), true);
+  assert.equal(logic.agentChatAtBottom(529, 800, 269), false);
+  assert.equal(logic.agentChatAtBottom(0, 0, 300), false);
+  assert.equal(logic.agentChatAtBottom(undefined, null, NaN), false);
 });
 
 test('agentChatRestoredScrollTop keeps the anchored message in place and returns a valid scrollTop', () => {
@@ -4721,7 +4750,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
         sending: false,
         sendErrorMessage: '',
         loadErrorMessage: '',
-        scrollToBottom: false
+        followBottom: false
       };
     },
     renderAgentChatStatus() {},
@@ -4735,6 +4764,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
       sandbox.agentChatState.sendErrorMessage = message || '';
     },
     updateAgentChatControls() {},
+    agentChatKeepAtBottom() {},
     showDialog(target) {
       dialogIds.push(target.id);
       showDialogValues.push(composer.value);
@@ -5241,18 +5271,26 @@ test('embedded Agent Chat streams live deltas, finalizes on refresh and refreshe
   assert.match(index, /quiet && openedAgentChatSessionId !== ''[\s\S]*?loadAgentChat\(openedAgentChatSessionId, false\)/);
 });
 
-test('embedded Agent Chat scrolls to the bottom when initial history renders after open', () => {
+test('embedded Agent Chat follows the bottom on open and tracks user scroll position', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /function scrollAgentChatToBottom\(\)[\s\S]*?container\.scrollTop = container\.scrollHeight/);
-  assert.match(index, /agentChatState\.scrollToBottom = true/);
-  assert.match(index, /if \(agentChatState\.scrollToBottom\) \{\s*agentChatState\.scrollToBottom = false;\s*scrollAgentChatToBottom\(\);/);
+  assert.match(index, /function syncAgentChatScroll\(container, anchor\) \{[\s\S]*?if \(agentChatKeepAtBottom\(\)\) \{\s*return;\s*\}\s*restoreAgentChatScrollAnchor\(container, anchor\);/);
+  assert.match(index, /function agentChatKeepAtBottom\(\) \{[\s\S]*?agentChatState\.followBottom === true[\s\S]*?scrollAgentChatToBottom\(\);/);
+  assert.match(index, /function syncAgentChatFollowBottom\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatAtBottom\(/);
+  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?agentChatState\.followBottom = true;/);
+  assert.match(index, /byId\('agent-chat-messages'\)\.addEventListener\('scroll', syncAgentChatFollowBottom\);/);
+  assert.match(index, /new ResizeObserver\(agentChatKeepAtBottom\)\.observe\(byId\('agent-chat-messages'\)\)/);
+  assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?agentChatKeepAtBottom\(\);/);
+  assert.match(index, /function renderAgentChatTitle\(sessionId\) \{[\s\S]*?agentChatKeepAtBottom\(\);/);
+  assert.match(index, /function renderAgentChatStatus\(sessionId\) \{[\s\S]*?if \(host\.getAttribute\('data-render-key'\) !== key\) \{[\s\S]*?agentChatKeepAtBottom\(\);/);
 });
 
-test('embedded Agent Chat scrolls to the bottom after sending and during live activity', () => {
+test('embedded Agent Chat scrolls to the bottom after sending and during live activity while following', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /renderAgentChatSendError\(outcome\.error\);\s*agentChatState\.scrollToBottom = true;\s*loadAgentChat\(id, false\);/);
-  assert.match(index, /agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*scrollAgentChatToBottom\(\);/);
-  assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?agentChatState\.scrollToBottom = true;\s*loadAgentChat\(payload\.sessionId, false\);/);
+  assert.match(index, /renderAgentChatSendError\(outcome\.error\);\s*agentChatState\.followBottom = true;\s*loadAgentChat\(id, false\);/);
+  assert.match(index, /agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*agentChatKeepAtBottom\(\);/);
+  assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?loadAgentChat\(payload\.sessionId, false\);/);
+  assert.equal(/agentChatState\.scrollToBottom/.test(index), false);
 });
 
 test('embedded Agent Chat load older anchors the visible message and preserves at-bottom scroll', () => {
@@ -5277,7 +5315,7 @@ test('embedded Agent Chat load older anchors the visible message and preserves a
   const olderLoad = index.slice(start, end);
   assert.match(
     olderLoad,
-    /var container = byId\('agent-chat-messages'\);[\s\S]*?var anchor = captureAgentChatScrollAnchor\(container\);[\s\S]*?agentChatState\.pendingForms = page\.pendingForms;[\s\S]*?renderAgentChatMessages\(\);[\s\S]*?restoreAgentChatScrollAnchor\(container, anchor\);/
+    /var container = byId\('agent-chat-messages'\);[\s\S]*?var anchor = captureAgentChatScrollAnchor\(container\);[\s\S]*?agentChatState\.pendingForms = page\.pendingForms;[\s\S]*?renderAgentChatMessages\(\);[\s\S]*?syncAgentChatScroll\(container, anchor\);/
   );
 });
 
@@ -5789,6 +5827,17 @@ test('agentChat read targets cover selected visible activity and visibility chan
   assert.equal(logic.agentChatVisibilityReadTarget(null, true), '');
 });
 
+test('agentChatUnreadDotVisible suppresses the dot only for the open visible chat', () => {
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: true }, 'ses_a', true), false);
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: ' ses_a ', unread: true }, ' ses_a ', true), false);
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: true }, 'ses_a', false), true);
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: true }, 'ses_b', true), true);
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: true }, '', true), true);
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: false }, 'ses_b', true), false);
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: '', unread: true }, '', true), false);
+  assert.equal(logic.agentChatUnreadDotVisible(null, 'ses_a', true), false);
+});
+
 test('embedded frontend renders no agent unread badges on ticket rows or the View attachment block', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.equal(/\.agent-unread-badge\s*\{/.test(index), false);
@@ -5800,6 +5849,42 @@ test('embedded frontend renders no agent unread badges on ticket rows or the Vie
   assert.equal(/byId\('v-agent-unread'\)/.test(index), false);
 });
 
+test('embedded Agent Chat markAgentChatRead shares the in-flight promise through queued retries', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    'var agentChatReadPending = {};\nvar agentChatReadAgain = {};\nvar agentChatReadPromises = {};',
+    extractEmbeddedFunction(index, 'function markAgentChatRead(sessionId) {')
+  ].join('\n\n');
+  const calls = [];
+  const resolvers = [];
+  const sandbox = {
+    postJson(url, payload) {
+      calls.push({ url, sessionId: payload.sessionId });
+      return new Promise((resolve) => resolvers.push(resolve));
+    },
+    console: { warn() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-read' });
+
+  const first = sandbox.markAgentChatRead(' ses_a ');
+  const second = sandbox.markAgentChatRead('ses_a');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/ticket/agent-chats/read');
+  assert.equal(calls[0].sessionId, 'ses_a');
+  let secondSettled = false;
+  second.then(() => { secondSettled = true; });
+  resolvers[0]();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.length, 2, 'queued read retry must run after the in-flight read settles');
+  assert.equal(secondSettled, false, 'shared promise must wait for the retry');
+  resolvers[1]();
+  await first;
+  await second;
+  assert.equal(secondSettled, true);
+});
+
 test('embedded frontend marks selected Agent Chat read on open, settled refresh and visibility change without per-activity loop', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /postJson\('\/ticket\/agent-chats\/read', \{ sessionId: id \}\)/);
@@ -5807,7 +5892,15 @@ test('embedded frontend marks selected Agent Chat read on open, settled refresh 
   assert.match(index, /console\.warn\('Failed to mark Agent Chat read/);
   assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?markAgentChatRead\(id\)/);
   assert.match(index, /function onAgentChatEvent\(event\) \{[\s\S]*?agentChatEventReadTarget\(payload, openedAgentChatSessionId, !document\.hidden\)/);
-  assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden\)/);
+  assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden\)[\s\S]*?markAgentChatRead\(id\);[\s\S]*?renderAgentChats\(\);/);
+  const closeStart = index.indexOf("byId('agent-chat-dialog').addEventListener('close'");
+  const closeEnd = index.indexOf("byId('agent-chat-close')", closeStart);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
+  assert.match(
+    index.slice(closeStart, closeEnd),
+    /var id = openedAgentChatSessionId;\s*openedAgentChatSessionId = '';[\s\S]*?markAgentChatRead\(id\)\.then\(function \(\) \{[\s\S]*?refreshAgentChats\(true\);/
+  );
+  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?openedAgentChatSessionId = id;[\s\S]*?renderAgentChats\(\);/);
   const chatsChangedStart = index.indexOf("ticketEvents.addEventListener('agent-chats-changed'");
   const chatsChangedEnd = index.indexOf("ticketEvents.addEventListener('agent-chat', onAgentChatEvent)", chatsChangedStart);
   assert.ok(chatsChangedStart !== -1 && chatsChangedEnd !== -1, 'missing agent-chats-changed handler');
@@ -5909,7 +6002,7 @@ test('embedded Agent Chat updates only the streamed message and preserves an unc
   const eventBody = index.slice(eventStart, eventEnd);
   assert.match(
     eventBody,
-    /agentChatState\.live = TicketboxTicketLogic\.agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*scrollAgentChatToBottom\(\);/
+    /agentChatState\.live = TicketboxTicketLogic\.agentChatApplyDelta\(agentChatState\.live, payload\);\s*renderAgentChatDeltaMessage\(payload\.assistantMessageId\);\s*agentChatKeepAtBottom\(\);/
   );
   assert.equal(eventBody.includes('renderAgentChatMessages()'), false);
   assert.match(index, /var key = TicketboxTicketLogic\.agentChatStatusKey\(view\);/);
@@ -7317,8 +7410,14 @@ test('both comment composers place Add Images and action buttons in one space-be
 function makeAgentChatScrollContainer(clientHeight) {
   const children = [];
   let scrollTopValue = 0;
+  let clientHeightValue = clientHeight;
   const container = {
-    clientHeight,
+    get clientHeight() {
+      return clientHeightValue;
+    },
+    set clientHeight(value) {
+      clientHeightValue = value;
+    },
     children,
     get scrollHeight() {
       return children.reduce((sum, child) => sum + (child.height || 0), 0);
@@ -7341,7 +7440,7 @@ function makeAgentChatScrollContainer(clientHeight) {
       }
     },
     getBoundingClientRect() {
-      return { top: 0, bottom: clientHeight, height: clientHeight };
+      return { top: 0, bottom: clientHeightValue, height: clientHeightValue };
     },
     appendChild(child) {
       if (child.parentNode && child.parentNode !== container) {
@@ -7415,6 +7514,9 @@ function makeAgentChatScrollNode(container, className, messageId, height) {
 function makeAgentChatScrollHarness(index, config) {
   const container = makeAgentChatScrollContainer(config.clientHeight || 300);
   const signatures = [
+    'function scrollAgentChatToBottom() {',
+    'function agentChatKeepAtBottom() {',
+    'function syncAgentChatScroll(container, anchor) {',
     'function captureAgentChatScrollAnchor(container) {',
     'function findAgentChatMessageNode(container, messageId) {',
     'function restoreAgentChatScrollAnchor(container, anchor) {'
@@ -7423,7 +7525,10 @@ function makeAgentChatScrollHarness(index, config) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     byId(id) {
-      return id === 'agent-chat-messages' ? container : null;
+      if (id === 'agent-chat-messages') {
+        return container;
+      }
+      return config.elements && config.elements[id] ? config.elements[id] : null;
     }
   };
   if (config.setup) {
@@ -7534,6 +7639,84 @@ test('embedded Agent Chat answer submission preserves the visible message anchor
 
   const bottom = await runSubmission(1700);
   assert.equal(bottom.scrollTop, bottom.scrollHeight - bottom.clientHeight, 'answer submission at bottom must stay at bottom');
+});
+
+test('embedded Agent Chat keeps the list at bottom after a layout shrink only while following the bottom', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: ['function agentChatKeepAtBottom() {'],
+    filename: 'index.htm#agent-chat-layout-shrink',
+    setup(sandbox, container) {
+      for (let i = 1; i <= 4; i++) {
+        container.appendChild(makeAgentChatScrollNode(container, 'agent-chat-message', 'm' + i, 200));
+      }
+      container.clientHeight = 300;
+      sandbox.agentChatState = { followBottom: true };
+    }
+  });
+  container.scrollTop = container.scrollHeight - container.clientHeight;
+  assert.equal(container.scrollTop, 500);
+  container.clientHeight = 269;
+  sandbox.agentChatKeepAtBottom();
+  assert.equal(container.scrollTop, 531, 'follow-bottom list must scroll to the new bottom after layout shrink');
+
+  container.scrollTop = 150;
+  sandbox.agentChatState.followBottom = false;
+  container.clientHeight = 238;
+  sandbox.agentChatKeepAtBottom();
+  assert.equal(container.scrollTop, 150, 'scrolled-away list must keep its reading position across layout shrink');
+});
+
+test('embedded Agent Chat keeps the last message visible when the older-messages control appears', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let olderHidden = true;
+  let containerRef = null;
+  const older = {
+    disabled: false,
+    get hidden() {
+      return olderHidden;
+    },
+    set hidden(value) {
+      const next = !!value;
+      if (olderHidden && !next && containerRef) {
+        containerRef.clientHeight = 269;
+      }
+      olderHidden = next;
+    }
+  };
+  const input = { disabled: false };
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: ['function updateAgentChatControls() {'],
+    elements: { 'agent-chat-input': input, 'agent-chat-older': older },
+    filename: 'index.htm#agent-chat-older-control',
+    setup(sb, c) {
+      containerRef = c;
+      for (let i = 1; i <= 4; i++) {
+        c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-message', 'm' + i, 200));
+      }
+      c.clientHeight = 300;
+      sb.agentChatState = {
+        historyAvailable: true,
+        unavailable: false,
+        sending: false,
+        nextCursor: 'older',
+        loadingOlder: false,
+        followBottom: true
+      };
+    }
+  });
+  container.scrollTop = container.scrollHeight - container.clientHeight;
+  assert.equal(container.scrollTop, 500);
+  sandbox.updateAgentChatControls();
+  assert.equal(older.hidden, false);
+  assert.equal(container.clientHeight, 269);
+  assert.equal(container.scrollTop, 531, 'older-messages control appearing must not clip the last message');
+
+  container.clientHeight = 238;
+  container.scrollTop = 150;
+  sandbox.agentChatState.followBottom = false;
+  sandbox.updateAgentChatControls();
+  assert.equal(container.scrollTop, 150, 'scrolled-away list must keep its reading position');
 });
 
 test('narrow Agents cards give every field row a uniform minimum height with centered label and value while Tickets text still wraps', () => {
