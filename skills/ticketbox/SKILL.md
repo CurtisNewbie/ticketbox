@@ -1,13 +1,14 @@
 ---
 name: ticketbox
-description: Read and move tickets in the local ticketbox over HTTP — list the ready ones, take one into followed, finish it into done, hand a bad one back to ready, or append comments at key stages. Use this whenever the user mentions ticketbox or the ticket box, talks about ready/draft/followed/done tickets, asks what is ready to pick up, asks you to start, take, follow or finish a ticket, asks you to comment on a ticket, or gives a ticket record id, even when they never name the API. Not for remote trackers such as Jira or GitHub issues.
+description: Read and move tickets in the local ticketbox over HTTP — list the ready ones, take one into followed, finish it into done, hand a bad one back to ready, create draft tickets when the user asks you to record them, or append comments at key stages. Use this whenever the user mentions ticketbox or the ticket box, talks about ready/draft/followed/done tickets, asks what is ready to pick up, asks you to start, take, follow or finish a ticket, asks you to record or create a ticket, asks you to comment on a ticket, or gives a ticket record id, even when they never name the API. Not for remote trackers such as Jira or GitHub issues.
 ---
 
 # Ticket box
 
 ticketbox is a local ticket box. One ticket records an idea together with the approach already decided for
 working on it: `title`, `home` (the repo it belongs to), `description` (the approach) and `status`.
-Agents read tickets here, move them along and append comments; the user creates them.
+Agents read tickets here, move them along and append comments; the user creates them, and may ask the
+agent to create draft tickets.
 
 Base URL is `http://127.0.0.1:7788` unless `conf.yml` sets another port. There is no auth. Every
 response is `{errorCode, msg, error, data}`, and `error: true` means the call failed. A refused
@@ -202,11 +203,55 @@ comment lowers total and unread counts; deleting an already-read comment lowers 
 last-read marker, keeping unread equal to total minus last-read and never negative. Comment
 counts stay accurate after edits, and failed requests change nothing.
 
+## Create draft tickets for the user
+
+Creating a ticket is not part of the pick-up workflow. Do it only when the user explicitly asks you
+to record or create one or more tickets — for example, when the user splits a large idea into
+several tickets, or wants an undecided idea recorded for later. Do not create tickets on your own
+while picking up, following or finishing a ticket.
+
+On that request, create the draft ticket or tickets immediately; the user reviews, confirms and
+edits them in ticketbox. Do not confirm the wording in chat first. Create one ticket per
+`POST /ticket/create` call, in the order the user asked, and report each created ticket's `id` back
+to the user. Do not retry a create that succeeded; a retry would make a duplicate. A failed create
+creates nothing.
+
+The request fields are:
+
+- `title` — required; non-empty after trimming, at most 512 characters.
+- `home` — required; non-empty after trimming, at most 512 characters. It is the repo or place the
+  work belongs to. When unsure which home to use, call `GET /home-option/list`, show the active
+  Home Option names to the user, and ask which one to use; do not guess. Home stays free text.
+- `description` — optional; trimmed, may be empty, and has no length cap. It is the approach
+  already decided. Include references to the source docs or specs to read, for example when each
+  split ticket should read different docs.
+- `status` — required by the API; always send `"draft"`. The user confirms the ticket and moves it
+  from draft to ready in ticketbox; creation never moves it past draft.
+
+Create text-only tickets: omit `imageIds` and `followUpOf`.
+
+When creating several tickets, calls are independent: a later failure does not undo earlier drafts,
+so report which ids were created and which call failed.
+
+```sh
+# when unsure which home to use
+curl -s 'http://127.0.0.1:7788/home-option/list?page=1&size=50' \
+  | jq '.data.homeOptions[].name'
+
+curl -s -X POST 'http://127.0.0.1:7788/ticket/create' \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Split idea into tickets","home":"ticketbox","description":"See .scratch/20261217-1200-example/spec.md for the approach.","status":"draft"}'
+```
+
+`data.id` in the response is the created ticket's record id. The created ticket starts in draft.
+
 ## Core endpoints
 
 | Call | Purpose |
 |---|---|
 | `GET /ticket/list?status=ready&home=<repo>&q=<word>&page=1&size=50` | list tickets, filtered and paged |
+| `POST /ticket/create` `{title, home, description, status}` | create a draft ticket for the user (text only; send `status` `draft`) |
+| `GET /home-option/list?page=1&size=50&q=<word>` | list active Home Options; `homeOptions[].name` gives candidate Home names |
 | `POST /ticket/status` `{id, status, remark}` | move one ticket along |
 | `POST /ticket/comment` `{id, content, source?, imageIds?}` | append a comment to a ticket; `source` defaults to `agent`, `imageIds` binds ordered unbound Ticket Images (max 20) |
 | `GET /ticket/comments?id=<recordId>` | read a ticket's comments newest first, including each comment's `sourceLabel`, `editedAt` and `images` metadata, plus `maxImages` |
@@ -251,16 +296,19 @@ comment images are excluded from the ticket description's `images` array and are
 the unbound-image sweep. Ticket Image bytes and metadata are immutable after upload; comment text
 stays plain text with no `[imageN]` placeholders.
 
-`/ticket/create`, `/ticket/update`, `/ticket/delete` and `/ticket/restore` exist but belong to the
-user's side of the box; reach for them only when the user asks for that specific change.
-`doc/api.md` in the ticketbox repo documents them and the Ticket Image endpoints.
+`/ticket/update`, `/ticket/delete` and `/ticket/restore` belong to the user's side of the box; reach
+for them only when the user asks for that specific change. `/ticket/create` is used only as
+described in "Create draft tickets for the user". `doc/api.md` in the ticketbox repo documents them
+and the Ticket Image endpoints.
 
 ## Failures
 
 Print `errorCode` and `msg` as they come back rather than guessing at a cause.
 
 - `VALIDATION_FAILED` — `/ticket/list`: negative `page` or `size`, `size` above 200, a `status` that is
-  not one of the five. `/ticket/status`: an unknown target status, or a remark on a move that takes
+  not one of the five; `/home-option/list` has the same paging validation. `/ticket/create`: a blank
+  or over-512-character `title` or `home`, a missing `status`, or a `status` other than `draft` or
+  `ready`. `/ticket/status`: an unknown target status, or a remark on a move that takes
   none. `/ticket/comments`, `/ticket/comment`, `/ticket/comment/update` and `/ticket/comment/delete`:
   a blank ticket id. `/ticket/comment`: empty content with no images, a `source` other than `agent`
   or `user`, more than 20 images, a blank or duplicate image id, or an image already attached to a
@@ -290,8 +338,10 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
   batch, ask which one to start with.
 - Never rewrite a ticket's own text. It is the user's statement of the idea; correcting it is their
   call, not yours.
-- Do not touch drafts: a draft is not ready for work, even when its title matches. Close the loop
-  with the user if a draft looks like the thing they meant.
+- Do not touch drafts: a draft is not ready for work, even when its title matches. Creating a draft
+  ticket on the user's explicit request is the one exception; do not pick up, edit or advance a
+  draft without the user asking. Close the loop with the user if a draft looks like the thing they
+  meant.
 - Do not move a ticket to `closed`; that is the user's judgement.
 - Do not mark a ticket `done` before the work is verified. A false `done` is unrecoverable, because
   `done` is terminal.
