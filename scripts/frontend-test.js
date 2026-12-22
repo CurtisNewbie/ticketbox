@@ -7558,5 +7558,8 @@ test('narrow Agents cards give every field row a uniform minimum height with cen
   const tdRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td'));
   assert.ok(tdRule, 'missing narrow Agents cell rule');
   assert.match(tdRule.body, /white-space:\s*normal/);
+  const attachedRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td[data-label="Attached"]'));
+  assert.ok(attachedRule, 'missing narrow Agents Attached cell hide rule');
+  assert.match(attachedRule.body, /display:\s*none/);
   assert.equal(/#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*(?:height|min-height):/.test(narrowCss(index)), false, 'status cell must use the uniform labelled field row height');
 });
