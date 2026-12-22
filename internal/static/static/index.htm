@@ -277,7 +277,6 @@
   #agent-chat-status { margin-left: auto; }
   .agent-chat-error-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent-chat-error-row .error { margin: 0; }
-  .agent-chat-older-row { display: flex; justify-content: center; }
   .agent-chat-messages {
     display: flex;
     flex-direction: column;
@@ -1796,9 +1795,6 @@
       <p id="agent-chat-error" class="error"></p>
       <button id="agent-chat-retry" type="button">Retry</button>
     </div>
-    <div class="agent-chat-older-row">
-      <button id="agent-chat-older" type="button" hidden>Load older messages</button>
-    </div>
     <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
     <div class="agent-chat-composer">
       <div class="agent-chat-input-wrap">
@@ -2303,6 +2299,7 @@
   var TICKET_DIFF_DEBOUNCE_MS = 300;
   var HOME_OPTION_DEBOUNCE_MS = 300;
   var VIEW_COPY_FEEDBACK_MS = 1500;
+  var AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
   var TICKET_DIFF_OP_EQ = TicketboxTicketLogic.OP_EQ;
   var TICKET_DIFF_OP_DEL = TicketboxTicketLogic.OP_DEL;
   var TICKET_DIFF_OP_INS = TicketboxTicketLogic.OP_INS;
@@ -4706,12 +4703,6 @@
       clearAgentChatCommandMenu();
     }
     renderAgentChatImages();
-    var older = byId('agent-chat-older');
-    older.hidden = !TicketboxTicketLogic.agentChatLoadOlderVisible(
-      agentChatState.nextCursor,
-      agentChatState.loadingOlder
-    );
-    older.disabled = agentChatState.loadingOlder;
     agentChatKeepAtBottom();
   }
 
@@ -4876,6 +4867,7 @@
       return;
     }
     var seq = ++agentChatSeq;
+    agentChatState.loadingOlder = false;
     if (reset) {
       agentChatState.messages = [];
       agentChatState.nextCursor = null;
@@ -4917,10 +4909,23 @@
     }
   }
 
+  function maybeLoadOlderAgentChat() {
+    var container = byId('agent-chat-messages');
+    if (!container || !TicketboxTicketLogic.agentChatLoadOlderDue(
+      container.scrollTop,
+      AGENT_CHAT_LOAD_OLDER_DISTANCE_PX,
+      agentChatState.nextCursor,
+      agentChatState.loadingOlder
+    )) {
+      return;
+    }
+    return loadOlderAgentChat();
+  }
+
   async function loadOlderAgentChat() {
     var id = openedAgentChatSessionId;
     var cursor = agentChatState.nextCursor;
-    if (id === '' || !TicketboxTicketLogic.agentChatLoadOlderVisible(cursor, agentChatState.loadingOlder)) {
+    if (id === '' || agentChatState.loadingOlder || typeof cursor !== 'string' || cursor.trim() === '') {
       return;
     }
     var seq = agentChatSeq;
@@ -9568,7 +9573,6 @@
     });
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
     byId('agent-chat-retry').addEventListener('click', function () { loadAgentChat(openedAgentChatSessionId, false); });
-    byId('agent-chat-older').addEventListener('click', loadOlderAgentChat);
     byId('agent-chat-image-pick').addEventListener('click', function () {
       if (agentChatImageFlow.canEnqueue()) {
         byId('agent-chat-image-file').click();
@@ -9598,6 +9602,7 @@
       onImageDrop(event, agentChatImageFlow, agentChatInput);
     });
     byId('agent-chat-messages').addEventListener('scroll', syncAgentChatFollowBottom);
+    byId('agent-chat-messages').addEventListener('scroll', maybeLoadOlderAgentChat);
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(agentChatKeepAtBottom).observe(byId('agent-chat-messages'));
     }

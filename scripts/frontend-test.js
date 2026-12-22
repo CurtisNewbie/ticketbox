@@ -4352,10 +4352,12 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   assert.equal(logic.agentChatInputDisabled(true, false), false);
   assert.equal(logic.agentChatInputDisabled(undefined, false), true);
 
-  assert.equal(logic.agentChatLoadOlderVisible('older', false), true);
-  assert.equal(logic.agentChatLoadOlderVisible('older', true), false);
-  assert.equal(logic.agentChatLoadOlderVisible(null, false), false);
-  assert.equal(logic.agentChatLoadOlderVisible('   ', false), false);
+  assert.equal(logic.agentChatLoadOlderDue(48, 48, 'older', false), true);
+  assert.equal(logic.agentChatLoadOlderDue(0, 48, 'older', false), true);
+  assert.equal(logic.agentChatLoadOlderDue(49, 48, 'older', false), false);
+  assert.equal(logic.agentChatLoadOlderDue(0, 48, 'older', true), false);
+  assert.equal(logic.agentChatLoadOlderDue(0, 48, null, false), false);
+  assert.equal(logic.agentChatLoadOlderDue(0, 48, '   ', false), false);
 
   assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_a' }, false), { visible: true, disabled: false });
   assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_a' }, true), { visible: true, disabled: true });
@@ -4484,7 +4486,8 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /id="agent-chat-messages"/);
   assert.match(index, /id="agent-chat-error"/);
   assert.match(index, /id="agent-chat-retry"/);
-  assert.match(index, /id="agent-chat-older"/);
+  assert.equal(/agent-chat-older/.test(index), false, 'older-messages control and row must be removed');
+  assert.equal(/Load older messages/.test(index), false, 'older-messages button copy must be removed');
   assert.match(index, /id="agent-chat-input"[^>]*disabled/);
   assert.match(index, /id="v-agent-chat"/);
   assert.match(index, /function openAgentChat\(/);
@@ -4498,13 +4501,14 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /TicketboxTicketLogic\.agentChatInputDisabled\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatButtonState\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatErrorView\(/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatLoadOlderVisible\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatLoadOlderDue\(/);
   assert.match(index, /\.agent-chat-message\.user[\s\S]*?white-space:\s*pre-wrap/);
   assert.match(index, /node\.textContent = message\.text/);
   assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.agentChatMarkdownHtml\(/);
   assert.match(index, /setAttribute\('target', '_blank'\)/);
   assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
-  assert.match(index, /addEventListener\('click', loadOlderAgentChat\)/);
+  assert.equal(/addEventListener\('click', loadOlderAgentChat\)/.test(index), false, 'older-messages button click handler must be removed');
+  assert.match(index, /addEventListener\('scroll', maybeLoadOlderAgentChat\)/);
   assert.match(index, /addEventListener\('click', function \(\) \{ loadAgentChat\(openedAgentChatSessionId, false\); \}\)/);
   assert.match(index, /openAgentChat\(view\.sessionId\)/);
   assert.match(index, /function openTicketAgentChat\(/);
@@ -9491,59 +9495,198 @@ test('embedded Agent Chat keeps the list at bottom after a layout shrink only wh
   assert.equal(container.scrollTop, 150, 'scrolled-away list must keep its reading position across layout shrink');
 });
 
-test('embedded Agent Chat keeps the last message visible when the older-messages control appears', () => {
+test('embedded Agent Chat ignores scroll-up loading away from the top, without a cursor or while loading', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  let olderHidden = true;
-  let containerRef = null;
-  const older = {
-    disabled: false,
-    get hidden() {
-      return olderHidden;
-    },
-    set hidden(value) {
-      const next = !!value;
-      if (olderHidden && !next && containerRef) {
-        containerRef.clientHeight = 269;
-      }
-      olderHidden = next;
-    }
-  };
-  const input = { disabled: false };
+  const requests = [];
   const { container, sandbox } = makeAgentChatScrollHarness(index, {
-    entrySignatures: ['function updateAgentChatControls() {'],
-    elements: { 'agent-chat-input': input, 'agent-chat-older': older },
-    filename: 'index.htm#agent-chat-older-control',
+    entrySignatures: ['function maybeLoadOlderAgentChat() {'],
+    filename: 'index.htm#agent-chat-scroll-eligibility',
     setup(sb, c) {
-      containerRef = c;
       for (let i = 1; i <= 4; i++) {
         c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-message', 'm' + i, 200));
       }
       c.clientHeight = 300;
+      sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.openedAgentChatSessionId = 'ses_a';
+      sb.agentChatSeq = 0;
       sb.agentChatState = {
-        historyAvailable: true,
-        unavailable: false,
-        sending: false,
-        nextCursor: 'older',
+        messages: [],
+        nextCursor: 'older-token',
         loadingOlder: false,
-        followBottom: true
+        pendingForms: [],
+        settledForms: []
+      };
+      sb.syncAgentChatForms = function () {};
+      sb.renderAgentChatError = function () {};
+      sb.updateAgentChatControls = function () {};
+      sb.renderAgentChatMessages = function () {};
+      sb.syncAgentChatScroll = function () {};
+      sb.captureAgentChatScrollAnchor = function () { return null; };
+      sb.requestData = function (url) {
+        requests.push(url);
+        return Promise.resolve({ sessionId: 'ses_a', messages: [], nextCursor: null, pendingForms: [], settledForms: [] });
       };
       sb.agentChatComposerDisabled = function () { return false; };
       sb.clearAgentChatCommandMenu = function () {};
       sb.renderAgentChatImages = function () {};
     }
   });
-  container.scrollTop = container.scrollHeight - container.clientHeight;
-  assert.equal(container.scrollTop, 500);
-  sandbox.updateAgentChatControls();
-  assert.equal(older.hidden, false);
-  assert.equal(container.clientHeight, 269);
-  assert.equal(container.scrollTop, 531, 'older-messages control appearing must not clip the last message');
+  container.scrollTop = 49;
+  sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 0, 'scroll position more than 48px from the top must not load older messages');
+  container.scrollTop = 0;
+  sandbox.agentChatState.nextCursor = null;
+  sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 0, 'missing older cursor must not request older messages');
+  sandbox.agentChatState.nextCursor = 'older-token';
+  sandbox.agentChatState.loadingOlder = true;
+  sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 0, 'in-progress older load must block scroll-triggered requests');
+});
 
-  container.clientHeight = 238;
-  container.scrollTop = 150;
-  sandbox.agentChatState.followBottom = false;
-  sandbox.updateAgentChatControls();
-  assert.equal(container.scrollTop, 150, 'scrolled-away list must keep its reading position');
+test('embedded Agent Chat loads older messages near the top, keeps the visible message anchored and blocks duplicates', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const requests = [];
+  const errors = [];
+  let resolveRequest = null;
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: ['function maybeLoadOlderAgentChat() {', 'async function loadOlderAgentChat() {'],
+    filename: 'index.htm#agent-chat-scroll-load',
+    setup(sb, c) {
+      ['m2', 'm3'].forEach((id) => {
+        c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-message', id, 200));
+      });
+      c.clientHeight = 300;
+      sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.openedAgentChatSessionId = 'ses_a';
+      sb.agentChatSeq = 0;
+      sb.agentChatState = {
+        messages: [
+          { id: 'm2', role: 'user', text: 'two', createdAt: 2 },
+          { id: 'm3', role: 'assistant', text: 'three', createdAt: 3 }
+        ],
+        nextCursor: 'older-token',
+        loadingOlder: false,
+        pendingForms: [],
+        settledForms: []
+      };
+      sb.syncAgentChatForms = function () {};
+      sb.renderAgentChatError = function (err) { if (err) errors.push(err); };
+      sb.updateAgentChatControls = function () {};
+      sb.renderAgentChatMessages = function () {
+        c.textContent = '';
+        sb.agentChatState.messages.forEach(function (message) {
+          c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-message', message.id, 200));
+        });
+      };
+      sb.requestData = function (url) {
+        requests.push(url);
+        return new Promise(function (resolve) {
+          resolveRequest = resolve;
+        });
+      };
+    }
+  });
+  container.scrollTop = 48;
+  const pending = sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 1, 'scrolling within 48px of the top must request the older page');
+  assert.equal(requests[0], '/ticket/agent-chats/messages?sessionId=ses_a&cursor=older-token');
+  assert.equal(sandbox.agentChatState.loadingOlder, true);
+  sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 1, 'an older-page request in progress must block duplicate requests');
+  resolveRequest({
+    sessionId: 'ses_a',
+    messages: [
+      { id: 'm0', role: 'user', text: 'zero', createdAt: 0 },
+      { id: 'm1', role: 'assistant', text: 'one', createdAt: 1 }
+    ],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  });
+  await pending;
+  assert.equal(sandbox.agentChatState.loadingOlder, false);
+  assert.equal(container.scrollTop, 448, 'older page must keep the previously visible message anchored');
+  assert.equal(errors.length, 0);
+});
+
+test('embedded Agent Chat shows the error row after an older-page failure and allows a later scroll to retry', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const failures = [];
+  let requestCount = 0;
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: ['function maybeLoadOlderAgentChat() {', 'async function loadOlderAgentChat() {'],
+    filename: 'index.htm#agent-chat-scroll-failure',
+    setup(sb, c) {
+      for (let i = 1; i <= 4; i++) {
+        c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-message', 'm' + i, 200));
+      }
+      c.clientHeight = 300;
+      sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.openedAgentChatSessionId = 'ses_a';
+      sb.agentChatSeq = 0;
+      sb.agentChatState = {
+        messages: [],
+        nextCursor: 'older-token',
+        loadingOlder: false,
+        pendingForms: [],
+        settledForms: []
+      };
+      sb.renderAgentChatError = function (err) {
+        failures.push(err && err.message ? err.message : '');
+      };
+      sb.updateAgentChatControls = function () {};
+      sb.requestData = function () {
+        requestCount += 1;
+        return Promise.reject(new Error('older page failed'));
+      };
+    }
+  });
+  container.scrollTop = 0;
+  await sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requestCount, 1);
+  assert.deepEqual(failures, ['older page failed']);
+  assert.equal(sandbox.agentChatState.loadingOlder, false, 'older-page failure must clear the in-progress guard');
+  container.scrollTop = 0;
+  await sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requestCount, 2, 'a later scroll near the top must retry the older page');
+});
+
+test('embedded Agent Chat clears an in-flight older-page guard when a latest-page refresh supersedes it', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: ['async function loadAgentChat(sessionId, reset) {'],
+    filename: 'index.htm#agent-chat-supersede-older-guard',
+    setup(sb) {
+      sb.openedAgentChatSessionId = 'ses_a';
+      sb.agentChatSeq = 1;
+      sb.agentChatState = {
+        messages: [],
+        live: logic.agentChatEmptyLive(),
+        nextCursor: 'older-token',
+        pendingForms: [],
+        settledForms: [],
+        historyAvailable: true,
+        unavailable: false,
+        loadingOlder: true
+      };
+      sb.syncAgentChatForms = function () {};
+      sb.renderAgentChatMessages = function () {};
+      sb.renderAgentChatError = function () {};
+      sb.updateAgentChatControls = function () {};
+      sb.requestData = function () {
+        return Promise.resolve({
+          sessionId: 'ses_a',
+          messages: [{ id: 'm2', role: 'assistant', text: 'latest', createdAt: 2 }],
+          nextCursor: null,
+          pendingForms: [],
+          settledForms: []
+        });
+      };
+    }
+  });
+  await sandbox.loadAgentChat('ses_a', false);
+  assert.equal(sandbox.agentChatState.loadingOlder, false, 'latest-page refresh must clear the older-page guard');
 });
 
 test('narrow Agents cards give every field row a uniform minimum height with centered label and value while Tickets text still wraps', () => {

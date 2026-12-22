@@ -1505,12 +1505,14 @@
     return result;
   }
 
-  function agentChatLoadOlderVisible(nextCursor, loading) {
-    return typeof nextCursor === 'string' && nextCursor.trim() !== '' && loading !== true;
-  }
-
   function finiteNumber(value) {
     return typeof value === 'number' && isFinite(value) ? value : 0;
+  }
+
+  function agentChatLoadOlderDue(scrollTop, distance, nextCursor, loading) {
+    return finiteNumber(scrollTop) <= finiteNumber(distance) &&
+      typeof nextCursor === 'string' && nextCursor.trim() !== '' &&
+      loading !== true;
   }
 
   function agentChatAtBottom(scrollTop, scrollHeight, clientHeight) {
@@ -3505,7 +3507,7 @@
     agentChatLiveMessages: agentChatLiveMessages,
     agentChatPruneLive: agentChatPruneLive,
     agentChatMergeLiveMessages: agentChatMergeLiveMessages,
-    agentChatLoadOlderVisible: agentChatLoadOlderVisible,
+    agentChatLoadOlderDue: agentChatLoadOlderDue,
     agentChatScrollAnchor: agentChatScrollAnchor,
     agentChatAtBottom: agentChatAtBottom,
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
