@@ -610,3 +610,61 @@ func TestAgentChatMessagesDerivesAnsweredSettledFormsFromRootHistoryAndKeepsTool
 		t.Fatalf("older settledForms = %+v, want call_q_old on msg_old", olderSettled)
 	}
 }
+
+func TestAgentChatMessagesMapsImagePlaceholderHidesFilesAndExposesMaxImages(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_img_only","time":{"created":4000},"type":"user","text":"","files":[{"uri":"data:image/png;base64,AAAA","name":"shot.png"}]},
+				{"id":"msg_img_missing_text","time":{"created":3000},"type":"user","files":[{"uri":"data:image/jpeg;base64,BBBB","name":"missing.png"}]},
+				{"id":"msg_whitespace_files","time":{"created":2500},"type":"user","text":"   ","files":[{"uri":"data:image/webp;base64,DDDD","name":"space.webp"}]},
+				{"id":"msg_text_files","time":{"created":2000},"type":"user","text":"Look at this","files":[{"uri":"data:image/gif;base64,CCCC","name":"look.gif"}]},
+				{"id":"msg_text_only","time":{"created":1000},"type":"user","text":"plain"}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	if got.MaxImages != ticket.MaxTicketImages {
+		t.Fatalf("maxImages = %d, want %d", got.MaxImages, ticket.MaxTicketImages)
+	}
+	wantMessages := []AgentChatMessage{
+		{ID: "msg_text_only", Role: "user", Text: "plain", CreatedAt: 1000},
+		{ID: "msg_text_files", Role: "user", Text: "Look at this", CreatedAt: 2000},
+		{ID: "msg_whitespace_files", Role: "user", Text: "   ", CreatedAt: 2500},
+		{ID: "msg_img_missing_text", Role: "user", Text: "Images sent", CreatedAt: 3000},
+		{ID: "msg_img_only", Role: "user", Text: "Images sent", CreatedAt: 4000},
+	}
+	if len(got.Messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want %+v", got.Messages, wantMessages)
+	}
+	for i := range wantMessages {
+		if got.Messages[i] != wantMessages[i] {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, got.Messages[i], wantMessages[i])
+		}
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	body := string(raw)
+	if !strings.Contains(body, `"maxImages":20`) {
+		t.Fatalf("snapshot JSON = %s, want maxImages 20", body)
+	}
+	for _, excluded := range []string{`"files"`, "data:image", "AAAA", "BBBB", "CCCC", "DDDD", "shot.png", "missing.png", "space.webp", "look.gif"} {
+		if strings.Contains(body, excluded) {
+			t.Fatalf("snapshot JSON = %s, must omit %q", body, excluded)
+		}
+	}
+}

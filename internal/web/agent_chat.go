@@ -57,8 +57,9 @@ type MarkAgentChatReadRes struct {
 }
 
 type SendAgentChatMessageReq struct {
-	SessionId string `json:"sessionId"`
-	Text      string `json:"text"`
+	SessionId string   `json:"sessionId"`
+	Text      string   `json:"text"`
+	ImageIds  []string `json:"imageIds"`
 }
 
 type SendAgentChatMessageRes struct {
@@ -107,15 +108,15 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages
-// misoapi-desc: Get Agent Chat text message history from the opencode session API
+// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap) and Images sent placeholders for empty-text user messages that carried Agent Chat Images; message files and image data are never returned
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
 	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages
-// misoapi-desc: Send a text message to an Agent Chat's opencode session with steer delivery
+// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior
 func SendAgentChatMessage(inb *miso.Inbound, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
-	res, err := spawn.SendAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Text)
+	res, err := spawn.SendAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Text, req.ImageIds)
 	if err != nil {
 		return SendAgentChatMessageRes{}, err
 	}

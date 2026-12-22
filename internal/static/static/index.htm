@@ -317,8 +317,10 @@
   .agent-chat-markdown code:not(pre code) { padding: 1px 4px; border-radius: 4px; background: var(--surface-alt); }
   .agent-chat-markdown img { max-width: 100%; height: auto; }
   .agent-chat-markdown table { min-width: 0; display: block; overflow-x: auto; }
-  .agent-chat-composer { position: relative; }
+  .agent-chat-composer { position: relative; display: flex; flex-direction: column; gap: 8px; }
+  .agent-chat-input-wrap { position: relative; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
+  .agent-chat-composer-actions { display: flex; align-items: center; gap: 8px; }
   .agent-chat-command-list {
     position: absolute;
     bottom: calc(100% + 4px);
@@ -1799,8 +1801,17 @@
     </div>
     <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
     <div class="agent-chat-composer">
-      <textarea id="agent-chat-input" rows="3" placeholder="Message" aria-label="Message agent" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agent-chat-command-list" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" disabled></textarea>
-      <div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden></div>
+      <div class="agent-chat-input-wrap">
+        <textarea id="agent-chat-input" rows="3" placeholder="Message" aria-label="Message agent" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agent-chat-command-list" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" disabled></textarea>
+        <div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden></div>
+      </div>
+      <div id="agent-chat-images" class="image-thumbnails" hidden></div>
+      <div class="agent-chat-composer-actions">
+        <div class="image-attach-actions">
+          <button id="agent-chat-image-pick" type="button" disabled>Add Images</button>
+          <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
+        </div>
+      </div>
     </div>
   </div>
   <footer class="dialog-footer">
@@ -2051,6 +2062,7 @@
       sendErrorMessage: '',
       loadErrorMessage: '',
       followBottom: false,
+      maxImages: 0,
       commands: [],
       commandSuggestions: [],
       commandActiveIndex: -1
@@ -2092,6 +2104,8 @@
   var editImageState = newImageUploadState();
   var commentImageState = newImageUploadState();
   var editCommentImageState = newImageUploadState();
+  var agentChatImageState = newImageUploadState();
+  var agentChatImages = [];
 
   function imageTaskBatch(task) {
     return task && task.batch ? task.batch : null;
@@ -2164,9 +2178,17 @@
         insertUploadedImagePlaceholder(config, number, task);
       },
       clearError: function () {
+        if (config.clearError) {
+          config.clearError();
+          return;
+        }
         showError(config.errorId, '');
       },
       showError: function (message) {
+        if (config.showError) {
+          config.showError(message);
+          return;
+        }
         showError(config.errorId, message);
       }
     });
@@ -2215,7 +2237,7 @@
     errorId: 'v-error',
     canAccept: function (count) {
       if (TicketboxTicketLogic.commentImageLimitExceeded(commentImages, commentImageState.pending, count, viewCommentMaxImages)) {
-        showError('v-error', 'At most ' + viewCommentMaxImages + ' images are allowed');
+        showError('v-error', TicketboxTicketLogic.imageLimitMessage(viewCommentMaxImages));
         return false;
       }
       return true;
@@ -2237,7 +2259,7 @@
     errorId: 'v-error',
     canAccept: function (count) {
       if (TicketboxTicketLogic.commentImageLimitExceeded(editingCommentImages, editCommentImageState.pending, count, viewCommentMaxImages)) {
-        showError('v-error', 'At most ' + viewCommentMaxImages + ' images are allowed');
+        showError('v-error', TicketboxTicketLogic.imageLimitMessage(viewCommentMaxImages));
         return false;
       }
       return true;
@@ -2246,6 +2268,33 @@
       syncCommentEditSaveState();
     }
   });
+  function makeAgentChatImageFlow() {
+    return makeImageFlow({
+      state: agentChatImageState,
+      fileInputId: 'agent-chat-image-file',
+      textareaId: 'agent-chat-input',
+      insertPlaceholders: false,
+      editable: function () {
+        return !agentChatComposerDisabled();
+      },
+      syncSaveState: syncAgentChatImageControls,
+      getImages: function () { return agentChatImages; },
+      setImages: function (images) { agentChatImages = images; },
+      render: renderAgentChatImages,
+      errorId: 'agent-chat-error',
+      showError: renderAgentChatSendError,
+      clearError: function () { renderAgentChatSendError(''); },
+      canAccept: function (count) {
+        if (TicketboxTicketLogic.commentImageLimitExceeded(agentChatImages, agentChatImageState.pending, count, agentChatState.maxImages)) {
+          renderAgentChatSendError(TicketboxTicketLogic.imageLimitMessage(agentChatState.maxImages));
+          return false;
+        }
+        return true;
+      },
+      onChanged: function () {}
+    });
+  }
+  var agentChatImageFlow = makeAgentChatImageFlow();
   var TICKET_EDIT_PREFIX = 'ticketbox.ticket-edit.';
   var TICKET_EDIT_DELETIONS_KEY = 'ticketbox.ticket-edit-del';
   var NEW_EDIT_PREFIX = 'ticketbox.new-ticket-edit.';
@@ -4480,6 +4529,40 @@
     );
   }
 
+  function syncAgentChatImageControls() {
+    var disabled = !TicketboxTicketLogic.imageEditingEligible(
+      !agentChatComposerDisabled(),
+      agentChatImageState.pending
+    );
+    var pick = byId('agent-chat-image-pick');
+    if (pick) {
+      pick.disabled = disabled;
+    }
+    var file = byId('agent-chat-image-file');
+    if (file) {
+      file.disabled = disabled;
+    }
+  }
+
+  function renderAgentChatImages() {
+    renderStagedImages({
+      containerId: 'agent-chat-images',
+      textareaId: 'agent-chat-input',
+      insertPlaceholders: false,
+      canRemove: function () {
+        return TicketboxTicketLogic.imageEditingEligible(
+          !agentChatComposerDisabled(),
+          agentChatImageState.pending
+        );
+      },
+      getImages: function () { return agentChatImages; },
+      setImages: function (images) { agentChatImages = images; },
+      render: renderAgentChatImages,
+      onRemoved: function () {}
+    });
+    syncAgentChatImageControls();
+  }
+
   function clearAgentChatCommandMenu() {
     agentChatState.commandSuggestions = [];
     agentChatState.commandActiveIndex = -1;
@@ -4622,6 +4705,7 @@
     if (input.disabled) {
       clearAgentChatCommandMenu();
     }
+    renderAgentChatImages();
     var older = byId('agent-chat-older');
     older.hidden = !TicketboxTicketLogic.agentChatLoadOlderVisible(
       agentChatState.nextCursor,
@@ -4634,7 +4718,7 @@
   async function sendAgentChatMessage() {
     var id = openedAgentChatSessionId;
     var state = agentChatState;
-    var input = byId('agent-chat-input');
+    var textarea = byId('agent-chat-input');
     if (id === '' || TicketboxTicketLogic.agentChatInputDisabled(
       state.historyAvailable,
       state.unavailable,
@@ -4642,30 +4726,41 @@
     )) {
       return;
     }
-    var text = TicketboxTicketLogic.agentChatSendText(input.value);
-    if (text === '') {
+    var typed = textarea.value;
+    var check = TicketboxTicketLogic.agentChatComposerCheck(
+      typed,
+      agentChatImages,
+      state.maxImages,
+      agentChatImageState.pending
+    );
+    if (!check.valid) {
+      if (check.error) {
+        renderAgentChatSendError(check.error);
+      }
       return;
     }
     clearAgentChatCommandMenu();
     agentChatState.sending = true;
     renderAgentChatSendError('');
     try {
-      await postJson('/ticket/agent-chats/messages', { sessionId: id, text: text });
+      await postJson('/ticket/agent-chats/messages', TicketboxTicketLogic.agentChatSendPayload(id, typed, agentChatImages));
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return;
       }
-      var outcome = TicketboxTicketLogic.agentChatComposerResult(input.value, null);
-      input.value = outcome.text;
+      var outcome = TicketboxTicketLogic.agentChatSendState(textarea.value, agentChatImages, null);
+      textarea.value = outcome.text;
       renderAgentChatSendError(outcome.error);
+      agentChatImageFlow.reset(outcome.images);
       agentChatState.followBottom = true;
       loadAgentChat(id, false);
     } catch (err) {
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return;
       }
-      var failed = TicketboxTicketLogic.agentChatComposerResult(input.value, err);
-      input.value = failed.text;
+      var failed = TicketboxTicketLogic.agentChatSendState(textarea.value, agentChatImages, err);
+      textarea.value = failed.text;
       renderAgentChatSendError(failed.error);
+      agentChatImageFlow.reset(failed.images);
     } finally {
       if (state === agentChatState && openedAgentChatSessionId === id) {
         agentChatState.sending = false;
@@ -4731,6 +4826,7 @@
     agentChatSeq++;
     agentChatState = newAgentChatState();
     clearAgentChatCommands();
+    agentChatImageFlow.reset([]);
     agentChatState.followBottom = true;
     renderAgentChatTitle(id);
     renderAgentChatStatus(id);
@@ -4786,6 +4882,7 @@
       agentChatState.pendingForms = [];
       agentChatState.settledForms = [];
       agentChatState.historyAvailable = false;
+      agentChatState.maxImages = 0;
       agentChatState.live = TicketboxTicketLogic.agentChatEmptyLive();
       syncAgentChatForms();
       renderAgentChatMessages();
@@ -4804,6 +4901,7 @@
       agentChatState.pendingForms = page.pendingForms;
       agentChatState.settledForms = page.settledForms;
       agentChatState.historyAvailable = true;
+      agentChatState.maxImages = page.maxImages;
       syncAgentChatForms();
       renderAgentChatMessages();
       renderAgentChatError(null);
@@ -4840,6 +4938,7 @@
       agentChatState.settledForms = TicketboxTicketLogic.agentChatMergeSettledForms(agentChatState.settledForms, page.settledForms);
       agentChatState.nextCursor = page.nextCursor;
       agentChatState.pendingForms = page.pendingForms;
+      agentChatState.maxImages = page.maxImages;
       syncAgentChatForms();
       renderAgentChatMessages();
       syncAgentChatScroll(container, anchor);
@@ -4859,6 +4958,7 @@
 
   function closeAgentChat() {
     clearAgentChatCommands();
+    agentChatImageFlow.reset([]);
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
@@ -9450,6 +9550,7 @@
       agentChatEntrySeq++;
       agentChatSeq++;
       agentChatState = newAgentChatState();
+      agentChatImageFlow.reset([]);
       byId('agent-chat-messages').textContent = '';
       renderAgentChatTitle('');
       renderAgentChatStatus('');
@@ -9468,9 +9569,34 @@
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
     byId('agent-chat-retry').addEventListener('click', function () { loadAgentChat(openedAgentChatSessionId, false); });
     byId('agent-chat-older').addEventListener('click', loadOlderAgentChat);
-    byId('agent-chat-input').addEventListener('keydown', onAgentChatInputKeydown);
-    byId('agent-chat-input').addEventListener('input', onAgentChatInput);
-    byId('agent-chat-input').addEventListener('blur', onAgentChatInputBlur);
+    byId('agent-chat-image-pick').addEventListener('click', function () {
+      if (agentChatImageFlow.canEnqueue()) {
+        byId('agent-chat-image-file').click();
+      }
+    });
+    byId('agent-chat-image-file').addEventListener('change', function () {
+      var input = byId('agent-chat-image-file');
+      if (agentChatImageFlow.canEnqueue()) {
+        enqueueImageFiles(agentChatImageFlow, input.files);
+      }
+      input.value = '';
+    });
+    var agentChatInput = byId('agent-chat-input');
+    agentChatInput.addEventListener('keydown', onAgentChatInputKeydown);
+    agentChatInput.addEventListener('input', onAgentChatInput);
+    agentChatInput.addEventListener('blur', onAgentChatInputBlur);
+    agentChatInput.addEventListener('paste', function (event) {
+      onImagePaste(event, agentChatImageFlow);
+    });
+    agentChatInput.addEventListener('dragover', function (event) {
+      onImageDragOver(event, agentChatInput);
+    });
+    agentChatInput.addEventListener('dragleave', function () {
+      onImageDragLeave(agentChatInput);
+    });
+    agentChatInput.addEventListener('drop', function (event) {
+      onImageDrop(event, agentChatImageFlow, agentChatInput);
+    });
     byId('agent-chat-messages').addEventListener('scroll', syncAgentChatFollowBottom);
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(agentChatKeepAtBottom).observe(byId('agent-chat-messages'));

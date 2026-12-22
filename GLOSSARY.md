@@ -90,12 +90,20 @@ A **Ticket** has at most one Agent Attachment; it is replaced by a later Spawn a
 _Avoid_: Agent link, spawn record, agent session
 
 **Agent Chat**:
-The user-facing conversation with one opencode agent session, carrying its text messages and
-pending question forms. An agent session has at most one Agent Chat; it stays listed after its
-**Agent Attachment** clears until the user removes it. A **Ticket** keeps a link to its latest
-**Agent Chat** across **Agent Attachment** clearing; the link clears when the **Ticket** is
-**Deleted**, and a linked non-deleted **Ticket** counts as attached to the **Agent Chat**.
+The user-facing conversation with one opencode agent session, carrying its text messages,
+**Agent Chat Image** placeholders, and pending question forms. An agent session has at most one
+Agent Chat; it stays listed after its **Agent Attachment** clears until the user removes it. A
+**Ticket** keeps a link to its latest **Agent Chat** across **Agent Attachment** clearing; the link
+clears when the **Ticket** is **Deleted**, and a linked non-deleted **Ticket** counts as attached to
+the **Agent Chat**.
 _Avoid_: Agent link, chat session, agent log
+
+**Agent Chat Image**:
+An image attached to an **Agent Chat** message, sent to the opencode agent with that message and
+not stored or displayed by the ticket box. A message names zero to 20 Agent Chat Images in order
+through `imageIds`; the message history response carries the `maxImages` cap and shows the
+placeholder `Images sent` for an empty-text user message that carried images.
+_Avoid_: Attachment, Ticket Image, Photo, Screenshot
 
 **Question Form**:
 A question from an opencode agent's question tool, shown inside its **Agent Chat**. A pending
@@ -111,7 +119,9 @@ _Avoid_: Compact card, summary message, compressed chat
 **Command**:
 A message in **Agent Chat** whose leading token starts with `/` and is optionally followed by
 arguments; it invokes an action instead of being sent to the agent as plain prompt text. `/compact`
-is the **Compaction** command; other commands are the opencode session's registered commands.
+is the **Compaction** command; other commands are the opencode session's registered commands. A
+message carrying an **Agent Chat Image** is sent as plain prompt text even when its leading token
+starts with `/`.
 _Avoid_: Slash command, action
 
 **Delete**:

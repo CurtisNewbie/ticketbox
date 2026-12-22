@@ -917,6 +917,7 @@
     var nextCursor = typeof payload.nextCursor === 'string' ? payload.nextCursor.trim() : '';
     return {
       sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
+      maxImages: commentMaxImages(payload),
       messages: messages,
       nextCursor: nextCursor !== '' ? nextCursor : null,
       pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : [],
@@ -1048,6 +1049,40 @@
 
   function agentChatSendText(text) {
     return typeof text === 'string' ? text.trim() : '';
+  }
+
+  function agentChatSendPayload(sessionId, text, images) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    return {
+      sessionId: id,
+      text: agentChatSendText(text),
+      imageIds: stagedImageIds(images)
+    };
+  }
+
+  function agentChatComposerCheck(text, images, maxImages, pending) {
+    if (imageUploadInFlight(pending)) {
+      return { valid: false, error: 'Wait for image uploads to finish.' };
+    }
+    var content = agentChatSendText(text);
+    var list = ticketImages(images);
+    var cap = commentMaxImages({ maxImages: maxImages });
+    if (cap > 0 && list.length > cap) {
+      return { valid: false, error: imageLimitMessage(cap) };
+    }
+    if (content === '' && list.length === 0) {
+      return { valid: false, error: '' };
+    }
+    return { valid: true, error: '' };
+  }
+
+  function agentChatSendState(typedText, images, err) {
+    var result = agentChatComposerResult(typedText, err);
+    return {
+      text: result.text,
+      images: [],
+      error: result.error
+    };
   }
 
   function agentChatSendErrorMessage(err) {
@@ -2623,12 +2658,17 @@
       : 0;
   }
 
+  function imageLimitMessage(maxImages) {
+    var cap = commentMaxImages({ maxImages: maxImages });
+    return cap > 0 ? 'At most ' + cap + ' images are allowed' : '';
+  }
+
   function commentComposerCheck(content, images, maxImages) {
     var text = typeof content === 'string' ? content.trim() : '';
     var list = ticketImages(images);
     var cap = commentMaxImages({ maxImages: maxImages });
     if (cap > 0 && list.length > cap) {
-      return { valid: false, error: 'At most ' + cap + ' images are allowed' };
+      return { valid: false, error: imageLimitMessage(cap) };
     }
     if (text === '' && list.length === 0) {
       return { valid: false, error: 'Content is required' };
@@ -3444,7 +3484,10 @@
     agentChatAttachSettledForms: agentChatAttachSettledForms,
     agentChatInputDisabled: agentChatInputDisabled,
     agentChatSendText: agentChatSendText,
+    agentChatSendPayload: agentChatSendPayload,
+    agentChatComposerCheck: agentChatComposerCheck,
     agentChatSendErrorMessage: agentChatSendErrorMessage,
+    agentChatSendState: agentChatSendState,
     agentChatComposerResult: agentChatComposerResult,
     agentChatComposerKeyAction: agentChatComposerKeyAction,
     agentChatCommandsUrl: agentChatCommandsUrl,
@@ -3518,6 +3561,7 @@
     commentEditStart: commentEditStart,
     commentEditResult: commentEditResult,
     commentMaxImages: commentMaxImages,
+    imageLimitMessage: imageLimitMessage,
     commentComposerCheck: commentComposerCheck,
     commentImageLimitExceeded: commentImageLimitExceeded,
     commentComposerResult: commentComposerResult,

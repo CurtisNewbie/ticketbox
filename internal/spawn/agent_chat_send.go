@@ -31,13 +31,13 @@ type openCodePromptResponse struct {
 	} `json:"data"`
 }
 
-func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string) (AgentChatSendResult, error) {
+func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string, imageIds []string) (AgentChatSendResult, error) {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
 		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Session id is required")
 	}
 	content := strings.TrimSpace(text)
-	if content == "" {
+	if content == "" && len(imageIds) == 0 {
 		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Message text is required")
 	}
 	observed, err := ticket.ObserveAgentChatSession(rail, db, id)
@@ -47,9 +47,29 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string) (
 	if !observed {
 		return AgentChatSendResult{}, errs.NewErrfCode(ticket.ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
 	}
+	var images []ticket.ImageDownload
+	if len(imageIds) > 0 {
+		unlockImages := ticket.LockImageLifecycle()
+		loaded, err := ticket.LoadAgentChatImages(rail, db, imageIds)
+		unlockImages()
+		if err != nil {
+			return AgentChatSendResult{}, err
+		}
+		images = loaded
+	}
 	endpoint, ok := readOpenCodeEndpoint(rail)
 	if !ok {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
+	}
+	if len(images) > 0 {
+		result, err := promptOpenCodeSession(endpoint, id, content, openCodePromptFiles(images))
+		if err != nil {
+			return AgentChatSendResult{}, err
+		}
+		if err := deleteAgentChatImages(rail, db, imageIds); err != nil {
+			rail.Warnf("Failed to delete Agent Chat Images for session %s: %v", id, err)
+		}
+		return result, nil
 	}
 	if name, args, ok := parseAgentChatSlashCommand(content); ok {
 		if name == agentChatCompactCommand && args == "" {
@@ -57,7 +77,31 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string) (
 		}
 		return runOpenCodeCommand(endpoint, id, name, args)
 	}
-	return promptOpenCodeSession(endpoint, id, content)
+	return promptOpenCodeSession(endpoint, id, content, nil)
+}
+
+type openCodePromptFile struct {
+	URI  string `json:"uri"`
+	Name string `json:"name"`
+}
+
+func openCodePromptFiles(images []ticket.ImageDownload) []openCodePromptFile {
+	files := make([]openCodePromptFile, 0, len(images))
+	for _, image := range images {
+		files = append(files, openCodePromptFile{
+			URI:  image.DataURL(),
+			Name: image.Filename,
+		})
+	}
+	return files
+}
+
+func deleteAgentChatImages(rail miso.Rail, db *gorm.DB, ids []string) error {
+	unlockImages := ticket.LockImageLifecycle()
+	defer unlockImages()
+	return db.Transaction(func(tx *gorm.DB) error {
+		return ticket.DeleteUnboundImages(rail, tx, ids)
+	})
 }
 
 func parseAgentChatSlashCommand(text string) (string, string, bool) {
@@ -152,14 +196,15 @@ func runOpenCodeCommand(endpoint openCodeEndpoint, sessionId, name, args string)
 	return AgentChatSendResult{SessionId: sessionId}, nil
 }
 
-func promptOpenCodeSession(endpoint openCodeEndpoint, sessionId, text string) (AgentChatSendResult, error) {
+func promptOpenCodeSession(endpoint openCodeEndpoint, sessionId, text string, files []openCodePromptFile) (AgentChatSendResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
 	payload, err := json.Marshal(struct {
-		Text     string `json:"text"`
-		Delivery string `json:"delivery"`
-		Resume   bool   `json:"resume"`
-	}{Text: text, Delivery: "steer", Resume: true})
+		Text     string               `json:"text"`
+		Delivery string               `json:"delivery"`
+		Resume   bool                 `json:"resume"`
+		Files    []openCodePromptFile `json:"files,omitempty"`
+	}{Text: text, Delivery: "steer", Resume: true, Files: files})
 	if err != nil {
 		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentSendFailed, err, "Failed to build OpenCode prompt request")
 	}

@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"encoding/base64"
 	"net/http"
 	"strings"
 	"sync"
@@ -115,9 +116,17 @@ type ImageDownload struct {
 	Data []byte
 }
 
+func (i ImageDownload) DataURL() string {
+	return "data:" + i.ContentType + ";base64," + base64.StdEncoding.EncodeToString(i.Data)
+}
+
 func validateImageIds(ids []string) error {
+	return validateImageIdsWithLimit(ids, "A Ticket")
+}
+
+func validateImageIdsWithLimit(ids []string, subject string) error {
 	if len(ids) > MaxTicketImages {
-		return validationErr("A Ticket can have at most %d images", MaxTicketImages)
+		return validationErr("%s can have at most %d images", subject, MaxTicketImages)
 	}
 	seen := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
@@ -528,4 +537,50 @@ func loadImagesForComments(rail miso.Rail, db *gorm.DB, commentIds []string) (ma
 		byComment[commentId] = append(byComment[commentId], imageMetaFromRow(row))
 	}
 	return byComment, nil
+}
+
+// LoadAgentChatImages requires the caller to hold LockImageLifecycle.
+func LoadAgentChatImages(rail miso.Rail, db *gorm.DB, ids []string) ([]ImageDownload, error) {
+	images := make([]ImageDownload, 0, len(ids))
+	if len(ids) == 0 {
+		return images, nil
+	}
+	if err := validateImageIdsWithLimit(ids, "A message"); err != nil {
+		return nil, err
+	}
+	type agentChatImageRow struct {
+		RecordId        string
+		TicketRecordId  *string
+		CommentRecordId *string
+		Filename        string
+		ContentType     string
+		Size            int64
+		Data            []byte
+	}
+	rows := make([]agentChatImageRow, 0, len(ids))
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableTicketImage).
+		Select("record_id, ticket_record_id, comment_record_id, filename, content_type, size, data").
+		In("record_id", ids).
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to load Agent Chat Images")
+	}
+	byId := make(map[string]agentChatImageRow, len(rows))
+	for _, row := range rows {
+		byId[row.RecordId] = row
+	}
+	for _, id := range ids {
+		row, ok := byId[id]
+		if !ok {
+			return nil, ticketImageNotFoundErr(id)
+		}
+		if row.TicketRecordId != nil || row.CommentRecordId != nil {
+			return nil, ticketImageAttachedErr(id)
+		}
+		images = append(images, ImageDownload{
+			TicketImage: ticketImageFromMeta(row.RecordId, row.Filename, row.ContentType, row.Size),
+			Data:        row.Data,
+		})
+	}
+	return images, nil
 }

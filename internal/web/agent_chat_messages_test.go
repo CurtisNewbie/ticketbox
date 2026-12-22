@@ -19,6 +19,7 @@ import (
 
 type agentChatMessagesData struct {
 	SessionId string `json:"sessionId"`
+	MaxImages int    `json:"maxImages"`
 	Messages  []struct {
 		ID        string `json:"id"`
 		Role      string `json:"role"`
@@ -34,9 +35,9 @@ type agentChatMessagesData struct {
 		Fields    []map[string]any `json:"fields"`
 	} `json:"pendingForms"`
 	SettledForms []struct {
-		ID        string `json:"id"`
-		MessageId string `json:"messageId"`
-		CreatedAt int64  `json:"createdAt"`
+		ID          string `json:"id"`
+		MessageId   string `json:"messageId"`
+		CreatedAt   int64  `json:"createdAt"`
 		Status      string `json:"status"`
 		StatusLabel string `json:"statusLabel"`
 		Questions   []struct {
@@ -231,5 +232,52 @@ func TestAgentChatMessagesEndpointMapsUpstreamFailures(t *testing.T) {
 	resp := decodeResp[any](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_fail", ""))
 	if !resp.Error || resp.ErrorCode != spawn.ErrCodeAgentServiceUnavailable {
 		t.Fatalf("missing service file = %+v, want %s", resp, spawn.ErrCodeAgentServiceUnavailable)
+	}
+}
+
+func TestAgentChatMessagesEndpointExposesMaxImagesAndImageSentPlaceholder(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_img_history")
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_img_history", Directory: "/dir-agent-chat"}}
+		f.messagePages["ses_web_img_history"] = map[string]string{
+			"": `{
+				"data": [
+					{"id":"msg_text_files","time":{"created":2000},"type":"user","text":"Look at this","files":[{"uri":"data:image/jpeg;base64,BBBB","name":"look.jpg"}]},
+					{"id":"msg_img_only","time":{"created":1000},"type":"user","text":"","files":[{"uri":"data:image/png;base64,AAAA","name":"shot.png"}]}
+				],
+				"cursor": {"previous":"","next":""}
+			}`,
+		}
+	})
+
+	raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_img_history", "")
+	resp := decodeResp[agentChatMessagesData](t, raw)
+	if resp.Error {
+		t.Fatalf("GET /ticket/agent-chats/messages: %+v", resp)
+	}
+	if resp.Data.MaxImages != ticket.MaxTicketImages {
+		t.Fatalf("maxImages = %d, want %d", resp.Data.MaxImages, ticket.MaxTicketImages)
+	}
+	if len(resp.Data.Messages) != 2 {
+		t.Fatalf("messages = %+v, want image placeholder then text+filed message", resp.Data.Messages)
+	}
+	if resp.Data.Messages[0].ID != "msg_img_only" || resp.Data.Messages[0].Role != "user" || resp.Data.Messages[0].Text != "Images sent" {
+		t.Fatalf("messages[0] = %+v, want msg_img_only user with Images sent", resp.Data.Messages[0])
+	}
+	if resp.Data.Messages[1].ID != "msg_text_files" || resp.Data.Messages[1].Role != "user" || resp.Data.Messages[1].Text != "Look at this" {
+		t.Fatalf("messages[1] = %+v, want msg_text_files user with text only", resp.Data.Messages[1])
+	}
+	body := raw.Body.String()
+	if !strings.Contains(body, `"maxImages":20`) {
+		t.Fatalf("response body = %s, want maxImages 20", body)
+	}
+	for _, excluded := range []string{`"files"`, "data:image", "AAAA", "BBBB", "shot.png", "look.jpg"} {
+		if strings.Contains(body, excluded) {
+			t.Fatalf("response body = %s, must omit %q", body, excluded)
+		}
 	}
 }

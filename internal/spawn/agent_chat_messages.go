@@ -39,6 +39,7 @@ const (
 	agentChatRoleUser                = "user"
 	agentChatRoleAssistant           = "assistant"
 	agentChatRoleCompaction          = "compaction"
+	agentChatImagesSentPlaceholder   = "Images sent"
 )
 
 type AgentChatMessage struct {
@@ -73,6 +74,7 @@ type AgentChatSettledForm struct {
 
 type AgentChatMessages struct {
 	SessionId    string                 `json:"sessionId"`
+	MaxImages    int                    `json:"maxImages"`
 	Messages     []AgentChatMessage     `json:"messages"`
 	NextCursor   *string                `json:"nextCursor"`
 	PendingForms []AgentChatPendingForm `json:"pendingForms"`
@@ -95,6 +97,7 @@ type openCodeMessage struct {
 	} `json:"time"`
 	Text    string                `json:"text"`
 	Summary string                `json:"summary"`
+	Files   []json.RawMessage     `json:"files"`
 	Content []openCodeContentPart `json:"content"`
 }
 
@@ -171,6 +174,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 	}
 	return AgentChatMessages{
 		SessionId:    id,
+		MaxImages:    ticket.MaxTicketImages,
 		Messages:     messages,
 		NextCursor:   nextCursor,
 		PendingForms: pendingForms,
@@ -214,7 +218,11 @@ func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor strin
 func openCodeMessageView(message openCodeMessage) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
-		return AgentChatMessage{ID: message.ID, Role: agentChatRoleUser, Text: message.Text, CreatedAt: message.Time.Created}, nil, true
+		text := message.Text
+		if len(message.Files) > 0 && text == "" {
+			text = agentChatImagesSentPlaceholder
+		}
+		return AgentChatMessage{ID: message.ID, Role: agentChatRoleUser, Text: text, CreatedAt: message.Time.Created}, nil, true
 	case openCodeMessageTypeAssistant:
 		parts := make([]string, 0, len(message.Content))
 		settledForms := make([]AgentChatSettledForm, 0)

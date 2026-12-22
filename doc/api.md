@@ -335,7 +335,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat text message history from the opencode session API
+- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap) and Images sent placeholders for empty-text user messages that carried Agent Chat Images; message files and image data are never returned
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -345,6 +345,7 @@
     - "error": (bool) whether the request was successful
     - "data": (AgentChatMessages) response data
       - "sessionId": (string) 
+      - "maxImages": (int) 
       - "messages": ([]spawn.AgentChatMessage) 
         - "id": (string) 
         - "role": (string) 
@@ -376,6 +377,7 @@
   ```go
   type AgentChatMessages struct {
   	SessionId string `json:"sessionId"`
+  	MaxImages int `json:"maxImages"`
   	Messages []AgentChatMessage `json:"messages"`
   	NextCursor *string `json:"nextCursor"`
   	PendingForms []AgentChatPendingForm `json:"pendingForms"`
@@ -412,7 +414,7 @@
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat text message history from the opencode session API
+  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap) and Images sent placeholders for empty-text user messages that carried Agent Chat Images; message files and image data are never returned
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -439,6 +441,7 @@
 
   export interface AgentChatMessages {
     sessionId?: string;
+    maxImages?: number;
     messages?: AgentChatMessage[];
     nextCursor?: string;
     pendingForms?: AgentChatPendingForm[];
@@ -508,10 +511,11 @@
 
 ## POST /ticket/agent-chats/messages
 
-- Description: Send a text message to an Agent Chat's opencode session with steer delivery
+- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior
 - JSON Request:
     - "sessionId": (string) 
     - "text": (string) 
+    - "imageIds": ([]string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -523,7 +527,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/agent-chats/messages' \
     -H 'Content-Type: application/json' \
-    -d '{"sessionId":"","text":""}'
+    -d '{"imageIds":[],"sessionId":"","text":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -531,6 +535,7 @@
   type SendAgentChatMessageReq struct {
   	SessionId string `json:"sessionId"`
   	Text string `json:"text"`
+  	ImageIds []string `json:"imageIds"`
   }
 
   type SendAgentChatMessageRes struct {
@@ -538,7 +543,7 @@
   	MessageId string `json:"messageId"`
   }
 
-  // Send a text message to an Agent Chat's opencode session with steer delivery
+  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior
   func SendAgentChatMessage(rail miso.Rail, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
   	var res miso.GnResp[SendAgentChatMessageRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -557,6 +562,7 @@
   export interface SendAgentChatMessageReq {
     sessionId?: string;
     text?: string;
+    imageIds?: string[];
   }
 
   export interface Resp {
