@@ -2902,6 +2902,253 @@ test('remoteToggleConfirm asks before enabling or disabling Remote access', () =
   assert.match(index, /remote-enabled-toggle'\)\.addEventListener\('change', toggleRemoteAccess\)/);
 });
 
+test('embedded Remote panel starts with the QR hidden behind a Show QR Code toggle button', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const remotePanel = index.slice(index.indexOf('<div id="remote-panel"'), index.indexOf('<section id="remote-sessions-section"'));
+  assert.ok(remotePanel.includes('id="remote-qr-toggle"'), 'QR toggle must sit inside the Remote panel');
+  const toggle = remotePanel.match(/<button[^>]*id="remote-qr-toggle"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(toggle, 'missing QR toggle button');
+  assert.match(toggle[0], /type="button"/);
+  assert.match(toggle[0], /aria-expanded="false"/);
+  assert.equal(toggle[1].trim(), 'Show QR Code');
+  const qr = remotePanel.match(/<div[^>]*id="remote-qr"[^>]*>/);
+  assert.ok(qr, 'missing QR area');
+  assert.match(qr[0], /\bhidden\b/, 'QR area must start hidden');
+  assert.ok(remotePanel.indexOf('id="remote-qr-toggle"') < remotePanel.indexOf('id="remote-qr"'), 'QR toggle must sit above the QR area');
+});
+
+test('embedded Remote QR stays hidden until Show fetches it and Hide issues no fetch', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeRemoteQrHarness(index);
+  const { sandbox, elements, fetchCalls, linkRequests } = harness;
+
+  await sandbox.issueRemoteLink(1);
+  assert.equal(linkRequests.filter((call) => call.url === '/remote/link').length, 1);
+  assert.equal(fetchCalls.length, 0, 'hidden QR must not fetch');
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Show QR Code');
+  assert.equal(elements['remote-qr-toggle'].getAttribute('aria-expanded'), 'false');
+  assert.equal(elements['remote-qr'].hidden, true);
+
+  await sandbox.toggleRemoteQr();
+  assert.deepEqual(fetchCalls.map((call) => call.url), ['/remote/link/qr']);
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Hide QR Code');
+  assert.equal(elements['remote-qr-toggle'].getAttribute('aria-expanded'), 'true');
+  assert.equal(elements['remote-qr'].hidden, false);
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>qr</svg>');
+
+  await sandbox.toggleRemoteQr();
+  assert.equal(fetchCalls.length, 1, 'Hide must not fetch');
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Show QR Code');
+  assert.equal(elements['remote-qr-toggle'].getAttribute('aria-expanded'), 'false');
+  assert.equal(elements['remote-qr'].hidden, true);
+});
+
+test('embedded Remote QR refetches after link refresh only while unfolded', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let responseCount = 0;
+  const harness = makeRemoteQrHarness(index, {
+    fetch() {
+      responseCount += 1;
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => 'image/svg+xml' },
+        text: () => Promise.resolve('<svg>qr' + responseCount + '</svg>')
+      });
+    }
+  });
+  const { sandbox, elements, fetchCalls, linkRequests } = harness;
+
+  await sandbox.issueRemoteLink(1);
+  await sandbox.toggleRemoteQr();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>qr1</svg>');
+
+  await sandbox.issueRemoteLink(1);
+  assert.equal(linkRequests.filter((call) => call.url === '/remote/link').length, 2);
+  assert.equal(fetchCalls.length, 2, 'unfolded QR must refetch after link refresh');
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>qr2</svg>');
+  assert.equal(elements['remote-qr'].hidden, false);
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Hide QR Code');
+
+  await sandbox.toggleRemoteQr();
+  await sandbox.issueRemoteLink(1);
+  assert.equal(fetchCalls.length, 2, 'hidden QR must not fetch after link refresh');
+  assert.equal(elements['remote-qr'].hidden, true);
+});
+
+test('embedded Remote QR resets to hidden and clears content on tab reset', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeRemoteQrHarness(index);
+  const { sandbox, elements } = harness;
+
+  await sandbox.issueRemoteLink(1);
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-qr'].hidden, false);
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>qr</svg>');
+
+  sandbox.resetRemoteTabState();
+  assert.equal(elements['remote-qr'].hidden, true);
+  assert.equal(elements['remote-qr'].innerHTML, '');
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Show QR Code');
+  assert.equal(elements['remote-qr-toggle'].getAttribute('aria-expanded'), 'false');
+  assert.equal(elements['remote-qr-toggle'].disabled, false);
+});
+
+test('embedded Remote QR disables the toggle while fetching and drops superseded renders', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const harness = makeRemoteQrHarness(index, {
+    fetch() {
+      return pending.promise;
+    }
+  });
+  const { sandbox, elements, fetchCalls } = harness;
+
+  const show = sandbox.toggleRemoteQr();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(elements['remote-qr-toggle'].disabled, true);
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Hide QR Code');
+  assert.equal(elements['remote-qr'].hidden, false);
+  await sandbox.toggleRemoteQr();
+  assert.equal(fetchCalls.length, 1, 'toggle must ignore clicks while QR fetch is in flight');
+  pending.resolve(harness.qrResponse('<svg>qr</svg>'));
+  await show;
+  assert.equal(elements['remote-qr-toggle'].disabled, false);
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>qr</svg>');
+
+  const stale = deferredPromise();
+  let staleSignal;
+  const staleHarness = makeRemoteQrHarness(index, {
+    fetch(url, options) {
+      staleSignal = options && options.signal;
+      return stale.promise;
+    }
+  });
+  const staleShow = staleHarness.sandbox.toggleRemoteQr();
+  staleHarness.sandbox.resetRemoteTabState();
+  assert.equal(staleSignal.aborted, true, 'reset must abort the in-flight QR fetch');
+  stale.resolve(staleHarness.qrResponse('<svg>stale</svg>'));
+  await staleShow;
+  assert.equal(staleHarness.elements['remote-qr'].hidden, true);
+  assert.equal(staleHarness.elements['remote-qr'].innerHTML, '');
+  assert.equal(staleHarness.elements['remote-qr-toggle'].textContent, 'Show QR Code');
+  assert.equal(staleHarness.elements['remote-qr-toggle'].disabled, false);
+});
+
+test('embedded Remote QR shows fetch errors in the Remote error area and retries via the toggle', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let fail = true;
+  const harness = makeRemoteQrHarness(index, {
+    fetch() {
+      if (fail) {
+        return Promise.resolve({ ok: false, headers: { get: () => '' }, text: () => Promise.resolve('') });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => 'image/svg+xml' },
+        text: () => Promise.resolve('<svg>retry</svg>')
+      });
+    }
+  });
+  const { sandbox, elements, fetchCalls } = harness;
+
+  await sandbox.issueRemoteLink(1);
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-qr-toggle'].disabled, false);
+  assert.equal(elements['remote-qr-toggle'].textContent, 'Hide QR Code');
+  assert.equal(elements['remote-qr'].hidden, false);
+  assert.equal(elements['remote-qr'].innerHTML || '', '');
+  assert.equal(elements['remote-error'].hidden, false);
+  assert.equal(elements['remote-error'].textContent, 'Failed to load One-time Link QR code');
+
+  fail = false;
+  await sandbox.toggleRemoteQr();
+  await sandbox.toggleRemoteQr();
+  assert.equal(fetchCalls.length, 2, 'unfold after failure must retry the QR fetch');
+  assert.equal(elements['remote-error'].hidden, true);
+  assert.equal(elements['remote-error'].textContent, '');
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>retry</svg>');
+});
+
+test('embedded Remote QR keeps link errors across QR fetches and clears only prior QR errors', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let failLink = true;
+  let failQr = false;
+  const harness = makeRemoteQrHarness(index, {
+    issueLink() {
+      if (failLink) {
+        return Promise.reject(new Error('Failed to create One-time Link'));
+      }
+      return Promise.resolve({
+        url: 'http://192.168.1.20:7788/remote/connect?token=t',
+        expiresAt: Date.now() + 60000
+      });
+    },
+    fetch() {
+      if (failQr) {
+        return Promise.resolve({ ok: false, headers: { get: () => '' }, text: () => Promise.resolve('') });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => 'image/svg+xml' },
+        text: () => Promise.resolve('<svg>qr</svg>')
+      });
+    }
+  });
+  const { sandbox, elements } = harness;
+
+  await sandbox.issueRemoteLink(1);
+  assert.equal(elements['remote-error'].textContent, 'Failed to create One-time Link');
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-error'].textContent, 'Failed to create One-time Link', 'QR fetch must not clear a link error');
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>qr</svg>');
+
+  await sandbox.toggleRemoteQr();
+  failQr = true;
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-error'].textContent, 'Failed to load One-time Link QR code');
+  assert.equal(elements['remote-error'].hidden, false);
+
+  await sandbox.toggleRemoteQr();
+  failQr = false;
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-error'].textContent, '');
+  assert.equal(elements['remote-error'].hidden, true);
+});
+
+test('embedded Remote QR clears stale hidden content when the link changes and never reveals it after a failed Show', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let failQr = false;
+  const harness = makeRemoteQrHarness(index, {
+    fetch() {
+      if (failQr) {
+        return Promise.resolve({ ok: false, headers: { get: () => '' }, text: () => Promise.resolve('') });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => 'image/svg+xml' },
+        text: () => Promise.resolve('<svg>old-link</svg>')
+      });
+    }
+  });
+  const { sandbox, elements } = harness;
+
+  await sandbox.issueRemoteLink(1);
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-qr'].innerHTML, '<svg>old-link</svg>');
+
+  await sandbox.toggleRemoteQr();
+  failQr = true;
+  await sandbox.issueRemoteLink(1);
+  assert.equal(elements['remote-qr'].hidden, true);
+  assert.equal(elements['remote-qr'].innerHTML, '', 'hidden QR content must clear when the link changes');
+
+  await sandbox.toggleRemoteQr();
+  assert.equal(elements['remote-qr'].hidden, false);
+  assert.equal(elements['remote-qr'].innerHTML, '', 'failed Show must not reveal the old link QR');
+  assert.equal(elements['remote-error'].textContent, 'Failed to load One-time Link QR code');
+});
+
 test('remoteAutoRefreshDelay refreshes before expiry and immediately once inside the lead window', () => {
   assert.equal(logic.REMOTE_REFRESH_LEAD_MS, 5000);
   const expiresAt = 1700000120000;
@@ -4203,6 +4450,117 @@ function deferredPromise() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+function makeRemoteQrHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function remoteTabActive(seq) {'),
+    extractEmbeddedFunction(indexSource, 'function showRemoteError(message) {'),
+    extractEmbeddedFunction(indexSource, 'function resetRemoteQr() {'),
+    extractEmbeddedFunction(indexSource, 'function renderRemoteQr() {'),
+    extractEmbeddedFunction(indexSource, 'function resetRemoteTabState() {'),
+    extractEmbeddedFunction(indexSource, 'function renderRemoteLink() {'),
+    extractEmbeddedFunction(indexSource, 'async function issueRemoteLink(seq) {'),
+    extractEmbeddedFunction(indexSource, 'function toggleRemoteQr() {'),
+    extractEmbeddedFunction(indexSource, 'async function fetchRemoteQr(seq) {')
+  ].join('\n\n');
+  const elements = {};
+  const element = (id, tagName) => {
+    if (!elements[id]) {
+      elements[id] = fakeDomElement(tagName || 'div');
+    }
+    return elements[id];
+  };
+  const toggle = element('remote-qr-toggle', 'button');
+  toggle.textContent = 'Show QR Code';
+  toggle.setAttribute('aria-expanded', 'false');
+  const qr = element('remote-qr', 'div');
+  qr.hidden = true;
+  const fetchCalls = [];
+  const linkRequests = [];
+  const errors = [];
+  const qrResponse = (svg) => ({
+    ok: true,
+    headers: { get: () => 'image/svg+xml' },
+    text: () => Promise.resolve(svg)
+  });
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    AbortController,
+    byId(id) {
+      return element(id);
+    },
+    showError(id, message) {
+      const node = element(id);
+      node.textContent = message;
+      node.hidden = !message;
+      errors.push({ id, message });
+    },
+    clearRemoteTimers() {},
+    renderRemoteSessions() {},
+    updateRemoteCountdown() {},
+    scheduleRemoteRefresh() {},
+    scheduleRemoteRetry() {},
+    window: {
+      clearTimeout() {},
+      setTimeout() { return 0; },
+      clearInterval() {},
+      setInterval() { return 0; }
+    },
+    requestData(url, requestOptions) {
+      linkRequests.push({ url, options: requestOptions });
+      if (config.issueLink) {
+        return config.issueLink(url, requestOptions);
+      }
+      return Promise.resolve({
+        url: 'http://192.168.1.20:7788/remote/connect?token=t',
+        expiresAt: Date.now() + 60000
+      });
+    },
+    fetch(url, fetchOptions) {
+      fetchCalls.push({ url, options: fetchOptions });
+      if (config.fetch) {
+        return config.fetch(url, fetchOptions, fetchCalls.length);
+      }
+      return Promise.resolve(qrResponse('<svg>qr</svg>'));
+    },
+    state: { tab: logic.TAB_REMOTE },
+    remoteState: {
+      status: null,
+      view: { visible: true, disabled: false, enabled: true },
+      link: null,
+      selectedBaseUrl: 'http://192.168.1.20:7788',
+      seq: 1,
+      pending: false,
+      abort: null,
+      refreshTimer: null,
+      countdownTimer: null,
+      copyTimer: null,
+      sessions: [],
+      sessionsAbort: null,
+      mutationAbort: null,
+      sessionsPending: false,
+      mutationPending: false,
+      signOutPending: false,
+      togglePending: false,
+      toggleAbort: null,
+      qrVisible: false,
+      qrPending: false,
+      qrAbort: null,
+      qrError: ''
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#remote-qr' });
+  return {
+    sandbox,
+    elements,
+    fetchCalls,
+    linkRequests,
+    errors,
+    qrResponse
+  };
 }
 
 function makeAgentChatOpenHarness(indexSource, options) {

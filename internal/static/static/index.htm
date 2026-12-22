@@ -588,9 +588,9 @@
   .remote-toggle-row label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
   .remote-toggle-row input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); }
   #remote-off-note { margin-bottom: 12px; }
+  .remote-qr-panel { display: flex; flex: 0 1 18rem; flex-direction: column; align-items: flex-start; gap: 8px; width: min(18rem, 100%); min-width: 0; }
   .remote-qr {
-    flex: 0 1 18rem;
-    width: min(18rem, 100%);
+    width: 100%;
     min-width: 0;
     aspect-ratio: 1;
     padding: 8px;
@@ -1503,7 +1503,10 @@
     </div>
     <p id="remote-off-note" class="hint" hidden>Remote access is off. Turn it on to show a One-time Link QR code.</p>
     <div id="remote-panel" class="remote-panel" hidden>
-      <div id="remote-qr" class="remote-qr" role="img" aria-label="One-time Link QR code"></div>
+      <div class="remote-qr-panel">
+        <button id="remote-qr-toggle" type="button" aria-expanded="false" aria-controls="remote-qr">Show QR Code</button>
+        <div id="remote-qr" class="remote-qr" role="img" aria-label="One-time Link QR code" hidden></div>
+      </div>
       <div class="remote-controls">
         <label id="remote-address-field" hidden>Address
           <select id="remote-address"></select>
@@ -2007,7 +2010,11 @@
     mutationPending: false,
     signOutPending: false,
     togglePending: false,
-    toggleAbort: null
+    toggleAbort: null,
+    qrVisible: false,
+    qrPending: false,
+    qrAbort: null,
+    qrError: ''
   };
 
   function newImageUploadState() {
@@ -2275,6 +2282,38 @@
     remoteState.copyTimer = null;
   }
 
+  function showRemoteError(message) {
+    remoteState.qrError = '';
+    showError('remote-error', message);
+  }
+
+  function renderRemoteQr() {
+    var toggle = byId('remote-qr-toggle');
+    if (toggle) {
+      toggle.textContent = remoteState.qrVisible ? 'Hide QR Code' : 'Show QR Code';
+      toggle.setAttribute('aria-expanded', remoteState.qrVisible ? 'true' : 'false');
+      toggle.disabled = remoteState.qrPending;
+    }
+    var qr = byId('remote-qr');
+    if (qr) {
+      qr.hidden = !remoteState.qrVisible;
+    }
+  }
+
+  function resetRemoteQr() {
+    if (remoteState.qrAbort) {
+      remoteState.qrAbort.abort();
+      remoteState.qrAbort = null;
+    }
+    remoteState.qrVisible = false;
+    remoteState.qrPending = false;
+    var qr = byId('remote-qr');
+    if (qr) {
+      qr.innerHTML = '';
+    }
+    renderRemoteQr();
+  }
+
   function resetRemoteTabState() {
     clearRemoteTimers();
     if (remoteState.abort) {
@@ -2303,10 +2342,7 @@
     remoteState.selectedBaseUrl = '';
     remoteState.sessions = [];
     renderRemoteSessions();
-    var qr = byId('remote-qr');
-    if (qr) {
-      qr.textContent = '';
-    }
+    resetRemoteQr();
     var url = byId('remote-link-url');
     if (url) {
       url.value = '';
@@ -2324,7 +2360,7 @@
       address.textContent = '';
       address.disabled = false;
     }
-    showError('remote-error', '');
+    showRemoteError('');
     showError('remote-sessions-error', '');
   }
 
@@ -2466,7 +2502,7 @@
     var urlInput = byId('remote-link-url');
     if (!link) {
       urlInput.value = '';
-      byId('remote-qr').textContent = '';
+      resetRemoteQr();
       byId('remote-expiry').textContent = TicketboxTicketLogic.formatRemoteCountdown(0);
       return;
     }
@@ -2528,7 +2564,7 @@
     if (addressSelect) {
       addressSelect.disabled = true;
     }
-    showError('remote-error', '');
+    showRemoteError('');
     var controller = new AbortController();
     if (remoteState.abort) {
       remoteState.abort.abort();
@@ -2546,25 +2582,23 @@
       if (!remoteTabActive(seq)) {
         return;
       }
-      var qrRes = await fetch('/remote/link/qr', { signal: controller.signal, cache: 'no-store' });
-      var contentType = qrRes.headers.get('Content-Type') || '';
-      if (!qrRes.ok || contentType.indexOf('image/svg+xml') !== 0) {
-        throw new Error('Failed to load One-time Link QR code');
+      remoteState.link = link;
+      renderRemoteLink();
+      if (remoteState.qrVisible) {
+        await fetchRemoteQr(seq);
+      } else {
+        byId('remote-qr').innerHTML = '';
       }
-      var svg = await qrRes.text();
       if (!remoteTabActive(seq)) {
         return;
       }
-      remoteState.link = link;
-      byId('remote-qr').innerHTML = svg;
-      renderRemoteLink();
       scheduleRemoteRefresh(seq);
     } catch (err) {
       if (err && err.name === 'AbortError') {
         return;
       }
       if (remoteTabActive(seq)) {
-        showError('remote-error', err && err.message ? err.message : 'Failed to create One-time Link');
+        showRemoteError(err && err.message ? err.message : 'Failed to create One-time Link');
         scheduleRemoteRetry(seq);
       }
     } finally {
@@ -2582,6 +2616,65 @@
         }
       }
     }
+  }
+
+  async function fetchRemoteQr(seq) {
+    if (!remoteTabActive(seq) || !remoteState.qrVisible) {
+      return;
+    }
+    if (remoteState.qrAbort) {
+      remoteState.qrAbort.abort();
+    }
+    var controller = new AbortController();
+    remoteState.qrAbort = controller;
+    remoteState.qrPending = true;
+    renderRemoteQr();
+    if (remoteState.qrError) {
+      remoteState.qrError = '';
+      showError('remote-error', '');
+    }
+    try {
+      var qrRes = await fetch('/remote/link/qr', { signal: controller.signal, cache: 'no-store' });
+      var contentType = qrRes.headers.get('Content-Type') || '';
+      if (!qrRes.ok || contentType.indexOf('image/svg+xml') !== 0) {
+        throw new Error('Failed to load One-time Link QR code');
+      }
+      var svg = await qrRes.text();
+      if (!remoteTabActive(seq) || !remoteState.qrVisible || remoteState.qrAbort !== controller) {
+        return;
+      }
+      byId('remote-qr').innerHTML = svg;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return;
+      }
+      if (remoteTabActive(seq) && remoteState.qrVisible && remoteState.qrAbort === controller) {
+        var message = err && err.message ? err.message : 'Failed to load One-time Link QR code';
+        remoteState.qrError = message;
+        showError('remote-error', message);
+      }
+    } finally {
+      if (remoteState.qrAbort === controller) {
+        remoteState.qrAbort = null;
+        remoteState.qrPending = false;
+        if (remoteTabActive(seq)) {
+          renderRemoteQr();
+        }
+      }
+    }
+  }
+
+  function toggleRemoteQr() {
+    if (!remoteTabActive(remoteState.seq) || remoteState.qrPending) {
+      return;
+    }
+    remoteState.qrVisible = !remoteState.qrVisible;
+    renderRemoteQr();
+    if (!remoteState.qrVisible) {
+      byId('remote-qr').innerHTML = '';
+      return;
+    }
+    return fetchRemoteQr(remoteState.seq);
   }
 
   async function loadRemoteTab() {
@@ -2615,7 +2708,7 @@
         return;
       }
       if (remoteTabActive(seq)) {
-        showError('remote-error', err && err.message ? err.message : 'Failed to load Remote access');
+        showRemoteError(err && err.message ? err.message : 'Failed to load Remote access');
       }
     } finally {
       if (remoteState.abort === controller) {
@@ -2681,7 +2774,7 @@
       }
       if (remoteTabActive(seq)) {
         checkbox.checked = !next;
-        showError('remote-error', err && err.message ? err.message : (next ? 'Failed to enable Remote access' : 'Failed to disable Remote access'));
+        showRemoteError(err && err.message ? err.message : (next ? 'Failed to enable Remote access' : 'Failed to disable Remote access'));
         if (remoteState.status) {
           var view = TicketboxTicketLogic.remoteViewState(remoteState.status);
           remoteState.view = view;
@@ -2894,7 +2987,7 @@
         }
       }
     } catch (err) {
-      showError('remote-error', err && err.message ? err.message : 'Copy failed');
+      showRemoteError(err && err.message ? err.message : 'Copy failed');
       return;
     }
     var button = byId('remote-link-copy');
@@ -8699,6 +8792,7 @@
         issueRemoteLink(remoteState.seq);
       }
     });
+    byId('remote-qr-toggle').addEventListener('click', toggleRemoteQr);
     byId('remote-enabled-toggle').addEventListener('change', toggleRemoteAccess);
     byId('remote-address').addEventListener('change', function () {
       var select = byId('remote-address');
