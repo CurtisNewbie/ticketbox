@@ -3923,20 +3923,6 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
   assert.deepEqual(openAgentChatCalls, ['ses_long']);
 });
 
-test('agentChatFormDismissConfirm names the form, session and cancel consequence', () => {
-  const view = logic.agentChatFormView({ id: 'frm_1', sessionId: 'ses_child', title: 'Deploy?', fields: [] });
-  const confirm = logic.agentChatFormDismissConfirm(view);
-  assert.equal(confirm.title, 'Dismiss Question Form');
-  assert.equal(confirm.okLabel, 'Dismiss');
-  assert.match(confirm.message, /Deploy\?/);
-  assert.match(confirm.message, /frm_1/);
-  assert.match(confirm.message, /ses_child/);
-  assert.match(confirm.message, /cancel/i);
-  assert.match(confirm.message, /agent/i);
-  const fallback = logic.agentChatFormDismissConfirm(null);
-  assert.equal(typeof fallback.message, 'string');
-});
-
 test('agentChatsChangedSessionIds parses session ids and ignores invalid payloads', () => {
   assert.deepEqual(
     logic.agentChatsChangedSessionIds('{"sessionIds":["ses_a","","ses_b",null,42]}'),
@@ -6645,8 +6631,8 @@ test('embedded Agent Chat renders pending question form cards and posts replies 
   assert.match(index, /TicketboxTicketLogic\.agentChatFormErrorMessage\(/);
   assert.match(index, /'\/ticket\/agent-chats\/forms\/reply'/);
   assert.match(index, /'\/ticket\/agent-chats\/forms\/dismiss'/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatFormDismissConfirm\(/);
-  assert.match(index, /function dismissAgentChatForm\(formId\) \{[\s\S]*?state\.formPending\[formId\] === true[\s\S]*?agentChatFormDismissConfirm\([\s\S]*?askConfirm\([\s\S]*?postJson\('\/ticket\/agent-chats\/forms\/dismiss'/);
+  assert.match(index, /function dismissAgentChatForm\(formId\) \{[\s\S]*?state\.formPending\[formId\] === true[\s\S]*?postJson\('\/ticket\/agent-chats\/forms\/dismiss'/);
+  assert.equal(index.includes('agentChatFormDismissConfirm'), false);
   assert.match(index, /agentChatState\.pendingForms = page\.pendingForms/);
   assert.match(index, /syncAgentChatForms\(\)/);
 });
@@ -8611,6 +8597,59 @@ test('embedded Agent Chat answer submission preserves the visible message anchor
 
   const bottom = await runSubmission(1700);
   assert.equal(bottom.scrollTop, bottom.scrollHeight - bottom.clientHeight, 'answer submission at bottom must stay at bottom');
+});
+
+test('embedded Agent Chat dismiss posts directly without a confirm dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = sampleQuestionForm();
+  const posts = [];
+  let confirms = 0;
+  const { sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: [
+      'async function refreshAgentChatAfterFormChange(rootId, state, formId) {',
+      'async function dismissAgentChatForm(formId) {'
+    ],
+    filename: 'index.htm#agent-chat-dismiss-direct',
+    setup(sandbox, container) {
+      sandbox.openedAgentChatSessionId = 'ses_child';
+      sandbox.agentChatState = {
+        pendingForms: [form],
+        formValues: {},
+        formFieldErrors: {},
+        formErrors: {},
+        formPending: {}
+      };
+      sandbox.currentAgentChatFormView = function (formId) {
+        return formId === form.id ? logic.agentChatFormView(form) : null;
+      };
+      sandbox.renderAgentChatForms = function () {};
+      sandbox.removeAgentChatFormState = function (formId) {
+        sandbox.agentChatState.pendingForms = (sandbox.agentChatState.pendingForms || []).filter(function (raw) {
+          return !(raw && raw.id === formId);
+        });
+        delete sandbox.agentChatState.formPending[formId];
+      };
+      sandbox.renderAgentChatMessages = function () {};
+      sandbox.loadAgentChat = function () {
+        return Promise.resolve();
+      };
+      sandbox.postJson = function (url, body) {
+        posts.push({ url, body });
+        return Promise.resolve({});
+      };
+      sandbox.askConfirm = function () {
+        confirms += 1;
+        return Promise.resolve(true);
+      };
+    }
+  });
+  await sandbox.dismissAgentChatForm(form.id);
+  assert.equal(confirms, 0, 'dismiss must not open a confirm dialog');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/forms/dismiss');
+  assert.equal(posts[0].body.sessionId, form.sessionId);
+  assert.equal(posts[0].body.formId, form.id);
+  assert.equal(sandbox.agentChatState.pendingForms.length, 0);
 });
 
 test('embedded Agent Chat keeps the list at bottom after a layout shrink only while following the bottom', () => {

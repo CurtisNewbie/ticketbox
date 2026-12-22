@@ -802,18 +802,6 @@
     };
   }
 
-  function agentChatFormDismissConfirm(form) {
-    var view = agentChatFormView(form);
-    var title = view && view.title !== '' ? view.title : 'Question';
-    var id = view ? view.id : '';
-    var sessionId = view ? view.sessionId : '';
-    return {
-      title: 'Dismiss Question Form',
-      okLabel: 'Dismiss',
-      message: 'Dismiss "' + title + '" (' + id + ') for session "' + sessionId + '"? This cancels the question form so the agent can continue.'
-    };
-  }
-
   function agentChatStatusKey(view) {
     return JSON.stringify([
       view && view.status ? view.status : null,
@@ -3446,7 +3434,6 @@
     headerRefreshVisible: headerRefreshVisible,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
     agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
-    agentChatFormDismissConfirm: agentChatFormDismissConfirm,
     agentChatsChangedSessionIds: agentChatsChangedSessionIds,
     agentChatsRefreshEligible: agentChatsRefreshEligible,
     agentAttachmentsRefreshEligible: agentAttachmentsRefreshEligible,

@@ -4282,13 +4282,6 @@
     if (!view) {
       return;
     }
-    var confirm = TicketboxTicketLogic.agentChatFormDismissConfirm(view);
-    if (!(await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false))) {
-      return;
-    }
-    if (rootId === '' || state !== agentChatState || openedAgentChatSessionId !== rootId || state.formPending[formId] === true) {
-      return;
-    }
     state.formPending[formId] = true;
     state.formErrors[formId] = '';
     renderAgentChatForms();
