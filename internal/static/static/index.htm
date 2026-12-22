@@ -134,11 +134,16 @@
   }
   .signed-out-notice h1 { margin: 0 0 8px; font-size: 18px; }
   .signed-out-notice p { margin: 0; color: var(--text-muted); }
-  .main-header { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 8px; }
-  #theme-toggle::before { content: var(--theme-label); }
-  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
-  .tabs button { border-radius: 6px 6px 0 0; border-bottom-color: transparent; }
+  .main-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
+  .main-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+  .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; }
+  .tabs button { flex: 0 0 auto; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
   .tabs button[aria-selected="true"] { background: var(--accent-bg-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  #theme-toggle, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
+  #theme-toggle svg, #remote-sign-out svg { width: 16px; height: 16px; }
+  #theme-toggle .theme-icon { display: none; }
+  :root[data-theme-icon="sun"] #theme-toggle .theme-icon-sun { display: block; }
+  :root[data-theme-icon="moon"] #theme-toggle .theme-icon-moon { display: block; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
@@ -477,13 +482,7 @@
     border-radius: 50%;
     animation: agent-spinner .8s linear infinite;
   }
-  .session-dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--session-text);
-  }
+  .session-check { font-size: 10px; }
   @keyframes agent-spinner { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
     .session-spinner { animation: none; }
@@ -1351,23 +1350,39 @@
   }
   var theme = TicketboxTicketLogic.resolveTheme(stored);
   document.documentElement.setAttribute('data-theme', theme);
-  document.documentElement.style.setProperty('--theme-label', '"' + TicketboxTicketLogic.themeLabel(theme) + '"');
+  document.documentElement.setAttribute('data-theme-icon', TicketboxTicketLogic.themeIcon(theme));
 })();
 </script>
 </head>
 <body>
 <main id="app-main">
   <header class="main-header">
-    <button id="theme-toggle" type="button"></button>
-    <button id="remote-sign-out" type="button" hidden>Sign Out</button>
+    <div class="tabs" role="tablist">
+      <button id="tab-tickets" type="button" role="tab" aria-selected="true">Tickets</button>
+      <button id="tab-deleted" type="button" role="tab" aria-selected="false">Deleted</button>
+      <button id="tab-homes" type="button" role="tab" aria-selected="false">Homes</button>
+      <button id="tab-agents" type="button" role="tab" aria-selected="false">Agents</button>
+      <button id="tab-remote" type="button" role="tab" aria-selected="false" hidden>Remote</button>
+    </div>
+    <div class="main-actions">
+      <button id="theme-toggle" type="button">
+        <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
+        <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+      </button>
+      <button id="remote-sign-out" type="button" aria-label="Sign Out" title="Sign Out" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+      </button>
+    </div>
   </header>
-  <div class="tabs" role="tablist">
-    <button id="tab-tickets" type="button" role="tab" aria-selected="true">Tickets</button>
-    <button id="tab-deleted" type="button" role="tab" aria-selected="false">Deleted</button>
-    <button id="tab-homes" type="button" role="tab" aria-selected="false">Homes</button>
-    <button id="tab-agents" type="button" role="tab" aria-selected="false">Agents</button>
-    <button id="tab-remote" type="button" role="tab" aria-selected="false" hidden>Remote</button>
-  </div>
+  <script>
+  (function () {
+    var theme = TicketboxTicketLogic.resolveTheme(document.documentElement.getAttribute('data-theme'));
+    var label = TicketboxTicketLogic.themeLabel(theme);
+    var toggle = document.getElementById('theme-toggle');
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+  })();
+  </script>
 
   <section id="tickets-view">
   <div id="agent-summary" class="agent-summary" role="status" aria-live="polite" aria-label="Agent summary" hidden></div>
@@ -2954,11 +2969,12 @@
       spinner.setAttribute('aria-hidden', 'true');
       return spinner;
     }
-    if (status.icon === 'dot') {
-      var dot = document.createElement('span');
-      dot.className = 'session-dot';
-      dot.setAttribute('aria-hidden', 'true');
-      return dot;
+    if (status.icon === 'check') {
+      var check = document.createElement('span');
+      check.className = 'session-icon session-check';
+      check.textContent = status.glyph;
+      check.setAttribute('aria-hidden', 'true');
+      return check;
     }
     if (status.icon === 'alert' || status.icon === 'cross') {
       var glyph = document.createElement('span');
@@ -6086,8 +6102,10 @@
     var resolved = TicketboxTicketLogic.resolveTheme(theme);
     var label = TicketboxTicketLogic.themeLabel(resolved);
     document.documentElement.setAttribute('data-theme', resolved);
-    document.documentElement.style.setProperty('--theme-label', '"' + label + '"');
-    byId('theme-toggle').setAttribute('aria-label', label);
+    document.documentElement.setAttribute('data-theme-icon', TicketboxTicketLogic.themeIcon(resolved));
+    var toggle = byId('theme-toggle');
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
   }
 
   function toggleTheme() {

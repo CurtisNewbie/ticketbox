@@ -327,7 +327,7 @@
   var SESSION_STATUS_PRESENTATION = {
     waiting: { tone: 'waiting', icon: 'alert', glyph: '!', highlight: true },
     working: { tone: 'working', icon: 'spinner', glyph: '', highlight: false },
-    idle: { tone: 'idle', icon: 'dot', glyph: '', highlight: false },
+    idle: { tone: 'idle', icon: 'check', glyph: '\u2713', highlight: false },
     error: { tone: 'error', icon: 'cross', glyph: '\u00d7', highlight: false }
   };
 
@@ -2217,6 +2217,10 @@
     return resolveTheme(theme) === THEME_DARK ? 'Light Mode' : 'Dark Mode';
   }
 
+  function themeIcon(theme) {
+    return resolveTheme(theme) === THEME_DARK ? 'sun' : 'moon';
+  }
+
   function autoRefreshEligible(tab, trigger) {
     if (tab !== TAB_TICKETS) {
       return false;
@@ -3430,6 +3434,7 @@
     resolveTheme: resolveTheme,
     toggleTheme: toggleTheme,
     themeLabel: themeLabel,
+    themeIcon: themeIcon,
     statusTone: statusTone,
     remoteViewState: remoteViewState,
     remoteSelectedBaseUrl: remoteSelectedBaseUrl,

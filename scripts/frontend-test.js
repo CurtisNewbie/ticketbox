@@ -718,6 +718,13 @@ test('themeLabel names the next action for the current theme', () => {
   assert.equal(logic.themeLabel('dark'), 'Light Mode');
 });
 
+test('themeIcon shows the target mode icon for the current theme', () => {
+  assert.equal(logic.themeIcon('dark'), 'sun');
+  assert.equal(logic.themeIcon('light'), 'moon');
+  assert.equal(logic.themeIcon(null), 'moon');
+  assert.equal(logic.themeIcon('unknown'), 'moon');
+});
+
 test('statusTone maps the five statuses and falls back to gray', () => {
   assert.equal(logic.statusTone('draft'), 'gray');
   assert.equal(logic.statusTone('ready'), 'green');
@@ -2380,7 +2387,9 @@ test('frontend styles the session state pill, its state tones and icons, and kee
   assert.match(index, /\.session-spinner\s*\{[^}]*animation:\s*agent-spinner/);
   assert.match(index, /@keyframes agent-spinner\s*\{[\s\S]*?rotate\(360deg\)/);
   assert.match(index, /@media \(prefers-reduced-motion: reduce\) \{\s*\.session-spinner\s*\{[^}]*animation:\s*none/);
-  assert.match(index, /function agentSessionIconNode\(status\) \{[\s\S]*?status\.icon === 'spinner'[\s\S]*?status\.icon === 'dot'[\s\S]*?status\.glyph[\s\S]*?\}/);
+  assert.match(index, /function agentSessionIconNode\(status\) \{[\s\S]*?status\.icon === 'spinner'[\s\S]*?status\.icon === 'check'[\s\S]*?session-icon session-check[\s\S]*?textContent = status\.glyph[\s\S]*?status\.icon === 'alert'[\s\S]*?status\.glyph[\s\S]*?\}/);
+  assert.equal(/session-dot/.test(index), false, 'Idle check icon replaces the solid dot');
+  assert.match(index, /\.session-icon\s*\{[^}]*border-radius:\s*50%[^}]*background:\s*var\(--session-text\)[^}]*color:\s*var\(--session-bg\)/);
   assert.match(index, /function agentSessionPillNode\(status\) \{[\s\S]*?session-pill session-tone-/);
   assert.match(index, /function agentAttachedNode\(status\) \{[\s\S]*?agent-attached/);
   assert.match(index, /spinner\.setAttribute\('aria-hidden', 'true'\)/);
@@ -2507,7 +2516,7 @@ test('frontend refreshes an open View dialog attachment from the Ticket Attachme
 test('sessionStatusPresentation maps each known session status to its tone, icon and highlight and rejects unknown values', () => {
   assert.deepEqual(logic.sessionStatusPresentation('waiting'), { tone: 'waiting', icon: 'alert', glyph: '!', highlight: true });
   assert.deepEqual(logic.sessionStatusPresentation('working'), { tone: 'working', icon: 'spinner', glyph: '', highlight: false });
-  assert.deepEqual(logic.sessionStatusPresentation('idle'), { tone: 'idle', icon: 'dot', glyph: '', highlight: false });
+  assert.deepEqual(logic.sessionStatusPresentation('idle'), { tone: 'idle', icon: 'check', glyph: '\u2713', highlight: false });
   assert.deepEqual(logic.sessionStatusPresentation('error'), { tone: 'error', icon: 'cross', glyph: '\u00d7', highlight: false });
   assert.equal(logic.sessionStatusPresentation(''), null);
   assert.equal(logic.sessionStatusPresentation('confused'), null);
@@ -2549,7 +2558,7 @@ test('agentSummaryBarView keeps server order and labels, maps tone and icon, and
     states: [
       { value: 'waiting', label: 'Waiting', count: 2, tone: 'waiting', icon: 'alert', glyph: '!', highlight: true, accessibleLabel: 'Waiting: 2' },
       { value: 'working', label: 'Working', count: 1, tone: 'working', icon: 'spinner', glyph: '', highlight: false, accessibleLabel: 'Working: 1' },
-      { value: 'idle', label: 'Idle', count: 2, tone: 'idle', icon: 'dot', glyph: '', highlight: false, accessibleLabel: 'Idle: 2' },
+      { value: 'idle', label: 'Idle', count: 2, tone: 'idle', icon: 'check', glyph: '\u2713', highlight: false, accessibleLabel: 'Idle: 2' },
       { value: 'error', label: 'Error', count: 1, tone: 'error', icon: 'cross', glyph: '\u00d7', highlight: false, accessibleLabel: 'Error: 1' }
     ]
   });
@@ -2677,7 +2686,7 @@ test('agentSessionStatusView renders a running known session state as a labeled 
   assert.deepEqual(logic.agentSessionStatusView(Object.assign({}, base, {
     sessionStatus: 'idle',
     sessionStatusLabel: 'Idle'
-  })).icon, 'dot');
+  })).icon, 'check');
   assert.deepEqual(logic.agentSessionStatusView(Object.assign({}, base, {
     sessionStatus: 'error',
     sessionStatusLabel: 'Error'
@@ -4816,8 +4825,8 @@ test('agentChatStatusKey changes only when the displayed status changes', () => 
       value: 'idle',
       label: 'Idle',
       tone: 'idle',
-      icon: 'dot',
-      glyph: '',
+      icon: 'check',
+      glyph: '\u2713',
       accessibleLabel: 'Idle',
       tooltip: 'Idle \u00b7 dev @0:1'
     },
@@ -4981,11 +4990,13 @@ function assertFullScreenGeometry(body, label) {
   assert.match(body, /overflow:\s*hidden/, label + ' overflow');
 }
 
-test('narrow screens wrap tabs and tighten tab button horizontal padding to 8px', () => {
+test('tab strip scrolls horizontally without wrapping and narrow screens tighten tab button horizontal padding to 8px', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const tabsRule = index.match(/\n  \.tabs\s*\{([^}]*)\}/);
   assert.ok(tabsRule, 'missing .tabs rule');
-  assert.match(tabsRule[1], /flex-wrap:\s*wrap/);
+  assert.match(tabsRule[1], /flex-wrap:\s*nowrap/);
+  assert.equal(/flex-wrap:\s*wrap/.test(tabsRule[1]), false, 'tabs must never wrap');
+  assert.match(tabsRule[1], /overflow-x:\s*auto/);
   const baseTabsButton = index.match(/\.tabs button\s*\{([^}]*)\}/);
   assert.ok(baseTabsButton, 'missing .tabs button rule');
   assert.equal(/padding-(?:left|right):\s*8px/.test(baseTabsButton[1]), false);
@@ -4994,6 +5005,116 @@ test('narrow screens wrap tabs and tighten tab button horizontal padding to 8px'
   assert.ok(narrowTabs, 'missing narrow .tabs button rule');
   assert.match(narrowTabs[1], /padding-left:\s*8px/);
   assert.match(narrowTabs[1], /padding-right:\s*8px/);
+});
+
+test('top bar is one row holding the scrolling tab list and icon-only theme and Sign Out buttons', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
+  assert.ok(header, 'missing main-header top bar');
+  assert.equal((index.match(/<div class="tabs" role="tablist">/g) || []).length, 1, 'tab strip must appear once inside the top bar');
+  const tabs = header[1].match(/<div class="tabs" role="tablist">([\s\S]*?)<\/div>/);
+  assert.ok(tabs, 'missing tab list inside the top bar');
+  ['tab-tickets', 'tab-deleted', 'tab-homes', 'tab-agents', 'tab-remote'].forEach((id) => {
+    assert.ok(tabs[1].includes('id="' + id + '"'), 'missing tab ' + id);
+  });
+  assert.ok(header[1].indexOf('role="tablist"') < header[1].indexOf('id="theme-toggle"'), 'tabs must sit before the action buttons');
+  assert.match(header[1], /class="main-actions"[\s\S]*id="theme-toggle"[\s\S]*id="remote-sign-out"/);
+
+  const themeButton = header[1].match(/<button[^>]*id="theme-toggle"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(themeButton, 'missing theme toggle button');
+  assert.equal(/aria-label=|title=|data-theme-icon=/.test(themeButton[0]), false, 'theme toggle label, title and icon must be synced before first render, not hardcoded');
+  assert.match(themeButton[1], /<svg\b/);
+  assert.equal(themeButton[1].replace(/<[^>]*>/g, '').trim(), '', 'theme toggle must be icon-only');
+
+  const signOutButton = header[1].match(/<button[^>]*id="remote-sign-out"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(signOutButton, 'missing Sign Out button');
+  assert.match(signOutButton[0], /\bhidden\b/);
+  assert.match(signOutButton[0], /aria-label="Sign Out"/);
+  assert.match(signOutButton[0], /title="Sign Out"/);
+  assert.match(signOutButton[1], /<svg\b/);
+  assert.equal(signOutButton[1].replace(/<[^>]*>/g, '').trim(), '', 'Sign Out must be icon-only');
+
+  const headerRule = index.match(/\n  \.main-header\s*\{([^}]*)\}/);
+  assert.ok(headerRule, 'missing .main-header rule');
+  assert.match(headerRule[1], /display:\s*flex/);
+  assert.match(headerRule[1], /align-items:\s*center/);
+  assert.equal(/flex-wrap:\s*wrap/.test(headerRule[1]), false, 'top bar must stay one row');
+  const actionsRule = index.match(/\n  \.main-actions\s*\{([^}]*)\}/);
+  assert.ok(actionsRule, 'missing .main-actions rule');
+  assert.match(actionsRule[1], /flex:\s*0 0 auto/);
+  assert.match(index, /\.tabs button\s*\{[^}]*flex:\s*0 0 auto/);
+  assert.match(index, /\.tabs\s*\{[^}]*min-width:\s*0/);
+  assert.equal(index.includes('--theme-label'), false, 'theme toggle must not render a text label');
+  assert.match(index, /function applyTheme\(theme\) \{[\s\S]*?setAttribute\('data-theme-icon', TicketboxTicketLogic\.themeIcon\(resolved\)\)[\s\S]*?setAttribute\('aria-label', label\)[\s\S]*?\.title = label;/);
+});
+
+test('theme toggle initial icon and label follow the stored theme before main init', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const headBoot = index.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>\s*<\/head>/);
+  assert.ok(headBoot, 'missing head theme boot script');
+  assert.match(headBoot[1], /document\.documentElement\.setAttribute\('data-theme-icon', TicketboxTicketLogic\.themeIcon\(theme\)\)/);
+  assert.match(index, /:root\[data-theme-icon="sun"\] #theme-toggle \.theme-icon-sun\s*\{\s*display:\s*block;/);
+  assert.match(index, /:root\[data-theme-icon="moon"\] #theme-toggle \.theme-icon-moon\s*\{\s*display:\s*block;/);
+  const afterHeader = index.match(/<\/header>([\s\S]*?)<section id="tickets-view">/);
+  assert.ok(afterHeader, 'missing pre-init theme label script after header');
+  const labelScript = afterHeader[1].match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(labelScript, 'missing inline theme label script after header');
+  assert.match(labelScript[1], /TicketboxTicketLogic\.themeLabel\(/);
+  assert.match(labelScript[1], /document\.getElementById\('theme-toggle'\)/);
+  assert.match(labelScript[1], /setAttribute\('aria-label', label\)/);
+  assert.match(labelScript[1], /\.title = label;/);
+
+  function runPreInit(storedTheme) {
+    const attributes = {};
+    const toggle = {
+      attrs: {},
+      title: '',
+      setAttribute(name, value) {
+        this.attrs[name] = String(value);
+      }
+    };
+    const sandbox = {
+      window: {
+        localStorage: {
+          getItem(key) {
+            assert.equal(key, logic.THEME_KEY);
+            return storedTheme;
+          }
+        }
+      },
+      document: {
+        documentElement: {
+          getAttribute(name) {
+            return Object.prototype.hasOwnProperty.call(attributes, name) ? attributes[name] : null;
+          },
+          setAttribute(name, value) {
+            attributes[name] = String(value);
+          }
+        },
+        getElementById(id) {
+          assert.equal(id, 'theme-toggle');
+          return toggle;
+        }
+      },
+      console,
+      TicketboxTicketLogic: logic
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(headBoot[1], sandbox);
+    vm.runInContext(labelScript[1], sandbox);
+    return { attributes, toggle };
+  }
+
+  const dark = runPreInit('dark');
+  assert.equal(dark.attributes['data-theme'], 'dark');
+  assert.equal(dark.attributes['data-theme-icon'], 'sun');
+  assert.equal(dark.toggle.attrs['aria-label'], 'Light Mode');
+  assert.equal(dark.toggle.title, 'Light Mode');
+  const light = runPreInit(null);
+  assert.equal(light.attributes['data-theme'], 'light');
+  assert.equal(light.attributes['data-theme-icon'], 'moon');
+  assert.equal(light.toggle.attrs['aria-label'], 'Dark Mode');
+  assert.equal(light.toggle.title, 'Dark Mode');
 });
 
 test('narrow screens set form control font-size to 16px while desktop keeps 14px', () => {
@@ -5379,7 +5500,7 @@ test('ticket table row status pill is icon-only with full status in tooltip and 
   });
   const states = [
     ['working', 'Working', 'working', 'spinner', ''],
-    ['idle', 'Idle', 'idle', 'dot', ''],
+    ['idle', 'Idle', 'idle', 'check', '\u2713'],
     ['error', 'Error', 'error', 'cross', '\u00d7']
   ];
   states.forEach(([value, label, tone, icon, glyph]) => {
