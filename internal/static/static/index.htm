@@ -216,23 +216,30 @@
   #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 20%; }
   #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 20%; }
   #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 25%; }
-  #agent-chats-table { min-width: 78rem; }
-  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 20%; }
+  #agent-chats-table { min-width: 68rem; }
+  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 24%; }
   #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 12%; }
   #agent-chats-table th:nth-child(3), #agent-chats-table td:nth-child(3) { width: 12%; }
   #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 10%; }
-  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 22%; }
-  #agent-chats-table th:nth-child(6), #agent-chats-table td:nth-child(6) { width: 8%; }
-  #agent-chats-table th:nth-child(7), #agent-chats-table td:nth-child(7) { width: 16%; }
+  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 26%; }
+  #agent-chats-table th:nth-child(6), #agent-chats-table td:nth-child(6) { width: 16%; }
   #agent-chats-table tbody tr { height: 44px; }
   #agent-chats-table tbody td { vertical-align: middle; }
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   .agent-chat-attached { white-space: nowrap; }
   .agent-chat-ticket-titles { color: var(--text-muted); font-size: 12px; }
-  .agent-chat-unread { background: var(--danger-bg); color: var(--danger-text); }
   .agent-chat-row { cursor: pointer; }
+  .agent-chat-session-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
   .agent-chat-session-button {
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 100%;
     padding: 0;
     border: none;
@@ -244,6 +251,13 @@
     white-space: nowrap;
   }
   .agent-chat-session-button:hover { text-decoration: underline; }
+  .agent-chat-unread-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+  }
   #agent-chat-dialog { width: min(64rem, 94vw); }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; }
@@ -357,6 +371,7 @@
     #agent-chats-table td > * { min-width: 0; }
     #agent-chats-table td:empty { display: none; }
     #agent-chats-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
+    #agent-chats-table .agent-chat-session-title { flex: 1 1 auto; }
     #agent-chats-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
     #agent-chats-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
   }
@@ -377,21 +392,6 @@
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
-  }
-  .agent-unread-badge {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 18px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--status-blue-bg);
-    color: var(--status-blue-text);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
   }
   .agent-summary { min-width: 0; margin-bottom: 12px; }
   .agent-summary-bar {
@@ -766,7 +766,6 @@
   .follow-up-reference { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   #v-follow-up-link { justify-self: start; text-align: left; }
   .agent-attachment .detail { width: 100%; }
-  .agent-attachment-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #view-dialog.t-comments .dialog-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
@@ -1474,7 +1473,6 @@
             <th>Status</th>
             <th>Attached</th>
             <th>Tickets</th>
-            <th>Unread</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -1647,9 +1645,6 @@
           <dt>Tmux Window</dt><dd id="v-agent-tmux-window"></dd>
           <dt>Status</dt><dd id="v-agent-running"></dd>
         </dl>
-        <div class="agent-attachment-actions">
-          <span id="v-agent-unread" class="agent-unread-badge" hidden>Agent</span>
-        </div>
       </div>
       <dl class="detail">
         <dt hidden>Followed Remark</dt><dd id="v-followed-remark" hidden></dd>
@@ -3100,21 +3095,12 @@
     return span;
   }
 
-  function agentChatUnreadNode(view) {
-    if (!view.unread) {
+  function agentChatUnreadDotNode(view) {
+    if (!view || !view.unreadDot || !view.unreadDot.visible) {
       return null;
     }
     var node = document.createElement('span');
-    node.className = 'badge agent-chat-unread';
-    node.textContent = view.unreadLabel;
-    node.setAttribute('aria-label', 'Unread agent activity');
-    return node;
-  }
-
-  function agentUnreadBadgeNode(badge) {
-    var node = document.createElement('span');
-    node.className = 'agent-unread-badge';
-    node.textContent = 'Agent';
+    node.className = 'agent-chat-unread-dot';
     node.setAttribute('aria-label', 'Unread agent activity');
     node.title = 'Unread agent activity';
     return node;
@@ -3135,7 +3121,7 @@
     if (views.length === 0) {
       var row = document.createElement('tr');
       var cell = document.createElement('td');
-      cell.colSpan = 7;
+      cell.colSpan = 6;
       cell.className = 'empty';
       cell.textContent = 'No agent chats yet.';
       row.appendChild(cell);
@@ -3165,7 +3151,14 @@
         event.stopPropagation();
         openAgentChat(view.sessionId);
       });
-      sessionCell.appendChild(sessionButton);
+      var sessionTitle = document.createElement('span');
+      sessionTitle.className = 'agent-chat-session-title';
+      sessionTitle.appendChild(sessionButton);
+      var unreadDot = agentChatUnreadDotNode(view);
+      if (unreadDot) {
+        sessionTitle.appendChild(unreadDot);
+      }
+      sessionCell.appendChild(sessionTitle);
       tr.appendChild(sessionCell);
       var homeCell = document.createElement('td');
       homeCell.className = 'cut';
@@ -3191,13 +3184,6 @@
       ticketsCell.textContent = view.attachedTickets;
       ticketsCell.title = view.attachedTickets;
       tr.appendChild(ticketsCell);
-      var unreadCell = document.createElement('td');
-      unreadCell.setAttribute('data-label', 'Unread');
-      var unreadNode = agentChatUnreadNode(view);
-      if (unreadNode) {
-        unreadCell.appendChild(unreadNode);
-      }
-      tr.appendChild(unreadCell);
       var actionCell = document.createElement('td');
       actionCell.setAttribute('data-label', 'Actions');
       var closeState = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatClosePending);
@@ -4733,10 +4719,6 @@
     if (badgeView.visible) {
       titleLine.appendChild(unreadBadgeNode(badgeView));
     }
-    var agentBadgeView = TicketboxTicketLogic.agentUnreadBadgeView(ticket.agentAttachment, deleted);
-    if (agentBadgeView.visible) {
-      titleLine.appendChild(agentUnreadBadgeNode(agentBadgeView));
-    }
     main.appendChild(titleLine);
     var meta = document.createElement('div');
     meta.className = 'narrow-row-meta';
@@ -4958,9 +4940,6 @@
     var indicator = agentStatusIndicatorNode(agentStatus);
     if (indicator) {
       wrap.appendChild(indicator);
-    }
-    if (agentStatus && agentStatus.agentUnreadBadge && agentStatus.agentUnreadBadge.visible) {
-      wrap.appendChild(agentUnreadBadgeNode(agentStatus.agentUnreadBadge));
     }
     if (badge && badge.visible) {
       wrap.appendChild(unreadBadgeNode(badge));
@@ -7664,8 +7643,6 @@
     byId('v-agent-tmux-window').textContent = view.tmuxWindow;
     renderViewAgentStatus(attachment, view);
     syncAgentShowButton(attachment);
-    var unread = TicketboxTicketLogic.agentUnreadBadgeView(attachment, false);
-    byId('v-agent-unread').hidden = !unread.visible;
   }
 
   function renderViewAgentStatus(attachment, view) {

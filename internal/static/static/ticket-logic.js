@@ -516,7 +516,7 @@
       sessionName: sessionName,
       agent: agent,
       unread: unread,
-      unreadLabel: unread ? 'Unread' : '',
+      unreadDot: { visible: unread },
       attachedTicketIds: attachedTicketIds,
       attachedCount: attachedCount,
       attachedLabel: attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'),
@@ -553,12 +553,6 @@
     return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
       ? err.message
       : 'Close Tmux failed';
-  }
-
-  function agentUnreadBadgeView(attachment, deleted) {
-    return {
-      visible: !deleted && !!(attachment && typeof attachment === 'object' && attachment.unread === true)
-    };
   }
 
   function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible) {
@@ -2155,15 +2149,7 @@
         cell.tooltip = titleTooltip(source.title, source.id);
         cell.unreadBadge = unreadBadgeView(deleted ? 0 : source.unreadCommentCount);
         var statusView = agentRowSessionStatusView(source.agentAttachment, deleted);
-        var rawUnread = !!(source.agentAttachment && typeof source.agentAttachment === 'object' && source.agentAttachment.unread === true);
-        if (rawUnread) {
-          var unreadView = agentUnreadBadgeView(source.agentAttachment, deleted);
-          cell.agentUnreadBadge = unreadView;
-          if (unreadView.visible) {
-            statusView.agentUnreadBadge = unreadView;
-          }
-        }
-        cell.agentStatus = statusView.visible || (cell.agentUnreadBadge && cell.agentUnreadBadge.visible) ? statusView : null;
+        cell.agentStatus = statusView.visible ? statusView : null;
       }
       return cell;
     });
@@ -3282,7 +3268,6 @@
     spawnRequestAction: spawnRequestAction,
     spawnPayload: spawnPayload,
     agentAttachmentView: agentAttachmentView,
-    agentUnreadBadgeView: agentUnreadBadgeView,
     agentChatActivityReadTarget: agentChatActivityReadTarget,
     agentChatEventReadTarget: agentChatEventReadTarget,
     agentChatVisibilityReadTarget: agentChatVisibilityReadTarget,

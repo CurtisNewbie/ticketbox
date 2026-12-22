@@ -3033,7 +3033,8 @@ test('agentChatView maps session status, unread, linked tickets and remove visib
   assert.equal(attached.sessionName, 'Session A');
   assert.equal(attached.agent, 'opencode');
   assert.equal(attached.unread, true);
-  assert.equal(attached.unreadLabel, 'Unread');
+  assert.deepEqual(attached.unreadDot, { visible: true });
+  assert.equal('unreadLabel' in attached, false);
   assert.deepEqual(attached.attachedTicketIds, ['t1', 't2']);
   assert.equal(attached.attachedCount, 2);
   assert.equal(attached.attachedLabel, '2 tickets');
@@ -3060,7 +3061,8 @@ test('agentChatView maps session status, unread, linked tickets and remove visib
   assert.equal(detached.sessionName, 'ses_b');
   assert.equal(detached.agent, 'opencode');
   assert.equal(detached.unread, false);
-  assert.equal(detached.unreadLabel, '');
+  assert.deepEqual(detached.unreadDot, { visible: false });
+  assert.equal('unreadLabel' in detached, false);
   assert.equal(detached.attachedCount, 0);
   assert.equal(detached.attachedLabel, '0 tickets');
   assert.equal(detached.attachedTickets, '');
@@ -3087,6 +3089,22 @@ test('agentChatView maps session status, unread, linked tickets and remove visib
 
   assert.equal(logic.agentChatView(null), null);
   assert.equal(logic.agentChatView({ sessionId: '' }), null);
+});
+
+test('agentChatView unread dot follows only a true unread boolean and has no text label', () => {
+  const unread = logic.agentChatView({ sessionId: 'ses_a', unread: true });
+  assert.deepEqual(unread.unreadDot, { visible: true });
+  assert.equal('unreadLabel' in unread, false);
+  assert.equal(Object.values(unread).some((value) => value === 'Unread'), false);
+
+  const read = logic.agentChatView({ sessionId: 'ses_b', unread: false });
+  assert.deepEqual(read.unreadDot, { visible: false });
+
+  const missing = logic.agentChatView({ sessionId: 'ses_c' });
+  assert.deepEqual(missing.unreadDot, { visible: false });
+
+  const stringUnread = logic.agentChatView({ sessionId: 'ses_d', unread: 'true' });
+  assert.deepEqual(stringUnread.unreadDot, { visible: false });
 });
 
 test('agentChatView displays session names, distinct ticket homes and comma-separated ticket titles', () => {
@@ -3294,33 +3312,117 @@ test('embedded Agents tab renders agent chats, refreshes live and removes detach
   assert.match(index, /loadAgentChats\(/);
 });
 
-test('Agents columns show Session, Home, Status, Attached, Tickets, Unread, Actions with titles, home and session name', () => {
+test('Agents columns show Session, Home, Status, Attached, Tickets, Actions with titles, home and session name', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /<th>Session<\/th>\s*<th>Home<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<th>Unread<\/th>\s*<th>Actions<\/th>/);
-  assert.match(index, /cell\.colSpan = 7;/);
+  assert.match(index, /<th>Session<\/th>\s*<th>Home<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<th>Actions<\/th>/);
+  assert.equal(/<th>Unread<\/th>/.test(index), false);
+  assert.match(index, /cell\.colSpan = 6;/);
+  assert.equal(/cell\.colSpan = 7;/.test(index), false);
   assert.match(index, /sessionCell\.title = view\.sessionId;/);
   assert.match(index, /sessionButton\.textContent = view\.sessionName;/);
   assert.match(index, /sessionButton\.title = view\.sessionId;/);
   assert.match(index, /sessionButton\.setAttribute\('aria-label', 'Open Agent Chat ' \+ view\.sessionId\)/);
+  assert.match(index, /var unreadDot = agentChatUnreadDotNode\(view\);\s*if \(unreadDot\) \{\s*sessionTitle\.appendChild\(unreadDot\);\s*\}/);
+  assert.equal(/unreadCell/.test(index), false);
+  assert.equal(/data-label', 'Unread'/.test(index), false);
   assert.match(index, /tr\.appendChild\(sessionCell\);[\s\S]*?var homeCell = document\.createElement\('td'\);[\s\S]*?homeCell\.setAttribute\('data-label', 'Home'\);[\s\S]*?homeCell\.textContent = view\.home;[\s\S]*?tr\.appendChild\(homeCell\);[\s\S]*?var statusCell = document\.createElement\('td'\);/);
-  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);/);
+  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);[\s\S]*?var actionCell = document\.createElement\('td'\);/);
   assert.match(index, /ticketsCell\.className = 'cut agent-chat-ticket-titles';/);
   assert.equal(/agent-chat-tickets/.test(index), false);
   assert.equal(/agent-chat-home/.test(index), false);
-  assert.match(index, /#agent-chats-table \{ min-width: 78rem; \}/);
-  assert.match(index, /#agent-chats-table th:nth-child\(5\), #agent-chats-table td:nth-child\(5\) \{ width: 22%; \}/);
-  assert.match(index, /#agent-chats-table th:nth-child\(7\), #agent-chats-table td:nth-child\(7\) \{ width: 16%; \}/);
+  assert.match(index, /#agent-chats-table \{ min-width: 68rem; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(5\), #agent-chats-table td:nth-child\(5\) \{ width: 26%; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(6\), #agent-chats-table td:nth-child\(6\) \{ width: 16%; \}/);
+  assert.equal(/#agent-chats-table th:nth-child\(7\)/.test(index), false);
   assert.match(index, /<div class="table-wrap">\s*<table id="agent-chats-table">/);
 });
 
-test('embedded Agents table switches to stacked cards on narrow screens with wrapping ticket titles', () => {
+test('embedded Agents tab renders the unread dot beside only the unread Session title and omits the Unread column', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
+    extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
+    extractEmbeddedFunction(index, 'function renderAgentChats() {')
+  ].join('\n\n');
+  const tbody = fakeDomElement('tbody');
+  const elements = { 'agent-chats': tbody };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: fakeDomElement },
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = fakeDomElement('div');
+      }
+      return elements[id];
+    },
+    renderAgentChatPager() {},
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        { sessionId: 'ses_unread', sessionName: 'First chat', unread: true, running: false, attachedTicketIds: ['t1'] },
+        { sessionId: 'ses_read', sessionName: 'Second chat', unread: false, running: false, attachedTicketIds: [] }
+      ]
+    },
+    agentChatClosePending: false,
+    agentChatRemovePending: false,
+    openAgentChat() {},
+    closeAgentRowTmux() {},
+    removeAgentChat() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agents-list' });
+  sandbox.renderAgentChats();
+
+  assert.equal(tbody.children.length, 2);
+  const unreadRow = tbody.children[0];
+  assert.equal(unreadRow.children.length, 6);
+  assert.deepEqual(unreadRow.children.map((cell) => cell.getAttribute('data-label')), ['Session', 'Home', 'Status', 'Attached', 'Tickets', 'Actions']);
+  const sessionCell = unreadRow.children[0];
+  const sessionNodes = flattenFakeDom(sessionCell);
+  const sessionButton = sessionNodes.find((node) => node.tagName === 'BUTTON');
+  assert.ok(sessionButton, 'missing Session title button');
+  assert.equal(sessionButton.textContent, 'First chat');
+  assert.equal(sessionButton.getAttribute('aria-label'), 'Open Agent Chat ses_unread');
+  const unreadDots = sessionNodes.filter((node) => node.className === 'agent-chat-unread-dot');
+  assert.equal(unreadDots.length, 1);
+  const dot = unreadDots[0];
+  assert.equal(dot.getAttribute('aria-label'), 'Unread agent activity');
+  assert.equal(dot.title, 'Unread agent activity');
+  assert.equal(dot.textContent, '');
+  assert.ok(sessionNodes.indexOf(sessionButton) < sessionNodes.indexOf(dot), 'unread dot must follow the Session title button');
+  assert.equal(/Unread/.test(unreadRow.children.map((cell) => cell.textContent || '').join(' ')), false);
+
+  const readRow = tbody.children[1];
+  assert.equal(readRow.children.length, 6);
+  assert.equal(flattenFakeDom(readRow.children[0]).some((node) => node.className === 'agent-chat-unread-dot'), false);
+
+  sandbox.agentChats = { page: 1, size: 10, total: 0, chats: [] };
+  sandbox.renderAgentChats();
+  assert.equal(tbody.children.length, 1);
+  const emptyCell = tbody.children[0].children[0];
+  assert.equal(emptyCell.colSpan, 6);
+  assert.equal(emptyCell.className, 'empty');
+});
+
+test('embedded Agents table dot uses the danger token, has no Unread text label and keeps stacked card layout well-formed', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dotRule = index.match(/\.agent-chat-unread-dot\s*\{([^}]*)\}/);
+  assert.ok(dotRule, 'missing .agent-chat-unread-dot rule');
+  assert.match(dotRule[1], /flex:\s*none/);
+  assert.match(dotRule[1], /width:\s*8px/);
+  assert.match(dotRule[1], /height:\s*8px/);
+  assert.match(dotRule[1], /border-radius:\s*50%/);
+  assert.match(dotRule[1], /background:\s*var\(--danger\)/);
+  assert.equal(/\.agent-chat-unread\s*\{/.test(index), false);
+  assert.equal(index.includes("'Unread agent activity'"), true);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
   assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
   assert.match(index, /homeCell\.setAttribute\('data-label', 'Home'\)/);
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
   assert.match(index, /#agent-chats-table td\.agent-chat-ticket-titles \{ overflow-wrap: anywhere; \}/);
-  assert.match(index, /var unreadNode = agentChatUnreadNode\(view\);\s*if \(unreadNode\) \{\s*unreadCell\.appendChild\(unreadNode\);/);
+  assert.match(index, /#agent-chats-table \.agent-chat-session-title \{ flex: 1 1 auto; \}/);
 });
 
 test('Agents desktop table rows keep a uniform height with compact actions and clipped status badges, while narrow cards stay content-sized', () => {
@@ -3620,6 +3722,49 @@ function extractEmbeddedFunction(indexSource, signature) {
   const end = indexSource.indexOf('\n  }', start);
   assert.ok(end !== -1, 'unterminated ' + signature);
   return indexSource.slice(start, end + 4);
+}
+
+function fakeDomElement(tagName) {
+  let textContent = '';
+  const element = {
+    tagName: String(tagName).toUpperCase(),
+    children: [],
+    attributes: {},
+    className: '',
+    title: '',
+    colSpan: undefined,
+    appendChild(child) {
+      element.children.push(child);
+      return child;
+    },
+    setAttribute(name, value) {
+      element.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+    },
+    addEventListener() {}
+  };
+  Object.defineProperty(element, 'textContent', {
+    get() {
+      return textContent;
+    },
+    set(value) {
+      textContent = String(value);
+      element.children = [];
+    }
+  });
+  return element;
+}
+
+function flattenFakeDom(node) {
+  const nodes = [];
+  const visit = (current) => {
+    nodes.push(current);
+    (current.children || []).forEach(visit);
+  };
+  visit(node);
+  return nodes;
 }
 
 function deferredPromise() {
@@ -4715,29 +4860,35 @@ test('embedded Agent Chat renders pending question form cards and posts replies 
   assert.match(index, /syncAgentChatForms\(\)/);
 });
 
-test('agentUnreadBadgeView tracks attachment unread separately from Comment unread badges', () => {
-  assert.deepEqual(logic.agentUnreadBadgeView(null, false), { visible: false });
-  assert.deepEqual(logic.agentUnreadBadgeView(undefined, false), { visible: false });
-  assert.deepEqual(logic.agentUnreadBadgeView({ unread: false }, false), { visible: false });
-  assert.deepEqual(logic.agentUnreadBadgeView({ unread: 'true' }, false), { visible: false });
-  assert.deepEqual(logic.agentUnreadBadgeView({ unread: true }, false), { visible: true });
-  assert.deepEqual(logic.agentUnreadBadgeView({ unread: true }, true), { visible: false });
-
+test('ticketTableRow Title cell shows only the unread Comment badge and keeps agent session status', () => {
   const ticket = {
     id: 't1',
     title: 'Title',
     status: 'followed',
     home: 'ticketbox',
     unreadCommentCount: 2,
-    agentAttachment: { agent: 'opencode', running: true, unread: true }
+    agentAttachment: { agent: 'opencode', running: true, sessionStatus: 'working', sessionStatusLabel: 'Working', unread: true }
   };
   const row = logic.ticketTableRow(ticket);
   assert.deepEqual(row[1].unreadBadge, { visible: true, count: 2 });
-  assert.deepEqual(row[1].agentUnreadBadge, { visible: true });
-  assert.equal(row[1].agentStatus.agentUnreadBadge.visible, true);
-  assert.equal(logic.ticketTableRow(ticket, true)[1].agentUnreadBadge.visible, false);
-  assert.equal(logic.ticketTableRow(Object.assign({}, ticket, { unreadCommentCount: 0 }))[1].unreadBadge.visible, false);
-  assert.equal(logic.ticketTableRow(Object.assign({}, ticket, { agentAttachment: { running: true, unread: false } }))[1].agentUnreadBadge, undefined);
+  assert.equal('agentUnreadBadge' in row[1], false);
+  assert.equal(row[1].agentStatus.kind, 'pill');
+  assert.equal(row[1].agentStatus.label, 'Working');
+  assert.equal('agentUnreadBadge' in row[1].agentStatus, false);
+
+  const unreadOnly = logic.ticketTableRow(Object.assign({}, ticket, {
+    unreadCommentCount: 0,
+    agentAttachment: { agent: 'opencode', unread: true }
+  }));
+  assert.deepEqual(unreadOnly[1].unreadBadge, { visible: false, count: 0 });
+  assert.equal('agentUnreadBadge' in unreadOnly[1], false);
+  assert.equal(unreadOnly[1].agentStatus, null);
+
+  const deleted = logic.ticketTableRow(ticket, true);
+  assert.deepEqual(deleted[1].unreadBadge, { visible: false, count: 0 });
+  assert.equal('agentUnreadBadge' in deleted[1], false);
+  assert.equal(deleted[1].agentStatus, null);
+  assert.equal(typeof logic.agentUnreadBadgeView, 'undefined');
 });
 
 test('agentChat read targets cover selected visible activity and visibility changes', () => {
@@ -4754,15 +4905,15 @@ test('agentChat read targets cover selected visible activity and visibility chan
   assert.equal(logic.agentChatVisibilityReadTarget(null, true), '');
 });
 
-test('embedded frontend shows separate agent activity badges on rows and View attachment block', () => {
+test('embedded frontend renders no agent unread badges on ticket rows or the View attachment block', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /\.agent-unread-badge\s*\{/);
-  assert.match(index, /function agentUnreadBadgeNode\(/);
-  assert.match(index, /agentStatus\.agentUnreadBadge/);
-  assert.match(index, /TicketboxTicketLogic\.agentUnreadBadgeView\(ticket\.agentAttachment, deleted\)/);
-  assert.match(index, /id="v-agent-unread"[^>]*\bhidden\b/);
-  assert.match(index, /byId\('v-agent-unread'\)\.hidden = !/);
-  assert.match(index, /TicketboxTicketLogic\.agentUnreadBadgeView\(attachment, false\)/);
+  assert.equal(/\.agent-unread-badge\s*\{/.test(index), false);
+  assert.equal(/function agentUnreadBadgeNode\(/.test(index), false);
+  assert.equal(/agentStatus\.agentUnreadBadge/.test(index), false);
+  assert.equal(/agentUnreadBadgeView/.test(index), false);
+  assert.equal(/agentBadgeView/.test(index), false);
+  assert.equal(/id="v-agent-unread"/.test(index), false);
+  assert.equal(/byId\('v-agent-unread'\)/.test(index), false);
 });
 
 test('embedded frontend marks selected Agent Chat read on open, settled refresh and visibility change without per-activity loop', () => {
@@ -5563,14 +5714,15 @@ test('agentChatButtonState follows the persisted Ticket link including Done and 
   assert.deepEqual(logic.agentChatButtonState(null, false), { visible: false, disabled: true });
 });
 
-test('View Ticket footer places Show Agent, Chat and Close on the right with Spawn left and unread in the attachment block', () => {
+test('View Ticket footer places Show Agent, Chat and Close on the right with Spawn left and no agent unread badge in the attachment block', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
   const footer = viewDialog.match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/)[1];
   assert.match(footer, /id="v-spawn-controls"[\s\S]*?id="v-agent-show"[\s\S]*?id="v-agent-chat"[\s\S]*?id="v-close"/);
   const beforeFooter = viewDialog.slice(0, viewDialog.indexOf('<footer'));
   const attachment = beforeFooter.slice(beforeFooter.indexOf('id="v-agent-attachment"'));
-  assert.match(attachment, /id="v-agent-unread"/);
+  assert.equal(attachment.includes('id="v-agent-unread"'), false);
+  assert.equal(attachment.includes('agent-unread-badge'), false);
   assert.equal(attachment.includes('id="v-agent-show"'), false);
   assert.equal(attachment.includes('id="v-agent-chat"'), false);
   assert.match(index, /function openTicketAgentChat\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatButtonState\(ticket, false\)[\s\S]*?agentChatSessionId/);
