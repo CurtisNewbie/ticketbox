@@ -2885,7 +2885,10 @@ test('remoteLinkUsedRefreshEligible refreshes only an active enabled local Remot
   assert.equal(logic.remoteLinkUsedRefreshEligible(logic.TAB_TICKETS, enabled, false), false);
   assert.equal(logic.remoteLinkUsedRefreshEligible(logic.TAB_REMOTE, null, false), false);
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /ticketEvents\.addEventListener\('remote-link-used', function \(\) \{[\s\S]*?issueRemoteLink\(remoteState\.seq\)/);
+  const handler = index.match(/ticketEvents\.addEventListener\('remote-link-used', function \(\) \{([\s\S]*?)\}\);/);
+  assert.ok(handler, 'missing remote-link-used event listener');
+  assert.match(handler[1], /issueRemoteLink\(remoteState\.seq\)/);
+  assert.match(handler[1], /loadRemoteSessions\(remoteState\.seq\)/);
 });
 
 test('remoteToggleConfirm asks before enabling or disabling Remote access', () => {
