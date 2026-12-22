@@ -136,7 +136,8 @@
   .signed-out-notice p { margin: 0; color: var(--text-muted); }
   .main-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
   .main-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
-  .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; }
+  .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
   .tabs button { flex: 0 0 auto; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
   .tabs button[aria-selected="true"] { background: var(--accent-bg-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
   #refresh, #theme-toggle, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }

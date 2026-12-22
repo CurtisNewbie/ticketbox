@@ -5586,6 +5586,18 @@ test('tab strip scrolls horizontally without wrapping and narrow screens tighten
   assert.match(narrowTabs[1], /padding-right:\s*8px/);
 });
 
+test('tab strip hides its horizontal scrollbar while remaining scrollable', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const tabsRule = index.match(/\n  \.tabs\s*\{([^}]*)\}/);
+  assert.ok(tabsRule, 'missing .tabs rule');
+  assert.match(tabsRule[1], /overflow-x:\s*auto/);
+  assert.match(tabsRule[1], /flex-wrap:\s*nowrap/, 'tab strip must not wrap');
+  assert.match(tabsRule[1], /scrollbar-width:\s*none/, 'tab strip must hide its standard scrollbar');
+  const webkitScrollbar = index.match(/\n  \.tabs::-webkit-scrollbar\s*\{([^}]*)\}/);
+  assert.ok(webkitScrollbar, 'missing .tabs::-webkit-scrollbar rule');
+  assert.match(webkitScrollbar[1], /display:\s*none/, 'tab strip must hide its WebKit scrollbar');
+});
+
 test('narrow screens apply 12px main padding to every tab independently of narrow-list-mode', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const rules = narrowRules(index);
