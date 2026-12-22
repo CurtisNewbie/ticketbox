@@ -3997,7 +3997,7 @@ test('Agents columns show Session, Home, Status, Attached, Tickets with titles, 
   assert.equal(/agent-chat-tickets/.test(index), false);
   assert.equal(/agent-chat-home/.test(index), false);
   assert.equal(/actionCell/.test(index), false);
-  assert.equal(/data-label', 'Actions'/.test(index), false);
+  assert.equal(/data-label', 'Actions'/.test(extractEmbeddedFunction(index, 'function renderAgentChats() {')), false);
   assert.match(index, /#agent-chats-table \{ min-width: 57rem; \}/);
   assert.match(index, /#agent-chats-table th:nth-child\(1\), #agent-chats-table td:nth-child\(1\) \{ width: 29%; \}/);
   assert.match(index, /#agent-chats-table th:nth-child\(2\), #agent-chats-table td:nth-child\(2\) \{ width: 14%; \}/);
@@ -4111,6 +4111,104 @@ test('Agents desktop table rows keep a uniform height with clipped status badges
   assert.equal(/#agent-chats-table \.row-actions/.test(index), false);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table tbody tr \{[^}]*height:\s*auto/);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table td\.agent-chat-status-cell \{ overflow: visible; \}/);
+});
+
+test('Homes table becomes stacked labeled cards at the 48rem breakpoint while desktop layout stays unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const ruleBody = (selector) => {
+    const rule = rules.find((candidate) => candidate.selectors.includes(selector));
+    assert.ok(rule, 'missing narrow rule for ' + selector);
+    return rule.body;
+  };
+  assert.match(ruleBody('#home-option-table'), /min-width:\s*0/);
+  assert.match(ruleBody('#home-option-table'), /display:\s*block/);
+  assert.match(ruleBody('#home-option-table thead'), /display:\s*none/);
+  assert.match(ruleBody('#home-option-table tbody'), /display:\s*flex/);
+  assert.match(ruleBody('#home-option-table tbody'), /flex-direction:\s*column/);
+  assert.match(ruleBody('#home-option-table tbody tr'), /height:\s*auto/);
+  assert.match(ruleBody('#home-option-table tbody tr'), /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(ruleBody('#home-option-table tbody tr'), /background:\s*var\(--surface\)/);
+  assert.match(ruleBody('#home-option-table td'), /display:\s*flex/);
+  assert.match(ruleBody('#home-option-table td[data-label]'), /width:\s*auto/);
+  assert.match(ruleBody('#home-option-table td[data-label]'), /overflow-wrap:\s*anywhere/);
+  assert.match(ruleBody('#home-option-table td[data-label]::before'), /content:\s*attr\(data-label\)/);
+  assert.match(ruleBody('#home-option-table td.empty'), /display:\s*block/);
+  assert.match(ruleBody('#home-option-table td.empty'), /text-align:\s*center/);
+  assert.match(ruleBody('#home-option-table .row-actions'), /flex-wrap:\s*wrap/);
+  const rowActions = index.match(/\n  \.row-actions\s*\{([^}]*)\}/);
+  assert.ok(rowActions, 'missing .row-actions rule');
+  assert.match(rowActions[1], /gap:\s*8px/);
+  assert.match(index, /#home-option-table \{ min-width: 56rem; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 35%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 20%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(3\), #home-option-table td:nth-child\(3\) \{ width: 20%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 25%; \}/);
+  const renderHomeOptionTableBody = extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {');
+  ['Name', 'Created At', 'Updated At', 'Actions'].forEach((label) => {
+    assert.match(renderHomeOptionTableBody, new RegExp("setAttribute\\('data-label', '" + label + "'\\)"));
+  });
+});
+
+test('embedded Homes tab renders labeled card cells with actions and keeps the empty state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {'),
+    extractEmbeddedFunction(index, 'function homeOptionActionsCell(entry) {'),
+    extractEmbeddedFunction(index, 'function cutCell(text, tooltip) {'),
+    extractEmbeddedFunction(index, 'function timeCell(value) {')
+  ].join('\n\n');
+  const tbody = fakeDomElement('tbody');
+  const elements = { 'home-options': tbody };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: fakeDomElement },
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = fakeDomElement('div');
+      }
+      return elements[id];
+    },
+    homeOptionPending: false,
+    openHomeOptionDialog() {},
+    deleteHomeOption() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#home-options-list' });
+  sandbox.renderHomeOptionTable([
+    { name: 'Alpha home', createdAt: 1700000000000, updatedAt: 1700000001000 },
+    { name: 'Beta home', createdAt: 1700000002000, updatedAt: 1700000003000 }
+  ]);
+
+  assert.equal(tbody.children.length, 2);
+  const firstRow = tbody.children[0];
+  assert.equal(firstRow.children.length, 4);
+  assert.deepEqual(firstRow.children.map((cell) => cell.getAttribute('data-label')), ['Name', 'Created At', 'Updated At', 'Actions']);
+  assert.equal(firstRow.children[0].textContent, 'Alpha home');
+  assert.equal(firstRow.children[1].className, 'time');
+  assert.equal(firstRow.children[2].className, 'time');
+  const actionsCell = firstRow.children[3];
+  assert.equal(actionsCell.children.length, 1);
+  assert.equal(actionsCell.children[0].className, 'row-actions');
+  const buttons = flattenFakeDom(actionsCell).filter((node) => node.tagName === 'BUTTON');
+  assert.deepEqual(buttons.map((button) => button.textContent), ['Copy', 'Edit', 'Delete']);
+  assert.equal(buttons.every((button) => button.disabled === false), true);
+
+  sandbox.homeOptionPending = true;
+  sandbox.renderHomeOptionTable([{ name: 'Alpha home', createdAt: 1700000000000, updatedAt: 1700000001000 }]);
+  const pendingButtons = flattenFakeDom(tbody.children[0].children[3]).filter((node) => node.tagName === 'BUTTON');
+  assert.equal(pendingButtons.length, 3);
+  assert.equal(pendingButtons.every((button) => button.disabled === true), true);
+
+  sandbox.homeOptionPending = false;
+  sandbox.renderHomeOptionTable([]);
+  assert.equal(tbody.children.length, 1);
+  const emptyRow = tbody.children[0];
+  assert.equal(emptyRow.children.length, 1);
+  const emptyCell = emptyRow.children[0];
+  assert.equal(emptyCell.colSpan, 4);
+  assert.equal(emptyCell.className, 'empty');
+  assert.equal(emptyCell.textContent, 'No home options yet.');
 });
 
 test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {

@@ -1279,6 +1279,17 @@
     #home-option-reset { grid-column: 3; grid-row: 1; }
     #home-option-add { grid-column: 3; grid-row: 2; justify-self: end; }
     #homes-view .filters:has(#home-option-reset:not([hidden])) #home-option-q { grid-column: 1 / 3; }
+    #home-option-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
+    #home-option-table thead { display: none; }
+    #home-option-table tbody { display: flex; flex-direction: column; gap: 8px; }
+    #home-option-table tbody tr { display: flex; flex-direction: column; gap: 6px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+    #home-option-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
+    #home-option-table td[data-label] { width: auto; align-self: stretch; overflow-wrap: anywhere; }
+    #home-option-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
+    #home-option-table td > * { min-width: 0; }
+    #home-option-table td:empty { display: none; }
+    #home-option-table .row-actions { flex-wrap: wrap; }
+    #home-option-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
     #view-dialog .dialog-body {
       overflow-x: hidden;
       overflow-x: clip;
@@ -5361,10 +5372,18 @@
     }
     entries.forEach(function (entry) {
       var row = document.createElement('tr');
-      row.appendChild(cutCell(entry.name));
-      row.appendChild(timeCell(entry.createdAt));
-      row.appendChild(timeCell(entry.updatedAt));
-      row.appendChild(homeOptionActionsCell(entry));
+      var nameCell = cutCell(entry.name);
+      nameCell.setAttribute('data-label', 'Name');
+      row.appendChild(nameCell);
+      var createdCell = timeCell(entry.createdAt);
+      createdCell.setAttribute('data-label', 'Created At');
+      row.appendChild(createdCell);
+      var updatedCell = timeCell(entry.updatedAt);
+      updatedCell.setAttribute('data-label', 'Updated At');
+      row.appendChild(updatedCell);
+      var actionsCell = homeOptionActionsCell(entry);
+      actionsCell.setAttribute('data-label', 'Actions');
+      row.appendChild(actionsCell);
       tbody.appendChild(row);
     });
   }
