@@ -1096,6 +1096,123 @@
     return 'send';
   }
 
+  function agentChatCommandsUrl(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return '';
+    }
+    return '/ticket/agent-chats/commands?sessionId=' + encodeURIComponent(id);
+  }
+
+  function agentChatCommandsData(data) {
+    if (!isPlainObject(data) || !Array.isArray(data.commands)) {
+      return [];
+    }
+    var names = [];
+    data.commands.forEach(function (command) {
+      if (!isPlainObject(command) || typeof command.name !== 'string') {
+        return;
+      }
+      var name = command.name.trim();
+      if (name === '') {
+        return;
+      }
+      names.push(name);
+    });
+    return names;
+  }
+
+  function agentChatCommandQuery(value) {
+    if (typeof value !== 'string') {
+      return null;
+    }
+    var text = value.replace(/^\s+/, '');
+    if (text.charAt(0) !== '/') {
+      return null;
+    }
+    var query = text.slice(1);
+    if (/\s/.test(query)) {
+      return null;
+    }
+    return query;
+  }
+
+  function agentChatCommandSuggestions(commands, query) {
+    if (!Array.isArray(commands)) {
+      return [];
+    }
+    var prefix = typeof query === 'string' ? query.toLowerCase() : '';
+    var matches = [];
+    commands.forEach(function (name) {
+      if (typeof name !== 'string' || name.trim() === '') {
+        return;
+      }
+      if (name.toLowerCase().indexOf(prefix) === 0) {
+        matches.push(name);
+      }
+    });
+    return matches;
+  }
+
+  function agentChatCommandKeyAction(event, menuOpen, activeIndex, count) {
+    if (!event || typeof event !== 'object') {
+      return 'ignore';
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return 'ignore';
+    }
+    if (event.key === 'Escape') {
+      return 'close';
+    }
+    if (!menuOpen || !count || count <= 0) {
+      return 'none';
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return 'none';
+    }
+    if (event.key === 'ArrowDown') {
+      return 'next';
+    }
+    if (event.key === 'ArrowUp') {
+      return 'prev';
+    }
+    if (event.shiftKey) {
+      return 'none';
+    }
+    if (event.key === 'Enter' || event.key === 'Tab') {
+      if (activeIndex >= 0 && activeIndex < count) {
+        return 'select';
+      }
+      return 'none';
+    }
+    return 'none';
+  }
+
+  function agentChatCommandIndex(activeIndex, delta, count) {
+    if (!count || count <= 0) {
+      return -1;
+    }
+    if (activeIndex < 0) {
+      return delta > 0 ? 0 : count - 1;
+    }
+    var next = activeIndex + delta;
+    return (next % count + count) % count;
+  }
+
+  function agentChatCommandSelected(suggestions, activeIndex) {
+    if (!Array.isArray(suggestions) || activeIndex < 0 || activeIndex >= suggestions.length) {
+      return '';
+    }
+    return typeof suggestions[activeIndex] === 'string' ? suggestions[activeIndex] : '';
+  }
+
+  function agentChatCommandSelectionText(value, name) {
+    if (typeof name !== 'string' || name === '') {
+      return typeof value === 'string' ? value : '';
+    }
+    return '/' + name + ' ';
+  }
+
   function agentChatEventPayload(data) {
     var payload = data;
     if (typeof data === 'string') {
@@ -3343,6 +3460,14 @@
     agentChatSendErrorMessage: agentChatSendErrorMessage,
     agentChatComposerResult: agentChatComposerResult,
     agentChatComposerKeyAction: agentChatComposerKeyAction,
+    agentChatCommandsUrl: agentChatCommandsUrl,
+    agentChatCommandsData: agentChatCommandsData,
+    agentChatCommandQuery: agentChatCommandQuery,
+    agentChatCommandSuggestions: agentChatCommandSuggestions,
+    agentChatCommandKeyAction: agentChatCommandKeyAction,
+    agentChatCommandIndex: agentChatCommandIndex,
+    agentChatCommandSelected: agentChatCommandSelected,
+    agentChatCommandSelectionText: agentChatCommandSelectionText,
     agentChatEventPayload: agentChatEventPayload,
     agentChatEventMatches: agentChatEventMatches,
     agentChatEmptyLive: agentChatEmptyLive,

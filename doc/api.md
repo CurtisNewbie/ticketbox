@@ -6,6 +6,7 @@
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
+- [GET /ticket/agent-chats/commands](#get-ticketagent-chatscommands)
 - [POST /ticket/agent-chats/forms/reply](#post-ticketagent-chatsformsreply)
 - [POST /ticket/agent-chats/forms/dismiss](#post-ticketagent-chatsformsdismiss)
 - [POST /ticket/agent-chats/read](#post-ticketagent-chatsread)
@@ -591,6 +592,101 @@
             return;
           }
           let dat: SendAgentChatMessageRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/commands
+
+- Description: List Commands executable by an Agent Chat, merging local compact with OpenCode commands
+- Query Parameter:
+  - "sessionId": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ListAgentChatCommandsRes) response data
+      - "sessionId": (string) 
+      - "commands": ([]spawn.AgentChatCommand) 
+        - "name": (string) 
+        - "description": (*string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/commands?sessionId='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ListAgentChatCommandsRes struct {
+  	SessionId string `json:"sessionId"`
+  	Commands []AgentChatCommand `json:"commands"`
+  }
+
+  type AgentChatCommand struct {
+  	Name string `json:"name"`
+  	Description *string `json:"description,omitempty"`
+  }
+
+  // List Commands executable by an Agent Chat, merging local compact with OpenCode commands
+  func ListAgentChatCommands(rail miso.Rail, sessionId string) (ListAgentChatCommandsRes, error) {
+  	var res miso.GnResp[ListAgentChatCommandsRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/commands", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat ListAgentChatCommandsRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ListAgentChatCommandsRes;
+  }
+
+  export interface ListAgentChatCommandsRes {
+    sessionId?: string;
+    commands?: AgentChatCommand[];
+  }
+
+  export interface AgentChatCommand {
+    name?: string;
+    description?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  listAgentChatCommands() {
+    let sessionId: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/commands?sessionId=${sessionId}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ListAgentChatCommandsRes = resp.data;
         },
         error: (err) => {
           console.log(err)

@@ -55,6 +55,16 @@ type webFakeOpenCodeFormRequest struct {
 	Body      []byte
 }
 
+type webFakeOpenCodeReadRequest struct {
+	Method    string
+	Path      string
+	RawQuery  string
+	Directory string
+	Username  string
+	Password  string
+	AuthOK    bool
+}
+
 type webFakeOpenCode struct {
 	mu               sync.Mutex
 	server           *httptest.Server
@@ -73,6 +83,12 @@ type webFakeOpenCode struct {
 	formReplyStatus  int
 	formCancelStatus int
 	formRequests     []webFakeOpenCodeFormRequest
+	sessionGetStatus int
+	sessionBody      string
+	commandStatus    int
+	commandBody      string
+	commandsByDir    map[string][]map[string]any
+	readRequests     []webFakeOpenCodeReadRequest
 	requests         int
 }
 
@@ -84,6 +100,7 @@ func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 		formsByDir:      map[string][]map[string]any{},
 		permissionItems: map[string][]string{},
 		messagePages:    map[string]map[string]string{},
+		commandsByDir:   map[string][]map[string]any{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -114,6 +131,40 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	messageStatus := f.messageStatus
 	messagePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
 	promptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/prompt")
+	commandPath := r.Method == http.MethodGet && r.URL.Path == "/api/command"
+	sessionGetPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+	commandStatus := f.commandStatus
+	commandBody := f.commandBody
+	sessionGetStatus := f.sessionGetStatus
+	sessionBody := f.sessionBody
+	var commandItems []map[string]any
+	if commandPath {
+		commandItems = append([]map[string]any(nil), f.commandsByDir[dir]...)
+		if commandItems == nil {
+			commandItems = make([]map[string]any, 0)
+		}
+		f.readRequests = append(f.readRequests, webFakeOpenCodeReadRequest{
+			Method:    r.Method,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Directory: dir,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
+	if sessionGetPath {
+		f.readRequests = append(f.readRequests, webFakeOpenCodeReadRequest{
+			Method:    r.Method,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Directory: dir,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
 	formReplyPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") &&
 		strings.Contains(r.URL.Path, "/form/") && strings.HasSuffix(r.URL.Path, "/reply")
 	formCancelPath := r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/session/") &&
@@ -171,6 +222,31 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	f.mu.Unlock()
+
+	if commandPath {
+		if commandStatus != 0 && commandStatus != http.StatusOK {
+			w.WriteHeader(commandStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if commandBody != "" {
+			_, _ = w.Write([]byte(commandBody))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": commandItems})
+		return
+	}
+	if sessionGetPath {
+		if sessionGetStatus != 0 && sessionGetStatus != http.StatusOK {
+			w.WriteHeader(sessionGetStatus)
+			return
+		}
+		if sessionBody != "" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(sessionBody))
+			return
+		}
+	}
 
 	if promptPath {
 		if promptStatus != 0 && promptStatus != http.StatusOK {

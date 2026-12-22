@@ -66,6 +66,15 @@ type SendAgentChatMessageRes struct {
 	MessageId string `json:"messageId"`
 }
 
+type ListAgentChatCommandsReq struct {
+	SessionId string `json:"sessionId" form:"sessionId"`
+}
+
+type ListAgentChatCommandsRes struct {
+	SessionId string                   `json:"sessionId"`
+	Commands  []spawn.AgentChatCommand `json:"commands"`
+}
+
 type ReplyAgentChatFormReq struct {
 	SessionId string          `json:"sessionId"`
 	FormId    string          `json:"formId"`
@@ -111,6 +120,16 @@ func SendAgentChatMessage(inb *miso.Inbound, req SendAgentChatMessageReq) (SendA
 		return SendAgentChatMessageRes{}, err
 	}
 	return SendAgentChatMessageRes{SessionId: res.SessionId, MessageId: res.MessageId}, nil
+}
+
+// misoapi-http: GET /ticket/agent-chats/commands
+// misoapi-desc: List Commands executable by an Agent Chat, merging local compact with OpenCode commands
+func ListAgentChatCommands(inb *miso.Inbound, req ListAgentChatCommandsReq) (ListAgentChatCommandsRes, error) {
+	res, err := spawn.ListAgentChatCommands(inb.Rail(), sqlite.GetDB(), req.SessionId)
+	if err != nil {
+		return ListAgentChatCommandsRes{}, err
+	}
+	return ListAgentChatCommandsRes{SessionId: res.SessionId, Commands: res.Commands}, nil
 }
 
 // misoapi-http: POST /ticket/agent-chats/forms/reply

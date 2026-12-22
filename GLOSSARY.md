@@ -108,6 +108,12 @@ An opencode session summary recorded when the user runs `/compact`; shown in its
 read-only card with the summary.
 _Avoid_: Compact card, summary message, compressed chat
 
+**Command**:
+A message in **Agent Chat** whose leading token starts with `/` and is optionally followed by
+arguments; it invokes an action instead of being sent to the agent as plain prompt text. `/compact`
+is the **Compaction** command; other commands are the opencode session's registered commands.
+_Avoid_: Slash command, action
+
 **Delete**:
 Flagging a **Ticket** so it leaves the list while its row and **Status** stay. Reversible.
 _Avoid_: Remove, archive, trash

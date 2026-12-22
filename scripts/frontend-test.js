@@ -4461,6 +4461,116 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /openAgentChat\(sessionId\)/);
 });
 
+test('agent chat command logic builds one encoded request url or blank for invalid session ids', () => {
+  assert.equal(
+    logic.agentChatCommandsUrl(' ses_a '),
+    '/ticket/agent-chats/commands?sessionId=ses_a'
+  );
+  assert.equal(
+    logic.agentChatCommandsUrl('a b/c?'),
+    '/ticket/agent-chats/commands?sessionId=a%20b%2Fc%3F'
+  );
+  assert.equal(logic.agentChatCommandsUrl(''), '');
+  assert.equal(logic.agentChatCommandsUrl('   '), '');
+  assert.equal(logic.agentChatCommandsUrl(null), '');
+  assert.equal(logic.agentChatCommandsUrl(undefined), '');
+});
+
+test('agent chat command data keeps valid command names in server order and ignores malformed payloads', () => {
+  assert.deepEqual(logic.agentChatCommandsData({
+    sessionId: 'ses_a',
+    commands: [
+      { name: 'compact' },
+      { name: 'review', description: 'Review changes' },
+      { name: '' },
+      { name: '   ' },
+      { name: 42 },
+      null,
+      { name: '  deploy  ' }
+    ]
+  }), ['compact', 'review', 'deploy']);
+  assert.deepEqual(logic.agentChatCommandsData({ sessionId: 'ses_a', commands: [] }), []);
+  assert.deepEqual(logic.agentChatCommandsData({ commands: 'nope' }), []);
+  assert.deepEqual(logic.agentChatCommandsData({}), []);
+  assert.deepEqual(logic.agentChatCommandsData(null), []);
+  assert.deepEqual(logic.agentChatCommandsData('nope'), []);
+});
+
+test('agent chat command query detects an eligible leading slash token and ignores leading whitespace', () => {
+  assert.equal(logic.agentChatCommandQuery('/'), '');
+  assert.equal(logic.agentChatCommandQuery('  /'), '');
+  assert.equal(logic.agentChatCommandQuery('  /com'), 'com');
+  assert.equal(logic.agentChatCommandQuery('\n\t/CoMpact'), 'CoMpact');
+  assert.equal(logic.agentChatCommandQuery(' /compact '), null);
+  assert.equal(logic.agentChatCommandQuery('/co mpact'), null);
+  assert.equal(logic.agentChatCommandQuery('/compact\n'), null);
+  assert.equal(logic.agentChatCommandQuery('\n\n/x\t'), null);
+  assert.equal(logic.agentChatCommandQuery('hello'), null);
+  assert.equal(logic.agentChatCommandQuery(' /compact arg'), null);
+  assert.equal(logic.agentChatCommandQuery(''), null);
+  assert.equal(logic.agentChatCommandQuery(null), null);
+  assert.equal(logic.agentChatCommandQuery(42), null);
+});
+
+test('agent chat command suggestions filter by case-insensitive name prefix and preserve server order', () => {
+  const commands = ['compact', 'review', 'commit', 'COMMIT', 'deploy'];
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, ''), commands);
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, 'COM'), ['compact', 'commit', 'COMMIT']);
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, 'comp'), ['compact']);
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, 'zzz'), []);
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, null), commands);
+  assert.deepEqual(logic.agentChatCommandSuggestions([null, 42, '', 'compact'], ''), ['compact']);
+  assert.deepEqual(logic.agentChatCommandSuggestions(null, ''), []);
+  assert.deepEqual(logic.agentChatCommandSuggestions('compact', ''), []);
+});
+
+test('agent chat command key action handles arrows, accept, escape, IME and modifiers', () => {
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'ArrowDown' }, true, -1, 2), 'next');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'ArrowUp' }, true, -1, 2), 'prev');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'ArrowDown' }, false, -1, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'ArrowDown' }, true, -1, 0), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter' }, true, 0, 2), 'select');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Tab' }, true, 1, 2), 'select');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter' }, true, -1, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Tab' }, true, 2, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter' }, false, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter', shiftKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Tab', shiftKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter', ctrlKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter', metaKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter', altKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Escape' }, true, -1, 2), 'close');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Escape' }, false, -1, 0), 'close');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Enter', isComposing: true }, true, 0, 2), 'ignore');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'ArrowDown', keyCode: 229 }, true, 0, 2), 'ignore');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'Escape', isComposing: true }, true, 0, 2), 'ignore');
+  assert.equal(logic.agentChatCommandKeyAction({ key: 'a' }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatCommandKeyAction(null, true, 0, 2), 'ignore');
+});
+
+test('agent chat command index wraps and selected returns only an active command name', () => {
+  assert.equal(logic.agentChatCommandIndex(-1, 1, 3), 0);
+  assert.equal(logic.agentChatCommandIndex(0, 1, 3), 1);
+  assert.equal(logic.agentChatCommandIndex(2, 1, 3), 0);
+  assert.equal(logic.agentChatCommandIndex(-1, -1, 3), 2);
+  assert.equal(logic.agentChatCommandIndex(0, -1, 3), 2);
+  assert.equal(logic.agentChatCommandIndex(1, 1, 0), -1);
+  assert.equal(logic.agentChatCommandSelected(['compact', 'review'], 0), 'compact');
+  assert.equal(logic.agentChatCommandSelected(['compact', 'review'], 1), 'review');
+  assert.equal(logic.agentChatCommandSelected(['compact', 'review'], -1), '');
+  assert.equal(logic.agentChatCommandSelected(['compact', 'review'], 2), '');
+  assert.equal(logic.agentChatCommandSelected(null, 0), '');
+});
+
+test('agent chat command selection replaces the leading token with /name and drops ignored leading whitespace', () => {
+  assert.equal(logic.agentChatCommandSelectionText('  /co', 'compact'), '/compact ');
+  assert.equal(logic.agentChatCommandSelectionText('/', 'compact'), '/compact ');
+  assert.equal(logic.agentChatCommandSelectionText('/COM', 'commit'), '/commit ');
+  assert.equal(logic.agentChatCommandSelectionText('/co', ''), '/co');
+  assert.equal(logic.agentChatCommandSelectionText('/co', null), '/co');
+  assert.equal(logic.agentChatCommandSelectionText(42, ''), '');
+});
+
 test('agentChatComposerKeyAction sends on Enter, inserts newline on Shift+Enter and ignores IME composition', () => {
   assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter' }), 'send');
   assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', shiftKey: false }), 'send');
@@ -4517,6 +4627,757 @@ test('embedded Agent Chat composer wires Enter, Shift+Enter, IME, sending guard 
   assert.match(index, /agentChatState\.sending = false;/);
   assert.match(index, /agentChatState\.sendErrorMessage/);
   assert.match(index, /TicketboxTicketLogic\.agentChatInputDisabled\([\s\S]*?agentChatState\.sending/);
+});
+
+test('embedded Agent Chat command autocomplete exposes combobox/listbox markup and an opaque scrollable overlay above the composer', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const input = dialog[1].match(/<textarea[^>]*id="agent-chat-input"[^>]*>/);
+  assert.ok(input, 'missing agent-chat-input textarea');
+  assert.match(input[0], /\brole="combobox"/);
+  assert.match(input[0], /\baria-autocomplete="list"/);
+  assert.match(input[0], /\baria-expanded="false"/);
+  assert.match(input[0], /\baria-controls="agent-chat-command-list"/);
+  assert.match(input[0], /\bplaceholder="Message"/);
+  assert.match(input[0], /\bdisabled\b/);
+  assert.match(
+    dialog[1],
+    /<div class="agent-chat-composer">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>/
+  );
+
+  const cssRule = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = index.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, 'missing CSS rule for ' + selector);
+    return match[1];
+  };
+  assert.match(cssRule('.agent-chat-composer'), /position:\s*relative/);
+  const listRule = cssRule('.agent-chat-command-list');
+  assert.match(listRule, /position:\s*absolute/);
+  assert.match(listRule, /bottom:\s*calc\(100%\s*\+\s*4px\)/);
+  assert.match(listRule, /left:\s*0/);
+  assert.match(listRule, /right:\s*0/);
+  assert.match(listRule, /z-index:\s*\d+/);
+  assert.match(listRule, /display:\s*flex/);
+  assert.match(listRule, /flex-direction:\s*column/);
+  assert.match(listRule, /max-height:\s*min\(20rem,\s*45vh\)/);
+  assert.match(listRule, /overflow-y:\s*auto/);
+  assert.match(listRule, /background:\s*var\(--surface\)/);
+  assert.match(listRule, /border:\s*1px solid var\(--border\)/);
+  assert.match(listRule, /box-shadow:/);
+  const optionRule = cssRule('.agent-chat-command-option');
+  assert.match(optionRule, /padding:/);
+  assert.match(optionRule, /cursor:\s*pointer/);
+  const selectedRule = cssRule('.agent-chat-command-option:hover, .agent-chat-command-option[aria-selected="true"]');
+  assert.match(selectedRule, /background:\s*var\(--surface-alt\)/);
+});
+
+function makeAgentChatCommandsHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function clearAgentChatCommands() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatCommandOptionNode(index, name) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatCommandMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function highlightAgentChatCommand(index) {'),
+    extractEmbeddedFunction(indexSource, 'function selectAgentChatCommand(index) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatCommands(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatInput() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatInputBlur() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatInputKeydown(event) {'),
+    extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {')
+  ].join('\n\n');
+  const scrollCalls = [];
+  const focusCalls = [];
+  const elements = {};
+  const listeners = {};
+  const timers = [];
+  let timerSeq = 0;
+  const documentRef = { activeElement: null };
+  const makeElement = (tagName, id) => {
+    let textContent = '';
+    const localListeners = {};
+    const element = {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      id: id || '',
+      children: [],
+      attributes: {},
+      className: '',
+      value: '',
+      hidden: false,
+      disabled: false,
+      focused: false,
+      appendChild(child) {
+        element.children.push(child);
+        return child;
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      removeAttribute(name) {
+        delete element.attributes[name];
+      },
+      addEventListener(type, handler) {
+        if (!localListeners[type]) {
+          localListeners[type] = [];
+        }
+        localListeners[type].push(handler);
+      },
+      dispatchEvent(event) {
+        (localListeners[event.type] || []).forEach((handler) => handler(event));
+        return true;
+      },
+      focus() {
+        documentRef.activeElement = element;
+        element.focused = true;
+        focusCalls.push(element.id);
+      },
+      scrollIntoView() {
+        scrollCalls.push(element.id);
+      }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() {
+        return textContent;
+      },
+      set(value) {
+        textContent = String(value);
+        element.children = [];
+      }
+    });
+    return element;
+  };
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeElement(id === 'agent-chat-input' ? 'textarea' : id === 'agent-chat-command-list' ? 'div' : 'div', id);
+    }
+    return elements[id];
+  };
+  const input = byId('agent-chat-input');
+  const list = byId('agent-chat-command-list');
+  list.hidden = true;
+  list.setAttribute('role', 'listbox');
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', 'agent-chat-command-list');
+  input.setAttribute('aria-expanded', 'false');
+  const requests = [];
+  const posts = [];
+  const warnings = [];
+  const renderCalls = [];
+  const requestData = config.requestData || function (url) {
+    return Promise.resolve({ sessionId: 'ses_a', commands: config.commands || [] });
+  };
+  const postJson = config.postJson || function (url, body) {
+    return Promise.resolve({});
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: {
+      get activeElement() {
+        return documentRef.activeElement;
+      },
+      createElement(tagName) {
+        return makeElement(tagName);
+      }
+    },
+    window: {
+      setTimeout(handler, delay) {
+        const id = ++timerSeq;
+        timers.push({ id, handler, delay });
+        return id;
+      },
+      clearTimeout(id) {
+        for (let i = 0; i < timers.length; i++) {
+          if (timers[i].id === id) {
+            timers.splice(i, 1);
+            return;
+          }
+        }
+      }
+    },
+    requestData(url) {
+      requests.push(url);
+      return requestData(url, requests.length);
+    },
+    postJson(url, body) {
+      posts.push({ url, body });
+      return postJson(url, body);
+    },
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+      }
+    },
+    renderAgentChatTitle() {},
+    renderAgentChatStatus() {},
+    renderAgentChats() {},
+    agentChatEntryView() {
+      return null;
+    },
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    renderAgentChatMessages() {
+      renderCalls.push(input.value);
+    },
+    renderAgentChatError() {},
+    renderAgentChatSendError() {},
+    agentChatKeepAtBottom() {},
+    showDialog() {},
+    closeDialogElement() {},
+    markAgentChatRead() {},
+    loadAgentChat() {
+      return Promise.resolve();
+    },
+    refreshAgentChats() {
+      return Promise.resolve();
+    },
+    agentChats: null,
+    agentChatsSeq: 0,
+    openedAgentChatSessionId: '',
+    openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
+    agentChatEntrySeq: 0,
+    agentChatSeq: 0,
+    agentChatCommandsSeq: 0,
+    agentChatState: null
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-commands' });
+  sandbox.agentChatState = sandbox.newAgentChatState();
+  const keyEvent = (key, extra) => {
+    const event = {
+      key,
+      isComposing: false,
+      keyCode: 0,
+      shiftKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      prevented: false,
+      stopped: false,
+      preventDefault() {
+        event.prevented = true;
+      },
+      stopPropagation() {
+        event.stopped = true;
+      }
+    };
+    Object.assign(event, extra || {});
+    return event;
+  };
+  return {
+    sandbox,
+    input,
+    list,
+    elements,
+    requests,
+    posts,
+    warnings,
+    renderCalls,
+    scrollCalls,
+    focusCalls,
+    keyEvent,
+    flushTimers() {
+      const pending = timers.splice(0);
+      pending.forEach((timer) => timer.handler());
+    },
+    enableComposer() {
+      sandbox.agentChatState.historyAvailable = true;
+      input.disabled = false;
+    },
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+test('embedded Agent Chat command autocomplete fetches once per open, refetches next open, ignores stale responses and clears on switch or close', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = [];
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    requestData(url) {
+      const deferred = deferredPromise();
+      pending.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat(' ses_a ');
+  assert.deepEqual(harness.requests, ['/ticket/agent-chats/commands?sessionId=ses_a']);
+  assert.equal(pending.length, 1);
+  pending[0].resolve({ sessionId: 'ses_a', commands: [{ name: 'compact' }, { name: 'review' }] });
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+
+  harness.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(harness.requests, [
+    '/ticket/agent-chats/commands?sessionId=ses_a',
+    '/ticket/agent-chats/commands?sessionId=ses_a'
+  ]);
+  assert.equal(harness.list.hidden, true);
+  pending[1].resolve({ sessionId: 'ses_a', commands: [{ name: 'commit' }] });
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.deepEqual(harness.list.children.map((child) => child.textContent), ['/commit']);
+
+  harness.sandbox.openAgentChat('ses_b');
+  assert.deepEqual(harness.requests, [
+    '/ticket/agent-chats/commands?sessionId=ses_a',
+    '/ticket/agent-chats/commands?sessionId=ses_a',
+    '/ticket/agent-chats/commands?sessionId=ses_b'
+  ]);
+  assert.equal(harness.list.hidden, true);
+  pending[1].resolve({ sessionId: 'ses_a', commands: [{ name: 'late_old' }] });
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+  assert.deepEqual(harness.list.children, []);
+  pending[2].resolve({ sessionId: 'ses_b', commands: [{ name: 'fresh' }] });
+  await harness.settle();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.deepEqual(harness.list.children.map((child) => child.textContent), ['/fresh']);
+
+  harness.sandbox.closeAgentChat();
+  assert.equal(harness.list.hidden, true);
+  assert.deepEqual(harness.list.children, []);
+  assert.equal(harness.sandbox.agentChatState.commands.length, 0);
+  assert.equal(harness.sandbox.agentChatState.commandSuggestions.length, 0);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), null);
+});
+
+test('embedded Agent Chat command autocomplete shows /name rows for eligible tokens and hides on whitespace, no match, empty list and failure', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }, { name: 'review' }, { name: 'commit' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  assert.deepEqual(harness.list.children.map((child) => child.textContent), ['/compact', '/review', '/commit']);
+  assert.equal(harness.list.getAttribute('role'), 'listbox');
+  harness.list.children.forEach((child, index) => {
+    assert.equal(child.getAttribute('role'), 'option');
+    assert.equal(child.getAttribute('aria-selected'), String(index === 0));
+    assert.equal(child.id, 'agent-chat-command-option-' + index);
+  });
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'true');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-0');
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  assert.ok(harness.scrollCalls.includes('agent-chat-command-option-0'));
+
+  harness.sandbox.onAgentChatInputKeydown(harness.keyEvent('ArrowDown'));
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 1);
+  harness.input.value = '  /CO';
+  harness.sandbox.onAgentChatInput();
+  assert.deepEqual(harness.list.children.map((child) => child.textContent), ['/compact', '/commit']);
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  assert.equal(harness.list.children[0].getAttribute('aria-selected'), 'true');
+  assert.equal(harness.list.children[1].getAttribute('aria-selected'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-0');
+
+  harness.input.value = '/commit ';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+  assert.deepEqual(harness.list.children, []);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), null);
+
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  harness.input.value = '/co m';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+
+  harness.input.value = '/zzz';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.list.textContent, '');
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+
+  harness.input.value = 'hello';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+
+  const empty = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  empty.sandbox.openAgentChat('ses_empty');
+  await empty.settle();
+  empty.enableComposer();
+  empty.input.value = '/';
+  empty.sandbox.onAgentChatInput();
+  assert.equal(empty.list.hidden, true);
+  assert.equal(empty.list.textContent, '');
+  assert.equal(empty.input.getAttribute('aria-expanded'), 'false');
+
+  const failing = makeAgentChatCommandsHarness(indexSource, {
+    requestData() {
+      return Promise.reject(new Error('AGENT_SERVICE_UNAVAILABLE'));
+    }
+  });
+  failing.sandbox.openAgentChat('ses_fail');
+  await failing.settle();
+  failing.enableComposer();
+  failing.input.value = '/';
+  failing.sandbox.onAgentChatInput();
+  assert.equal(failing.list.hidden, true);
+  assert.equal(failing.list.textContent, '');
+  assert.equal(failing.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(failing.warnings.length, 1);
+
+  const loading = makeAgentChatCommandsHarness(indexSource, {
+    requestData() {
+      return new Promise(function () {});
+    }
+  });
+  loading.sandbox.openAgentChat('ses_loading');
+  await loading.settle();
+  loading.enableComposer();
+  loading.input.value = '/';
+  loading.sandbox.onAgentChatInput();
+  assert.equal(loading.list.hidden, true);
+  assert.equal(loading.list.textContent, '');
+  assert.equal(loading.input.getAttribute('aria-expanded'), 'false');
+});
+
+test('embedded Agent Chat command autocomplete markup and wiring keeps the overlay hidden while loading, shows on load and clears on open/close', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?clearAgentChatCommands\(\);[\s\S]*?loadAgentChatCommands\(id\)/);
+  assert.match(index, /function closeAgentChat\(\) \{[\s\S]*?clearAgentChatCommands\(\);[\s\S]*?closeDialogElement\(byId\('agent-chat-dialog'\)\);/);
+  const closeStart = index.indexOf("byId('agent-chat-dialog').addEventListener('close'");
+  const closeEnd = index.indexOf("byId('agent-chat-close')", closeStart);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
+  assert.match(index.slice(closeStart, closeEnd), /clearAgentChatCommands\(\);/);
+  assert.match(index, /addEventListener\('input', onAgentChatInput\)/);
+  assert.match(index, /function renderAgentChatCommandMenu\(\) \{[\s\S]*?agentChatCommandQuery\(input\.value\)/);
+  assert.match(index, /function loadAgentChatCommands\(sessionId\) \{[\s\S]*?TicketboxTicketLogic\.agentChatCommandsUrl\(id\)[\s\S]*?requestData\(url\)/);
+  const renderStart = index.indexOf('function renderAgentChatCommandMenu() {');
+  const renderEnd = index.indexOf('function highlightAgentChatCommand(', renderStart);
+  if (renderStart !== -1 && renderEnd !== -1) {
+    assert.equal(index.slice(renderStart, renderEnd).includes('requestData'), false);
+  }
+});
+
+test('embedded Agent Chat command autocomplete moves the highlight with wrap-around and closes on Escape without changing text or sending', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }, { name: 'review' }, { name: 'commit' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  assert.equal(harness.list.children[0].getAttribute('aria-selected'), 'true');
+  assert.equal(harness.list.children[1].getAttribute('aria-selected'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-0');
+  assert.ok(harness.scrollCalls.includes('agent-chat-command-option-0'));
+
+  const down = harness.keyEvent('ArrowDown');
+  harness.sandbox.onAgentChatInputKeydown(down);
+  assert.equal(down.prevented, true);
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 1);
+  assert.equal(harness.list.children[0].getAttribute('aria-selected'), 'false');
+  assert.equal(harness.list.children[1].getAttribute('aria-selected'), 'true');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-1');
+
+  const up = harness.keyEvent('ArrowUp');
+  harness.sandbox.onAgentChatInputKeydown(up);
+  assert.equal(up.prevented, true);
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  assert.equal(harness.list.children[0].getAttribute('aria-selected'), 'true');
+  assert.equal(harness.list.children[1].getAttribute('aria-selected'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-0');
+
+  harness.sandbox.onAgentChatInputKeydown(harness.keyEvent('ArrowUp'));
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 2);
+  assert.equal(harness.list.children[2].getAttribute('aria-selected'), 'true');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-2');
+  harness.sandbox.onAgentChatInputKeydown(harness.keyEvent('ArrowDown'));
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  assert.equal(harness.posts.length, 0);
+
+  const escape = harness.keyEvent('Escape');
+  harness.sandbox.onAgentChatInputKeydown(escape);
+  assert.equal(escape.prevented, true);
+  assert.equal(escape.stopped, true);
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.input.value, '/');
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, -1);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), null);
+  assert.equal(harness.posts.length, 0);
+
+  const closedEscape = harness.keyEvent('Escape');
+  harness.sandbox.onAgentChatInputKeydown(closedEscape);
+  assert.equal(closedEscape.prevented, false);
+  assert.equal(closedEscape.stopped, false);
+});
+
+test('embedded Agent Chat command autocomplete selects by Tab, Enter, click and tap without sending and keeps focus', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }, { name: 'review' }, { name: 'commit' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+
+  const tab = harness.keyEvent('Tab');
+  harness.sandbox.onAgentChatInputKeydown(tab);
+  assert.equal(tab.prevented, true);
+  assert.equal(harness.input.value, '/compact ');
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.ok(harness.focusCalls.includes('agent-chat-input'));
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), null);
+
+  harness.input.value = '/re';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  const enter = harness.keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(enter);
+  assert.equal(enter.prevented, true);
+  assert.equal(harness.input.value, '/review ');
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.posts.length, 0);
+
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  const option = harness.list.children[2];
+  const pointer = { type: 'pointerdown', prevented: false, preventDefault() { pointer.prevented = true; } };
+  option.dispatchEvent(pointer);
+  assert.equal(pointer.prevented, true);
+  const mouse = { type: 'mousedown', prevented: false, preventDefault() { mouse.prevented = true; } };
+  option.dispatchEvent(mouse);
+  assert.equal(mouse.prevented, true);
+  option.dispatchEvent({ type: 'click' });
+  assert.equal(harness.input.value, '/commit ');
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.equal(harness.posts.length, 0);
+
+  harness.input.value = '  /co';
+  harness.sandbox.onAgentChatInput();
+  harness.list.children[0].dispatchEvent({ type: 'click' });
+  assert.equal(harness.input.value, '/compact ');
+  assert.equal(harness.posts.length, 0);
+});
+
+test('embedded Agent Chat command autocomplete ignores IME, preserves modifiers and closed-menu Enter/Shift+Enter behavior, and never sends while menu visible', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }, { name: 'review' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+
+  const imeDown = harness.keyEvent('ArrowDown', { isComposing: true });
+  harness.sandbox.onAgentChatInputKeydown(imeDown);
+  assert.equal(imeDown.prevented, false);
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  const imeEnter = harness.keyEvent('Enter', { isComposing: true });
+  harness.sandbox.onAgentChatInputKeydown(imeEnter);
+  assert.equal(imeEnter.prevented, false);
+  assert.equal(harness.input.value, '/');
+  assert.equal(harness.posts.length, 0);
+  const ime229 = harness.keyEvent('Enter', { keyCode: 229 });
+  harness.sandbox.onAgentChatInputKeydown(ime229);
+  assert.equal(ime229.prevented, false);
+  assert.equal(harness.posts.length, 0);
+
+  const shiftEnter = harness.keyEvent('Enter', { shiftKey: true });
+  harness.sandbox.onAgentChatInputKeydown(shiftEnter);
+  assert.equal(shiftEnter.prevented, false);
+  assert.equal(harness.input.value, '/');
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.list.hidden, false);
+
+  const ctrlEnter = harness.keyEvent('Enter', { ctrlKey: true });
+  harness.sandbox.onAgentChatInputKeydown(ctrlEnter);
+  assert.equal(ctrlEnter.prevented, false);
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.list.hidden, false);
+
+  harness.input.value = '/\n';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+
+  harness.input.value = '/compact ';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, true);
+  const closedEnter = harness.keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(closedEnter);
+  assert.equal(closedEnter.prevented, true);
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.equal(harness.posts[0].body.text, '/compact');
+  await harness.settle();
+
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, 0);
+  const highlightedEnter = harness.keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(highlightedEnter);
+  assert.equal(highlightedEnter.prevented, true);
+  assert.equal(harness.input.value, '/compact ');
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.posts.length, 1);
+  await harness.settle();
+
+  const followUpEnter = harness.keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(followUpEnter);
+  assert.equal(followUpEnter.prevented, true);
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.posts[1].body.text, '/compact');
+  await harness.settle();
+
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  harness.sandbox.agentChatState.commandActiveIndex = -1;
+  const guardedEnter = harness.keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(guardedEnter);
+  assert.equal(guardedEnter.prevented, true);
+  assert.equal(harness.posts.length, 2);
+  const guardedTab = harness.keyEvent('Tab');
+  harness.sandbox.onAgentChatInputKeydown(guardedTab);
+  assert.equal(guardedTab.prevented, true);
+  assert.equal(harness.posts.length, 2);
+});
+
+test('embedded Agent Chat command autocomplete closes on delayed blur and disabled state, clears on send and stays closed after send failure', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }, { name: 'review' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  harness.input.focus();
+  harness.sandbox.onAgentChatInputBlur();
+  harness.flushTimers();
+  assert.equal(harness.list.hidden, false);
+
+  harness.sandbox.byId('other').focus();
+  harness.sandbox.onAgentChatInputBlur();
+  harness.flushTimers();
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  harness.sandbox.agentChatState.sending = true;
+  harness.sandbox.updateAgentChatControls();
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.sandbox.agentChatState.commandSuggestions.length, 0);
+  const blockedEnter = harness.keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(blockedEnter);
+  assert.equal(harness.posts.length, 0);
+
+  harness.sandbox.agentChatState.sending = false;
+  harness.sandbox.updateAgentChatControls();
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.list.hidden, true);
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+
+  harness.input.value = '/compact';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  await send;
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+
+  const failing = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }],
+    postJson() {
+      return Promise.reject(new Error('OpenCode service is offline'));
+    }
+  });
+  failing.sandbox.openAgentChat('ses_fail');
+  await failing.settle();
+  failing.enableComposer();
+  failing.input.value = '/compact';
+  failing.sandbox.onAgentChatInput();
+  assert.equal(failing.list.hidden, false);
+  await failing.sandbox.sendAgentChatMessage();
+  assert.equal(failing.list.hidden, true);
+  assert.equal(failing.input.value, '/compact');
+  assert.equal(failing.posts.length, 1);
+});
+
+test('embedded Agent Chat command autocomplete wires keyboard, blur, pointer selection, send and disabled clearing', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /addEventListener\('blur', onAgentChatInputBlur\)/);
+  assert.match(
+    index,
+    /function onAgentChatInputBlur\(\) \{[\s\S]*?window\.setTimeout\(function \(\) \{[\s\S]*?document\.activeElement === byId\('agent-chat-input'\)[\s\S]*?clearAgentChatCommandMenu\(\);[\s\S]*?\}, 0\);/
+  );
+  assert.match(
+    index,
+    /option\.addEventListener\('pointerdown', function \(event\) \{\s*event\.preventDefault\(\);\s*\}\);/
+  );
+  assert.match(
+    index,
+    /option\.addEventListener\('mousedown', function \(event\) \{\s*event\.preventDefault\(\);\s*\}\);/
+  );
+  assert.match(index, /option\.addEventListener\('click', function \(\) \{\s*selectAgentChatCommand\(index\);\s*\}\);/);
+  assert.match(
+    index,
+    /function selectAgentChatCommand\(index\) \{[\s\S]*?agentChatCommandSelectionText\(input\.value, name\);[\s\S]*?clearAgentChatCommandMenu\(\);[\s\S]*?input\.focus\(\);[\s\S]*?\}/
+  );
+  const selectStart = index.indexOf('function selectAgentChatCommand(index) {');
+  const selectEnd = index.indexOf('function loadAgentChatCommands(', selectStart);
+  assert.ok(selectStart !== -1 && selectEnd !== -1, 'missing selectAgentChatCommand');
+  assert.equal(index.slice(selectStart, selectEnd).includes('sendAgentChatMessage'), false);
+  assert.equal(index.slice(selectStart, selectEnd).includes('postJson'), false);
+  assert.match(index, /function highlightAgentChatCommand\(index\) \{[\s\S]*?aria-selected[\s\S]*?aria-activedescendant[\s\S]*?scrollIntoView\(\{ block: 'nearest' \}\)/);
+  assert.match(index, /function onAgentChatInputKeydown\(event\) \{[\s\S]*?agentChatCommandKeyAction\([\s\S]*?event\.stopPropagation\(\);[\s\S]*?agentChatComposerKeyAction\(event\)/);
+  assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?if \(input\.disabled\) \{\s*clearAgentChatCommandMenu\(\);\s*\}/);
+  assert.match(index, /async function sendAgentChatMessage\(\) \{[\s\S]*?clearAgentChatCommandMenu\(\);[\s\S]*?agentChatState\.sending = true;/);
 });
 
 // Seam: embedded Agent Chat open/send functions executed in a VM with fake DOM and stubbed dialog/render/load calls.
@@ -4767,6 +5628,11 @@ function makeAgentChatOpenHarness(indexSource, options) {
       sandbox.agentChatState.sendErrorMessage = message || '';
     },
     updateAgentChatControls() {},
+    clearAgentChatCommands() {},
+    clearAgentChatCommandMenu() {},
+    loadAgentChatCommands() {
+      return Promise.resolve();
+    },
     agentChatKeepAtBottom() {},
     showDialog(target) {
       dialogIds.push(target.id);
@@ -7808,6 +8674,8 @@ test('embedded Agent Chat keeps the last message visible when the older-messages
         loadingOlder: false,
         followBottom: true
       };
+      sb.agentChatComposerDisabled = function () { return false; };
+      sb.clearAgentChatCommandMenu = function () {};
     }
   });
   container.scrollTop = container.scrollHeight - container.clientHeight;
