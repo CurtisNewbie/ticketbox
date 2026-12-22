@@ -2143,6 +2143,30 @@ test('New Ticket dialog orders Home, Title, Status, Description and leaves Descr
   assert.equal(/\brequired\b/.test(descriptionTag[0]), false, 'Description must not be required');
 });
 
+test('Home autocomplete fields establish a stacking context above following Ticket form fields', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const fieldRule = index.match(/\.home-field\s*\{([^}]*)\}/);
+  assert.ok(fieldRule, 'missing .home-field style');
+  assert.match(fieldRule[1], /position:\s*relative\s*;/);
+  const zIndex = fieldRule[1].match(/z-index:\s*(-?\d+)\s*;/);
+  assert.ok(zIndex, 'missing .home-field z-index');
+  assert.ok(Number(zIndex[1]) > 0, 'Home field z-index must be positive');
+  const statusOptions = index.match(/\.status-dropdown-options\s*\{([^}]*)\}/);
+  assert.ok(statusOptions, 'missing .status-dropdown-options style');
+  const statusZIndex = statusOptions[1].match(/z-index:\s*(-?\d+)\s*;/);
+  assert.ok(statusZIndex, 'missing .status-dropdown-options z-index');
+  assert.ok(Number(zIndex[1]) > Number(statusZIndex[1]),
+    'Home field z-index must outrank the Status dropdown options');
+  const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
+  assert.match(createDialog, /<label[^>]*class="[^"]*\bhome-field\b[^"]*"[^>]*>\s*Home[\s\S]*?id="f-home"[\s\S]*?<\/label>/);
+  const editDialog = index.match(/<dialog id="edit-dialog">([\s\S]*?)<\/dialog>/)[1];
+  assert.match(editDialog, /<label[^>]*class="[^"]*\bhome-field\b[^"]*"[^>]*>\s*Home[\s\S]*?id="t-edit-home"[\s\S]*?<\/label>/);
+  const suggestions = index.match(/\.home-suggestions\s*\{([^}]*)\}/);
+  assert.ok(suggestions, 'missing .home-suggestions style');
+  assert.match(suggestions[1], /position:\s*absolute\s*;/);
+  assert.match(suggestions[1], /background:\s*var\(--surface\)\s*;/);
+});
+
 test('New Ticket uses a custom Status dropdown with a hidden value, while Edit Ticket keeps its native Status select', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];

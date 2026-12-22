@@ -656,6 +656,7 @@
     color: var(--status-text, var(--text-muted));
   }
   textarea { resize: vertical; }
+  .home-field { position: relative; z-index: 30; }
   .home-autocomplete { position: relative; display: flex; }
   .home-autocomplete input { flex: 1; min-width: 0; }
   .home-suggestions {
@@ -1535,7 +1536,7 @@
           <dd id="f-follow-up-value"></dd>
         </dl>
       </div>
-      <label>Home
+      <label class="home-field">Home
         <span class="home-autocomplete">
           <input id="f-home" name="home" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="f-home-suggestions">
           <span id="f-home-suggestions" class="home-suggestions" role="listbox" aria-label="Home Options" hidden></span>
@@ -1736,7 +1737,7 @@
       <label>Title
         <input id="t-edit-title" name="title" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       </label>
-      <label>Home
+      <label class="home-field">Home
         <span class="home-autocomplete">
           <input id="t-edit-home" name="home" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="t-edit-home-suggestions">
           <span id="t-edit-home-suggestions" class="home-suggestions" role="listbox" aria-label="Home Options" hidden></span>
