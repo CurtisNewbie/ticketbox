@@ -76,7 +76,9 @@ _Avoid_: Saved home, frequent home, repo option
 Starting an agent on one or more **Ready** **Tickets** that share one **Home** in a new window of the
 most recently active tmux session — or rejecting the request when no tmux session exists — at the
 matching Home Option's absolute path, with that Home Option's extra prompt and each ticket's id
-and title in the agent's first message. A batch is worked one ticket at a time in the listed order.
+and title in the agent's first message. The first message also asks the agent to rename its opencode
+session to a title it derives from the ticket content. A batch is worked one ticket at a time in the
+listed order.
 Spawn does not change any ticket's **Status**; the spawned agent moves each ticket to **Followed**
 and later **Done**.
 _Avoid_: Launch, start agent, run ticket

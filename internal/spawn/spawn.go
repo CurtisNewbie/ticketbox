@@ -317,11 +317,13 @@ func buildPrompt(tickets []ticket.Ticket, extraPrompt string) string {
 	if single {
 		lines = append(lines,
 			"Load ticketbox skill, work on ticket "+entries[0],
+			"Once you have read the ticket content, rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).",
 			`Update the ticket as "followed" with remark.`,
 		)
 	} else {
 		lines = append(lines,
 			"Load ticketbox skill, work on tickets "+strings.Join(entries, ", "),
+			"Once you have read the tickets' contents, rename this opencode session to a short meaningful title that you derive from the tickets (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).",
 			`Update all of the tickets as "followed" with remark before starting.`,
 			`Work through the tickets one at a time in this order; if tickets belong together, you may merge them and work on them together in a single spec. As each ticket's work is verified, set it from ticketbox as done with remark.`,
 		)

@@ -127,6 +127,7 @@ func TestSpawnBatchCreatesOneWindowWithOrderedIdsAndBatchPrompt(t *testing.T) {
 	}
 	wantPrompt := "Load ticketbox skill, work on tickets " +
 		second.RecordId + " (Second title), " + first.RecordId + " (First title), " + third.RecordId + " (Third title)\n" +
+		batchRenamePromptLine + "\n" +
 		"Update all of the tickets as \"followed\" with remark before starting.\n" +
 		"Work through the tickets one at a time in this order; if tickets belong together, you may merge them and work on them together in a single spec. As each ticket's work is verified, set it from ticketbox as done with remark.\n" +
 		"extra line"
@@ -154,6 +155,7 @@ func TestSpawnBatchOmitsEmptyExtraPrompt(t *testing.T) {
 	}
 	wantPrompt := "Load ticketbox skill, work on tickets " +
 		first.RecordId + " (Alpha title), " + second.RecordId + " (Beta title)\n" +
+		batchRenamePromptLine + "\n" +
 		"Update all of the tickets as \"followed\" with remark before starting.\n" +
 		"Work through the tickets one at a time in this order; if tickets belong together, you may merge them and work on them together in a single spec. As each ticket's work is verified, set it from ticketbox as done with remark."
 	if got := launcher.windows[0].Env[2]; got != "TICKETBOX_PROMPT="+wantPrompt {
@@ -248,6 +250,7 @@ func TestSpawnBatchSingleKeepsSingleWindowNameAndPrompt(t *testing.T) {
 		t.Fatalf("windowName = %q, want %q", res.WindowName, "ticketbox-Single title")
 	}
 	wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (Single title)\n" +
+		singleRenamePromptLine + "\n" +
 		"Update the ticket as \"followed\" with remark.\n" +
 		"extra line\n" +
 		"Once you are done, set the ticket from ticketbox as done with remark."
@@ -287,6 +290,7 @@ func TestSpawnSingleTitleWithMetacharactersStaysLiteralInEnv(t *testing.T) {
 	}
 	w := launcher.windows[0]
 	wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (" + title + ")\n" +
+		singleRenamePromptLine + "\n" +
 		"Update the ticket as \"followed\" with remark.\n" +
 		"extra line\n" +
 		"Once you are done, set the ticket from ticketbox as done with remark."

@@ -484,6 +484,7 @@ func TestSpawnEndpointLaunchesAgentInMostRecentSession(t *testing.T) {
 		t.Fatalf("windows = %d, want 1", len(launcher.windows))
 	}
 	wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (" + tk.Title + ")\n" +
+		"Once you have read the ticket content, rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).\n" +
 		"Update the ticket as \"followed\" with remark.\n" +
 		extraPrompt + "\n" +
 		"Once you are done, set the ticket from ticketbox as done with remark."
@@ -603,6 +604,7 @@ func TestSpawnEndpointOmitsEmptyExtraPromptLine(t *testing.T) {
 				t.Fatalf("spawn: %+v", resp)
 			}
 			wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (" + tk.Title + ")\n" +
+				"Once you have read the ticket content, rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).\n" +
 				"Update the ticket as \"followed\" with remark.\n" +
 				"Once you are done, set the ticket from ticketbox as done with remark."
 			last := launcher.windows[len(launcher.windows)-1]
@@ -715,6 +717,7 @@ func TestSpawnEndpointAcceptsTicketIdsBatch(t *testing.T) {
 		t.Fatalf("window = %+v, want workdir %q in dev", w, workDir)
 	}
 	wantPrompt := "Load ticketbox skill, work on tickets " + second.RecordId + " (" + second.Title + "), " + first.RecordId + " (" + first.Title + ")\n" +
+		"Once you have read the tickets' contents, rename this opencode session to a short meaningful title that you derive from the tickets (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).\n" +
 		"Update all of the tickets as \"followed\" with remark before starting.\n" +
 		"Work through the tickets one at a time in this order; if tickets belong together, you may merge them and work on them together in a single spec. As each ticket's work is verified, set it from ticketbox as done with remark.\n" +
 		"extra"
