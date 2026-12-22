@@ -8303,7 +8303,7 @@ test('Follow-Up dialog stacks above View and cancel or Escape closes only create
   assert.equal(harness.locked, false);
 });
 
-test('Tickets table status and icon-only session badges drop fill and border chrome while keeping tone colors and leaving other badges unchanged', () => {
+test('Tickets table status and session pill wrappers drop fill and border chrome while icon-only session icons keep the shared filled tone circle', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const statusRule = index.match(/#ticket-table \.status-pill \{([^}]*)\}/);
   assert.ok(statusRule, 'missing #ticket-table .status-pill badge rule');
@@ -8319,11 +8319,8 @@ test('Tickets table status and icon-only session badges drop fill and border chr
   assert.match(sessionRule[1], /padding:\s*0/);
   assert.match(sessionRule[1], /color:\s*var\(--session-text\)/);
 
-  const iconRule = index.match(/#ticket-table \.session-icon \{([^}]*)\}/);
-  assert.ok(iconRule, 'missing #ticket-table .session-icon rule');
-  assert.match(iconRule[1], /border:\s*(?:0|none)/);
-  assert.match(iconRule[1], /background:\s*transparent/);
-  assert.match(iconRule[1], /color:\s*var\(--session-text\)/);
+  const iconRule = index.match(/(?:#ticket-table(?![\w-])[^{},]*\.session-icon(?![\w-])|\.session-icon(?![\w-])[^{},]*#ticket-table(?![\w-]))[^{}]*\{/);
+  assert.equal(iconRule, null, 'Tickets table must not override the shared .session-icon circle');
 
   const baseStatusRule = index.match(/\n  \.status-pill \{([^}]*)\}/);
   assert.ok(baseStatusRule, 'missing shared .status-pill rule');
@@ -8334,7 +8331,11 @@ test('Tickets table status and icon-only session badges drop fill and border chr
   assert.match(baseSessionRule[1], /background:\s*var\(--session-bg\)/);
   const baseIconRule = index.match(/\n  \.session-icon \{([^}]*)\}/);
   assert.ok(baseIconRule, 'missing shared .session-icon rule');
+  assert.match(baseIconRule[1], /width:\s*13px/);
+  assert.match(baseIconRule[1], /height:\s*13px/);
+  assert.match(baseIconRule[1], /border-radius:\s*50%/);
   assert.match(baseIconRule[1], /background:\s*var\(--session-text\)/);
+  assert.match(baseIconRule[1], /color:\s*var\(--session-bg\)/);
   const unreadRule = index.match(/\n  \.unread-badge \{([^}]*)\}/);
   assert.ok(unreadRule, 'missing .unread-badge rule');
   assert.match(unreadRule[1], /background:\s*var\(--danger\)/);
