@@ -4091,7 +4091,7 @@ test('embedded Agents table dot uses the danger token, has no Unread text label 
   assert.match(dotRule[1], /background:\s*var\(--danger\)/);
   assert.equal(/\.agent-chat-unread\s*\{/.test(index), false);
   assert.equal(index.includes("'Unread agent activity'"), true);
-  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; align-items: center; min-height: 28px; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; align-items: center; min-height: 22px; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
   assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
   assert.match(index, /homeCell\.setAttribute\('data-label', 'Home'\)/);
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
@@ -7543,12 +7543,13 @@ test('narrow Agents cards give every field row a uniform minimum height with cen
     rule.selectors.includes('#agent-chats-table td[data-label]') && /min-height/.test(rule.body)
   );
   assert.ok(fieldRule, 'missing narrow Agents field row min-height rule');
-  assert.match(fieldRule.body, /min-height:\s*28px/);
+  assert.match(fieldRule.body, /min-height:\s*22px/);
   assert.match(fieldRule.body, /align-items:\s*center/);
 
   const rowRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table tbody tr'));
   assert.ok(rowRule, 'missing narrow Agents card row rule');
   assert.match(rowRule.body, /height:\s*auto/);
+  assert.match(rowRule.body, /gap:\s*4px/);
 
   const ticketsRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td.agent-chat-ticket-titles'));
   assert.ok(ticketsRule, 'missing narrow Agents Tickets cell rule');
