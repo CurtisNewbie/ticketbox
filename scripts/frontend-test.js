@@ -4820,7 +4820,9 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
     return match[1];
   };
   assert.match(cssRule('.agent-chat-input-wrap'), /position:\s*relative/);
-  assert.match(cssRule('.agent-chat-composer-actions'), /display:\s*flex/);
+  const chatFooter = dialog[1].match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/);
+  assert.ok(chatFooter, 'missing agent-chat-dialog footer');
+  assert.match(chatFooter[1], /id="agent-chat-image-pick"[\s\S]*id="agent-chat-image-file"[\s\S]*id="agent-chat-close"/);
 
   assert.match(index, /var agentChatImageState = newImageUploadState\(\);/);
   assert.match(index, /var agentChatImages = \[\];/);

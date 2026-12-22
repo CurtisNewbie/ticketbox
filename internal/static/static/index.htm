@@ -319,7 +319,6 @@
   .agent-chat-composer { position: relative; display: flex; flex-direction: column; gap: 8px; }
   .agent-chat-input-wrap { position: relative; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
-  .agent-chat-composer-actions { display: flex; align-items: center; gap: 8px; }
   .agent-chat-command-list {
     position: absolute;
     bottom: calc(100% + 4px);
@@ -1802,15 +1801,11 @@
         <div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden></div>
       </div>
       <div id="agent-chat-images" class="image-thumbnails" hidden></div>
-      <div class="agent-chat-composer-actions">
-        <div class="image-attach-actions">
-          <button id="agent-chat-image-pick" type="button" disabled>Add Images</button>
-          <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
-        </div>
-      </div>
     </div>
   </div>
   <footer class="dialog-footer">
+    <button id="agent-chat-image-pick" type="button" disabled>Add Images</button>
+    <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
     <button id="agent-chat-close" type="button">Close</button>
   </footer>
 </dialog>
