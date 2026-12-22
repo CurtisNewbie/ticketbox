@@ -364,11 +364,14 @@ func TestRemoteConnectCreatesSessionCookieAndRow(t *testing.T) {
 	if cookie.Name != remote.SessionCookieName {
 		t.Fatalf("cookie name = %q, want %q", cookie.Name, remote.SessionCookieName)
 	}
-	if cookie.Path != "/" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Secure {
+	if cookie.Path != "/" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Secure {
 		t.Fatalf("cookie attrs = path %q httpOnly %v sameSite %v secure %v", cookie.Path, cookie.HttpOnly, cookie.SameSite, cookie.Secure)
 	}
 	if cookie.MaxAge != 24*60*60 {
 		t.Fatalf("cookie MaxAge = %d, want 86400", cookie.MaxAge)
+	}
+	if !cookie.Expires.Equal(time.UnixMilli(*now + remote.SessionTTLMillis)) {
+		t.Fatalf("cookie Expires = %v, want %v", cookie.Expires, time.UnixMilli(*now+remote.SessionTTLMillis))
 	}
 	if len(cookie.Value) < 43 || strings.ContainsAny(cookie.Value, "+/=") {
 		t.Fatalf("cookie value = %q, want at least 128-bit URL-safe token", cookie.Value)
@@ -1058,7 +1061,7 @@ func TestRemoteSignOutRevokesOwnSessionAndClearsCookie(t *testing.T) {
 	if cleared.MaxAge >= 0 && (cleared.Expires.IsZero() || cleared.Expires.After(time.UnixMilli(remoteTestNow))) {
 		t.Fatalf("sign-out cookie = %+v, want cleared MaxAge/Expires", cleared)
 	}
-	if cleared.Path != "/" || !cleared.HttpOnly || cleared.SameSite != http.SameSiteStrictMode {
+	if cleared.Path != "/" || !cleared.HttpOnly || cleared.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("cleared cookie attrs = path %q httpOnly %v sameSite %v", cleared.Path, cleared.HttpOnly, cleared.SameSite)
 	}
 

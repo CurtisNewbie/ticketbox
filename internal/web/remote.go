@@ -189,7 +189,8 @@ func RemoteConnect(inb *miso.Inbound) {
 		inb.Writer().WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	_, sessionToken, ok, err := remoteLinks.Exchange(inb.Rail(), sqlite.GetDB(), token, remoteNow(), r.UserAgent(), remote.PeerIP(r.RemoteAddr))
+	now := remoteNow()
+	_, sessionToken, ok, err := remoteLinks.Exchange(inb.Rail(), sqlite.GetDB(), token, now, r.UserAgent(), remote.PeerIP(r.RemoteAddr))
 	if err != nil {
 		inb.Rail().Errorf("Failed to exchange One-time Link: %v", err)
 		inb.Writer().WriteHeader(http.StatusInternalServerError)
@@ -203,9 +204,10 @@ func RemoteConnect(inb *miso.Inbound) {
 		Name:     remote.SessionCookieName,
 		Value:    sessionToken,
 		Path:     "/",
+		Expires:  time.UnixMilli(now + remote.SessionTTLMillis),
 		MaxAge:   int(remote.SessionTTLMillis / 1000),
 		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 	})
 	inb.Writer().Header().Set("Location", "/static/index.htm")
 	inb.Writer().WriteHeader(http.StatusFound)
@@ -275,7 +277,7 @@ func RemoteSignOut(inb *miso.Inbound) (EmptyRes, error) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: http.SameSiteLaxMode,
 	})
 	return EmptyRes{}, nil
 }
