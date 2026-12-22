@@ -1263,7 +1263,7 @@
     .tabs button { padding-left: 8px; padding-right: 8px; }
     input, select, textarea { font-size: 16px; }
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
-    html.narrow-list-mode main { padding: 12px; }
+    main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
     html.narrow-list-mode #tickets-view .filters select#filter-home { flex: 1 1 8.5rem; min-width: 8.5rem; }
@@ -1369,10 +1369,10 @@
   <header class="main-header">
     <div class="tabs" role="tablist">
       <button id="tab-tickets" type="button" role="tab" aria-selected="true">Tickets</button>
-      <button id="tab-deleted" type="button" role="tab" aria-selected="false">Deleted</button>
-      <button id="tab-homes" type="button" role="tab" aria-selected="false">Homes</button>
       <button id="tab-agents" type="button" role="tab" aria-selected="false">Agents</button>
+      <button id="tab-homes" type="button" role="tab" aria-selected="false">Homes</button>
       <button id="tab-remote" type="button" role="tab" aria-selected="false" hidden>Remote</button>
+      <button id="tab-deleted" type="button" role="tab" aria-selected="false">Deleted</button>
     </div>
     <div class="main-actions">
       <button id="refresh" type="button" aria-label="Refresh" title="Refresh">

@@ -5586,6 +5586,16 @@ test('tab strip scrolls horizontally without wrapping and narrow screens tighten
   assert.match(narrowTabs[1], /padding-right:\s*8px/);
 });
 
+test('narrow screens apply 12px main padding to every tab independently of narrow-list-mode', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const mainPadding = rules.find((rule) => rule.selectors.includes('main') && /padding:\s*12px/.test(rule.body));
+  assert.ok(mainPadding, 'narrow screens must set main padding to 12px for every tab');
+  const gated = rules.find((rule) => rule.selectors.includes('html.narrow-list-mode main'));
+  assert.equal(gated, undefined, 'main padding must not depend on html.narrow-list-mode');
+  assert.ok(rules.some((rule) => rule.selectors.includes('html.narrow-list-mode #tickets-view .filters')), 'narrow-list-mode must still govern ticket list filters');
+});
+
 test('top bar is one row holding the scrolling tab list and icon-only theme and Sign Out buttons', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
@@ -5625,6 +5635,19 @@ test('top bar is one row holding the scrolling tab list and icon-only theme and 
   assert.match(index, /\.tabs\s*\{[^}]*min-width:\s*0/);
   assert.equal(index.includes('--theme-label'), false, 'theme toggle must not render a text label');
   assert.match(index, /function applyTheme\(theme\) \{[\s\S]*?setAttribute\('data-theme-icon', TicketboxTicketLogic\.themeIcon\(resolved\)\)[\s\S]*?setAttribute\('aria-label', label\)[\s\S]*?\.title = label;/);
+});
+
+test('top tab strip orders Tickets, Agents, Homes, Remote, Deleted', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
+  assert.ok(header, 'missing main-header top bar');
+  const tabs = header[1].match(/<div class="tabs" role="tablist">([\s\S]*?)<\/div>/);
+  assert.ok(tabs, 'missing tab list inside the top bar');
+  const order = [...tabs[1].matchAll(/<button id="(tab-[^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(order, ['tab-tickets', 'tab-agents', 'tab-homes', 'tab-remote', 'tab-deleted']);
+  const remote = tabs[1].match(/<button[^>]*id="tab-remote"[^>]*>/);
+  assert.ok(remote, 'missing Remote tab');
+  assert.match(remote[0], /\bhidden\b/, 'Remote must stay hidden until Remote access status makes it visible');
 });
 
 test('top bar holds an icon-only Refresh button left of the theme toggle that refreshes the active tab and hides on Remote', () => {
