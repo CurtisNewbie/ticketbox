@@ -1277,9 +1277,13 @@
     #edit-dialog .dialog-body {
       padding: 16px calc(16px + env(safe-area-inset-right, 0px)) 16px calc(16px + env(safe-area-inset-left, 0px));
     }
-    #agent-chat-dialog .dialog-footer,
+    #agent-chat-dialog .dialog-footer {
+      padding: 6px calc(16px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+    }
+    #view-dialog .dialog-footer {
+      padding: 12px calc(8px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
+    }
     #create-dialog .dialog-footer,
-    #view-dialog .dialog-footer,
     #edit-dialog .dialog-footer {
       padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
     }
@@ -1373,11 +1377,13 @@
       max-width: 100%;
     }
     #view-dialog .comment-action-buttons { flex-wrap: wrap; min-width: 0; max-width: 100%; }
-    #view-dialog .dialog-footer { flex-wrap: wrap; }
-    #view-dialog .spawn-controls { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+    #view-dialog .dialog-footer { flex-wrap: nowrap; gap: 4px; }
+    #view-dialog .dialog-footer button { flex: 0 0 auto; padding: 4px 6px; white-space: nowrap; }
+    #view-dialog .spawn-controls { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; max-width: 100%; }
     #view-dialog .spawn-controls > * { min-width: 0; max-width: 100%; }
-    #view-dialog .spawn-controls label { min-width: 0; max-width: 100%; white-space: normal; }
-    #view-dialog .spawn-controls select { min-width: 0; max-width: 100%; }
+    #view-dialog .spawn-controls label { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: nowrap; }
+    #view-dialog .spawn-controls .spawn-agent-label { display: none; }
+    #view-dialog .spawn-controls select { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 4px 6px; }
   }
 </style>
 <script src="marked.umd.js"></script>
@@ -1742,8 +1748,8 @@
   </div>
   <footer class="dialog-footer">
     <div id="v-spawn-controls" class="spawn-controls" hidden>
-      <label>Agent
-        <select id="v-agent" name="agent"></select>
+      <label><span class="spawn-agent-label">Agent</span>
+        <select id="v-agent" name="agent" aria-label="Agent"></select>
       </label>
       <button id="v-spawn" class="primary" type="button">Spawn</button>
     </div>

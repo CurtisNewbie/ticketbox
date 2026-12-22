@@ -6817,6 +6817,108 @@ test('View Ticket footer places Show Agent, Chat and Close on the right with Spa
   assert.match(index, /openedViewTicket\.agentChatSessionId = match\.agentChatSessionId \|\| '';/);
 });
 
+test('narrow View Ticket footer keeps its controls on one row with compact gap and control padding', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const footerRules = rules.filter((rule) => rule.selectors.includes('#view-dialog .dialog-footer'));
+  const footer = footerRules.find((rule) => /flex-wrap:\s*nowrap/.test(rule.body));
+  assert.ok(footer, 'narrow View Ticket footer must not wrap');
+  assert.equal(
+    footerRules.some((rule) => /flex-wrap:\s*wrap/.test(rule.body)),
+    false,
+    'narrow View Ticket footer must not allow wrapping'
+  );
+  assert.match(footer.body, /gap:\s*4px/, 'narrow View Ticket footer must use a compact gap');
+  const footerPadding = footerRules.find((rule) => /padding:/.test(rule.body));
+  assert.ok(footerPadding, 'missing narrow compact View Ticket footer padding rule');
+  assert.match(
+    footerPadding.body,
+    /padding:\s*12px\s+calc\(8px \+ env\(safe-area-inset-right,\s*0px\)\)\s+calc\(12px \+ env\(safe-area-inset-bottom,\s*0px\)\)\s+calc\(8px \+ env\(safe-area-inset-left,\s*0px\)\)/,
+    'narrow View Ticket footer must use compact horizontal padding with safe-area insets'
+  );
+  const spawn = rules.find((rule) => rule.selectors.includes('#view-dialog .spawn-controls'));
+  assert.ok(spawn, 'missing narrow #view-dialog .spawn-controls rule');
+  assert.match(spawn.body, /flex-wrap:\s*nowrap/, 'narrow View Ticket spawn controls must not wrap');
+  assert.match(spawn.body, /gap:\s*4px/, 'narrow View Ticket spawn controls must use a compact gap');
+  const buttons = rules.find((rule) => rule.selectors.includes('#view-dialog .dialog-footer button'));
+  assert.ok(buttons, 'missing narrow compact View Ticket footer button rule');
+  assert.match(buttons.body, /padding:\s*4px\s*6px/, 'narrow View Ticket footer buttons must use compact padding');
+  assert.match(buttons.body, /white-space:\s*nowrap/, 'narrow View Ticket footer buttons must stay on one line');
+  const select = rules.find((rule) => rule.selectors.includes('#view-dialog .spawn-controls select'));
+  assert.ok(select, 'missing narrow View Ticket select rule');
+  assert.match(select.body, /min-width:\s*0/, 'narrow View Ticket select must be able to shrink');
+  const desktop = desktopCss(index);
+  assert.equal(
+    /#view-dialog \.dialog-footer\s*\{[^}]*flex-wrap:\s*nowrap/.test(desktop),
+    false,
+    'desktop View Ticket footer must stay unchanged'
+  );
+  assert.equal(
+    /\.dialog-footer button\s*\{[^}]*padding:\s*4px\s*6px/.test(desktop),
+    false,
+    'desktop dialog footer buttons must keep their padding'
+  );
+});
+
+test('narrow View Ticket footer hides the visible Agent label while the select keeps the accessible name Agent', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const footer = viewDialog.match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/)[1];
+  const select = footer.match(/<select[^>]*id="v-agent"[^>]*>/);
+  assert.ok(select, 'missing Agent select');
+  assert.match(select[0], /\baria-label="Agent"/, 'narrow Agent select must keep the accessible name Agent');
+  assert.match(
+    footer,
+    /<label><span class="spawn-agent-label">Agent<\/span>\s*<select id="v-agent" name="agent" aria-label="Agent"><\/select>\s*<\/label>/,
+    'Agent label text must be separated from the select'
+  );
+  const hide = narrowRules(index).find((rule) =>
+    rule.selectors.includes('#view-dialog .spawn-controls .spawn-agent-label') &&
+    /display:\s*none/.test(rule.body)
+  );
+  assert.ok(hide, 'narrow View Ticket footer must hide the visible Agent label text');
+  const desktop = desktopCss(index);
+  assert.equal(
+    /#view-dialog \.spawn-controls \.spawn-agent-label\s*\{[^}]*display:\s*none/.test(desktop),
+    false,
+    'desktop must keep the visible Agent label'
+  );
+});
+
+test('narrow Agent Chat footer uses 6px vertical padding with safe-area insets while other dialog footers keep 12px', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const chatFooter = rules.find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog .dialog-footer') &&
+    /padding:\s*6px\s+calc\(16px \+ env\(safe-area-inset-right,\s*0px\)\)\s+calc\(6px \+ env\(safe-area-inset-bottom,\s*0px\)\)\s+calc\(16px \+ env\(safe-area-inset-left,\s*0px\)\)/.test(rule.body)
+  );
+  assert.ok(chatFooter, 'narrow Agent Chat footer must use 6px vertical padding with safe-area insets');
+  const grouped = rules.find((rule) =>
+    rule.selectors.includes('#create-dialog .dialog-footer') &&
+    rule.selectors.includes('#edit-dialog .dialog-footer') &&
+    !rule.selectors.includes('#view-dialog .dialog-footer') &&
+    /padding:\s*12px/.test(rule.body)
+  );
+  assert.ok(grouped, 'missing narrow 12px footer padding rule for Create and Edit dialogs');
+  assert.equal(
+    grouped.selectors.includes('#agent-chat-dialog .dialog-footer'),
+    false,
+    'Agent Chat footer must not share the 12px vertical footer padding rule'
+  );
+  assert.match(
+    grouped.body,
+    /padding:\s*12px\s+calc\(16px \+ env\(safe-area-inset-right,\s*0px\)\)\s+calc\(12px \+ env\(safe-area-inset-bottom,\s*0px\)\)\s+calc\(16px \+ env\(safe-area-inset-left,\s*0px\)\)/,
+    'Create and Edit narrow dialog footers must keep 12px vertical padding and safe-area insets'
+  );
+  const desktop = desktopCss(index);
+  assert.match(desktop, /\.dialog-header,\s*\.dialog-footer\s*\{\s*padding:\s*12px\s+16px;\s*\}/);
+  assert.equal(
+    /#agent-chat-dialog \.dialog-footer\s*\{[^}]*padding:\s*6px/.test(desktop),
+    false,
+    'desktop Agent Chat footer padding must stay unchanged'
+  );
+});
+
 test('agentChatListUrl builds paged list requests and agentChatListData normalizes responses', () => {
   assert.equal(
     logic.agentChatListUrl(2, logic.DEFAULT_LIST_PAGE_SIZE),
