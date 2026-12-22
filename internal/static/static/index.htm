@@ -1873,6 +1873,7 @@
   var agentChatReadAgain = {};
   var openedAgentChatSessionId = '';
   var openedAgentChatEntry = null;
+  var openedAgentChatTitle = '';
   var agentChatEntrySeq = 0;
   var agentChatSeq = 0;
   var agentChatState = newAgentChatState();
@@ -3179,6 +3180,7 @@
         renderAgentChats();
       }
       if (openedAgentChatSessionId !== '') {
+        renderAgentChatTitle(openedAgentChatSessionId);
         renderAgentChatStatus(openedAgentChatSessionId);
         if (TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, null) === null && openedAgentChatEntry === null) {
           loadOpenedAgentChatEntry(openedAgentChatSessionId);
@@ -3281,6 +3283,7 @@
         return;
       }
       openedAgentChatEntry = data && data.chat && typeof data.chat === 'object' ? data.chat : null;
+      renderAgentChatTitle(id);
       renderAgentChatStatus(id);
     } catch (err) {
       if (seq !== agentChatEntrySeq || openedAgentChatSessionId !== id) {
@@ -3290,6 +3293,15 @@
       openedAgentChatEntry = null;
       renderAgentChatStatus(id);
     }
+  }
+
+  function renderAgentChatTitle(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var title = TicketboxTicketLogic.agentChatHeaderTitle(id, agentChats, openedAgentChatEntry, openedAgentChatTitle);
+    if (id !== '') {
+      openedAgentChatTitle = title !== id ? title : '';
+    }
+    byId('agent-chat-session').textContent = title;
   }
 
   function renderAgentChatStatus(sessionId) {
@@ -4141,11 +4153,12 @@
     byId('agent-chat-input').value = '';
     openedAgentChatSessionId = id;
     openedAgentChatEntry = null;
+    openedAgentChatTitle = '';
     agentChatEntrySeq++;
     agentChatSeq++;
     agentChatState = newAgentChatState();
     agentChatState.scrollToBottom = true;
-    byId('agent-chat-session').textContent = id;
+    renderAgentChatTitle(id);
     renderAgentChatStatus(id);
     if (agentChatEntryView(id) === null) {
       loadOpenedAgentChatEntry(id);
@@ -8835,10 +8848,12 @@
     byId('agent-chat-dialog').addEventListener('close', function () {
       openedAgentChatSessionId = '';
       openedAgentChatEntry = null;
+      openedAgentChatTitle = '';
       agentChatEntrySeq++;
       agentChatSeq++;
       agentChatState = newAgentChatState();
       byId('agent-chat-messages').textContent = '';
+      renderAgentChatTitle('');
       renderAgentChatStatus('');
       renderAgentChatError(null);
       updateAgentChatControls();

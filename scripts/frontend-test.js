@@ -3603,7 +3603,11 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
-    extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {')
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadOpenedAgentChatEntry(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {')
   ].join('\n\n');
   const composer = { value: config.composerValue || '', disabled: false };
   const session = { textContent: '' };
@@ -3621,6 +3625,14 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const refreshCalls = [];
   const postJson = config.postJson || function () {
     return Promise.resolve({});
+  };
+  const requestData = config.requestData || function () {
+    return new Promise(function () {});
+  };
+  const agentPage = config.agentPage || {
+    page: 1,
+    size: logic.DEFAULT_LIST_PAGE_SIZE,
+    total: 0
   };
   const sandbox = {
     TicketboxTicketLogic: logic,
@@ -3651,10 +3663,8 @@ function makeAgentChatOpenHarness(indexSource, options) {
       };
     },
     renderAgentChatStatus() {},
-    agentChatEntryView() {
-      return {};
-    },
-    loadOpenedAgentChatEntry() {},
+    renderAgentChats() {},
+    showError() {},
     renderAgentChatMessages() {
       renderValues.push(composer.value);
     },
@@ -3679,8 +3689,14 @@ function makeAgentChatOpenHarness(indexSource, options) {
       return Promise.resolve();
     },
     postJson,
+    requestData,
+    console: { warn() {} },
+    agentPage,
+    agentChats: config.agentChats || null,
+    agentChatsSeq: 0,
     openedAgentChatSessionId: '',
     openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatState: null
@@ -3726,6 +3742,211 @@ test('embedded Agent Chat open clears the shared composer before showing the dia
   assert.equal(harness.composer.value, '');
   assert.deepEqual(harness.renderValues, ['', '', '']);
   assert.deepEqual(harness.showDialogValues, ['', '', '']);
+});
+
+test('embedded Agent Chat open shows the Agents list title in the header instead of the session id', () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        { sessionId: 'ses_a', sessionName: '  Fix login  ', running: true, attachedTicketIds: [] },
+        { sessionId: 'ses_other', sessionName: 'Other chat', running: false, attachedTicketIds: [] }
+      ]
+    }
+  });
+  harness.sandbox.openAgentChat(' ses_a ');
+  assert.equal(harness.session.textContent, 'Fix login');
+  assert.equal(harness.session.title || '', '');
+  assert.equal(harness.session.getAttribute ? harness.session.getAttribute('aria-label') || '' : '', '');
+});
+
+test('embedded Agent Chat header updates when the opened entry loads', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const pending = deferredPromise();
+  const urls = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData(url) {
+      urls.push(url);
+      return pending.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_off');
+  assert.deepEqual(urls, ['/ticket/agent-chats/entry?sessionId=ses_off']);
+  assert.equal(harness.session.textContent, 'ses_off');
+  pending.resolve({
+    chat: { sessionId: 'ses_off', sessionName: '  Off page chat  ', running: false, attachedTicketIds: [] }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.session.textContent, 'Off page chat');
+});
+
+test('embedded Agent Chat header updates when the Agents list refreshes', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  let listData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_a', sessionName: 'Old title', running: true, attachedTicketIds: [] }]
+  };
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: listData,
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve(listData);
+      }
+      return new Promise(() => {});
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.session.textContent, 'Old title');
+  listData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_a', sessionName: 'New title', running: true, attachedTicketIds: [] }]
+  };
+  await harness.sandbox.loadAgentChats(true, 1);
+  assert.equal(harness.session.textContent, 'New title');
+});
+
+test('failed opened entry loads keep the last Agent Chat header title or session id fallback', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_off');
+  requests[0].reject(new Error('offline'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.session.textContent, 'ses_off');
+  const load = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
+  requests[1].resolve({
+    chat: { sessionId: 'ses_off', sessionName: 'Off page title', running: false, attachedTicketIds: [] }
+  });
+  await load;
+  assert.equal(harness.session.textContent, 'Off page title');
+  const failedRefresh = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
+  requests[2].reject(new Error('offline'));
+  await failedRefresh;
+  assert.equal(harness.session.textContent, 'Off page title');
+});
+
+test('failed opened entry refresh keeps the resolved Agent Chat header title across Agents list refresh', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({ page: 1, size: 10, total: 0, chats: [] });
+      }
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_off');
+  requests[0].resolve({
+    chat: { sessionId: 'ses_off', sessionName: 'Off page title', running: false, attachedTicketIds: [] }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.session.textContent, 'Off page title');
+  const failedRefresh = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
+  requests[1].reject(new Error('offline'));
+  await failedRefresh;
+  assert.equal(harness.session.textContent, 'Off page title');
+  await harness.sandbox.loadAgentChats(true, 1);
+  assert.equal(harness.session.textContent, 'Off page title');
+});
+
+test('resolved agentChatHeaderTitle fallback to session id clears the cached Agent Chat title', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({ page: 1, size: 10, total: 0, chats: [] });
+      }
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_off');
+  requests[0].resolve({
+    chat: { sessionId: 'ses_off', sessionName: 'Off page title', running: false, attachedTicketIds: [] }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.session.textContent, 'Off page title');
+  const idRefresh = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
+  requests[1].resolve({
+    chat: { sessionId: 'ses_off', sessionName: '   ', running: false, attachedTicketIds: [] }
+  });
+  await idRefresh;
+  assert.equal(harness.session.textContent, 'ses_off');
+  const failedRefresh = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
+  requests[2].reject(new Error('offline'));
+  await failedRefresh;
+  assert.equal(harness.session.textContent, 'ses_off');
+  await harness.sandbox.loadAgentChats(true, 1);
+  assert.equal(harness.session.textContent, 'ses_off');
+});
+
+test('stale opened entry loads do not overwrite the current Agent Chat header', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  harness.sandbox.openAgentChat('ses_b');
+  requests[0].resolve({
+    chat: { sessionId: 'ses_a', sessionName: 'Title A', running: false, attachedTicketIds: [] }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.session.textContent, 'ses_b');
+  requests[1].resolve({
+    chat: { sessionId: 'ses_b', sessionName: 'Title B', running: false, attachedTicketIds: [] }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.session.textContent, 'Title B');
 });
 
 test('embedded Agent Chat open ignores blank and whitespace session ids without changing composer or dialog', () => {
@@ -5319,6 +5540,34 @@ test('agentChatStatusSource prefers the loaded page entry then the opened off-pa
   assert.equal(logic.agentChatStatusSource('ses_other', page, { sessionId: 'ses_off' }), null);
   assert.equal(logic.agentChatStatusSource('', page, offPage), null);
   assert.deepEqual(logic.agentChatStatusSource('ses_off', null, offPage), offPage);
+});
+
+test('agentChatHeaderTitle resolves the Agents row title with list precedence and session id fallback', () => {
+  const onPage = { sessionId: 'ses_on', sessionName: '  On page title  ' };
+  const offPage = { sessionId: 'ses_off', sessionName: '  Off page title  ' };
+  const page = { chats: [onPage] };
+  assert.equal(logic.agentChatHeaderTitle('ses_on', page, offPage), 'On page title');
+  assert.equal(logic.agentChatHeaderTitle('ses_on', page, { sessionId: 'ses_on', sessionName: 'Opened title' }), 'On page title');
+  assert.equal(logic.agentChatHeaderTitle('ses_off', page, offPage), 'Off page title');
+  assert.equal(logic.agentChatHeaderTitle(' ses_off ', page, offPage), 'Off page title');
+  assert.equal(logic.agentChatHeaderTitle('ses_no_title', { chats: [{ sessionId: 'ses_no_title', sessionName: '   ' }] }, null), 'ses_no_title');
+  assert.equal(logic.agentChatHeaderTitle('ses_blank_opened', page, { sessionId: 'ses_blank_opened' }), 'ses_blank_opened');
+  assert.equal(logic.agentChatHeaderTitle('ses_missing', page, offPage), 'ses_missing');
+  assert.equal(logic.agentChatHeaderTitle('', page, offPage), '');
+  assert.equal(logic.agentChatHeaderTitle('   ', page, offPage), '');
+  assert.equal(logic.agentChatHeaderTitle('ses_on', page, null), logic.agentChatView(onPage).sessionName);
+});
+
+test('agentChatHeaderTitle keeps the last resolved title when no current chat source is available', () => {
+  const onPage = { sessionId: 'ses_on', sessionName: '  Fresh title  ' };
+  const offPage = { sessionId: 'ses_off', sessionName: '  Opened title  ' };
+  const page = { chats: [onPage] };
+  assert.equal(logic.agentChatHeaderTitle('ses_off', page, null, '  Off page title  '), 'Off page title');
+  assert.equal(logic.agentChatHeaderTitle('ses_on', page, null, 'Old title'), 'Fresh title');
+  assert.equal(logic.agentChatHeaderTitle('ses_off', page, offPage, 'Old title'), 'Opened title');
+  assert.equal(logic.agentChatHeaderTitle('ses_no_title', { chats: [{ sessionId: 'ses_no_title', sessionName: '   ' }] }, null, 'Old title'), 'ses_no_title');
+  assert.equal(logic.agentChatHeaderTitle('ses_missing', page, null, '   '), 'ses_missing');
+  assert.equal(logic.agentChatHeaderTitle('', page, null, 'Old title'), '');
 });
 
 test('embedded Agents tab pages through Agent Chats with the shared pager and preserves the current page on refresh and events', () => {

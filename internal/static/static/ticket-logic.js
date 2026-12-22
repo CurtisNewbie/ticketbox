@@ -754,6 +754,19 @@
     return null;
   }
 
+  function agentChatHeaderTitle(sessionId, pageData, openedEntry, lastTitle) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return '';
+    }
+    var view = agentChatView(agentChatStatusSource(id, pageData, openedEntry));
+    if (view) {
+      return view.sessionName;
+    }
+    var fallback = typeof lastTitle === 'string' ? lastTitle.trim() : '';
+    return fallback !== '' ? fallback : id;
+  }
+
   function agentChatRemoveConfirm(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId : '';
     return {
@@ -3280,6 +3293,7 @@
     agentChatClampPage: agentChatClampPage,
     agentChatLoadPage: agentChatLoadPage,
     agentChatStatusSource: agentChatStatusSource,
+    agentChatHeaderTitle: agentChatHeaderTitle,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
