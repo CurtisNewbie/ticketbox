@@ -1389,6 +1389,58 @@ test('dialogBlocksCancel applies only the pending flags that belong to each dial
   assert.equal(logic.dialogBlocksCancel('view-dialog', null), false);
 });
 
+function makeEditOpenHarness(indexSource) {
+  const source = extractEmbeddedFunction(indexSource, 'function openEdit(ticket) {');
+  const documentRef = { activeElement: null };
+  const statusSelect = {
+    id: 't-status-select',
+    focus() {
+      documentRef.activeElement = statusSelect;
+    }
+  };
+  const dialog = {
+    id: 'edit-dialog',
+    open: false,
+    focus() {
+      documentRef.activeElement = dialog;
+    }
+  };
+  const sandbox = {
+    byId(id) {
+      return id === 'edit-dialog' ? dialog : statusSelect;
+    },
+    document: {
+      get activeElement() {
+        return documentRef.activeElement;
+      }
+    },
+    showError() {},
+    setTicketDiff() {},
+    setTicketReview() {},
+    renderEditTicket() {},
+    showDialog(target) {
+      target.open = true;
+      statusSelect.focus();
+    },
+    autoGrowDescription() {},
+    mergeTicketEditForOpen() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#edit-open' });
+  return { sandbox, dialog, statusSelect, documentRef };
+}
+
+test('Edit Ticket opens with focus on the dialog and no field focused', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeEditOpenHarness(index);
+  harness.sandbox.openEdit({ id: 'ticket-1', title: 'Title', home: 'ticketbox', description: '', status: 'ready', images: [] });
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.documentRef.activeElement, harness.dialog);
+  const markup = index.match(/<dialog id="edit-dialog"[^>]*>/);
+  assert.ok(markup, 'missing edit dialog');
+  assert.match(markup[0], /\btabindex="-1"/);
+});
+
 test('ticketImages normalizes metadata, preserves order and skips invalid entries', () => {
   const raw = [
     { id: 'img-1', filename: 'one.png', contentType: 'image/png', size: 12, url: '/ticket/image?id=img-1' },
@@ -2166,7 +2218,7 @@ test('Home autocomplete fields establish a stacking context above following Tick
     'Home field z-index must outrank the Status dropdown options');
   const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
   assert.match(createDialog, /<label[^>]*class="[^"]*\bhome-field\b[^"]*"[^>]*>\s*Home[\s\S]*?id="f-home"[\s\S]*?<\/label>/);
-  const editDialog = index.match(/<dialog id="edit-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
   assert.match(editDialog, /<label[^>]*class="[^"]*\bhome-field\b[^"]*"[^>]*>\s*Home[\s\S]*?id="t-edit-home"[\s\S]*?<\/label>/);
   const suggestions = index.match(/\.home-suggestions\s*\{([^}]*)\}/);
   assert.ok(suggestions, 'missing .home-suggestions style');
@@ -2186,7 +2238,7 @@ test('New Ticket uses a custom Status dropdown with a hidden value, while Edit T
   assert.match(hiddenStatus[0], /type="hidden"/);
   assert.equal(/\brequired\b/.test(hiddenStatus[0]), false, 'hidden status input must not carry required');
   assert.equal(/<select[^>]*id="f-status"/.test(createDialog), false);
-  const editDialog = index.match(/<dialog id="edit-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
   assert.match(editDialog, /<select id="t-status-select"/);
 });
 

@@ -1799,7 +1799,7 @@
   </footer>
 </dialog>
 
-<dialog id="edit-dialog">
+<dialog id="edit-dialog" tabindex="-1">
   <header class="dialog-header">
     <h2 id="t-dialog-title"></h2>
     <span id="t-unsaved" class="badge" hidden>Unsaved</span>
@@ -8232,6 +8232,7 @@
     renderEditTicket(ticket);
     var dialog = byId('edit-dialog');
     showDialog(dialog);
+    dialog.focus();
     autoGrowDescription('t-edit-description');
     mergeTicketEditForOpen(ticket);
   }
