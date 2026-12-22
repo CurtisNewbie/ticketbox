@@ -7823,6 +7823,31 @@ test('narrow Agent Chat footer uses 6px vertical padding with safe-area insets w
   );
 });
 
+test('narrow Agent Chat dialog body uses 8px bottom padding while other body padding and desktop stay unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const chatBody = rules.find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog .dialog-body') &&
+    /padding:\s*16px\s+calc\(16px \+ env\(safe-area-inset-right,\s*0px\)\)\s+8px\s+calc\(16px \+ env\(safe-area-inset-left,\s*0px\)\)/.test(rule.body)
+  );
+  assert.ok(chatBody, 'narrow Agent Chat dialog body must use 8px bottom padding while keeping top and side safe-area padding');
+  const grouped = rules.find((rule) =>
+    rule.selectors.includes('#create-dialog .dialog-body') &&
+    rule.selectors.includes('#view-dialog .dialog-body') &&
+    rule.selectors.includes('#edit-dialog .dialog-body') &&
+    !rule.selectors.includes('#agent-chat-dialog .dialog-body') &&
+    /padding:\s*16px\s+calc\(16px \+ env\(safe-area-inset-right,\s*0px\)\)\s+16px\s+calc\(16px \+ env\(safe-area-inset-left,\s*0px\)\)/.test(rule.body)
+  );
+  assert.ok(grouped, 'narrow Create, View and Edit dialog bodies must keep 16px bottom padding with safe-area insets');
+  const desktop = desktopCss(index);
+  assert.match(desktop, /\.dialog-body\s*\{[^}]*padding:\s*16px;/);
+  assert.equal(
+    /#agent-chat-dialog \.dialog-body\s*\{/.test(desktop),
+    false,
+    'desktop Agent Chat dialog body padding must stay unchanged'
+  );
+});
+
 test('agentChatListUrl builds paged list requests and agentChatListData normalizes responses', () => {
   assert.equal(
     logic.agentChatListUrl(2, logic.DEFAULT_LIST_PAGE_SIZE),
