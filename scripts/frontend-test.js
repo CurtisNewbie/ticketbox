@@ -8379,6 +8379,17 @@ test('Tickets table status and session pill wrappers drop fill and border chrome
   assert.match(unreadRule[1], /background:\s*var\(--danger\)/);
 });
 
+test('narrow ticket list row metadata session pill wrapper drops fill, border, radius and padding while keeping tone text', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrowSessionRule = index.match(/\.narrow-row-meta \.session-pill \{([^}]*)\}/);
+  assert.ok(narrowSessionRule, 'missing .narrow-row-meta .session-pill badge rule');
+  assert.match(narrowSessionRule[1], /background:\s*transparent/);
+  assert.match(narrowSessionRule[1], /border:\s*(?:0|none)/);
+  assert.match(narrowSessionRule[1], /border-radius:\s*0/);
+  assert.match(narrowSessionRule[1], /padding:\s*0/);
+  assert.match(narrowSessionRule[1], /color:\s*var\(--session-text\)/);
+});
+
 test('both comment composers place Add Images and action buttons in one space-between row with thumbnails above', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const actions = index.match(/\n  \.comment-composer-actions \{([^}]*)\}/);
