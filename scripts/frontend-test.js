@@ -5088,15 +5088,16 @@ test('narrow Agent Chat keeps long messages and code inside the dialog width and
   assert.equal(/#agent-chat-dialog \.dialog-body/.test(desktop), false);
 });
 
-test('Agent Chat aligns User messages right and Assistant messages left with 85% bubbles', () => {
+test('Agent Chat aligns User messages right at 85% and Assistant messages left at 95%', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const desktop = desktopCss(index);
   const bubble = desktop.match(/\n\s*\.agent-chat-bubble\s*\{([^}]*)\}/);
   assert.ok(bubble, 'missing .agent-chat-bubble rule');
-  assert.match(bubble[1], /max-width:\s*85%/);
+  assert.match(bubble[1], /max-width:\s*95%/);
   assert.match(bubble[1], /align-self:\s*flex-start/);
   const userBubble = desktop.match(/\n\s*\.agent-chat-message\.user \.agent-chat-bubble\s*\{([^}]*)\}/);
   assert.ok(userBubble, 'missing .agent-chat-message.user .agent-chat-bubble rule');
+  assert.match(userBubble[1], /max-width:\s*85%/);
   assert.match(userBubble[1], /align-self:\s*flex-end/);
   const userRole = desktop.match(/\n\s*\.agent-chat-message\.user \.agent-chat-role\s*\{([^}]*)\}/);
   assert.ok(userRole, 'missing .agent-chat-message.user .agent-chat-role rule');
