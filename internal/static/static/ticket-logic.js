@@ -540,6 +540,27 @@
     };
   }
 
+  function agentRowMenu(chat, closeTmuxPending, removePending) {
+    var view = agentChatView(chat);
+    var closeState = agentChatCloseTmuxState(chat, closeTmuxPending);
+    var removeVisible = !!(view && view.removeVisible);
+    return {
+      visible: closeState.visible || removeVisible,
+      closeTmux: {
+        visible: closeState.visible,
+        disabled: closeState.disabled
+      },
+      remove: {
+        visible: removeVisible,
+        disabled: !!removePending || !removeVisible
+      }
+    };
+  }
+
+  function headerRefreshVisible(tab) {
+    return tab !== TAB_REMOTE;
+  }
+
   function agentChatCloseTmuxConfirm(sessionName) {
     var name = typeof sessionName === 'string' ? sessionName : '';
     return {
@@ -3285,6 +3306,8 @@
     agentChatHeaderTitle: agentChatHeaderTitle,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
+    agentRowMenu: agentRowMenu,
+    headerRefreshVisible: headerRefreshVisible,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
     agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
     agentChatFormDismissConfirm: agentChatFormDismissConfirm,

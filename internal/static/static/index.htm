@@ -139,8 +139,8 @@
   .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; }
   .tabs button { flex: 0 0 auto; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
   .tabs button[aria-selected="true"] { background: var(--accent-bg-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-  #theme-toggle, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
-  #theme-toggle svg, #remote-sign-out svg { width: 16px; height: 16px; }
+  #refresh, #theme-toggle, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
+  #refresh svg, #theme-toggle svg, #remote-sign-out svg { width: 16px; height: 16px; }
   #theme-toggle .theme-icon { display: none; }
   :root[data-theme-icon="sun"] #theme-toggle .theme-icon-sun { display: block; }
   :root[data-theme-icon="moon"] #theme-toggle .theme-icon-moon { display: block; }
@@ -150,7 +150,7 @@
   .bulk-spawn-bar .error { margin: 0; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
   #home-option-q { max-width: 20rem; }
-  #home-option-refresh, #agents-refresh, #remote-sessions-refresh { margin-left: auto; }
+  #home-option-add, #remote-sessions-refresh { margin-left: auto; }
   .status-filter { position: relative; }
   #status-toggle { display: flex; align-items: center; gap: 6px; }
   #status-toggle .chevron { font-size: 10px; color: var(--text-muted); }
@@ -178,6 +178,20 @@
     cursor: pointer;
   }
   .status-menu label:hover { background: var(--surface-alt); }
+  .context-menu {
+    position: fixed;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 10rem;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px var(--shadow);
+  }
+  .context-menu button { text-align: left; }
   button {
     font: inherit;
     padding: 6px 12px;
@@ -216,13 +230,12 @@
   #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 20%; }
   #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 20%; }
   #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 25%; }
-  #agent-chats-table { min-width: 68rem; }
-  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 24%; }
-  #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 12%; }
-  #agent-chats-table th:nth-child(3), #agent-chats-table td:nth-child(3) { width: 12%; }
-  #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 10%; }
-  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 26%; }
-  #agent-chats-table th:nth-child(6), #agent-chats-table td:nth-child(6) { width: 16%; }
+  #agent-chats-table { min-width: 57rem; }
+  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 29%; }
+  #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 14%; }
+  #agent-chats-table th:nth-child(3), #agent-chats-table td:nth-child(3) { width: 14%; }
+  #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 12%; }
+  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 31%; }
   #agent-chats-table tbody tr { height: 44px; }
   #agent-chats-table tbody td { vertical-align: middle; }
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
@@ -522,8 +535,7 @@
   #ticket-table input[type="checkbox"] { cursor: pointer; }
   #ticket-table input[type="checkbox"]:disabled { opacity: .3; cursor: not-allowed; }
   .row-actions { display: flex; align-items: center; gap: 8px; }
-  #remote-sessions-table .row-actions button,
-  #agent-chats-table .row-actions button { padding: 4px 10px; }
+  #remote-sessions-table .row-actions button { padding: 4px 10px; }
   [hidden] { display: none !important; }
   .badge {
     display: inline-block;
@@ -1264,7 +1276,6 @@
     #homes-view .filters input[type="search"] { width: 100%; min-width: 0; max-width: none; }
     #home-option-q { grid-column: 1 / -1; grid-row: 1; }
     #home-option-reset { grid-column: 3; grid-row: 1; }
-    #home-option-refresh { grid-column: 2; grid-row: 2; margin-left: 0; justify-self: end; }
     #home-option-add { grid-column: 3; grid-row: 2; justify-self: end; }
     #homes-view .filters:has(#home-option-reset:not([hidden])) #home-option-q { grid-column: 1 / 3; }
     #view-dialog .dialog-body {
@@ -1364,6 +1375,9 @@
       <button id="tab-remote" type="button" role="tab" aria-selected="false" hidden>Remote</button>
     </div>
     <div class="main-actions">
+      <button id="refresh" type="button" aria-label="Refresh" title="Refresh">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+      </button>
       <button id="theme-toggle" type="button">
         <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
         <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
@@ -1396,7 +1410,6 @@
       <div id="status-menu" class="status-menu" role="group" aria-label="Status" hidden></div>
     </div>
     <button id="reset" type="button" hidden>Reset</button>
-    <button id="refresh" type="button">Refresh</button>
     <button id="new-ticket" class="primary" type="button" disabled>New Ticket</button>
   </div>
 
@@ -1432,7 +1445,6 @@
     <div class="filters">
       <input id="home-option-q" type="search" placeholder="Search Home Options" aria-label="Search Home Options" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       <button id="home-option-reset" type="button" hidden>Reset</button>
-      <button id="home-option-refresh" type="button">Refresh</button>
       <button id="home-option-add" class="primary" type="button">Add Home</button>
     </div>
 
@@ -1460,9 +1472,6 @@
   </section>
 
   <section id="agents-view" hidden>
-    <div class="filters">
-      <button id="agents-refresh" type="button">Refresh</button>
-    </div>
     <p id="agents-error" class="error" hidden></p>
     <div class="table-wrap">
       <table id="agent-chats-table">
@@ -1473,7 +1482,6 @@
             <th>Status</th>
             <th>Attached</th>
             <th>Tickets</th>
-            <th>Actions</th>
           </tr>
         </thead>
         <tbody id="agent-chats"></tbody>
@@ -1484,6 +1492,7 @@
       <span id="agents-page-info"></span>
       <button id="agents-next" type="button" disabled>Next</button>
     </footer>
+    <div id="agent-row-menu" class="context-menu" role="menu" aria-label="Agent Chat Actions" hidden></div>
   </section>
 
   <section id="remote-view" hidden>
@@ -2900,6 +2909,7 @@
     if (state.tab === tab) {
       return;
     }
+    closeAgentRowMenu();
     if (state.tab === TicketboxTicketLogic.TAB_REMOTE) {
       stopRemoteTab();
     }
@@ -2939,6 +2949,21 @@
     } catch (err) {
       showError('page-error', err.message);
     }
+  }
+
+  function refreshActiveTab() {
+    if (state.tab === TicketboxTicketLogic.TAB_AGENTS) {
+      refreshAgentChats(false);
+      return;
+    }
+    if (state.tab === TicketboxTicketLogic.TAB_HOMES) {
+      refreshHomeOptions(homeState.page);
+      return;
+    }
+    if (state.tab === TicketboxTicketLogic.TAB_REMOTE) {
+      return;
+    }
+    refresh(state.page);
   }
 
   function statusLabel(value) {
@@ -3113,7 +3138,99 @@
     byId('agents-next').disabled = pager.nextDisabled || agentChatPagePending;
   }
 
+  var agentRowLongPressTimer = null;
+  var agentRowMenuReturnFocus = null;
+
+  function cancelAgentRowLongPress() {
+    if (agentRowLongPressTimer !== null) {
+      window.clearTimeout(agentRowLongPressTimer);
+      agentRowLongPressTimer = null;
+    }
+  }
+
+  function closeAgentRowMenu() {
+    cancelAgentRowLongPress();
+    var menu = byId('agent-row-menu');
+    if (!menu) {
+      return;
+    }
+    menu.hidden = true;
+    menu.textContent = '';
+  }
+
+  function restoreAgentRowMenuFocus() {
+    var target = agentRowMenuReturnFocus;
+    agentRowMenuReturnFocus = null;
+    if (target && target.isConnected !== false && typeof target.focus === 'function') {
+      target.focus();
+    }
+  }
+
+  function openAgentRowMenu(view, clientX, clientY) {
+    var activeBeforeOpen = typeof document !== 'undefined' && document.activeElement ? document.activeElement : null;
+    closeAgentRowMenu();
+    var items = TicketboxTicketLogic.agentRowMenu(view, agentChatClosePending, agentChatRemovePending);
+    if (!items.visible) {
+      return false;
+    }
+    agentRowMenuReturnFocus = activeBeforeOpen;
+    var menu = byId('agent-row-menu');
+    var menuItems = [];
+    function addMenuItem(label, ariaLabel, disabled, onSelect) {
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'danger';
+      item.setAttribute('role', 'menuitem');
+      item.textContent = label;
+      item.disabled = disabled;
+      item.setAttribute('aria-label', ariaLabel);
+      item.addEventListener('click', function () {
+        closeAgentRowMenu();
+        onSelect();
+      });
+      menu.appendChild(item);
+      menuItems.push(item);
+    }
+    if (items.closeTmux.visible) {
+      addMenuItem('Close Tmux', 'Close Tmux for ' + view.sessionName, items.closeTmux.disabled, function () {
+        closeAgentRowTmux(view.sessionId);
+      });
+    }
+    if (items.remove.visible) {
+      addMenuItem('Remove', 'Remove Agent Chat ' + view.sessionId, items.remove.disabled, function () {
+        removeAgentChat(view.sessionId);
+      });
+    }
+    var x = typeof clientX === 'number' && isFinite(clientX) ? clientX : 0;
+    var y = typeof clientY === 'number' && isFinite(clientY) ? clientY : 0;
+    menu.hidden = false;
+    var viewportWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && isFinite(window.innerWidth) ? window.innerWidth : 0;
+    var viewportHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' && isFinite(window.innerHeight) ? window.innerHeight : 0;
+    var menuWidth = typeof menu.offsetWidth === 'number' && isFinite(menu.offsetWidth) && menu.offsetWidth > 0 ? menu.offsetWidth : 0;
+    var menuHeight = typeof menu.offsetHeight === 'number' && isFinite(menu.offsetHeight) && menu.offsetHeight > 0 ? menu.offsetHeight : 0;
+    var left = Math.max(0, x);
+    var top = Math.max(0, y);
+    if (viewportWidth > 0 && menuWidth > 0) {
+      left = Math.max(0, Math.min(left, viewportWidth - menuWidth));
+    }
+    if (viewportHeight > 0 && menuHeight > 0) {
+      top = Math.max(0, Math.min(top, viewportHeight - menuHeight));
+    }
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    for (var i = 0; i < menuItems.length; i++) {
+      if (!menuItems[i].disabled) {
+        if (typeof menuItems[i].focus === 'function') {
+          menuItems[i].focus();
+        }
+        break;
+      }
+    }
+    return true;
+  }
+
   function renderAgentChats() {
+    closeAgentRowMenu();
     renderAgentChatPager();
     var views = TicketboxTicketLogic.agentChatListView(agentChats);
     var tbody = byId('agent-chats');
@@ -3121,7 +3238,7 @@
     if (views.length === 0) {
       var row = document.createElement('tr');
       var cell = document.createElement('td');
-      cell.colSpan = 6;
+      cell.colSpan = 5;
       cell.className = 'empty';
       cell.textContent = 'No agent chats yet.';
       row.appendChild(cell);
@@ -3131,7 +3248,47 @@
     views.forEach(function (view) {
       var tr = document.createElement('tr');
       tr.className = 'agent-chat-row';
+      var longPressOpened = false;
+      tr.addEventListener('contextmenu', function (event) {
+        if (openAgentRowMenu(view, event.clientX, event.clientY)) {
+          event.preventDefault();
+        }
+      });
+      tr.addEventListener('keydown', function (event) {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
+          return;
+        }
+        var rect = tr.getBoundingClientRect ? tr.getBoundingClientRect() : { left: 0, bottom: 0 };
+        if (openAgentRowMenu(view, rect.left, rect.bottom)) {
+          event.preventDefault();
+        }
+      });
+      tr.addEventListener('pointerdown', function () {
+        longPressOpened = false;
+      });
+      tr.addEventListener('touchstart', function (event) {
+        if (!event.touches || event.touches.length !== 1) {
+          return;
+        }
+        cancelAgentRowLongPress();
+        longPressOpened = false;
+        var touch = event.touches[0];
+        agentRowLongPressTimer = window.setTimeout(function () {
+          agentRowLongPressTimer = null;
+          if (openAgentRowMenu(view, touch.clientX, touch.clientY)) {
+            longPressOpened = true;
+          }
+        }, 500);
+      }, { passive: true });
+      tr.addEventListener('touchmove', cancelAgentRowLongPress);
+      tr.addEventListener('touchend', cancelAgentRowLongPress);
+      tr.addEventListener('touchcancel', cancelAgentRowLongPress);
       tr.addEventListener('click', function (event) {
+        if (longPressOpened) {
+          longPressOpened = false;
+          event.preventDefault();
+          return;
+        }
         if (event.target && event.target.closest && event.target.closest('button')) {
           return;
         }
@@ -3184,39 +3341,6 @@
       ticketsCell.textContent = view.attachedTickets;
       ticketsCell.title = view.attachedTickets;
       tr.appendChild(ticketsCell);
-      var actionCell = document.createElement('td');
-      actionCell.setAttribute('data-label', 'Actions');
-      var closeState = TicketboxTicketLogic.agentChatCloseTmuxState(view, agentChatClosePending);
-      if (closeState.visible || view.removeVisible) {
-        var wrap = document.createElement('div');
-        wrap.className = 'row-actions';
-        if (closeState.visible) {
-          var close = document.createElement('button');
-          close.type = 'button';
-          close.className = 'danger';
-          close.textContent = 'Close Tmux';
-          close.disabled = closeState.disabled;
-          close.setAttribute('aria-label', 'Close Tmux for ' + view.sessionName);
-          close.addEventListener('click', function () {
-            closeAgentRowTmux(view.sessionId);
-          });
-          wrap.appendChild(close);
-        }
-        if (view.removeVisible) {
-          var remove = document.createElement('button');
-          remove.type = 'button';
-          remove.className = 'danger';
-          remove.textContent = 'Remove';
-          remove.disabled = agentChatRemovePending;
-          remove.setAttribute('aria-label', 'Remove Agent Chat ' + view.sessionId);
-          remove.addEventListener('click', function () {
-            removeAgentChat(view.sessionId);
-          });
-          wrap.appendChild(remove);
-        }
-        actionCell.appendChild(wrap);
-      }
-      tr.appendChild(actionCell);
       tbody.appendChild(tr);
     });
   }
@@ -4533,6 +4657,7 @@
     byId('tab-homes').setAttribute('aria-selected', String(homes));
     byId('tab-agents').setAttribute('aria-selected', String(agents));
     byId('tab-remote').setAttribute('aria-selected', String(remote));
+    byId('refresh').hidden = !TicketboxTicketLogic.headerRefreshVisible(state.tab);
     byId('tickets-view').hidden = homes || agents || remote;
     byId('homes-view').hidden = !homes;
     byId('agents-view').hidden = !agents;
@@ -8553,7 +8678,7 @@
     byId('tab-homes').addEventListener('click', function () { switchTab('homes'); });
     byId('tab-agents').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_AGENTS); });
     byId('tab-remote').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_REMOTE); });
-    byId('agents-refresh').addEventListener('click', function () { refreshAgentChats(false); });
+    byId('refresh').addEventListener('click', refreshActiveTab);
     byId('agents-prev').addEventListener('click', function () {
       if (agentChatPagePending) {
         return;
@@ -8593,9 +8718,7 @@
     });
     byId('remote-sessions-revoke-all').addEventListener('click', revokeAllRemoteSessions);
     byId('remote-sign-out').addEventListener('click', signOutRemote);
-    byId('refresh').addEventListener('click', function () { refresh(state.page); });
     byId('reset').addEventListener('click', resetFilters);
-    byId('home-option-refresh').addEventListener('click', function () { refreshHomeOptions(homeState.page); });
     byId('home-option-reset').addEventListener('click', resetHomeOptionFilters);
     byId('home-option-add').addEventListener('click', function () { openHomeOptionDialog(null); });
     byId('home-option-prev').addEventListener('click', function () {
@@ -8638,6 +8761,13 @@
       setStatusMenu(false);
     });
     document.addEventListener('click', function (event) {
+      var menu = byId('agent-row-menu');
+      if (menu.hidden || menu.contains(event.target)) {
+        return;
+      }
+      closeAgentRowMenu();
+    });
+    document.addEventListener('click', function (event) {
       if (openCommentActionsId === '' || editingCommentId !== '') {
         return;
       }
@@ -8665,6 +8795,16 @@
       setStatusMenu(false);
       byId('status-toggle').focus();
     });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || byId('agent-row-menu').hidden) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      closeAgentRowMenu();
+      restoreAgentRowMenuFocus();
+    });
+    window.addEventListener('scroll', closeAgentRowMenu, true);
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
       var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(

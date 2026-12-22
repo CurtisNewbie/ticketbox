@@ -3220,6 +3220,61 @@ test('agentChatCloseTmuxState shows the row action only for running attached cha
   });
 });
 
+test('agentRowMenu exposes only applicable Close Tmux and Remove items and disables pending ones', () => {
+  const attached = { sessionId: 'ses_a', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] };
+  assert.deepEqual(logic.agentRowMenu(attached, false, false), {
+    visible: true,
+    closeTmux: { visible: true, disabled: false },
+    remove: { visible: false, disabled: true }
+  });
+  assert.deepEqual(logic.agentRowMenu(attached, true, false), {
+    visible: true,
+    closeTmux: { visible: true, disabled: true },
+    remove: { visible: false, disabled: true }
+  });
+  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_a', running: true, canCloseTmux: false, attachedTicketIds: ['t1'] }, false, false), {
+    visible: true,
+    closeTmux: { visible: true, disabled: true },
+    remove: { visible: false, disabled: true }
+  });
+
+  const detached = { sessionId: 'ses_b', running: false, canCloseTmux: true, attachedTicketIds: [] };
+  assert.deepEqual(logic.agentRowMenu(detached, false, false), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: true, disabled: false }
+  });
+  assert.deepEqual(logic.agentRowMenu(detached, false, true), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: true, disabled: true }
+  });
+  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_c', running: true, canCloseTmux: true, attachedTicketIds: [] }, false, false), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: true, disabled: false }
+  });
+
+  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_d', running: false, attachedTicketIds: ['t1'] }, false, false), {
+    visible: false,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true }
+  });
+  assert.deepEqual(logic.agentRowMenu(null, false, false), {
+    visible: false,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true }
+  });
+});
+
+test('headerRefreshVisible is true on every tab except Remote', () => {
+  assert.equal(logic.headerRefreshVisible(logic.TAB_TICKETS), true);
+  assert.equal(logic.headerRefreshVisible(logic.TAB_DELETED), true);
+  assert.equal(logic.headerRefreshVisible(logic.TAB_HOMES), true);
+  assert.equal(logic.headerRefreshVisible(logic.TAB_AGENTS), true);
+  assert.equal(logic.headerRefreshVisible(logic.TAB_REMOTE), false);
+});
+
 test('agentChatCloseTmuxConfirm names the displayed session name and the consequence', () => {
   const confirm = logic.agentChatCloseTmuxConfirm('Fix Login Bug');
   assert.equal(confirm.title, 'Close Tmux Window');
@@ -3238,12 +3293,12 @@ test('embedded Agent Chat dialog header omits the Close Tmux control', () => {
   assert.equal(index.includes('closeAgentChatTmux'), false);
 });
 
-test('embedded Agents row action wires Close Tmux confirm, pending guard, refresh and Agents error row', () => {
+test('embedded Agents row action wires Close Tmux and Remove menu handlers with confirm, pending guard, refresh and Agents error row', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /var closeState = TicketboxTicketLogic\.agentChatCloseTmuxState\(view, agentChatClosePending\);/);
-  assert.match(index, /close\.textContent = 'Close Tmux';/);
-  assert.match(index, /close\.disabled = closeState\.disabled;/);
-  assert.match(index, /closeAgentRowTmux\(view\.sessionId\)/);
+  assert.match(index, /var items = TicketboxTicketLogic\.agentRowMenu\(view, agentChatClosePending, agentChatRemovePending\);/);
+  assert.match(index, /function addMenuItem\(label, ariaLabel, disabled, onSelect\) \{/);
+  assert.match(index, /addMenuItem\('Close Tmux', 'Close Tmux for ' \+ view\.sessionName, items\.closeTmux\.disabled, function \(\) \{\s*closeAgentRowTmux\(view\.sessionId\);\s*\}\);/);
+  assert.match(index, /addMenuItem\('Remove', 'Remove Agent Chat ' \+ view\.sessionId, items\.remove\.disabled, function \(\) \{\s*removeAgentChat\(view\.sessionId\);\s*\}\);/);
   assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxConfirm\(view\.sessionName\)/);
   const start = index.indexOf('async function closeAgentRowTmux(sessionId) {');
   const end = index.indexOf('function agentChatSettledFormNode(form)', start);
@@ -3254,6 +3309,367 @@ test('embedded Agents row action wires Close Tmux confirm, pending guard, refres
   assert.equal(body.includes('await loadAgentChats(false)'), false);
   assert.equal(body.includes('closeAgentChat('), false);
   assert.equal(body.includes('openAgentChat('), false);
+
+  const removeStart = index.indexOf('async function removeAgentChat(sessionId) {');
+  const removeEnd = index.indexOf('function renderAgentChatErrorRow()', removeStart);
+  assert.ok(removeStart !== -1 && removeEnd !== -1, 'missing removeAgentChat');
+  const removeBody = index.slice(removeStart, removeEnd);
+  assert.match(removeBody, /var confirm = TicketboxTicketLogic\.agentChatRemoveConfirm\(sessionId\);/);
+  assert.match(removeBody, /var ok = await askConfirm\(confirm\.title, confirm\.message, confirm\.okLabel, true, false\);/);
+  assert.match(removeBody, /agentChatRemovePending = true;\s*renderAgentChats\(\);/);
+  assert.match(removeBody, /try \{\s*await postJson\('\/ticket\/agent-chats\/remove', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Remove failed'\);\s*\} finally \{\s*agentChatRemovePending = false;\s*renderAgentChats\(\);/);
+});
+
+test('embedded Agents row context menu opens on context menu, long press and keyboard and closes on dismiss', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /<div id="agent-row-menu" class="context-menu" role="menu" aria-label="Agent Chat Actions" hidden><\/div>/);
+  const menuRule = index.match(/\.context-menu \{([^}]*)\}/);
+  assert.ok(menuRule, 'missing .context-menu rule');
+  assert.match(menuRule[1], /position:\s*fixed/);
+  assert.match(menuRule[1], /z-index:\s*\d+/);
+  assert.match(menuRule[1], /background:\s*var\(--surface\)/);
+  assert.match(menuRule[1], /border:\s*1px solid var\(--border\)/);
+
+  assert.match(index, /tr\.addEventListener\('contextmenu', function \(event\) \{\s*if \(openAgentRowMenu\(view, event\.clientX, event\.clientY\)\) \{\s*event\.preventDefault\(\);\s*\}\s*\}\);/);
+  assert.equal(/tr\.tabIndex/.test(index), false);
+  assert.match(index, /tr\.addEventListener\('keydown', function \(event\) \{\s*if \(event\.key !== 'ContextMenu' && !\(event\.shiftKey && event\.key === 'F10'\)\) \{\s*return;\s*\}[\s\S]*?openAgentRowMenu\(view, rect\.left, rect\.bottom\)[\s\S]*?event\.preventDefault\(\);/);
+  assert.match(index, /tr\.addEventListener\('touchstart', function \(event\) \{[\s\S]*?cancelAgentRowLongPress\(\);[\s\S]*?agentRowLongPressTimer = window\.setTimeout\(function \(\) \{[\s\S]*?if \(openAgentRowMenu\(view, touch\.clientX, touch\.clientY\)\) \{\s*longPressOpened = true;\s*\}\s*\}, 500\);\s*\}, \{ passive: true \}\);/);
+  assert.match(index, /tr\.addEventListener\('touchmove', cancelAgentRowLongPress\);/);
+  assert.match(index, /tr\.addEventListener\('touchend', cancelAgentRowLongPress\);/);
+  assert.match(index, /tr\.addEventListener\('touchcancel', cancelAgentRowLongPress\);/);
+  assert.match(index, /tr\.addEventListener\('click', function \(event\) \{\s*if \(longPressOpened\) \{\s*longPressOpened = false;\s*event\.preventDefault\(\);\s*return;\s*\}\s*if \(event\.target && event\.target\.closest && event\.target\.closest\('button'\)\) \{\s*return;\s*\}\s*openAgentChat\(view\.sessionId\);\s*\}\);/);
+
+  assert.match(index, /document\.addEventListener\('click', function \(event\) \{\s*var menu = byId\('agent-row-menu'\);\s*if \(menu\.hidden \|\| menu\.contains\(event\.target\)\) \{\s*return;\s*\}\s*closeAgentRowMenu\(\);\s*\}\);/);
+  assert.match(index, /document\.addEventListener\('keydown', function \(event\) \{\s*if \(event\.key !== 'Escape' \|\| byId\('agent-row-menu'\)\.hidden\) \{\s*return;\s*\}\s*event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*closeAgentRowMenu\(\);\s*restoreAgentRowMenuFocus\(\);\s*\}\);/);
+  assert.match(index, /window\.addEventListener\('scroll', closeAgentRowMenu, true\);/);
+  const switchStart = index.indexOf('async function switchTab(tab)');
+  const switchEnd = index.indexOf('function refreshActiveTab()', switchStart);
+  assert.ok(switchStart !== -1 && switchEnd !== -1, 'missing switchTab');
+  assert.match(index.slice(switchStart, switchEnd), /if \(state\.tab === tab\) \{\s*return;\s*\}\s*closeAgentRowMenu\(\);/);
+  const renderStart = index.indexOf('function renderAgentChats()');
+  const renderEnd = index.indexOf('async function loadAgentChats(', renderStart);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderAgentChats');
+  assert.match(index.slice(renderStart, renderEnd), /^function renderAgentChats\(\) \{\s*closeAgentRowMenu\(\);\s*renderAgentChatPager\(\);/);
+
+  const source = [
+    'var agentRowLongPressTimer = null;\nvar agentRowMenuReturnFocus = null;',
+    extractEmbeddedFunction(index, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(index, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(index, 'function restoreAgentRowMenuFocus() {'),
+    extractEmbeddedFunction(index, 'function openAgentRowMenu(view, clientX, clientY) {')
+  ].join('\n\n');
+  let focusedElement = null;
+  function menuElement(tag) {
+    const listeners = {};
+    let text = '';
+    const element = {
+      tagName: String(tag || 'div').toUpperCase(),
+      children: [],
+      attributes: {},
+      className: '',
+      hidden: true,
+      style: {},
+      isConnected: true,
+      focus() {
+        focusedElement = element;
+        activeElement = element;
+      },
+      appendChild(child) {
+        element.children.push(child);
+        return child;
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      addEventListener(type, listener) {
+        listeners[type] = listener;
+      },
+      click() {
+        if (listeners.click) {
+          listeners.click();
+        }
+      }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() { return text; },
+      set(value) {
+        if (element.children.length > 0) {
+          activeElement = body;
+        }
+        text = String(value);
+        element.children = [];
+      }
+    });
+    return element;
+  }
+  const menu = menuElement('div');
+  menu.offsetWidth = 160;
+  menu.offsetHeight = 90;
+  const closeCalls = [];
+  const removeCalls = [];
+  let activeElement = null;
+  const body = {
+    focus() {
+      focusedElement = body;
+      activeElement = body;
+    }
+  };
+  const origin = {
+    isConnected: true,
+    focus() {
+      focusedElement = origin;
+      activeElement = origin;
+    }
+  };
+  activeElement = origin;
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: {
+      createElement: menuElement,
+      get activeElement() { return activeElement; },
+      set activeElement(value) { activeElement = value; }
+    },
+    window: { innerWidth: 1000, innerHeight: 800 },
+    byId(id) {
+      return id === 'agent-row-menu' ? menu : null;
+    },
+    closeAgentRowTmux(id) { closeCalls.push(id); },
+    removeAgentChat(id) { removeCalls.push(id); },
+    agentChatClosePending: false,
+    agentChatRemovePending: false
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-row-menu' });
+
+  const attached = { sessionId: 'ses_a', sessionName: 'Chat A', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] };
+  assert.equal(sandbox.openAgentRowMenu(attached, 12, 34), true);
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.style.left, '12px');
+  assert.equal(menu.style.top, '34px');
+  assert.equal(menu.children.length, 1);
+  assert.equal(menu.children[0].textContent, 'Close Tmux');
+  assert.equal(menu.children[0].className, 'danger');
+  assert.equal(menu.children[0].getAttribute('role'), 'menuitem');
+  assert.equal(menu.children[0].getAttribute('aria-label'), 'Close Tmux for Chat A');
+  assert.equal(menu.children[0].disabled, false);
+  assert.equal(focusedElement, menu.children[0]);
+  menu.children[0].click();
+  assert.equal(menu.hidden, true);
+  assert.equal(menu.children.length, 0);
+  assert.deepEqual(closeCalls, ['ses_a']);
+
+  assert.equal(sandbox.openAgentRowMenu(attached, 990, 790), true);
+  assert.equal(menu.style.left, '840px');
+  assert.equal(menu.style.top, '710px');
+  assert.equal(sandbox.openAgentRowMenu(attached, -20, -10), true);
+  assert.equal(menu.style.left, '0px');
+  assert.equal(menu.style.top, '0px');
+  menu.offsetWidth = 1200;
+  menu.offsetHeight = 900;
+  assert.equal(sandbox.openAgentRowMenu(attached, 100, 100), true);
+  assert.equal(menu.style.left, '0px');
+  assert.equal(menu.style.top, '0px');
+  menu.offsetWidth = 0;
+  menu.offsetHeight = 0;
+  sandbox.window.innerWidth = 0;
+  sandbox.window.innerHeight = 0;
+  assert.equal(sandbox.openAgentRowMenu(attached, 950, 750), true);
+  assert.equal(menu.style.left, '950px');
+  assert.equal(menu.style.top, '750px');
+  menu.offsetWidth = 160;
+  menu.offsetHeight = 90;
+  sandbox.window.innerWidth = 1000;
+  sandbox.window.innerHeight = 800;
+  closeCalls.length = 0;
+
+  sandbox.agentChatClosePending = true;
+  assert.equal(sandbox.openAgentRowMenu(attached, 1, 2), true);
+  assert.equal(menu.children.length, 1);
+  assert.equal(menu.children[0].disabled, true);
+  sandbox.agentChatClosePending = false;
+
+  const detached = { sessionId: 'ses_b', sessionName: 'Chat B', running: false, attachedTicketIds: [] };
+  assert.equal(sandbox.openAgentRowMenu(detached, 5, 6), true);
+  assert.equal(menu.children.length, 1);
+  assert.equal(menu.children[0].textContent, 'Remove');
+  assert.equal(menu.children[0].className, 'danger');
+  assert.equal(menu.children[0].getAttribute('role'), 'menuitem');
+  assert.equal(menu.children[0].getAttribute('aria-label'), 'Remove Agent Chat ses_b');
+  assert.equal(menu.children[0].disabled, false);
+  sandbox.agentChatRemovePending = true;
+  assert.equal(sandbox.openAgentRowMenu(detached, 5, 6), true);
+  assert.equal(menu.children[0].disabled, true);
+  sandbox.agentChatRemovePending = false;
+  menu.children[0].click();
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(removeCalls, ['ses_b']);
+
+  const neither = { sessionId: 'ses_c', running: false, attachedTicketIds: ['t1'] };
+  assert.equal(sandbox.openAgentRowMenu(neither, 0, 0), false);
+  assert.equal(menu.hidden, true);
+  assert.equal(menu.children.length, 0);
+
+  focusedElement = null;
+  sandbox.document.activeElement = origin;
+  assert.equal(sandbox.openAgentRowMenu(attached, 12, 34), true);
+  assert.equal(focusedElement, menu.children[0]);
+  focusedElement = null;
+  sandbox.closeAgentRowMenu();
+  assert.equal(focusedElement, null);
+  sandbox.restoreAgentRowMenuFocus();
+  assert.equal(focusedElement, origin);
+
+  focusedElement = null;
+  origin.isConnected = false;
+  sandbox.document.activeElement = origin;
+  assert.equal(sandbox.openAgentRowMenu(attached, 12, 34), true);
+  assert.equal(focusedElement, menu.children[0]);
+  focusedElement = null;
+  sandbox.closeAgentRowMenu();
+  sandbox.restoreAgentRowMenuFocus();
+  assert.equal(focusedElement, null);
+  origin.isConnected = true;
+
+  focusedElement = null;
+  sandbox.document.activeElement = origin;
+  assert.equal(sandbox.openAgentRowMenu(attached, 12, 34), true);
+  assert.equal(focusedElement, menu.children[0]);
+  sandbox.document.activeElement = origin;
+  assert.equal(sandbox.openAgentRowMenu(detached, 20, 30), true);
+  focusedElement = null;
+  sandbox.closeAgentRowMenu();
+  sandbox.restoreAgentRowMenuFocus();
+  assert.equal(focusedElement, origin);
+
+  focusedElement = null;
+  sandbox.document.activeElement = origin;
+  assert.equal(sandbox.openAgentRowMenu(attached, 12, 34), true);
+  const otherOrigin = {
+    isConnected: true,
+    focus() {
+      focusedElement = otherOrigin;
+      activeElement = otherOrigin;
+    }
+  };
+  sandbox.document.activeElement = otherOrigin;
+  assert.equal(sandbox.openAgentRowMenu(neither, 0, 0), false);
+  focusedElement = null;
+  sandbox.restoreAgentRowMenuFocus();
+  assert.equal(focusedElement, origin);
+});
+
+test('embedded Agents long press timer is cancelled when the menu closes, the list re-renders or the tab switches', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function cancelAgentRowLongPress\(\) \{\s*if \(agentRowLongPressTimer !== null\) \{\s*window\.clearTimeout\(agentRowLongPressTimer\);\s*agentRowLongPressTimer = null;\s*\}\s*\}/);
+  assert.match(index, /function closeAgentRowMenu\(\) \{\s*cancelAgentRowLongPress\(\);/);
+  assert.match(index, /tr\.addEventListener\('pointerdown', function \(\) \{\s*longPressOpened = false;\s*\}\);/);
+  const switchStart = index.indexOf('async function switchTab(tab)');
+  const switchEnd = index.indexOf('function refreshActiveTab()', switchStart);
+  assert.ok(switchStart !== -1 && switchEnd !== -1, 'missing switchTab');
+  assert.match(index.slice(switchStart, switchEnd), /if \(state\.tab === tab\) \{\s*return;\s*\}\s*closeAgentRowMenu\(\);/);
+  const renderStart = index.indexOf('function renderAgentChats()');
+  const renderEnd = index.indexOf('async function loadAgentChats(', renderStart);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderAgentChats');
+  assert.match(index.slice(renderStart, renderEnd), /^function renderAgentChats\(\) \{\s*closeAgentRowMenu\(\);/);
+
+  const source = [
+    'var agentRowLongPressTimer = null;\nvar agentRowMenuReturnFocus = null;',
+    extractEmbeddedFunction(index, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(index, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(index, 'function openAgentRowMenu(view, clientX, clientY) {'),
+    extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
+    extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
+    extractEmbeddedFunction(index, 'function renderAgentChats() {')
+  ].join('\n\n');
+  function interactiveElement(tag) {
+    const element = fakeDomElement(tag);
+    element.style = {};
+    element.hidden = false;
+    element.listeners = {};
+    element.addEventListener = function (type, listener) {
+      element.listeners[type] = listener;
+    };
+    return element;
+  }
+  const timers = new Map();
+  let nextTimerId = 1;
+  const openAgentChatCalls = [];
+  const elements = { 'agent-row-menu': interactiveElement('div') };
+  elements['agent-row-menu'].hidden = true;
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: interactiveElement },
+    window: {
+      innerWidth: 1024,
+      innerHeight: 768,
+      setTimeout(fn, delay) {
+        const id = nextTimerId++;
+        timers.set(id, { fn, delay });
+        return id;
+      },
+      clearTimeout(id) {
+        timers.delete(id);
+      },
+      addEventListener() {}
+    },
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = interactiveElement('div');
+      }
+      return elements[id];
+    },
+    renderAgentChatPager() {},
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [
+        { sessionId: 'ses_long', sessionName: 'Long Press', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] }
+      ]
+    },
+    agentChatClosePending: false,
+    agentChatRemovePending: false,
+    openAgentChat(id) { openAgentChatCalls.push(id); },
+    closeAgentRowTmux() {},
+    removeAgentChat() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agents-long-press' });
+
+  sandbox.renderAgentChats();
+  const tbody = elements['agent-chats'];
+  const firstRow = tbody.children[0];
+  firstRow.listeners.touchstart({ touches: [{ clientX: 10, clientY: 20 }] });
+  assert.equal(timers.size, 1);
+  sandbox.closeAgentRowMenu();
+  assert.equal(timers.size, 0);
+  assert.equal(elements['agent-row-menu'].hidden, true);
+
+  const secondRow = tbody.children[0];
+  secondRow.listeners.touchstart({ touches: [{ clientX: 30, clientY: 40 }] });
+  assert.equal(timers.size, 1);
+  sandbox.renderAgentChats();
+  assert.equal(timers.size, 0);
+  assert.equal(elements['agent-row-menu'].hidden, true);
+
+  const thirdRow = tbody.children[0];
+  thirdRow.listeners.touchstart({ touches: [{ clientX: 50, clientY: 60 }] });
+  assert.equal(timers.size, 1);
+  const pendingTimers = [...timers.values()];
+  timers.clear();
+  pendingTimers[0].fn();
+  assert.equal(elements['agent-row-menu'].hidden, false);
+  thirdRow.listeners.pointerdown({});
+  let prevented = false;
+  thirdRow.listeners.click({
+    target: { closest() { return null; } },
+    preventDefault() { prevented = true; }
+  });
+  assert.equal(prevented, false);
+  assert.deepEqual(openAgentChatCalls, ['ses_long']);
 });
 
 test('agentChatFormDismissConfirm names the form, session and cancel consequence', () => {
@@ -3312,11 +3728,14 @@ test('embedded Agents tab renders agent chats, refreshes live and removes detach
   assert.match(index, /loadAgentChats\(/);
 });
 
-test('Agents columns show Session, Home, Status, Attached, Tickets, Actions with titles, home and session name', () => {
+test('Agents columns show Session, Home, Status, Attached, Tickets with titles, home and session name', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /<th>Session<\/th>\s*<th>Home<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<th>Actions<\/th>/);
+  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  assert.match(agentsView, /<th>Session<\/th>\s*<th>Home<\/th>\s*<th>Status<\/th>\s*<th>Attached<\/th>\s*<th>Tickets<\/th>\s*<\/tr>/);
+  assert.equal(/<th>Actions<\/th>/.test(agentsView), false);
   assert.equal(/<th>Unread<\/th>/.test(index), false);
-  assert.match(index, /cell\.colSpan = 6;/);
+  assert.match(index, /cell\.colSpan = 5;/);
+  assert.equal(/cell\.colSpan = 6;/.test(index), false);
   assert.equal(/cell\.colSpan = 7;/.test(index), false);
   assert.match(index, /sessionCell\.title = view\.sessionId;/);
   assert.match(index, /sessionButton\.textContent = view\.sessionName;/);
@@ -3326,20 +3745,28 @@ test('Agents columns show Session, Home, Status, Attached, Tickets, Actions with
   assert.equal(/unreadCell/.test(index), false);
   assert.equal(/data-label', 'Unread'/.test(index), false);
   assert.match(index, /tr\.appendChild\(sessionCell\);[\s\S]*?var homeCell = document\.createElement\('td'\);[\s\S]*?homeCell\.setAttribute\('data-label', 'Home'\);[\s\S]*?homeCell\.textContent = view\.home;[\s\S]*?tr\.appendChild\(homeCell\);[\s\S]*?var statusCell = document\.createElement\('td'\);/);
-  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);[\s\S]*?var actionCell = document\.createElement\('td'\);/);
+  assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);/);
   assert.match(index, /ticketsCell\.className = 'cut agent-chat-ticket-titles';/);
   assert.equal(/agent-chat-tickets/.test(index), false);
   assert.equal(/agent-chat-home/.test(index), false);
-  assert.match(index, /#agent-chats-table \{ min-width: 68rem; \}/);
-  assert.match(index, /#agent-chats-table th:nth-child\(5\), #agent-chats-table td:nth-child\(5\) \{ width: 26%; \}/);
-  assert.match(index, /#agent-chats-table th:nth-child\(6\), #agent-chats-table td:nth-child\(6\) \{ width: 16%; \}/);
-  assert.equal(/#agent-chats-table th:nth-child\(7\)/.test(index), false);
+  assert.equal(/actionCell/.test(index), false);
+  assert.equal(/data-label', 'Actions'/.test(index), false);
+  assert.match(index, /#agent-chats-table \{ min-width: 57rem; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(1\), #agent-chats-table td:nth-child\(1\) \{ width: 29%; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(2\), #agent-chats-table td:nth-child\(2\) \{ width: 14%; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(3\), #agent-chats-table td:nth-child\(3\) \{ width: 14%; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(4\), #agent-chats-table td:nth-child\(4\) \{ width: 12%; \}/);
+  assert.match(index, /#agent-chats-table th:nth-child\(5\), #agent-chats-table td:nth-child\(5\) \{ width: 31%; \}/);
+  assert.equal(/#agent-chats-table th:nth-child\(6\)/.test(index), false);
   assert.match(index, /<div class="table-wrap">\s*<table id="agent-chats-table">/);
 });
 
 test('embedded Agents tab renders the unread dot beside only the unread Session title and omits the Unread column', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
+    'var agentRowLongPressTimer = null;',
+    extractEmbeddedFunction(index, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(index, 'function closeAgentRowMenu() {'),
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'function renderAgentChats() {')
@@ -3377,8 +3804,8 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
 
   assert.equal(tbody.children.length, 2);
   const unreadRow = tbody.children[0];
-  assert.equal(unreadRow.children.length, 6);
-  assert.deepEqual(unreadRow.children.map((cell) => cell.getAttribute('data-label')), ['Session', 'Home', 'Status', 'Attached', 'Tickets', 'Actions']);
+  assert.equal(unreadRow.children.length, 5);
+  assert.deepEqual(unreadRow.children.map((cell) => cell.getAttribute('data-label')), ['Session', 'Home', 'Status', 'Attached', 'Tickets']);
   const sessionCell = unreadRow.children[0];
   const sessionNodes = flattenFakeDom(sessionCell);
   const sessionButton = sessionNodes.find((node) => node.tagName === 'BUTTON');
@@ -3395,14 +3822,14 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
   assert.equal(/Unread/.test(unreadRow.children.map((cell) => cell.textContent || '').join(' ')), false);
 
   const readRow = tbody.children[1];
-  assert.equal(readRow.children.length, 6);
+  assert.equal(readRow.children.length, 5);
   assert.equal(flattenFakeDom(readRow.children[0]).some((node) => node.className === 'agent-chat-unread-dot'), false);
 
   sandbox.agentChats = { page: 1, size: 10, total: 0, chats: [] };
   sandbox.renderAgentChats();
   assert.equal(tbody.children.length, 1);
   const emptyCell = tbody.children[0].children[0];
-  assert.equal(emptyCell.colSpan, 6);
+  assert.equal(emptyCell.colSpan, 5);
   assert.equal(emptyCell.className, 'empty');
 });
 
@@ -3425,7 +3852,7 @@ test('embedded Agents table dot uses the danger token, has no Unread text label 
   assert.match(index, /#agent-chats-table \.agent-chat-session-title \{ flex: 1 1 auto; \}/);
 });
 
-test('Agents desktop table rows keep a uniform height with compact actions and clipped status badges, while narrow cards stay content-sized', () => {
+test('Agents desktop table rows keep a uniform height with clipped status badges, while narrow cards stay content-sized', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /\.session-pill-label\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(index, /#agent-chats-table tbody tr\s*\{[^}]*height:\s*44px/);
@@ -3433,7 +3860,8 @@ test('Agents desktop table rows keep a uniform height with compact actions and c
   assert.match(index, /statusCell\.className = 'agent-chat-status-cell';/);
   assert.match(index, /#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*overflow:\s*hidden/);
   assert.match(index, /#agent-chats-table td\.agent-chat-status-cell \.session-pill\s*\{[^}]*max-width:\s*100%/);
-  assert.match(index, /#remote-sessions-table \.row-actions button,\s*#agent-chats-table \.row-actions button\s*\{[^}]*padding:\s*4px 10px/);
+  assert.match(index, /#remote-sessions-table \.row-actions button\s*\{[^}]*padding:\s*4px 10px/);
+  assert.equal(/#agent-chats-table \.row-actions/.test(index), false);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table tbody tr \{[^}]*height:\s*auto/);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table td\.agent-chat-status-cell \{ overflow: visible; \}/);
 });
@@ -5199,6 +5627,77 @@ test('top bar is one row holding the scrolling tab list and icon-only theme and 
   assert.match(index, /function applyTheme\(theme\) \{[\s\S]*?setAttribute\('data-theme-icon', TicketboxTicketLogic\.themeIcon\(resolved\)\)[\s\S]*?setAttribute\('aria-label', label\)[\s\S]*?\.title = label;/);
 });
 
+test('top bar holds an icon-only Refresh button left of the theme toggle that refreshes the active tab and hides on Remote', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
+  assert.ok(header, 'missing main-header top bar');
+  assert.match(header[1], /class="main-actions"[\s\S]*id="refresh"[\s\S]*id="theme-toggle"[\s\S]*id="remote-sign-out"/);
+  const refreshButton = header[1].match(/<button[^>]*id="refresh"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(refreshButton, 'missing header Refresh button');
+  assert.match(refreshButton[0], /type="button"/);
+  assert.match(refreshButton[0], /aria-label="Refresh"/);
+  assert.match(refreshButton[0], /title="Refresh"/);
+  assert.match(refreshButton[1], /<svg\b/);
+  assert.equal(refreshButton[1].replace(/<[^>]*>/g, '').trim(), '', 'header Refresh must be icon-only');
+  assert.match(index, /#refresh, #theme-toggle, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; \}/);
+  assert.match(index, /#refresh svg, #theme-toggle svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
+
+  const ticketsView = index.match(/<section id="tickets-view">[\s\S]*?<\/section>/)[0];
+  const ticketsFiltersStart = ticketsView.indexOf('<div class="filters">');
+  const ticketsFilters = ticketsView.slice(ticketsFiltersStart, ticketsView.indexOf('<p id="page-error"', ticketsFiltersStart));
+  assert.ok(ticketsFiltersStart !== -1, 'missing Tickets filter row');
+  assert.equal(ticketsFilters.includes('Refresh'), false, 'Tickets filter row must not carry Refresh');
+  assert.match(ticketsFilters, /id="reset"/);
+
+  const homesView = index.match(/<section id="homes-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  const homesFiltersStart = homesView.indexOf('<div class="filters">');
+  const homesFilters = homesView.slice(homesFiltersStart, homesView.indexOf('<p id="home-option-error"', homesFiltersStart));
+  assert.ok(homesFiltersStart !== -1, 'missing Homes filter row');
+  assert.equal(homesFilters.includes('Refresh'), false, 'Homes filter row must not carry Refresh');
+  assert.match(homesFilters, /id="home-option-reset"/);
+
+  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  assert.equal(/class="filters"/.test(agentsView), false, 'Agents filter row must be removed');
+  assert.equal(index.includes('id="home-option-refresh"'), false);
+  assert.equal(index.includes('id="agents-refresh"'), false);
+  assert.match(index, /<button id="remote-refresh" class="primary" type="button">Refresh<\/button>/);
+  assert.match(index, /<button id="remote-sessions-refresh" type="button">Refresh<\/button>/);
+
+  assert.match(index, /function renderTab\(\) \{[\s\S]*?byId\('refresh'\)\.hidden = !TicketboxTicketLogic\.headerRefreshVisible\(state\.tab\);/);
+  assert.match(index, /byId\('refresh'\)\.addEventListener\('click', refreshActiveTab\);/);
+  assert.equal(index.includes("byId('home-option-refresh')"), false);
+  assert.equal(index.includes("byId('agents-refresh')"), false);
+
+  const source = extractEmbeddedFunction(index, 'function refreshActiveTab() {');
+  const calls = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    state: { tab: logic.TAB_TICKETS, page: 3 },
+    homeState: { page: 2 },
+    refresh(page) { calls.push(['tickets', page]); },
+    refreshHomeOptions(page) { calls.push(['homes', page]); },
+    refreshAgentChats(quiet) { calls.push(['agents', quiet]); }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#header-refresh' });
+  sandbox.refreshActiveTab();
+  sandbox.state.tab = logic.TAB_DELETED;
+  sandbox.state.page = 4;
+  sandbox.refreshActiveTab();
+  sandbox.state.tab = logic.TAB_HOMES;
+  sandbox.refreshActiveTab();
+  sandbox.state.tab = logic.TAB_AGENTS;
+  sandbox.refreshActiveTab();
+  sandbox.state.tab = logic.TAB_REMOTE;
+  sandbox.refreshActiveTab();
+  assert.deepEqual(calls, [
+    ['tickets', 3],
+    ['tickets', 4],
+    ['homes', 2],
+    ['agents', false]
+  ]);
+});
+
 test('theme toggle initial icon and label follow the stored theme before main init', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const headBoot = index.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>\s*<\/head>/);
@@ -5892,7 +6391,7 @@ test('embedded Agents tab pages through Agent Chats with the shared pager and pr
   const switchBody = index.slice(switchStart, switchEnd);
   assert.match(switchBody, /if \(tab === TicketboxTicketLogic\.TAB_AGENTS\) \{[\s\S]*?agentPage\.page = 1;[\s\S]*?refreshAgentChats\(false\);/);
 
-  assert.match(index, /byId\('agents-refresh'\)\.addEventListener\('click', function \(\) \{ refreshAgentChats\(false\); \}\);/);
+  assert.match(index, /byId\('refresh'\)\.addEventListener\('click', refreshActiveTab\);/);
   assert.match(index, /byId\('agents-prev'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshAgentChats\(false, agentPage\.page - 1\);/);
   assert.match(index, /byId\('agents-next'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshAgentChats\(false, agentPage\.page \+ 1\);/);
 
