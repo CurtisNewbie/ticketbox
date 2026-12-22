@@ -412,7 +412,7 @@ test('frontend comments expose Edit and Delete actions, inline edit composer, co
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const comments = index.match(/<aside id="v-comments"[\s\S]*?<\/aside>/);
   assert.ok(comments, 'missing comments aside');
-  assert.match(comments[0], /<template id="v-comment-edit-template">[\s\S]*id="v-comment-edit-input"[\s\S]*id="v-comment-edit-image-pick"[\s\S]*id="v-comment-edit-image-file"[\s\S]*id="v-comment-edit-images"[\s\S]*id="v-comment-edit-cancel"[\s\S]*id="v-comment-edit-save"[\s\S]*<\/template>/);
+  assert.match(comments[0], /<template id="v-comment-edit-template">[\s\S]*id="v-comment-edit-input"[\s\S]*id="v-comment-edit-images"[\s\S]*id="v-comment-edit-image-pick"[\s\S]*id="v-comment-edit-image-file"[\s\S]*id="v-comment-edit-cancel"[\s\S]*id="v-comment-edit-save"[\s\S]*<\/template>/);
   const editInput = comments[0].match(/<textarea[^>]*id="v-comment-edit-input"[^>]*>/);
   assert.ok(editInput, 'missing inline edit textarea');
   assert.match(editInput[0], /autocorrect="off"/);
@@ -4091,7 +4091,7 @@ test('embedded Agents table dot uses the danger token, has no Unread text label 
   assert.match(dotRule[1], /background:\s*var\(--danger\)/);
   assert.equal(/\.agent-chat-unread\s*\{/.test(index), false);
   assert.equal(index.includes("'Unread agent activity'"), true);
-  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; align-items: center; min-height: 28px; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
   assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
   assert.match(index, /homeCell\.setAttribute\('data-label', 'Home'\)/);
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
@@ -7237,4 +7237,325 @@ test('Follow-Up dialog stacks above View and cancel or Escape closes only create
   assert.equal(view.open, false);
   assert.equal(harness.stack.topmost(), null);
   assert.equal(harness.locked, false);
+});
+
+test('Tickets table status and icon-only session badges drop fill and border chrome while keeping tone colors and leaving other badges unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const statusRule = index.match(/#ticket-table \.status-pill \{([^}]*)\}/);
+  assert.ok(statusRule, 'missing #ticket-table .status-pill badge rule');
+  assert.match(statusRule[1], /background:\s*transparent/);
+  assert.match(statusRule[1], /border:\s*(?:0|none)/);
+  assert.match(statusRule[1], /padding:\s*0/);
+  assert.match(statusRule[1], /color:\s*var\(--status-text\)/);
+
+  const sessionRule = index.match(/#ticket-table \.session-pill \{([^}]*)\}/);
+  assert.ok(sessionRule, 'missing #ticket-table .session-pill badge rule');
+  assert.match(sessionRule[1], /background:\s*transparent/);
+  assert.match(sessionRule[1], /border:\s*(?:0|none)/);
+  assert.match(sessionRule[1], /padding:\s*0/);
+  assert.match(sessionRule[1], /color:\s*var\(--session-text\)/);
+
+  const iconRule = index.match(/#ticket-table \.session-icon \{([^}]*)\}/);
+  assert.ok(iconRule, 'missing #ticket-table .session-icon rule');
+  assert.match(iconRule[1], /border:\s*(?:0|none)/);
+  assert.match(iconRule[1], /background:\s*transparent/);
+  assert.match(iconRule[1], /color:\s*var\(--session-text\)/);
+
+  const baseStatusRule = index.match(/\n  \.status-pill \{([^}]*)\}/);
+  assert.ok(baseStatusRule, 'missing shared .status-pill rule');
+  assert.match(baseStatusRule[1], /background:\s*var\(--status-bg\)/);
+  assert.match(baseStatusRule[1], /border:\s*1px solid var\(--status-border\)/);
+  const baseSessionRule = index.match(/\n  \.session-pill \{([^}]*)\}/);
+  assert.ok(baseSessionRule, 'missing shared .session-pill rule');
+  assert.match(baseSessionRule[1], /background:\s*var\(--session-bg\)/);
+  const baseIconRule = index.match(/\n  \.session-icon \{([^}]*)\}/);
+  assert.ok(baseIconRule, 'missing shared .session-icon rule');
+  assert.match(baseIconRule[1], /background:\s*var\(--session-text\)/);
+  const unreadRule = index.match(/\n  \.unread-badge \{([^}]*)\}/);
+  assert.ok(unreadRule, 'missing .unread-badge rule');
+  assert.match(unreadRule[1], /background:\s*var\(--danger\)/);
+});
+
+test('both comment composers place Add Images and action buttons in one space-between row with thumbnails above', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const actions = index.match(/\n  \.comment-composer-actions \{([^}]*)\}/);
+  assert.ok(actions, 'missing .comment-composer-actions rule');
+  assert.match(actions[1], /display:\s*flex/);
+  assert.match(actions[1], /justify-content:\s*space-between/);
+  assert.match(actions[1], /gap:\s*8px/);
+  const actionButtons = index.match(/\n  \.comment-composer-action-buttons \{([^}]*)\}/);
+  assert.ok(actionButtons, 'missing .comment-composer-action-buttons rule');
+  assert.match(actionButtons[1], /display:\s*flex/);
+  assert.match(actionButtons[1], /gap:\s*8px/);
+
+  const newForm = index.match(/<form id="v-comment-form"[\s\S]*?<\/form>/)[0];
+  const imagesIndex = newForm.indexOf('id="v-comment-images"');
+  const actionsIndex = newForm.indexOf('class="comment-composer-actions"');
+  assert.ok(imagesIndex !== -1 && actionsIndex !== -1 && imagesIndex < actionsIndex, 'new comment thumbnails must render above the action row');
+  const newRow = newForm.slice(actionsIndex);
+  const pickIndex = newRow.indexOf('id="v-comment-image-pick"');
+  const submitIndex = newRow.indexOf('id="v-comment-submit"');
+  assert.ok(pickIndex !== -1 && submitIndex !== -1 && pickIndex < submitIndex, 'new comment action row must place Add Images before Comment');
+
+  const editTemplate = index.match(/<template id="v-comment-edit-template">([\s\S]*?)<\/template>/)[1];
+  const editImagesIndex = editTemplate.indexOf('id="v-comment-edit-images"');
+  const editActionsIndex = editTemplate.indexOf('class="comment-composer-actions"');
+  assert.ok(editImagesIndex !== -1 && editActionsIndex !== -1 && editImagesIndex < editActionsIndex, 'edit comment thumbnails must render above the action row');
+  const editRow = editTemplate.slice(editActionsIndex);
+  const editPick = editRow.indexOf('id="v-comment-edit-image-pick"');
+  const editCancel = editRow.indexOf('id="v-comment-edit-cancel"');
+  const editSave = editRow.indexOf('id="v-comment-edit-save"');
+  assert.ok(editPick !== -1 && editCancel !== -1 && editSave !== -1 && editPick < editCancel && editCancel < editSave, 'edit comment action row must place Add Images before Cancel and Save');
+
+  assert.equal(
+    /#view-dialog \.comment-composer-actions\s*\{[^}]*flex-wrap:\s*wrap/.test(narrowCss(index)),
+    false,
+    'comment composer action row must stay one row on narrow screens'
+  );
+});
+
+function makeAgentChatScrollContainer(clientHeight) {
+  const children = [];
+  let scrollTopValue = 0;
+  const container = {
+    clientHeight,
+    children,
+    get scrollHeight() {
+      return children.reduce((sum, child) => sum + (child.height || 0), 0);
+    },
+    get scrollTop() {
+      return scrollTopValue;
+    },
+    set scrollTop(value) {
+      const max = Math.max(0, container.scrollHeight - container.clientHeight);
+      const numeric = Number(value);
+      scrollTopValue = Math.max(0, Math.min(max, isFinite(numeric) ? numeric : 0));
+    },
+    clamp() {
+      const max = Math.max(0, container.scrollHeight - container.clientHeight);
+      if (scrollTopValue > max) {
+        scrollTopValue = max;
+      }
+      if (scrollTopValue < 0) {
+        scrollTopValue = 0;
+      }
+    },
+    getBoundingClientRect() {
+      return { top: 0, bottom: clientHeight, height: clientHeight };
+    },
+    appendChild(child) {
+      if (child.parentNode && child.parentNode !== container) {
+        child.parentNode.removeChild(child);
+      }
+      child.parentNode = container;
+      children.push(child);
+      container.clamp();
+      return child;
+    },
+    removeChild(child) {
+      const index = children.indexOf(child);
+      if (index !== -1) {
+        children.splice(index, 1);
+      }
+      child.parentNode = null;
+      container.clamp();
+      return child;
+    },
+    querySelectorAll(selector) {
+      const className = selector.replace(/^\./, '');
+      return children.filter((child) => String(child.className || '').split(/\s+/).includes(className));
+    }
+  };
+  Object.defineProperty(container, 'textContent', {
+    get() {
+      return '';
+    },
+    set() {
+      children.forEach((child) => {
+        child.parentNode = null;
+      });
+      children.length = 0;
+      scrollTopValue = 0;
+    }
+  });
+  return container;
+}
+
+function makeAgentChatScrollNode(container, className, messageId, height) {
+  const node = {
+    className,
+    height,
+    parentNode: null,
+    attributes: {},
+    setAttribute(name, value) {
+      node.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+    },
+    getBoundingClientRect() {
+      let top = 0;
+      for (let i = 0; i < container.children.length; i++) {
+        const sibling = container.children[i];
+        if (sibling === node) {
+          break;
+        }
+        top += sibling.height || 0;
+      }
+      top -= container.scrollTop;
+      return { top, bottom: top + height, height };
+    }
+  };
+  if (messageId !== '') {
+    node.setAttribute('data-message-id', messageId);
+  }
+  return node;
+}
+
+function makeAgentChatScrollHarness(index, config) {
+  const container = makeAgentChatScrollContainer(config.clientHeight || 300);
+  const signatures = [
+    'function captureAgentChatScrollAnchor(container) {',
+    'function findAgentChatMessageNode(container, messageId) {',
+    'function restoreAgentChatScrollAnchor(container, anchor) {'
+  ].concat(config.entrySignatures);
+  const source = signatures.map((signature) => extractEmbeddedFunction(index, signature)).join('\n\n');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      return id === 'agent-chat-messages' ? container : null;
+    }
+  };
+  if (config.setup) {
+    config.setup(sandbox, container);
+  }
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: config.filename });
+  return { container, sandbox };
+}
+
+test('embedded Agent Chat question form option re-render preserves the visible message anchor and at-bottom scroll', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: ['function renderAgentChatForms() {'],
+    filename: 'index.htm#agent-chat-form-scroll',
+    setup(sandbox, container) {
+      for (let i = 0; i < 5; i++) {
+        container.appendChild(makeAgentChatScrollNode(container, 'agent-chat-message', 'm' + (i + 1), 200));
+      }
+      container.appendChild(makeAgentChatScrollNode(container, 'agent-chat-form-card', '', 400));
+      sandbox.document = {
+        createElement() {
+          return makeAgentChatScrollNode(container, 'agent-chat-form-card', '', 400);
+        }
+      };
+      sandbox.agentChatState = {
+        pendingForms: [sampleQuestionForm()],
+        formValues: {},
+        formFieldErrors: {},
+        formErrors: {},
+        formPending: {}
+      };
+      sandbox.renderAgentChatFormCard = function () {
+        return makeAgentChatScrollNode(container, 'agent-chat-form-card', '', 400);
+      };
+    }
+  });
+
+  container.scrollTop = 900;
+  sandbox.renderAgentChatForms();
+  assert.equal(container.scrollTop, 900, 'option re-render must keep the visible message anchor');
+
+  container.scrollTop = container.scrollHeight - container.clientHeight;
+  assert.equal(container.scrollTop, 1100);
+  sandbox.renderAgentChatForms();
+  assert.equal(container.scrollTop, container.scrollHeight - container.clientHeight, 'at-bottom re-render must stay at bottom');
+});
+
+test('embedded Agent Chat answer submission preserves the visible message anchor or bottom position across its refresh', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(
+    extractEmbeddedFunction(index, 'async function dismissAgentChatForm(formId) {'),
+    /await refreshAgentChatAfterFormChange\(rootId, state, formId\);/,
+    'dismiss must share the post-form-change refresh helper'
+  );
+  const form = sampleQuestionForm();
+  const runSubmission = async (initialScrollTop) => {
+    const { container, sandbox } = makeAgentChatScrollHarness(index, {
+      entrySignatures: [
+        'async function refreshAgentChatAfterFormChange(rootId, state, formId) {',
+        'async function submitAgentChatForm(formId) {'
+      ],
+      filename: 'index.htm#agent-chat-submit-scroll',
+      setup(sandbox, container) {
+        const appendMessages = () => {
+          for (let i = 1; i <= 8; i++) {
+            container.appendChild(makeAgentChatScrollNode(container, 'agent-chat-message', 'm' + i, 200));
+          }
+        };
+        appendMessages();
+        container.appendChild(makeAgentChatScrollNode(container, 'agent-chat-form-card', '', 400));
+        const rerenderMessages = () => {
+          container.textContent = '';
+          appendMessages();
+        };
+        sandbox.openedAgentChatSessionId = 'ses_child';
+        sandbox.agentChatState = {
+          pendingForms: [form],
+          formValues: {},
+          formFieldErrors: {},
+          formErrors: {},
+          formPending: {}
+        };
+        sandbox.currentAgentChatFormView = function (formId) {
+          return formId === form.id ? logic.agentChatFormView(form) : null;
+        };
+        sandbox.renderAgentChatForms = function () {};
+        sandbox.removeAgentChatFormState = function () {
+          sandbox.agentChatState.pendingForms = [];
+        };
+        sandbox.renderAgentChatMessages = rerenderMessages;
+        sandbox.loadAgentChat = function () {
+          rerenderMessages();
+          return Promise.resolve();
+        };
+        sandbox.postJson = function () {
+          return Promise.resolve({});
+        };
+      }
+    });
+    container.scrollTop = initialScrollTop;
+    await sandbox.submitAgentChatForm(form.id);
+    return container;
+  };
+
+  const preserved = await runSubmission(900);
+  assert.equal(preserved.scrollTop, 900, 'answer submission must keep the visible message anchor');
+
+  const bottom = await runSubmission(1700);
+  assert.equal(bottom.scrollTop, bottom.scrollHeight - bottom.clientHeight, 'answer submission at bottom must stay at bottom');
+});
+
+test('narrow Agents cards give every field row a uniform minimum height with centered label and value while Tickets text still wraps', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const fieldRule = rules.find((rule) =>
+    rule.selectors.includes('#agent-chats-table td[data-label]') && /min-height/.test(rule.body)
+  );
+  assert.ok(fieldRule, 'missing narrow Agents field row min-height rule');
+  assert.match(fieldRule.body, /min-height:\s*28px/);
+  assert.match(fieldRule.body, /align-items:\s*center/);
+
+  const rowRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table tbody tr'));
+  assert.ok(rowRule, 'missing narrow Agents card row rule');
+  assert.match(rowRule.body, /height:\s*auto/);
+
+  const ticketsRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td.agent-chat-ticket-titles'));
+  assert.ok(ticketsRule, 'missing narrow Agents Tickets cell rule');
+  assert.match(ticketsRule.body, /overflow-wrap:\s*anywhere/);
+
+  const tdRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td'));
+  assert.ok(tdRule, 'missing narrow Agents cell rule');
+  assert.match(tdRule.body, /white-space:\s*normal/);
+  assert.equal(/#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*(?:height|min-height):/.test(narrowCss(index)), false, 'status cell must use the uniform labelled field row height');
 });
