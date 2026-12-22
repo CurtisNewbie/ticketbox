@@ -144,6 +144,8 @@
   .bulk-spawn-bar label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
   .bulk-spawn-bar .error { margin: 0; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
+  #home-option-q { max-width: 20rem; }
+  #home-option-refresh, #agents-refresh, #remote-sessions-refresh { margin-left: auto; }
   .status-filter { position: relative; }
   #status-toggle { display: flex; align-items: center; gap: 6px; }
   #status-toggle .chevron { font-size: 10px; color: var(--text-muted); }
@@ -1258,6 +1260,13 @@
     html.narrow-list-mode #tickets-view .pager { justify-content: space-between; }
     html.narrow-list-mode #tickets-view .bulk-spawn-bar label { flex: 1 1 auto; }
     html.narrow-list-mode #tickets-view .bulk-spawn-bar select { flex: 1; min-width: 0; }
+    #homes-view .filters { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+    #homes-view .filters input[type="search"] { width: 100%; min-width: 0; max-width: none; }
+    #home-option-q { grid-column: 1 / -1; grid-row: 1; }
+    #home-option-reset { grid-column: 3; grid-row: 1; }
+    #home-option-refresh { grid-column: 2; grid-row: 2; margin-left: 0; justify-self: end; }
+    #home-option-add { grid-column: 3; grid-row: 2; justify-self: end; }
+    #homes-view .filters:has(#home-option-reset:not([hidden])) #home-option-q { grid-column: 1 / 3; }
   }
 </style>
 <script src="marked.umd.js"></script>
