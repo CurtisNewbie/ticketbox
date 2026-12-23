@@ -1868,7 +1868,6 @@
     </div>
     <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
     <div class="agent-chat-composer">
-      <p id="agent-chat-pending-hint" class="hint" hidden>Answer or dismiss the pending question to send a message.</p>
       <div class="agent-chat-input-wrap">
         <textarea id="agent-chat-input" rows="3" placeholder="Message" aria-label="Message agent" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agent-chat-command-list" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" disabled></textarea>
         <div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden></div>
@@ -2130,6 +2129,7 @@
       sendErrorMessage: '',
       loadErrorMessage: '',
       followBottom: false,
+      scrollToQuestionOnOpen: false,
       maxImages: 0,
       commands: [],
       commandSuggestions: [],
@@ -4872,10 +4872,6 @@
     if (input.disabled) {
       clearAgentChatCommandMenu();
     }
-    var hint = byId('agent-chat-pending-hint');
-    if (hint) {
-      hint.hidden = !TicketboxTicketLogic.agentChatHasPendingQuestions(agentChatState.pendingForms);
-    }
     renderAgentChatImages();
     agentChatKeepAtBottom();
   }
@@ -5006,6 +5002,7 @@
     clearAgentChatCommands();
     agentChatImageFlow.reset([]);
     agentChatState.followBottom = true;
+    agentChatState.scrollToQuestionOnOpen = true;
     resetAgentChatContextUsage();
     renderAgentChatTitle(id);
     renderAgentChatStatus(id);
@@ -5082,6 +5079,21 @@
       agentChatState.maxImages = page.maxImages;
       syncAgentChatForms();
       renderAgentChatMessages();
+      if (agentChatState.scrollToQuestionOnOpen === true) {
+        agentChatState.scrollToQuestionOnOpen = false;
+        var questionContainer = byId('agent-chat-messages');
+        var questionCards = questionContainer ? questionContainer.querySelectorAll('.agent-chat-form-card') : [];
+        if (questionCards.length > 0) {
+          var questionTop = questionCards[0].getBoundingClientRect().top -
+            questionContainer.getBoundingClientRect().top + questionContainer.scrollTop;
+          questionContainer.scrollTop = TicketboxTicketLogic.agentChatQuestionStartScrollTop(
+            questionTop,
+            questionContainer.scrollHeight,
+            questionContainer.clientHeight
+          );
+          syncAgentChatFollowBottom();
+        }
+      }
       renderAgentChatError(null);
     } catch (err) {
       if (seq !== agentChatSeq || openedAgentChatSessionId !== id) {

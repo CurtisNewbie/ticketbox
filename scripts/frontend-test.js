@@ -4621,6 +4621,15 @@ test('agentChatAtBottom detects whether the message list is following the bottom
   assert.equal(logic.agentChatAtBottom(undefined, null, NaN), false);
 });
 
+test('agentChatQuestionStartScrollTop aligns a pending question card top and clamps to the list scroll range', () => {
+  assert.equal(logic.agentChatQuestionStartScrollTop(1000, 1600, 300), 1000);
+  assert.equal(logic.agentChatQuestionStartScrollTop(1000, 1100, 300), 800);
+  assert.equal(logic.agentChatQuestionStartScrollTop(-20, 1600, 300), 0);
+  assert.equal(logic.agentChatQuestionStartScrollTop(200, 200, 300), 0);
+  assert.equal(logic.agentChatQuestionStartScrollTop(undefined, null, NaN), 0);
+  assert.equal(logic.agentChatQuestionStartScrollTop('100', {}, 300), 0);
+});
+
 test('agentChatRestoredScrollTop keeps the anchored message in place and returns a valid scrollTop', () => {
   const anchor = logic.agentChatScrollAnchor(100, 1000, 300, 'm2', 20);
   assert.equal(logic.agentChatRestoredScrollTop(anchor, 420, 1400, 300), 400);
@@ -5116,18 +5125,15 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   assert.match(index, /agentChatInput\.addEventListener\('drop'[\s\S]*?onImageDrop\(event, agentChatImageFlow, agentChatInput\)/);
 });
 
-test('embedded Agent Chat pending-question hint sits above the composer textarea with the exact message', () => {
+test('embedded Agent Chat composer omits the pending-question hint and keeps the textarea directly in the composer', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing agent-chat-dialog markup');
-  const hint = dialog[1].match(/<p[^>]*id="agent-chat-pending-hint"[^>]*>([\s\S]*?)<\/p>/);
-  assert.ok(hint, 'missing agent-chat-pending-hint');
-  assert.equal(hint[1].trim(), 'Answer or dismiss the pending question to send a message.');
-  assert.match(hint[0], /\bhidden\b/);
-  assert.match(hint[0], /class="[^"]*\bhint\b[^"]*"/);
+  assert.equal(index.includes('agent-chat-pending-hint'), false, 'pending-question hint markup and toggle must be removed');
+  assert.equal(index.includes('Answer or dismiss the pending question to send a message.'), false, 'pending-question reminder text must be removed');
   assert.match(
     dialog[1],
-    /<div class="agent-chat-composer">\s*<p[^>]*id="agent-chat-pending-hint"[\s\S]*?<\/p>\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"/
+    /<div class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"/
   );
 });
 
@@ -5145,7 +5151,7 @@ test('embedded Agent Chat command autocomplete exposes combobox/listbox markup a
   assert.match(input[0], /\bdisabled\b/);
   assert.match(
     dialog[1],
-    /<div class="agent-chat-composer">\s*<p[^>]*id="agent-chat-pending-hint"[\s\S]*?<\/p>\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>[\s\S]*?<\/div>/
+    /<div class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>[\s\S]*?<\/div>/
   );
 
   const cssRule = (selector) => {
@@ -6379,7 +6385,6 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
       return Promise.resolve(page);
     }
   });
-  const hint = harness.sandbox.byId('agent-chat-pending-hint');
   const keyEvent = (key, extra) => {
     const event = {
       key,
@@ -6405,7 +6410,6 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
   harness.sandbox.openAgentChat('ses_a');
   await harness.settle();
   assert.equal(harness.input.disabled, false);
-  assert.equal(hint.hidden, true);
 
   harness.input.value = 'my draft ';
   harness.input.selectionStart = 9;
@@ -6421,7 +6425,6 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
   assert.equal(harness.input.disabled, true);
   assert.equal(harness.pick.disabled, true);
   assert.equal(harness.fileInput.disabled, true);
-  assert.equal(hint.hidden, false);
   assert.equal(harness.input.value, 'my draft [image1]');
   assert.equal(harness.images.children[0].children.length, 2, 'staged removal must be disabled while a pending Question Form exists');
   assert.equal(harness.sandbox.agentChatImageFlow.canEnqueue(), false);
@@ -6461,7 +6464,6 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
   assert.equal(dropPrevented, false);
   assert.equal(harness.requests.length, requestsBefore);
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
-  assert.equal(hint.hidden, false);
   assert.equal(harness.input.value, 'my draft [image1]');
 
   await harness.sandbox.submitAgentChatForm(descendantForm.id);
@@ -6475,7 +6477,6 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
   assert.equal(harness.input.disabled, false);
   assert.equal(harness.pick.disabled, false);
   assert.equal(harness.fileInput.disabled, false);
-  assert.equal(hint.hidden, true);
   assert.equal(harness.input.value, 'my draft [image1]');
   assert.equal(harness.images.children[0].children.length, 3, 'staged removal must re-enable after the pending Question Form settles');
 
@@ -10207,6 +10208,253 @@ function makeAgentChatScrollHarness(index, config) {
   vm.runInContext(source, sandbox, { filename: config.filename });
   return { container, sandbox };
 }
+
+function makeAgentChatOpenScrollHarness(index, config) {
+  const pages = (config.pages || []).slice();
+  let pageIndex = 0;
+  const input = { value: '', disabled: false };
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    clientHeight: config.clientHeight || 300,
+    elements: {
+      'agent-chat-input': input,
+      'agent-chat-dialog': {}
+    },
+    entrySignatures: [
+      'function newAgentChatState() {',
+      'function agentChatComposerDisabled() {',
+      'function agentChatInputBlocked() {',
+      'function syncAgentChatFollowBottom() {',
+      'function agentChatMergedMessages() {',
+      'function renderAgentChatMessages() {',
+      'function renderAgentChatForms() {',
+      'function updateAgentChatControls() {',
+      'function openAgentChat(sessionId) {',
+      'async function loadAgentChat(sessionId, reset) {',
+      'async function loadOlderAgentChat() {',
+      'async function refreshAgentChatAfterFormChange(rootId, state, formId) {'
+    ],
+    filename: 'index.htm#agent-chat-open-scroll',
+    setup(sb, c) {
+      sb.openedAgentChatSessionId = '';
+      sb.openedAgentChatEntry = null;
+      sb.openedAgentChatTitle = '';
+      sb.agentChatEntrySeq = 0;
+      sb.agentChatSeq = 0;
+      sb.agentChatCommandsSeq = 0;
+      sb.agentChats = null;
+      sb.agentChatImageFlow = { reset() {} };
+      sb.agentChatImages = [];
+      sb.agentChatImageState = { pending: 0 };
+      sb.clearAgentChatCommands = function () {};
+      sb.clearAgentChatCommandMenu = function () {};
+      sb.renderAgentChatImages = function () {};
+      sb.resetAgentChatContextUsage = function () {};
+      sb.renderAgentChatTitle = function () {};
+      sb.renderAgentChatStatus = function () {};
+      sb.renderAgentChats = function () {};
+      sb.loadOpenedAgentChatEntry = function () {};
+      sb.renderAgentChatError = function () {};
+      sb.showDialog = function () {};
+      sb.markAgentChatRead = function () {};
+      sb.loadAgentChatCommands = function () {};
+      sb.refreshAgentChats = function () {};
+      sb.syncAgentChatForms = function () {};
+      sb.removeAgentChatFormState = function (formId) {
+        sb.agentChatState.pendingForms = (sb.agentChatState.pendingForms || []).filter(function (raw) {
+          return !(raw && raw.id === formId);
+        });
+        delete sb.agentChatState.formPending[formId];
+        delete sb.agentChatState.formValues[formId];
+      };
+      sb.agentChatMessageNode = function (message) {
+        return makeAgentChatScrollNode(c, 'agent-chat-message', message.id, config.messageHeight || 200);
+      };
+      sb.renderAgentChatFormCard = function () {
+        return makeAgentChatScrollNode(c, 'agent-chat-form-card', '', config.questionHeight || 400);
+      };
+      sb.requestData = config.requestData || function (url) {
+        if (url.indexOf('/ticket/agent-chats/messages') !== 0) {
+          return Promise.reject(new Error('unexpected request ' + url));
+        }
+        const page = pages[Math.min(pageIndex, pages.length - 1)];
+        pageIndex += 1;
+        return Promise.resolve(page);
+      };
+    }
+  });
+  return {
+    container,
+    sandbox,
+    input,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+function agentChatScrollPage(messages, pendingForms) {
+  return {
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: messages.map((id, index) => ({ id, role: index % 2 === 0 ? 'user' : 'assistant', text: id, createdAt: index + 1 })),
+    pendingForms: pendingForms || [],
+    settledForms: []
+  };
+}
+
+const agentChatScrollMessages = ['m1', 'm2', 'm3', 'm4', 'm5'];
+
+test('embedded Agent Chat opens at the top of a tall pending question card and clamps a short card to the list bottom', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const tall = makeAgentChatOpenScrollHarness(index, {
+    pages: [agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()])],
+    questionHeight: 600
+  });
+  tall.sandbox.openAgentChat('ses_a');
+  await tall.settle();
+  assert.equal(tall.container.scrollHeight, 1600);
+  assert.equal(tall.container.scrollTop, 1000, 'open must align the first pending question card top with the viewport top');
+  assert.equal(tall.sandbox.agentChatState.followBottom, false);
+
+  const short = makeAgentChatOpenScrollHarness(index, {
+    pages: [agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()])],
+    questionHeight: 100
+  });
+  short.sandbox.openAgentChat('ses_a');
+  await short.settle();
+  assert.equal(short.container.scrollHeight, 1100);
+  assert.equal(short.container.scrollTop, 800, 'short question card must clamp to the normal bottom scroll position');
+});
+
+test('embedded Agent Chat opens at the bottom without a pending question and live refresh does not jump to the question start', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const arrival = makeAgentChatOpenScrollHarness(index, {
+    pages: [
+      agentChatScrollPage(agentChatScrollMessages, []),
+      agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()])
+    ],
+    questionHeight: 600
+  });
+  arrival.sandbox.openAgentChat('ses_a');
+  await arrival.settle();
+  assert.equal(arrival.container.scrollTop, 700, 'chat without a pending question opens at the bottom');
+  await arrival.sandbox.loadAgentChat('ses_a', false);
+  await arrival.settle();
+  assert.equal(arrival.sandbox.agentChatState.pendingForms.length, 1);
+  assert.equal(arrival.container.scrollTop, 1300, 'live-arriving pending question must keep follow-bottom scroll, not jump to question start');
+
+  const refresh = makeAgentChatOpenScrollHarness(index, {
+    pages: [
+      agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()]),
+      agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()])
+    ],
+    questionHeight: 600
+  });
+  refresh.sandbox.openAgentChat('ses_a');
+  await refresh.settle();
+  assert.equal(refresh.container.scrollTop, 1000);
+  refresh.container.scrollTop = 1150;
+  refresh.sandbox.syncAgentChatFollowBottom();
+  await refresh.sandbox.loadAgentChat('ses_a', false);
+  await refresh.settle();
+  assert.equal(refresh.container.scrollTop, 1150, 'refresh while open must keep scroll anchoring instead of jumping to question start');
+});
+
+test('embedded Agent Chat opens at the first pending question card when multiple Question Forms are pending', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const secondForm = Object.assign(sampleQuestionForm(), { id: 'frm_2' });
+  const multi = makeAgentChatOpenScrollHarness(index, {
+    pages: [agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm(), secondForm])],
+    questionHeight: 600
+  });
+  multi.sandbox.openAgentChat('ses_a');
+  await multi.settle();
+  assert.equal(multi.container.scrollHeight, 2200);
+  assert.equal(multi.container.scrollTop, 1000, 'open must align the first pending question card top');
+});
+
+test('embedded Agent Chat open question scroll survives a refresh that supersedes the initial load', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()]);
+  const concurrent = makeAgentChatOpenScrollHarness(index, {
+    pages: [page, page],
+    questionHeight: 600
+  });
+  concurrent.sandbox.openAgentChat('ses_a');
+  await concurrent.sandbox.loadAgentChat('ses_a', false);
+  await concurrent.settle();
+  assert.equal(concurrent.container.scrollTop, 1000, 'superseding refresh must still apply open question scroll');
+  assert.equal(concurrent.sandbox.agentChatState.scrollToQuestionOnOpen, false);
+});
+
+test('embedded Agent Chat open question scroll applies after an initial load failure is retried', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()]);
+  let calls = 0;
+  const retry = makeAgentChatOpenScrollHarness(index, {
+    questionHeight: 600,
+    requestData(url) {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.reject(new Error('load failed'));
+      }
+      return Promise.resolve(page);
+    }
+  });
+  retry.sandbox.openAgentChat('ses_a');
+  await retry.settle();
+  assert.equal(retry.sandbox.agentChatState.scrollToQuestionOnOpen, true);
+  await retry.sandbox.loadAgentChat('ses_a', false);
+  await retry.settle();
+  assert.equal(retry.container.scrollTop, 1000, 'retry must still apply open question scroll');
+  assert.equal(retry.sandbox.agentChatState.scrollToQuestionOnOpen, false);
+});
+
+test('embedded Agent Chat older-page load while open keeps the pending question anchored instead of jumping to its start', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = agentChatScrollPage(agentChatScrollMessages, [sampleQuestionForm()]);
+  page.nextCursor = 'older-token';
+  const older = agentChatScrollPage(['m0'], [sampleQuestionForm()]);
+  older.nextCursor = null;
+  const olderLoad = makeAgentChatOpenScrollHarness(index, {
+    pages: [page, older],
+    questionHeight: 600
+  });
+  olderLoad.sandbox.openAgentChat('ses_a');
+  await olderLoad.settle();
+  assert.equal(olderLoad.container.scrollTop, 1000);
+  await olderLoad.sandbox.loadOlderAgentChat();
+  await olderLoad.settle();
+  assert.equal(olderLoad.container.scrollHeight, 1800);
+  assert.equal(olderLoad.container.scrollTop, 1200, 'older page keeps the pending question anchored, not jumping to question start');
+  const cards = olderLoad.container.querySelectorAll('.agent-chat-form-card');
+  assert.equal(cards.length, 1);
+  const cardTop = cards[0].getBoundingClientRect().top -
+    olderLoad.container.getBoundingClientRect().top + olderLoad.container.scrollTop;
+  assert.equal(cardTop, 1200);
+});
+
+test('embedded Agent Chat form refresh after open keeps user scroll instead of jumping to the question start', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const firstForm = Object.assign(sampleQuestionForm(), { id: 'frm_1' });
+  const secondForm = Object.assign(sampleQuestionForm(), { id: 'frm_2' });
+  const initial = agentChatScrollPage(agentChatScrollMessages, [firstForm, secondForm]);
+  const after = agentChatScrollPage(agentChatScrollMessages, [secondForm]);
+  const formRefresh = makeAgentChatOpenScrollHarness(index, {
+    pages: [initial, after],
+    questionHeight: 600
+  });
+  formRefresh.sandbox.openAgentChat('ses_a');
+  await formRefresh.settle();
+  assert.equal(formRefresh.container.scrollTop, 1000);
+  formRefresh.container.scrollTop = 1150;
+  formRefresh.sandbox.syncAgentChatFollowBottom();
+  const state = formRefresh.sandbox.agentChatState;
+  await formRefresh.sandbox.refreshAgentChatAfterFormChange('ses_a', state, 'frm_1');
+  await formRefresh.settle();
+  assert.equal(formRefresh.container.scrollTop, 550, 'form update keeps anchored scroll instead of jumping to question start');
+});
 
 test('embedded Agent Chat question form option re-render preserves the visible message anchor and at-bottom scroll', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');

@@ -1637,13 +1637,22 @@
     };
   }
 
+  function agentChatMaxScrollTop(scrollHeight, clientHeight) {
+    var height = finiteNumber(scrollHeight);
+    var viewport = finiteNumber(clientHeight);
+    return height > viewport ? height - viewport : 0;
+  }
+
+  function agentChatQuestionStartScrollTop(questionTop, scrollHeight, clientHeight) {
+    return Math.max(0, Math.min(finiteNumber(questionTop), agentChatMaxScrollTop(scrollHeight, clientHeight)));
+  }
+
   function agentChatRestoredScrollTop(anchor, messageTop, nextScrollHeight, clientHeight) {
     if (!anchor || typeof anchor !== 'object') {
       return 0;
     }
     var height = finiteNumber(nextScrollHeight);
-    var viewport = finiteNumber(clientHeight);
-    var maxTop = height > viewport ? height - viewport : 0;
+    var maxTop = agentChatMaxScrollTop(height, clientHeight);
     if (anchor.atBottom === true) {
       return maxTop;
     }
@@ -3644,6 +3653,7 @@
     agentChatLoadOlderDue: agentChatLoadOlderDue,
     agentChatScrollAnchor: agentChatScrollAnchor,
     agentChatAtBottom: agentChatAtBottom,
+    agentChatQuestionStartScrollTop: agentChatQuestionStartScrollTop,
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
     agentChatButtonState: agentChatButtonState,
     agentChatErrorView: agentChatErrorView,
