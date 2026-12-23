@@ -23,3 +23,8 @@ empty until one finds a mistake here.
   without resizing its Actions column and table minimum width, so action buttons clip or paint
   outside the cell; update the column width and minimum width with the action change, and check the
   rendered layout at a wide and a minimum viewport.
+- **Cross-page local message merge**: a local-message overlay is tested only on single-page or
+  anchor-present cases, so fallback records vanish in the gap between page boundaries or duplicate
+  when the anchor sits on another page; add a full cursor-traversal test covering missing or deleted
+  anchors, anchors on older pages, empty anchors, and gap timestamps, asserting each local message
+  appears once in order.

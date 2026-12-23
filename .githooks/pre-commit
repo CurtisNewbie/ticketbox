@@ -1,3 +1,10 @@
 #!/bin/sh
 set -e
+
+staged=$(git diff --cached --name-only --no-renames --diff-filter=ACMRD)
+if [ -n "$staged" ] &&
+	! printf '%s\n' "$staged" | grep -qvE '^(\.scratch/|doc/|skills/|AGENTS\.md$|GLOSSARY\.md$|README\.md$)' &&
+	! printf '%s\n' "$staged" | grep -qx 'doc/api.md'; then
+	exit 0
+fi
 exec "$(git rev-parse --show-toplevel)/scripts/check.sh"
