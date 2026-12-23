@@ -391,9 +391,45 @@
     #agent-chat-dialog #agent-chat-session { flex: 0 1 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status { flex: 0 1 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
-    #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; }
+    #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
-    .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-y: auto; }
+    .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-x: clip; overflow-y: auto; }
+    #agent-chat-dialog .dialog-body > *,
+    #agent-chat-dialog .agent-chat-message,
+    #agent-chat-dialog .agent-chat-role,
+    #agent-chat-dialog .agent-chat-form-card,
+    #agent-chat-dialog .agent-chat-settled-form,
+    #agent-chat-dialog .agent-chat-compaction-card,
+    #agent-chat-dialog .agent-chat-form-header,
+    #agent-chat-dialog .agent-chat-form-title,
+    #agent-chat-dialog .agent-chat-compaction-title,
+    #agent-chat-dialog .agent-chat-form-status,
+    #agent-chat-dialog .agent-chat-form-description,
+    #agent-chat-dialog .agent-chat-form-fields,
+    #agent-chat-dialog .agent-chat-form-field,
+    #agent-chat-dialog .agent-chat-form-field-label,
+    #agent-chat-dialog .agent-chat-form-field-description,
+    #agent-chat-dialog .agent-chat-form-options,
+    #agent-chat-dialog .agent-chat-form-option,
+    #agent-chat-dialog .agent-chat-form-option-text,
+    #agent-chat-dialog .agent-chat-form-option-description,
+    #agent-chat-dialog .agent-chat-form-option-custom-label,
+    #agent-chat-dialog .agent-chat-settled-question,
+    #agent-chat-dialog .agent-chat-settled-answer,
+    #agent-chat-dialog .agent-chat-form-external,
+    #agent-chat-dialog .agent-chat-form-link,
+    #agent-chat-dialog .agent-chat-form-actions,
+    #agent-chat-dialog .agent-chat-form-error,
+    #agent-chat-dialog .agent-chat-form-field-error {
+      min-width: 0;
+      max-width: 100%;
+    }
+    #agent-chat-dialog .agent-chat-markdown pre,
+    #agent-chat-dialog .agent-chat-markdown table {
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-wrap: normal;
+    }
     #agent-chats-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
     #agent-chats-table thead { display: none; }
     #agent-chats-table tbody { display: flex; flex-direction: column; gap: 8px; }
@@ -1311,6 +1347,8 @@
       padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
     }
     .tabs button { padding-left: 8px; padding-right: 8px; }
+    html,
+    body { touch-action: manipulation; }
     input, select, textarea { font-size: 16px; }
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
     main { padding: 12px; }

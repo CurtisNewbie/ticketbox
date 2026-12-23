@@ -8182,6 +8182,26 @@ test('narrow full-screen ticket dialogs keep fixed chrome, scroll their body, ad
   assert.equal(index.includes('viewport-fit=cover'), false);
 });
 
+test('narrow mobile layout disables double-tap zoom with touch-action manipulation on html and body while keeping pinch zoom and viewport meta unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  ['html', 'body'].forEach((selector) => {
+    const rule = rules.find((candidate) =>
+      candidate.selectors.includes(selector) && /touch-action:\s*manipulation/.test(candidate.body)
+    );
+    assert.ok(rule, 'narrow ' + selector + ' must set touch-action: manipulation');
+    assert.equal(
+      /touch-action:\s*(?:none|pan-x|pan-y|pinch-zoom)\b/.test(rule.body),
+      false,
+      'touch-action manipulation must keep pan and pinch zoom for ' + selector
+    );
+  });
+  assert.equal(/touch-action/.test(desktopCss(index)), false, 'desktop must keep default touch behavior');
+  assert.match(index, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  assert.equal((index.match(/<meta\b[^>]*name="viewport"[^>]*>/g) || []).length, 1);
+  assert.equal(/maximum-scale|user-scalable/.test(index), false, 'mobile zoom must not disable pinch zoom');
+});
+
 test('pending Question Form base styles enlarge the field title, separate adjacent groups with a divider and widen option spacing while settled cards stay compact', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const desktop = desktopCss(index);
@@ -8257,6 +8277,119 @@ test('narrow Agent Chat message list drops the competing viewport max-height cap
     false,
     'narrow message list must not cap height with a viewport-height maximum'
   );
+});
+
+test('narrow Agent Chat message list clips horizontal overflow while preserving vertical scrolling', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const messages = rules.find((rule) => rule.selectors.includes('.agent-chat-messages'));
+  assert.ok(messages, 'missing narrow .agent-chat-messages rule');
+  assert.match(messages.body, /overflow-x:\s*hidden/, 'narrow message list must clip horizontal overflow with hidden fallback');
+  assert.match(messages.body, /overflow-x:\s*clip/, 'narrow message list must clip horizontal overflow');
+  assert.match(messages.body, /overflow-y:\s*auto/, 'narrow message list must keep vertical scrolling');
+});
+
+test('narrow Agent Chat dialog body wraps long unbroken tokens and clips horizontal overflow', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const body = rules.find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog .dialog-body') &&
+    /overflow:\s*hidden/.test(rule.body)
+  );
+  assert.ok(body, 'missing narrow Agent Chat dialog-body rule');
+  assert.match(body.body, /overflow-wrap:\s*anywhere/, 'narrow Agent Chat dialog body must wrap long unbroken tokens');
+  assert.match(body.body, /overflow:\s*hidden;\s*overflow:\s*clip/, 'narrow Agent Chat dialog body must clip both axes with the overflow shorthand');
+  assert.equal(
+    /overflow-x:/.test(body.body),
+    false,
+    'narrow Agent Chat dialog body must not duplicate horizontal overflow declarations'
+  );
+  assert.equal(/#agent-chat-dialog \.dialog-body/.test(desktopCss(index)), false, 'desktop Agent Chat dialog body must stay unchanged');
+});
+
+test('narrow Agent Chat question, settled form and compaction card text wraps and flex children can shrink', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const selectors = [
+    '#agent-chat-dialog .dialog-body > *',
+    '#agent-chat-dialog .agent-chat-message',
+    '#agent-chat-dialog .agent-chat-role',
+    '#agent-chat-dialog .agent-chat-form-card',
+    '#agent-chat-dialog .agent-chat-settled-form',
+    '#agent-chat-dialog .agent-chat-compaction-card',
+    '#agent-chat-dialog .agent-chat-form-header',
+    '#agent-chat-dialog .agent-chat-form-title',
+    '#agent-chat-dialog .agent-chat-compaction-title',
+    '#agent-chat-dialog .agent-chat-form-status',
+    '#agent-chat-dialog .agent-chat-form-description',
+    '#agent-chat-dialog .agent-chat-form-fields',
+    '#agent-chat-dialog .agent-chat-form-field',
+    '#agent-chat-dialog .agent-chat-form-field-label',
+    '#agent-chat-dialog .agent-chat-form-field-description',
+    '#agent-chat-dialog .agent-chat-form-options',
+    '#agent-chat-dialog .agent-chat-form-option',
+    '#agent-chat-dialog .agent-chat-form-option-text',
+    '#agent-chat-dialog .agent-chat-form-option-description',
+    '#agent-chat-dialog .agent-chat-form-option-custom-label',
+    '#agent-chat-dialog .agent-chat-settled-question',
+    '#agent-chat-dialog .agent-chat-settled-answer',
+    '#agent-chat-dialog .agent-chat-form-external',
+    '#agent-chat-dialog .agent-chat-form-link',
+    '#agent-chat-dialog .agent-chat-form-actions',
+    '#agent-chat-dialog .agent-chat-form-error',
+    '#agent-chat-dialog .agent-chat-form-field-error'
+  ];
+  const guard = rules.find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog .dialog-body > *') &&
+    rule.selectors.includes('#agent-chat-dialog .agent-chat-form-card')
+  );
+  assert.ok(guard, 'missing narrow Agent Chat guard rule');
+  assert.deepEqual(
+    [...guard.selectors].sort(),
+    [...selectors].sort(),
+    'narrow Agent Chat guard rule selectors must match the expected set'
+  );
+  assert.match(guard.body, /min-width:\s*0/, 'narrow Agent Chat guard must shrink within the dialog width');
+  assert.match(guard.body, /max-width:\s*100%/, 'narrow Agent Chat guard must not exceed the dialog width');
+  assert.equal(
+    /overflow-wrap:/.test(guard.body),
+    false,
+    'narrow Agent Chat guard must inherit prose wrapping from the dialog body'
+  );
+  const dialogBody = rules.find((rule) =>
+    rule.selectors.includes('#agent-chat-dialog .dialog-body') &&
+    /overflow:\s*hidden/.test(rule.body)
+  );
+  assert.ok(dialogBody, 'missing narrow Agent Chat dialog-body rule');
+  assert.match(dialogBody.body, /overflow-wrap:\s*anywhere/, 'prose wrapping must inherit from the dialog body');
+  assert.equal(
+    /#agent-chat-dialog \.agent-chat-(?:message|form-card|settled-form|compaction-card)\b/.test(desktopCss(index)),
+    false,
+    'desktop card wrapping must stay unchanged'
+  );
+});
+
+test('narrow Agent Chat preformatted code blocks and tables keep internal horizontal scrolling and prose wrapping does not clip them', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = desktopCss(index);
+  assert.match(desktop, /\.agent-chat-markdown pre\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(desktop, /\.agent-chat-markdown table\s*\{[^}]*overflow-x:\s*auto/);
+  const rules = narrowRules(index);
+  ['#agent-chat-dialog .agent-chat-markdown pre', '#agent-chat-dialog .agent-chat-markdown table'].forEach((selector) => {
+    const body = rules
+      .filter((rule) => rule.selectors.includes(selector))
+      .map((rule) => rule.body)
+      .join('\n');
+    assert.ok(body, 'missing narrow rule for ' + selector);
+    assert.match(body, /overflow-x:\s*auto/, selector + ' must keep internal horizontal scrolling');
+    assert.match(body, /overflow-wrap:\s*normal/, selector + ' must not inherit prose wrapping');
+    assert.equal(/overflow-x:\s*(?:hidden|clip)/.test(body), false, selector + ' must not clip its horizontal scroll');
+  });
+  const guard = rules.find((rule) => rule.selectors.includes('#agent-chat-dialog .agent-chat-form-card'));
+  assert.ok(guard, 'missing narrow Agent Chat guard rule');
+  guard.selectors.forEach((selector) => {
+    assert.equal(/(?:^|\s)(?:pre|table)(?:$|\s)/.test(selector), false, 'prose wrapping must not target ' + selector);
+  });
 });
 
 test('narrow Agent Chat dialog pins header, footer and composer while only the message list scrolls', () => {
@@ -8343,8 +8476,19 @@ test('Agent Chat aligns User messages right at 85% and Assistant messages left a
   const assistantRole = desktop.match(/\n\s*\.agent-chat-message\.assistant \.agent-chat-role\s*\{([^}]*)\}/);
   assert.ok(assistantRole, 'missing .agent-chat-message.assistant .agent-chat-role rule');
   assert.match(assistantRole[1], /align-self:\s*flex-start/);
-  const narrow = narrowCss(index);
-  assert.equal(/\.agent-chat-(?:message\.(?:user|assistant)|role|bubble)\b[^{}]*\{/.test(narrow), false, 'narrow screens must not override message role, label or bubble alignment');
+  const narrow = narrowRules(index);
+  narrow.forEach((rule) => {
+    const targetsMessageChrome = rule.selectors.some((selector) =>
+      /\.agent-chat-(?:message\.(?:user|assistant)|role|bubble)\b/.test(selector)
+    );
+    if (targetsMessageChrome) {
+      assert.equal(
+        /(?:align-self|align-items|justify-content|text-align|margin-(?:left|right))\s*:/.test(rule.body),
+        false,
+        'narrow screens must not override message role, label or bubble alignment'
+      );
+    }
+  });
 });
 
 test('ticket table row status pill is icon-only with full status in tooltip and accessible label', () => {
