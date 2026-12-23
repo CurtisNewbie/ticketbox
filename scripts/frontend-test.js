@@ -7949,7 +7949,7 @@ function narrowCss(index) {
 }
 
 function desktopCss(index) {
-  return index.replace(/@media \(max-width: 48rem\) \{[\s\S]*?\n  \}/g, '');
+  return index.replace(/\n  @media [^{]*\(max-width: 48rem\)[^{]*\{[\s\S]*?\n  \}/g, '');
 }
 
 function narrowRules(index) {
@@ -8214,17 +8214,24 @@ test('theme toggle initial icon and label follow the stored theme before main in
   assert.equal(light.toggle.title, 'Dark Mode');
 });
 
-test('narrow screens set form control font-size to 16px while desktop keeps 14px', () => {
+test('16px form control font-size applies only to narrow touch devices', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const narrow = narrowCss(index);
-  const narrowControls = narrow.match(/\n\s*input,\s*select,\s*textarea\s*\{([^}]*)\}/);
-  assert.ok(narrowControls, 'missing narrow input, select, textarea rule');
-  assert.match(narrowControls[1], /font-size:\s*16px/);
+  const media = [...index.matchAll(/\n  @media ([^{]+) \{([\s\S]*?)\n  \}/g)]
+    .map((match) => ({ condition: match[1].trim(), body: match[2] }));
+  const controlRules = media.filter((block) =>
+    /\n\s*input,\s*select,\s*textarea\s*\{[^}]*font-size:\s*16px/.test(block.body)
+  );
+  assert.equal(controlRules.length, 1, 'expected one 16px form control font-size rule');
+  assert.match(controlRules[0].condition, /max-width:\s*48rem/);
+  assert.match(controlRules[0].condition, /hover:\s*none/);
+  assert.match(controlRules[0].condition, /pointer:\s*coarse/);
+  const narrowControls = narrowCss(index).match(/\n\s*input,\s*select,\s*textarea\s*\{([^}]*)\}/);
+  assert.equal(narrowControls, null, 'narrow width alone must not change desktop control font-size');
   const desktop = desktopCss(index);
   const baseControls = desktop.match(/\n\s*input,\s*select,\s*textarea\s*\{([^}]*)\}/);
   assert.ok(baseControls, 'missing base input, select, textarea rule');
   assert.match(baseControls[1], /font:\s*inherit/);
-  assert.equal(/font-size:\s*16px/.test(baseControls[1]), false);
+  assert.equal(/\n\s*input,\s*select,\s*textarea\s*\{[^}]*font-size:\s*16px/.test(desktop), false);
   assert.match(desktop, /body\s*\{[^}]*font-size:\s*14px/);
 });
 

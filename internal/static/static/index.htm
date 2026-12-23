@@ -1364,7 +1364,6 @@
     .tabs button { padding-left: 8px; padding-right: 8px; }
     html,
     body { touch-action: manipulation; }
-    input, select, textarea { font-size: 16px; }
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
     main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
@@ -1460,6 +1459,9 @@
     #view-dialog .spawn-controls label { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: nowrap; }
     #view-dialog .spawn-controls .spawn-agent-label { display: none; }
     #view-dialog .spawn-controls select { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 4px 6px; }
+  }
+  @media (max-width: 48rem) and (hover: none) and (pointer: coarse) {
+    input, select, textarea { font-size: 16px; }
   }
 </style>
 <script src="marked.umd.js"></script>
