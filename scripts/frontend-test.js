@@ -6492,7 +6492,7 @@ test('embedded Agent Chat open shows the Agents list title in the header instead
   });
   harness.sandbox.openAgentChat(' ses_a ');
   assert.equal(harness.session.textContent, 'Fix login');
-  assert.equal(harness.session.title || '', '');
+  assert.equal(harness.session.title, 'Fix login');
   assert.equal(harness.session.getAttribute ? harness.session.getAttribute('aria-label') || '' : '', '');
 });
 
@@ -6513,11 +6513,13 @@ test('embedded Agent Chat header updates when the opened entry loads', async () 
   harness.sandbox.openAgentChat('ses_off');
   assert.deepEqual(urls, ['/ticket/agent-chats/entry?sessionId=ses_off']);
   assert.equal(harness.session.textContent, 'ses_off');
+  assert.equal(harness.session.title, 'ses_off');
   pending.resolve({
     chat: { sessionId: 'ses_off', sessionName: '  Off page chat  ', running: false, attachedTicketIds: [] }
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(harness.session.textContent, 'Off page chat');
+  assert.equal(harness.session.title, 'Off page chat');
 });
 
 test('embedded Agent Chat header updates when the Agents list refreshes', async () => {
@@ -6542,6 +6544,7 @@ test('embedded Agent Chat header updates when the Agents list refreshes', async 
   });
   harness.sandbox.openAgentChat('ses_a');
   assert.equal(harness.session.textContent, 'Old title');
+  assert.equal(harness.session.title, 'Old title');
   listData = {
     page: 1,
     size: 10,
@@ -6550,6 +6553,7 @@ test('embedded Agent Chat header updates when the Agents list refreshes', async 
   };
   await harness.sandbox.loadAgentChats(true, 1);
   assert.equal(harness.session.textContent, 'New title');
+  assert.equal(harness.session.title, 'New title');
 });
 
 test('failed opened entry loads keep the last Agent Chat header title or session id fallback', async () => {
@@ -6636,18 +6640,21 @@ test('resolved agentChatHeaderTitle fallback to session id clears the cached Age
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(harness.session.textContent, 'Off page title');
+  assert.equal(harness.session.title, 'Off page title');
   const idRefresh = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
   requests[1].resolve({
     chat: { sessionId: 'ses_off', sessionName: '   ', running: false, attachedTicketIds: [] }
   });
   await idRefresh;
   assert.equal(harness.session.textContent, 'ses_off');
+  assert.equal(harness.session.title, 'ses_off');
   const failedRefresh = harness.sandbox.loadOpenedAgentChatEntry('ses_off');
   requests[2].reject(new Error('offline'));
   await failedRefresh;
   assert.equal(harness.session.textContent, 'ses_off');
   await harness.sandbox.loadAgentChats(true, 1);
   assert.equal(harness.session.textContent, 'ses_off');
+  assert.equal(harness.session.title, 'ses_off');
 });
 
 test('stale opened entry loads do not overwrite the current Agent Chat header', async () => {
@@ -8412,7 +8419,7 @@ test('narrow Agent Chat dialog pins header, footer and composer while only the m
   assert.match(messages[1], /overflow-y:\s*auto/);
 });
 
-test('narrow Agent Chat header wraps and constrains items inside the dialog width', () => {
+test('narrow Agent Chat header places the status pill beside the heading and ellipses the session title on the second row', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const narrow = narrowCss(index);
   const header = narrow.match(/#agent-chat-dialog \.dialog-header\s*\{([^}]*)\}/);
@@ -8425,10 +8432,15 @@ test('narrow Agent Chat header wraps and constrains items inside the dialog widt
   assert.equal(action, null, 'narrow Agent Chat must not style a dialog-header Close Tmux control');
   const session = narrow.match(/#agent-chat-dialog #agent-chat-session\s*\{([^}]*)\}/);
   assert.ok(session, 'missing narrow Agent Chat session rule');
-  assert.match(session[1], /flex:\s*0 1 auto/);
+  assert.match(session[1], /order:\s*2/);
+  assert.match(session[1], /flex:\s*0 0 100%/);
   assert.match(session[1], /min-width:\s*0/);
+  assert.match(session[1], /overflow:\s*hidden/);
+  assert.match(session[1], /text-overflow:\s*ellipsis/);
+  assert.match(session[1], /white-space:\s*nowrap/);
   const status = narrow.match(/#agent-chat-dialog #agent-chat-status\s*\{([^}]*)\}/);
   assert.ok(status, 'missing narrow Agent Chat status rule');
+  assert.match(status[1], /order:\s*1/);
   assert.match(status[1], /flex:\s*0 1 auto/);
   assert.match(status[1], /min-width:\s*0/);
   const pill = narrow.match(/#agent-chat-dialog #agent-chat-status \.session-pill\s*\{([^}]*)\}/);
@@ -8457,6 +8469,12 @@ test('narrow Agent Chat keeps long messages and code inside the dialog width and
   assert.match(desktop, /#agent-chat-dialog\s*\{\s*width:\s*min\(64rem,\s*94vw\);\s*\}/);
   assert.match(desktop, /\.agent-chat-messages\s*\{[^}]*min-height:\s*12rem;[^}]*max-height:\s*55vh;/);
   assert.equal(/#agent-chat-dialog \.dialog-body/.test(desktop), false);
+  assert.match(desktop, /\.dialog-header\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center/);
+  assert.match(desktop, /#agent-chat-session\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(desktop, /#agent-chat-status\s*\{\s*margin-left:\s*auto;\s*\}/);
+  assert.equal(/#agent-chat-dialog \.dialog-header\s*\{/.test(desktop), false, 'desktop Agent Chat header must keep the shared header rule');
+  assert.equal(/#agent-chat-dialog #agent-chat-session\s*\{/.test(desktop), false, 'desktop Agent Chat session must keep the shared session rule');
+  assert.equal(/#agent-chat-dialog #agent-chat-status\s*\{/.test(desktop), false, 'desktop Agent Chat status must keep the shared status rule');
 });
 
 test('Agent Chat aligns User messages right at 85% and Assistant messages left at 95%', () => {

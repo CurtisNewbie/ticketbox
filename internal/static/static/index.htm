@@ -388,8 +388,8 @@
     #agent-chat-dialog .dialog-footer { flex: 0 0 auto; }
     #agent-chat-dialog .dialog-header { flex-wrap: wrap; }
     #agent-chat-dialog .dialog-header h2 { flex: 0 0 auto; }
-    #agent-chat-dialog #agent-chat-session { flex: 0 1 auto; min-width: 0; }
-    #agent-chat-dialog #agent-chat-status { flex: 0 1 auto; min-width: 0; }
+    #agent-chat-dialog #agent-chat-session { order: 2; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #agent-chat-dialog #agent-chat-status { order: 1; flex: 0 1 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
     #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
@@ -3738,6 +3738,7 @@
       openedAgentChatTitle = title !== id ? title : '';
     }
     byId('agent-chat-session').textContent = title;
+    byId('agent-chat-session').title = title;
     agentChatKeepAtBottom();
   }
 
