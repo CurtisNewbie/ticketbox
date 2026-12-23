@@ -91,7 +91,7 @@ _Avoid_: Agent link, spawn record, agent session
 
 **Agent Chat**:
 The user-facing conversation with one opencode agent session, carrying its text messages,
-**Agent Chat Image** placeholders, and pending question forms. An agent session has at most one
+**Agent Chat Images**, and pending **Question Forms**. An agent session has at most one
 Agent Chat; it stays listed after its **Agent Attachment** clears until the user removes it. A
 **Ticket** keeps a link to its latest **Agent Chat** across **Agent Attachment** clearing; the link
 clears when the **Ticket** is **Deleted**, and a linked non-deleted **Ticket** counts as attached to
@@ -101,8 +101,10 @@ _Avoid_: Agent link, chat session, agent log
 **Agent Chat Image**:
 An image attached to an **Agent Chat** message, sent to the opencode agent with that message and
 not stored or displayed by the ticket box. A message names zero to 20 Agent Chat Images in order
-through `imageIds`; the message history response carries the `maxImages` cap and shows the
-placeholder `Images sent` for an empty-text user message that carried images.
+through `imageIds` and may carry **Image Placeholder** tokens in its text naming them. An image-only
+message whose text carries `[image1]` shows that placeholder text in history; the message history
+response carries the `maxImages` cap and keeps showing `Images sent` for an empty-text user message
+that carried images.
 _Avoid_: Attachment, Ticket Image, Photo, Screenshot
 
 **Question Form**:
@@ -144,8 +146,8 @@ fields are editable; a comment's images can be changed while that comment is edi
 _Avoid_: Attachment, Photo, Screenshot, Picture
 
 **Image Placeholder**:
-A token in a **Ticket**'s description naming a **Ticket Image** by its 1-based order, written
-`[image1]`, `[image2]`, and so on.
+A token in a **Ticket**'s description naming a **Ticket Image**, or in an **Agent Chat** message
+naming an **Agent Chat Image**, by its 1-based order, written `[image1]`, `[image2]`, and so on.
 _Avoid_: Image marker, image reference, image slot
 
 **Local access**:

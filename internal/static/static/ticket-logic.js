@@ -1141,8 +1141,12 @@
     return agentChatMergeById(current, older, agentChatMessageView);
   }
 
-  function agentChatInputDisabled(historyAvailable, unavailable, sending) {
-    return historyAvailable !== true || unavailable === true || sending === true;
+  function agentChatHasPendingQuestions(pendingForms) {
+    return Array.isArray(pendingForms) && pendingForms.length > 0;
+  }
+
+  function agentChatInputDisabled(historyAvailable, unavailable, sending, pendingForms) {
+    return historyAvailable !== true || unavailable === true || sending === true || agentChatHasPendingQuestions(pendingForms);
   }
 
   function agentChatSendText(text) {
@@ -1177,7 +1181,7 @@
   function agentChatSendState(typedText, images, err) {
     var result = agentChatComposerResult(typedText, err);
     return {
-      text: result.text,
+      text: stripImagePlaceholders(result.text),
       images: [],
       error: result.error
     };
@@ -3111,6 +3115,11 @@
     });
   }
 
+  function stripImagePlaceholders(description) {
+    var text = typeof description === 'string' ? description : '';
+    return text.replace(IMAGE_PLACEHOLDER_PATTERN, '');
+  }
+
   function normalizeTicketImage(image) {
     if (!image || typeof image !== 'object') {
       return null;
@@ -3608,6 +3617,7 @@
     agentChatMergeMessages: agentChatMergeMessages,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
     agentChatAttachSettledForms: agentChatAttachSettledForms,
+    agentChatHasPendingQuestions: agentChatHasPendingQuestions,
     agentChatInputDisabled: agentChatInputDisabled,
     agentChatSendText: agentChatSendText,
     agentChatSendPayload: agentChatSendPayload,

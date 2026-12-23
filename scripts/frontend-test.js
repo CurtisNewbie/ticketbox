@@ -1760,6 +1760,20 @@ test('removing a staged image renumbers remaining labels and restored draft keep
   assert.deepEqual(logic.stagedImageIds(missing.images), ['a', 'b']);
 });
 
+test('Agent Chat image lists insert, label and remove Image Placeholders in staged order', () => {
+  const a = { id: 'a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=a' };
+  const b = { id: 'b', filename: 'b.png', contentType: 'image/png', size: 2, url: '/ticket/image?id=b' };
+  const images = logic.addStagedImage(logic.addStagedImage([], a), b);
+  assert.deepEqual(logic.imagePlaceholderLabels(images), ['[image1]', '[image2]']);
+  const inserted = logic.insertImagePlaceholders('hi', logic.imageSelectionInsertion(1, 1), [images.length]);
+  assert.equal(inserted.description, 'h[image2]i');
+  assert.deepEqual(inserted, { description: 'h[image2]i', start: 9, end: 9, inserted: 1 });
+  const removed = logic.removeStagedImageWithPlaceholder('hi [image1] [image2]', images, 'a');
+  assert.equal(removed.description, 'hi  [image1]');
+  assert.deepEqual(logic.stagedImageIds(removed.images), ['b']);
+  assert.deepEqual(logic.imagePlaceholderLabels(removed.images), ['[image1]']);
+});
+
 function makeImageFlowHarness(overrides) {
   const calls = [];
   const state = { generation: 0, pending: 0, queue: [], running: false };
@@ -4948,6 +4962,29 @@ test('agentChatSendState keeps text and clears images on failure, clears both on
   });
 });
 
+test('agentChatSendState strips every Image Placeholder token on failure while keeping non-image text and clearing images', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const images = [image('img-a'), image('img-b')];
+  assert.deepEqual(
+    logic.agentChatSendState('  keep [image1] me [image2]  ', images, new Error('OpenCode service is offline')),
+    {
+      text: '  keep  me   ',
+      images: [],
+      error: 'OpenCode service is offline'
+    }
+  );
+  assert.deepEqual(logic.agentChatSendState('[image1] [image2]', images, new Error('offline')), {
+    text: ' ',
+    images: [],
+    error: 'offline'
+  });
+  assert.deepEqual(logic.agentChatSendState('[image1]only [IMAGE1] [image01]', images, new Error('offline')), {
+    text: 'only [IMAGE1] [image01]',
+    images: [],
+    error: 'offline'
+  });
+});
+
 test('agentChatComposerResult keeps typed text and reports send failure while clearing on success', () => {
   assert.deepEqual(logic.agentChatComposerResult('  keep me  ', null), { text: '', error: '' });
   assert.deepEqual(logic.agentChatComposerResult('  keep me  ', new Error('OpenCode service is offline')), {
@@ -4962,12 +4999,29 @@ test('agentChatComposerResult keeps typed text and reports send failure while cl
   assert.equal(logic.agentChatSendErrorMessage(null), 'Failed to send message.');
 });
 
-test('agentChatInputDisabled blocks before history, while unavailable, and while sending', () => {
+test('agentChatHasPendingQuestions accepts only a non-empty pending Question Form array', () => {
+  assert.equal(logic.agentChatHasPendingQuestions([]), false);
+  assert.equal(logic.agentChatHasPendingQuestions([{ id: 'frm_1', sessionId: 'ses_child' }]), true);
+  assert.equal(logic.agentChatHasPendingQuestions(null), false);
+  assert.equal(logic.agentChatHasPendingQuestions(undefined), false);
+  assert.equal(logic.agentChatHasPendingQuestions(true), false);
+  assert.equal(logic.agentChatHasPendingQuestions('frm_1'), false);
+  assert.equal(logic.agentChatHasPendingQuestions({ length: 1 }), false);
+});
+
+test('agentChatInputDisabled blocks while history is unavailable, a send is in flight or any pending Question Form exists', () => {
   assert.equal(logic.agentChatInputDisabled(true, false, false), false);
   assert.equal(logic.agentChatInputDisabled(true, false, true), true);
   assert.equal(logic.agentChatInputDisabled(false, false, false), true);
   assert.equal(logic.agentChatInputDisabled(true, true, false), true);
   assert.equal(logic.agentChatInputDisabled(true, false), false);
+  assert.equal(logic.agentChatInputDisabled(true, false, false, [{ id: 'frm_1', sessionId: 'ses_child' }]), true);
+  assert.equal(logic.agentChatInputDisabled(true, false, false, []), false);
+  assert.equal(logic.agentChatInputDisabled(true, false, false, true), false);
+  assert.equal(logic.agentChatInputDisabled(true, false, false, false), false);
+  assert.equal(logic.agentChatInputDisabled(true, false, true, [{ id: 'frm_1' }]), true);
+  assert.equal(logic.agentChatInputDisabled(false, false, false, []), true);
+  assert.equal(logic.agentChatInputDisabled(true, true, false, []), true);
 });
 
 test('embedded Agent Chat composer wires Enter, Shift+Enter, IME, sending guard and retained text on failure', () => {
@@ -5018,7 +5072,7 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   assert.match(flowBlock, /state: agentChatImageState/);
   assert.match(flowBlock, /fileInputId: 'agent-chat-image-file'/);
   assert.match(flowBlock, /textareaId: 'agent-chat-input'/);
-  assert.match(flowBlock, /insertPlaceholders: false/);
+  assert.doesNotMatch(flowBlock, /insertPlaceholders:\s*false/);
   assert.match(flowBlock, /commentImageLimitExceeded\(agentChatImages, agentChatImageState\.pending, count, agentChatState\.maxImages\)/);
   assert.match(flowBlock, /renderAgentChatSendError\(TicketboxTicketLogic\.imageLimitMessage\(agentChatState\.maxImages\)\)/);
   assert.match(flowBlock, /showError: renderAgentChatSendError/);
@@ -5027,12 +5081,12 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   const renderFn = extractEmbeddedFunction(index, 'function renderAgentChatImages() {');
   assert.match(renderFn, /containerId: 'agent-chat-images'/);
   assert.match(renderFn, /textareaId: 'agent-chat-input'/);
-  assert.match(renderFn, /insertPlaceholders: false/);
+  assert.doesNotMatch(renderFn, /insertPlaceholders:\s*false/);
   assert.match(renderFn, /syncAgentChatImageControls\(\)/);
+  const helperFn = extractEmbeddedFunction(index, 'function agentChatInputBlocked() {');
+  assert.match(helperFn, /imageEditingEligible\(\s*!agentChatComposerDisabled\(\),\s*agentChatImageState\.pending\s*\)/);
   const controlsFn = extractEmbeddedFunction(index, 'function syncAgentChatImageControls() {');
-  assert.match(controlsFn, /imageEditingEligible\(\s*!agentChatComposerDisabled\(\),\s*agentChatImageState\.pending\s*\)/);
-  assert.match(controlsFn, /byId\('agent-chat-image-pick'\)/);
-  assert.match(controlsFn, /byId\('agent-chat-image-file'\)/);
+  assert.match(controlsFn, /setImageInputsDisabled\(\s*'agent-chat-input',\s*'agent-chat-image-pick',\s*'agent-chat-image-file',\s*agentChatInputBlocked\(\)\s*\)/);
   const updateFn = extractEmbeddedFunction(index, 'function updateAgentChatControls() {');
   assert.match(updateFn, /renderAgentChatImages\(\)/);
   const openFn = extractEmbeddedFunction(index, 'function openAgentChat(sessionId) {');
@@ -5062,6 +5116,21 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   assert.match(index, /agentChatInput\.addEventListener\('drop'[\s\S]*?onImageDrop\(event, agentChatImageFlow, agentChatInput\)/);
 });
 
+test('embedded Agent Chat pending-question hint sits above the composer textarea with the exact message', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const hint = dialog[1].match(/<p[^>]*id="agent-chat-pending-hint"[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(hint, 'missing agent-chat-pending-hint');
+  assert.equal(hint[1].trim(), 'Answer or dismiss the pending question to send a message.');
+  assert.match(hint[0], /\bhidden\b/);
+  assert.match(hint[0], /class="[^"]*\bhint\b[^"]*"/);
+  assert.match(
+    dialog[1],
+    /<div class="agent-chat-composer">\s*<p[^>]*id="agent-chat-pending-hint"[\s\S]*?<\/p>\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"/
+  );
+});
+
 test('embedded Agent Chat command autocomplete exposes combobox/listbox markup and an opaque scrollable overlay above the composer', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
@@ -5076,7 +5145,7 @@ test('embedded Agent Chat command autocomplete exposes combobox/listbox markup a
   assert.match(input[0], /\bdisabled\b/);
   assert.match(
     dialog[1],
-    /<div class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>[\s\S]*?<\/div>/
+    /<div class="agent-chat-composer">\s*<p[^>]*id="agent-chat-pending-hint"[\s\S]*?<\/p>\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>[\s\S]*?<\/div>/
   );
 
   const cssRule = (selector) => {
@@ -5113,6 +5182,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommands() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCommandOptionNode(index, name) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function highlightAgentChatCommand(index) {'),
@@ -5859,6 +5929,7 @@ function makeAgentChatImageHarness(indexSource, options) {
   const source = [
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatInputKeydown(event) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatImages() {'),
@@ -5871,11 +5942,17 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function removeAgentChatFormState(formId) {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatFormView(formId) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshAgentChatAfterFormChange(rootId, state, formId) {'),
+    extractEmbeddedFunction(indexSource, 'async function submitAgentChatForm(formId) {'),
     extractEmbeddedFunction(indexSource, 'function newImageUploadState() {'),
     extractEmbeddedFunction(indexSource, 'function makeImageFlow(config) {'),
     extractEmbeddedFunction(indexSource, 'function imageTaskBatch(task) {'),
     extractEmbeddedFunction(indexSource, 'function makeAgentChatImageFlow() {'),
     extractEmbeddedFunction(indexSource, 'function restoreDescriptionFocus(textarea, insertion, enqueueFocus) {'),
+    extractEmbeddedFunction(indexSource, 'function insertUploadedImagePlaceholder(config, number, task) {'),
+    extractEmbeddedFunction(indexSource, 'function setImageInputsDisabled(textareaId, pickId, fileId, disabled) {'),
     extractEmbeddedFunction(indexSource, 'function imageThumbNode(image, label, onRemove) {'),
     extractEmbeddedFunction(indexSource, 'function renderStagedImages(config) {'),
     extractEmbeddedFunction(indexSource, 'function enqueueImageFiles(flow, files) {'),
@@ -6035,8 +6112,13 @@ function makeAgentChatImageHarness(indexSource, options) {
     resetAgentChatContextUsage() {},
     renderAgentChats() {},
     renderAgentChatMessages() {},
+    renderAgentChatForms() {},
     renderAgentChatError() {},
     syncAgentChatForms() {},
+    captureAgentChatScrollAnchor() {
+      return null;
+    },
+    syncAgentChatScroll() {},
     agentChatEntryView() {
       return null;
     },
@@ -6052,7 +6134,6 @@ function makeAgentChatImageHarness(indexSource, options) {
     },
     clearAgentChatCommands() {},
     autoGrowTextarea() {},
-    insertUploadedImagePlaceholder() {},
     openImagePreview(image) {
       previewCalls.push(image.id);
     },
@@ -6111,6 +6192,59 @@ function makeAgentChatImageHarness(indexSource, options) {
   };
 }
 
+test('embedded Agent Chat composer inserts Image Placeholders at the caret, labels staged thumbnails and renumbers on removal', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const uploadIds = ['img-a', 'img-b', 'img-c'];
+  let uploadIndex = 0;
+  const harness = makeAgentChatImageHarness(indexSource, {
+    messages: { sessionId: 'ses_a', maxImages: 20, messages: [] },
+    requestData(url) {
+      if (url === '/ticket/image') {
+        const id = uploadIds[uploadIndex++];
+        return Promise.resolve({ id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+      }
+      return Promise.resolve({ sessionId: 'ses_a', maxImages: 20, messages: [] });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+
+  harness.input.value = 'hi there';
+  harness.input.selectionStart = 3;
+  harness.input.selectionEnd = 3;
+  harness.pasteFile({ name: 'a.png', type: 'image/png' });
+  await harness.settle();
+  assert.equal(harness.input.value, 'hi [image1]there');
+  assert.equal(harness.input.selectionStart, 11);
+  assert.equal(harness.input.selectionEnd, 11);
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  assert.equal(harness.images.children[0].children[1].textContent, '[image1]');
+  assert.ok(harness.focusCalls.includes('agent-chat-input'), 'focus must return to the composer after upload');
+
+  harness.input.value = 'start ';
+  harness.input.selectionStart = 6;
+  harness.input.selectionEnd = 6;
+  harness.sandbox.enqueueImageFiles(harness.sandbox.agentChatImageFlow, [
+    { name: 'b.png', type: 'image/png' },
+    { name: 'c.png', type: 'image/png' }
+  ]);
+  await harness.settle();
+  assert.equal(harness.input.value, 'start [image2] [image3]');
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a', 'img-b', 'img-c']);
+  assert.deepEqual(
+    harness.images.children.map((thumb) => thumb.children[1].textContent),
+    ['[image1]', '[image2]', '[image3]']
+  );
+
+  harness.images.children[1].children[2].dispatchEvent({ type: 'click' });
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a', 'img-c']);
+  assert.equal(harness.input.value, 'start  [image2]');
+  assert.deepEqual(
+    harness.images.children.map((thumb) => thumb.children[1].textContent),
+    ['[image1]', '[image2]']
+  );
+});
+
 test('embedded Agent Chat composer stages pasted and dropped images, previews and removes them, and disables controls while disabled or pending', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const pending = [];
@@ -6136,18 +6270,21 @@ test('embedded Agent Chat composer stages pasted and dropped images, previews an
   const fileA = { name: 'a.png', type: 'image/png' };
   assert.equal(harness.pasteFile(fileA), true);
   assert.equal(harness.sandbox.agentChatImageState.pending, 1);
+  assert.equal(harness.input.disabled, true, 'composer textarea must be disabled while image uploads are pending');
   assert.equal(harness.pick.disabled, true, 'image picker must be disabled while uploads are pending');
   assert.equal(harness.fileInput.disabled, true);
   pending[0].resolve({ id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' });
   await harness.settle();
   assert.equal(harness.sandbox.agentChatImageState.pending, 0);
+  assert.equal(harness.input.disabled, false, 'composer textarea must re-enable after image uploads settle');
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
   assert.ok(harness.focusCalls.includes('agent-chat-input'), 'focus must be restored to the composer after upload');
   assert.equal(harness.images.hidden, false);
   assert.equal(harness.images.children.length, 1);
   const firstThumb = harness.images.children[0];
   assert.equal(firstThumb.children.length, 3, 'staged thumbnail must render preview, label and remove controls');
-  assert.equal(firstThumb.children[1].textContent, 'a.png');
+  assert.equal(firstThumb.children[1].textContent, '[image1]');
+  assert.equal(harness.input.value, '[image1]');
   firstThumb.children[0].dispatchEvent({ type: 'click' });
   assert.deepEqual(harness.previewCalls, ['img-a']);
 
@@ -6162,8 +6299,11 @@ test('embedded Agent Chat composer stages pasted and dropped images, previews an
   pending[1].resolve({ id: 'img-d', filename: 'd.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-d' });
   await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a', 'img-d']);
+  assert.equal(harness.input.value, '[image1][image2]');
+  assert.equal(harness.images.children[1].children[1].textContent, '[image2]');
   harness.images.children[1].children[2].dispatchEvent({ type: 'click' });
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  assert.equal(harness.input.value, '[image1]');
 
   harness.pasteFile({ name: 'b.png', type: 'image/png' });
   pending[2].resolve({ id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-b' });
@@ -6171,7 +6311,8 @@ test('embedded Agent Chat composer stages pasted and dropped images, previews an
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a', 'img-b']);
   harness.images.children[0].children[2].dispatchEvent({ type: 'click' });
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-b']);
-  assert.equal(harness.input.value, '', 'removing an image must not insert text placeholders');
+  assert.equal(harness.input.value, '[image1]', 'removing an image must remove its placeholder and renumber the rest');
+  assert.equal(harness.images.children[0].children[1].textContent, '[image1]');
 
   harness.pasteFile({ name: 'c.png', type: 'image/png' });
   pending[3].resolve({ id: 'img-c', filename: 'c.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-c' });
@@ -6216,6 +6357,136 @@ test('embedded Agent Chat composer stages pasted and dropped images, previews an
   await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatImages, [], 'late upload response must add nothing after chat switch');
   assert.equal(harness.images.hidden, true);
+});
+
+test('embedded Agent Chat composer blocks sending, clearing, image actions and pastes while a pending Question Form exists, preserves the draft and re-enables when the form is answered', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const descendantForm = { id: 'frm_1', sessionId: 'ses_child' };
+  const pages = [
+    { sessionId: 'ses_a', maxImages: 20, messages: [], pendingForms: [] },
+    { sessionId: 'ses_a', maxImages: 20, messages: [], pendingForms: [descendantForm] },
+    { sessionId: 'ses_a', maxImages: 20, messages: [], pendingForms: [] },
+    { sessionId: 'ses_a', maxImages: 20, messages: [], pendingForms: [] }
+  ];
+  let pageIndex = 0;
+  const harness = makeAgentChatImageHarness(indexSource, {
+    requestData(url) {
+      if (url === '/ticket/image') {
+        return Promise.resolve({ id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' });
+      }
+      const page = pages[Math.min(pageIndex, pages.length - 1)];
+      pageIndex += 1;
+      return Promise.resolve(page);
+    }
+  });
+  const hint = harness.sandbox.byId('agent-chat-pending-hint');
+  const keyEvent = (key, extra) => {
+    const event = {
+      key,
+      isComposing: false,
+      keyCode: 0,
+      shiftKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      prevented: false,
+      stopped: false,
+      preventDefault() {
+        event.prevented = true;
+      },
+      stopPropagation() {
+        event.stopped = true;
+      }
+    };
+    Object.assign(event, extra || {});
+    return event;
+  };
+
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.input.disabled, false);
+  assert.equal(hint.hidden, true);
+
+  harness.input.value = 'my draft ';
+  harness.input.selectionStart = 9;
+  harness.input.selectionEnd = 9;
+  harness.pasteFile({ name: 'a.png', type: 'image/png' });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  assert.equal(harness.input.value, 'my draft [image1]');
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.pendingForms.length, 1);
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.pick.disabled, true);
+  assert.equal(harness.fileInput.disabled, true);
+  assert.equal(hint.hidden, false);
+  assert.equal(harness.input.value, 'my draft [image1]');
+  assert.equal(harness.images.children[0].children.length, 2, 'staged removal must be disabled while a pending Question Form exists');
+  assert.equal(harness.sandbox.agentChatImageFlow.canEnqueue(), false);
+
+  const enter = keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(enter);
+  await harness.settle();
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.input.value, 'my draft [image1]');
+
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.input.value, 'my draft [image1]');
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+
+  const ctrlC = keyEvent('c', { ctrlKey: true });
+  harness.sandbox.onAgentChatInputKeydown(ctrlC);
+  assert.equal(ctrlC.prevented, false);
+  assert.equal(harness.input.value, 'my draft [image1]');
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+
+  const requestsBefore = harness.requests.length;
+  assert.equal(harness.pasteFile({ name: 'b.png', type: 'image/png' }), false);
+  await harness.settle();
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+
+  let dropPrevented = false;
+  harness.sandbox.onImageDrop({
+    dataTransfer: { files: [{ name: 'd.png', type: 'image/png' }] },
+    preventDefault() {
+      dropPrevented = true;
+    }
+  }, harness.sandbox.agentChatImageFlow, harness.input);
+  await harness.settle();
+  assert.equal(dropPrevented, false);
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  assert.equal(hint.hidden, false);
+  assert.equal(harness.input.value, 'my draft [image1]');
+
+  await harness.sandbox.submitAgentChatForm(descendantForm.id);
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.pendingForms.length, 0);
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/forms/reply');
+  assert.equal(harness.posts[0].body.sessionId, 'ses_child');
+  assert.equal(harness.posts[0].body.formId, 'frm_1');
+  assert.deepEqual(harness.posts[0].body.answer, {});
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.pick.disabled, false);
+  assert.equal(harness.fileInput.disabled, false);
+  assert.equal(hint.hidden, true);
+  assert.equal(harness.input.value, 'my draft [image1]');
+  assert.equal(harness.images.children[0].children.length, 3, 'staged removal must re-enable after the pending Question Form settles');
+
+  const enterAgain = keyEvent('Enter');
+  harness.sandbox.onAgentChatInputKeydown(enterAgain);
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.deepEqual(harness.posts[1], {
+    url: '/ticket/agent-chats/messages',
+    body: { sessionId: 'ses_a', text: 'my draft [image1]', imageIds: ['img-a'] }
+  });
 });
 
 test('embedded Agent Chat composer reports upload, limit and pending errors in the Agent Chat error area', async () => {
@@ -6269,7 +6540,7 @@ test('embedded Agent Chat composer reports upload, limit and pending errors in t
   assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a']);
 });
 
-test('embedded Agent Chat composer sends ordered imageIds with text, image-only and slash text, and clears images on success, failure, close or chat switch', async () => {
+test('embedded Agent Chat composer sends ordered imageIds with placeholder text, image-only and slash text, and clears images on success, failure, close or chat switch', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   let postHandler = () => Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_1' });
   const harness = makeAgentChatImageHarness(indexSource, {
@@ -6294,23 +6565,23 @@ test('embedded Agent Chat composer sends ordered imageIds with text, image-only 
 
   await stage('img-a');
   await stage('img-b');
-  harness.input.value = '  hello  ';
+  harness.input.value = '  hello [image1] [image2]  ';
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
   assert.equal(harness.posts.length, 1);
   assert.deepEqual(harness.posts[0], {
     url: '/ticket/agent-chats/messages',
-    body: { sessionId: 'ses_a', text: 'hello', imageIds: ['img-a', 'img-b'] }
+    body: { sessionId: 'ses_a', text: 'hello [image1] [image2]', imageIds: ['img-a', 'img-b'] }
   });
   assert.equal(harness.input.value, '');
   assert.deepEqual(harness.sandbox.agentChatImages, []);
   assert.equal(harness.images.hidden, true);
 
   await stage('img-a');
-  harness.input.value = '   ';
+  assert.equal(harness.input.value, '[image1]');
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
-  assert.deepEqual(harness.posts[1].body, { sessionId: 'ses_a', text: '', imageIds: ['img-a'] });
+  assert.deepEqual(harness.posts[1].body, { sessionId: 'ses_a', text: '[image1]', imageIds: ['img-a'] });
 
   await stage('img-a');
   harness.input.value = '/compact';
@@ -6334,11 +6605,11 @@ test('embedded Agent Chat composer sends ordered imageIds with text, image-only 
 
   await stage('img-a');
   postHandler = () => Promise.reject(new Error('OpenCode service is offline'));
-  harness.input.value = '  keep me  ';
+  harness.input.value = '  keep [image1] me [image2]  ';
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
   assert.equal(harness.posts.length, 5);
-  assert.equal(harness.input.value, '  keep me  ');
+  assert.equal(harness.input.value, '  keep  me   ');
   assert.deepEqual(harness.sandbox.agentChatImages, []);
   assert.equal(harness.images.hidden, true);
   assert.equal(harness.errorRow.hidden, false);
@@ -6359,7 +6630,7 @@ test('embedded Agent Chat composer sends ordered imageIds with text, image-only 
   assert.equal(harness.images.hidden, true);
 });
 
-test('embedded Agent Chat Ctrl+C clears staged images, cancels pending uploads, closes the command menu and ignores late upload responses', async () => {
+test('embedded Agent Chat Ctrl+C is blocked while an image upload is pending and clears staged images, command menu and draft once settled', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const pending = [];
   const harness = makeAgentChatImageHarness(indexSource, {
@@ -6374,6 +6645,34 @@ test('embedded Agent Chat Ctrl+C clears staged images, cancels pending uploads, 
     }
   });
   const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const ctrlCEvent = () => {
+    const event = {
+      key: 'c',
+      ctrlKey: true,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      isComposing: false,
+      keyCode: 0,
+      prevented: false,
+      preventDefault() {
+        event.prevented = true;
+      }
+    };
+    return event;
+  };
+  const openMenuAndError = () => {
+    harness.sandbox.agentChatState.commands = ['compact'];
+    harness.sandbox.agentChatState.commandSuggestions = ['compact'];
+    harness.sandbox.agentChatState.commandActiveIndex = 0;
+    list.hidden = false;
+    list.textContent = 'old row';
+    harness.input.setAttribute('aria-expanded', 'true');
+    harness.input.setAttribute('aria-activedescendant', 'agent-chat-command-option-0');
+    harness.errorRow.hidden = false;
+    harness.errorText.textContent = 'existing error';
+  };
+  const list = harness.sandbox.byId('agent-chat-command-list');
   harness.sandbox.openAgentChat('ses_a');
   await harness.settle();
   harness.pasteFile({ name: 'a.png', type: 'image/png' });
@@ -6384,20 +6683,10 @@ test('embedded Agent Chat Ctrl+C clears staged images, cancels pending uploads, 
   harness.fileInput.value = 'b.png';
   harness.pasteFile({ name: 'b.png', type: 'image/png' });
   assert.equal(harness.sandbox.agentChatImageState.pending, 1);
+  assert.equal(harness.input.disabled, true);
   assert.equal(harness.pick.disabled, true);
   assert.equal(harness.fileInput.disabled, true);
-
-  const list = harness.sandbox.byId('agent-chat-command-list');
-  harness.sandbox.agentChatState.commands = ['compact'];
-  harness.sandbox.agentChatState.commandSuggestions = ['compact'];
-  harness.sandbox.agentChatState.commandActiveIndex = 0;
-  list.hidden = false;
-  list.textContent = 'old row';
-  harness.input.setAttribute('aria-expanded', 'true');
-  harness.input.setAttribute('aria-activedescendant', 'agent-chat-command-option-0');
-  harness.errorRow.hidden = false;
-  harness.errorText.textContent = 'existing error';
-
+  openMenuAndError();
   harness.input.value = 'draft text';
   harness.input.selectionStart = 0;
   harness.input.selectionEnd = 5;
@@ -6407,33 +6696,65 @@ test('embedded Agent Chat Ctrl+C clears staged images, cancels pending uploads, 
   const requestsBefore = harness.requests.length;
   const generationBefore = harness.sandbox.agentChatImageState.generation;
   const focusBefore = harness.focusCalls.length;
-  const ctrlC = {
-    key: 'c',
-    ctrlKey: true,
-    metaKey: false,
-    altKey: false,
-    shiftKey: false,
-    isComposing: false,
-    keyCode: 0,
-    prevented: false,
-    preventDefault() {
-      ctrlC.prevented = true;
-    }
-  };
-  harness.sandbox.onAgentChatInputKeydown(ctrlC);
+  const blocked = ctrlCEvent();
+  harness.sandbox.onAgentChatInputKeydown(blocked);
 
-  assert.equal(ctrlC.prevented, true);
+  assert.equal(blocked.prevented, false);
+  assert.equal(harness.input.value, 'draft text');
+  assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a']);
+  assert.equal(harness.images.hidden, false);
+  assert.equal(harness.images.children.length, 1);
+  assert.equal(harness.sandbox.agentChatImageState.pending, 1);
+  assert.equal(harness.sandbox.agentChatImageState.generation, generationBefore);
+  assert.equal(harness.fileInput.value, 'b.png');
+  assert.equal(harness.pick.disabled, true);
+  assert.equal(harness.fileInput.disabled, true);
+  assert.equal(list.hidden, false);
+  assert.equal(list.textContent, 'old row');
+  assert.equal(harness.sandbox.agentChatState.commandSuggestions.length, 1);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'true');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), 'agent-chat-command-option-0');
+  assert.equal(harness.errorRow.hidden, false);
+  assert.equal(harness.errorText.textContent, 'existing error');
+  assert.equal(harness.focusCalls.length, focusBefore);
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.sandbox.agentChatState, stateBefore);
+  assert.equal(harness.sandbox.agentChatState.messages, historyBefore);
+
+  pending[1].resolve(image('img-b'));
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatImageState.pending, 0);
+  assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a', 'img-b']);
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.pick.disabled, false);
+  assert.equal(harness.fileInput.disabled, false);
+
+  openMenuAndError();
+  harness.input.value = 'draft text';
+  harness.input.selectionStart = 0;
+  harness.input.selectionEnd = 5;
+  harness.input.focus();
+  const stateBeforeClear = harness.sandbox.agentChatState;
+  const historyBeforeClear = stateBeforeClear.messages;
+  const generationBeforeClear = harness.sandbox.agentChatImageState.generation;
+  const focusBeforeClear = harness.focusCalls.length;
+  const cleared = ctrlCEvent();
+  harness.sandbox.onAgentChatInputKeydown(cleared);
+
+  assert.equal(cleared.prevented, true);
   assert.equal(harness.input.value, '');
   assert.deepEqual(harness.sandbox.agentChatImages, []);
   assert.equal(harness.images.hidden, true);
   assert.deepEqual(harness.images.children, []);
   assert.equal(harness.sandbox.agentChatImageState.pending, 0);
-  assert.equal(harness.sandbox.agentChatImageState.generation, generationBefore + 1);
+  assert.equal(harness.sandbox.agentChatImageState.generation, generationBeforeClear + 1);
   assert.deepEqual(harness.sandbox.agentChatImageState.queue, []);
   assert.equal(harness.sandbox.agentChatImageState.running, false);
   assert.equal(harness.fileInput.value, '');
   assert.equal(harness.pick.disabled, false);
   assert.equal(harness.fileInput.disabled, false);
+  assert.equal(harness.input.disabled, false);
   assert.equal(list.hidden, true);
   assert.equal(list.textContent, '');
   assert.deepEqual(list.children, []);
@@ -6442,21 +6763,14 @@ test('embedded Agent Chat Ctrl+C clears staged images, cancels pending uploads, 
   assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
   assert.equal(harness.input.getAttribute('aria-activedescendant'), null);
   assert.equal(harness.sandbox.document.activeElement, harness.input);
-  assert.ok(harness.focusCalls.slice(focusBefore).includes('agent-chat-input'));
+  assert.ok(harness.focusCalls.slice(focusBeforeClear).includes('agent-chat-input'));
   assert.equal(harness.requests.length, requestsBefore);
   assert.equal(harness.posts.length, 0);
   assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
-  assert.equal(harness.sandbox.agentChatState, stateBefore);
-  assert.equal(harness.sandbox.agentChatState.messages, historyBefore);
+  assert.equal(harness.sandbox.agentChatState, stateBeforeClear);
+  assert.equal(harness.sandbox.agentChatState.messages, historyBeforeClear);
   assert.equal(harness.errorRow.hidden, false);
   assert.equal(harness.errorText.textContent, 'existing error');
-
-  pending[1].resolve(image('img-b'));
-  await harness.settle();
-  assert.deepEqual(harness.sandbox.agentChatImages, []);
-  assert.equal(harness.images.hidden, true);
-  assert.equal(harness.sandbox.agentChatImageState.pending, 0);
-  assert.equal(harness.requests.length, requestsBefore);
 });
 
 test('embedded Agent Chat command autocomplete wires keyboard, blur, pointer selection, send and disabled clearing', () => {
