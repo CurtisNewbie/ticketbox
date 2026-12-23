@@ -30,8 +30,14 @@ func main() {
 	runWindow(sup.launch(), sup.backendURL())
 }
 
-func runWindow(result launchResult, url string) {
+func newAppWebView() webview.WebView {
 	w := webview.New(enableDevTools)
+	setupWebViewFilePicker(w.Window())
+	return w
+}
+
+func runWindow(result launchResult, url string) {
+	w := newAppWebView()
 	defer w.Destroy()
 	registerTerminationHook()
 	installEditMenu()
