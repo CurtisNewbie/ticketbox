@@ -305,7 +305,15 @@
   }
   .agent-chat-empty { margin: 0; color: var(--text-muted); }
   .agent-chat-message { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .agent-chat-role { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+  .agent-chat-role {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .agent-chat-role-time { color: var(--text-muted); font-size: 11px; font-weight: normal; }
   .agent-chat-message.assistant .agent-chat-role { align-self: flex-start; }
   .agent-chat-message.user .agent-chat-role { align-self: flex-end; }
   .agent-chat-bubble {
@@ -397,7 +405,7 @@
   .agent-chat-settled-answer { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .agent-chat-form-external { display: flex; flex-direction: column; gap: 2px; }
   .agent-chat-form-link { overflow-wrap: anywhere; }
-  .agent-chat-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .agent-chat-form-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   .agent-chat-form-error { margin: 0; }
   .agent-chat-form-field-error { margin: 0; font-size: 12px; }
   @media (max-width: 48rem) {
@@ -3946,7 +3954,28 @@
     if (message.text !== '' || settledForms.length === 0) {
       var role = document.createElement('div');
       role.className = 'agent-chat-role';
-      role.textContent = message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT ? 'Assistant' : 'User';
+      var label = document.createElement('span');
+      label.className = 'agent-chat-role-label';
+      label.textContent = message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT ? 'Assistant' : 'User';
+      var clock = TicketboxTicketLogic.agentChatMessageTime(message.createdAt);
+      var time = null;
+      if (clock !== '') {
+        time = document.createElement('span');
+        time.className = 'agent-chat-role-time';
+        time.textContent = clock;
+        time.title = TicketboxTicketLogic.formatTime(message.createdAt);
+      }
+      if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT) {
+        role.appendChild(label);
+        if (time) {
+          role.appendChild(time);
+        }
+      } else {
+        if (time) {
+          role.appendChild(time);
+        }
+        role.appendChild(label);
+      }
       wrap.appendChild(role);
       var node = document.createElement('div');
       node.className = 'agent-chat-bubble';

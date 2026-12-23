@@ -10392,3 +10392,140 @@ test('embedded Agent Chat context usage update ignores malformed current values 
   assert.equal(logic.agentChatContextUsageView({ usedTokens: 1.5, limitTokens: 1000 }), null);
   assert.equal(logic.agentChatContextUsageView({ usedTokens: 100, limitTokens: 0.5 }), null);
 });
+
+test('agentChatMessageTime formats positive timestamps as local 24-hour HH:mm and rejects missing or invalid values', () => {
+  assert.equal(logic.agentChatMessageTime(new Date(2026, 4, 3, 9, 5).getTime()), '09:05');
+  assert.equal(logic.agentChatMessageTime(new Date(2026, 4, 3, 23, 59).getTime()), '23:59');
+  assert.equal(logic.agentChatMessageTime(new Date(2026, 4, 3, 0, 0).getTime() + 1), '00:00');
+  [0, -1, NaN, Infinity, -Infinity, null, undefined, '1700000000000', '', {}].forEach((value) => {
+    assert.equal(logic.agentChatMessageTime(value), '', String(value));
+  });
+});
+
+function renderAgentChatMessageNode(index, message) {
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
+    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {')
+  ].join('\n\n');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: fakeDomElement },
+    window: {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-message-time' });
+  return sandbox.agentChatMessageNode(message);
+}
+
+test('embedded Agent Chat shows local HH:mm inward of the role label with full date/time tooltip and omits time without a usable timestamp', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const timestamp = new Date(2026, 4, 3, 9, 5).getTime();
+
+  const assistant = renderAgentChatMessageNode(index, {
+    id: 'm1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'hello', createdAt: timestamp, settledForms: []
+  });
+  const assistantRole = assistant.children.find((node) => node.className === 'agent-chat-role');
+  assert.ok(assistantRole, 'assistant message must render a role header');
+  assert.deepEqual(assistantRole.children.map((node) => node.className), ['agent-chat-role-label', 'agent-chat-role-time']);
+  assert.equal(assistantRole.children[0].textContent, 'Assistant');
+  assert.equal(assistantRole.children[1].textContent, '09:05');
+  assert.equal(assistantRole.children[1].title, logic.formatTime(timestamp));
+
+  const user = renderAgentChatMessageNode(index, {
+    id: 'm2', role: logic.AGENT_CHAT_ROLE_USER, text: 'hi', createdAt: timestamp, settledForms: []
+  });
+  const userRole = user.children.find((node) => node.className === 'agent-chat-role');
+  assert.ok(userRole, 'user message must render a role header');
+  assert.deepEqual(userRole.children.map((node) => node.className), ['agent-chat-role-time', 'agent-chat-role-label']);
+  assert.equal(userRole.children[0].textContent, '09:05');
+  assert.equal(userRole.children[0].title, logic.formatTime(timestamp));
+  assert.equal(userRole.children[1].textContent, 'User');
+
+  [0, -1, NaN, Infinity, undefined, null, 'bad'].forEach((createdAt) => {
+    const node = renderAgentChatMessageNode(index, {
+      id: 'm3', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'live', createdAt, settledForms: []
+    });
+    const role = node.children.find((child) => child.className === 'agent-chat-role');
+    assert.ok(role, 'role header must still render for ' + String(createdAt));
+    assert.equal(
+      flattenFakeDom(role).some((child) => child.className === 'agent-chat-role-time'),
+      false,
+      'no time element for ' + String(createdAt)
+    );
+  });
+
+  const toolOnly = renderAgentChatMessageNode(index, {
+    id: 'm4',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: '',
+    createdAt: timestamp,
+    settledForms: [{ id: 'q1', statusLabel: 'Answered', questions: [{ title: 'T', prompt: '', answers: ['A'] }] }]
+  });
+  assert.equal(
+    flattenFakeDom(toolOnly).some((node) => node.className === 'agent-chat-role' || node.className === 'agent-chat-role-time'),
+    false,
+    'tool-only messages must not render a role header or time'
+  );
+
+  const compaction = renderAgentChatMessageNode(index, {
+    id: 'm5', role: logic.AGENT_CHAT_ROLE_COMPACTION, text: 'summary', createdAt: timestamp, settledForms: []
+  });
+  assert.equal(
+    flattenFakeDom(compaction).some((node) => node.className === 'agent-chat-role-time'),
+    false,
+    'compaction cards must not render a role time'
+  );
+  assert.ok(flattenFakeDom(compaction).some((node) => node.className === 'agent-chat-compaction-card'));
+});
+
+test('embedded Agent Chat role header lays out the time in the same row as the label with 11px normal muted styling', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const roleRule = index.match(/\n  \.agent-chat-role\s*\{([^}]*)\}/);
+  assert.ok(roleRule, 'missing .agent-chat-role rule');
+  assert.match(roleRule[1], /display:\s*flex/);
+  assert.match(roleRule[1], /align-items:\s*baseline/);
+  assert.match(roleRule[1], /gap:\s*4px/);
+  assert.match(roleRule[1], /color:\s*var\(--text-muted\)/);
+  assert.match(roleRule[1], /font-size:\s*12px/);
+  assert.match(roleRule[1], /font-weight:\s*600/);
+
+  const timeRule = index.match(/\n  \.agent-chat-role-time\s*\{([^}]*)\}/);
+  assert.ok(timeRule, 'missing .agent-chat-role-time rule');
+  assert.match(timeRule[1], /color:\s*var\(--text-muted\)/);
+  assert.match(timeRule[1], /font-size:\s*11px/);
+  assert.match(timeRule[1], /font-weight:\s*(?:400|normal)/);
+
+  const desktop = desktopCss(index);
+  assert.match(desktop, /\.agent-chat-message\.assistant \.agent-chat-role\s*\{[^}]*align-self:\s*flex-start/);
+  assert.match(desktop, /\.agent-chat-message\.user \.agent-chat-role\s*\{[^}]*align-self:\s*flex-end/);
+});
+
+test('embedded Agent Chat pending Question Form action row is right-aligned at all widths and keeps Submit before Dismiss', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rule = index.match(/\n  \.agent-chat-form-actions\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing .agent-chat-form-actions rule');
+  assert.match(rule[1], /display:\s*flex/);
+  assert.match(rule[1], /flex-wrap:\s*wrap/);
+  assert.match(rule[1], /gap:\s*8px/);
+  assert.match(rule[1], /justify-content:\s*flex-end/);
+  assert.match(desktopCss(index), /\.agent-chat-form-actions\s*\{[^}]*justify-content:\s*flex-end/);
+  assert.equal(
+    /\.agent-chat-form-actions\s*\{[^}]*justify-content/.test(narrowCss(index)),
+    false,
+    'narrow rules must not override the action row right alignment'
+  );
+
+  const source = extractEmbeddedFunction(index, 'function renderAgentChatFormCard(view) {');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: fakeDomElement },
+    agentChatState: { formValues: { frm_1: {} }, formPending: {}, formErrors: {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-form-actions' });
+  const card = sandbox.renderAgentChatFormCard({ id: 'frm_1', title: 'Question', description: '', fields: [] });
+  const actions = card.children.find((node) => node.className === 'agent-chat-form-actions');
+  assert.ok(actions, 'missing action row');
+  assert.deepEqual(actions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+});

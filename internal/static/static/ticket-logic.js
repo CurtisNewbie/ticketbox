@@ -950,6 +950,19 @@
     return url;
   }
 
+  function agentChatMessageTime(createdAt) {
+    if (typeof createdAt !== 'number' || !isFinite(createdAt) || createdAt <= 0) {
+      return '';
+    }
+    var date = new Date(createdAt);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    var hours = date.getHours();
+    var minutes = date.getMinutes();
+    return (hours < 10 ? '0' : '') + hours + ':' + (minutes < 10 ? '0' : '') + minutes;
+  }
+
   function agentChatMessageView(message) {
     if (!message || typeof message !== 'object') {
       return null;
@@ -3573,6 +3586,7 @@
     agentChatsRefreshEligible: agentChatsRefreshEligible,
     agentAttachmentsRefreshEligible: agentAttachmentsRefreshEligible,
     agentChatMessagesUrl: agentChatMessagesUrl,
+    agentChatMessageTime: agentChatMessageTime,
     agentChatMessagesData: agentChatMessagesData,
     agentChatMergeMessages: agentChatMergeMessages,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
