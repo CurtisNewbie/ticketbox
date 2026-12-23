@@ -584,9 +584,14 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 		unlock()
 		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatAttached, "Agent Chat %s is still attached to tickets", id)
 	}
-	if err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Eq("session_id", id).DeleteAny(); err != nil {
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := dbquery.NewQuery(rail, tx).Table(TableAgentChat).Eq("session_id", id).DeleteAny(); err != nil {
+			return errs.Wrapf(err, "failed to remove Agent Chat %s", id)
+		}
+		return deleteAgentChatCommandMessages(rail, tx, id)
+	}); err != nil {
 		unlock()
-		return RemoveAgentChatResult{}, errs.Wrapf(err, "failed to remove Agent Chat %s", id)
+		return RemoveAgentChatResult{}, err
 	}
 	unlock()
 	NotifyAgentChatsChanged([]string{id})

@@ -155,10 +155,13 @@ func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 	requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.requests = nil
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("compact requests = %+v, want one compact request", requests)
+	if len(requests) != 2 {
+		t.Fatalf("compact requests = %+v, want message anchor read then compact request", requests)
 	}
-	req := requests[0]
+	if requests[0].Method != http.MethodGet || requests[0].Path != "/api/session/ses_chat/message" {
+		t.Fatalf("anchor read request = %s %s, want GET /api/session/ses_chat/message", requests[0].Method, requests[0].Path)
+	}
+	req := requests[1]
 	if req.Method != http.MethodPost || req.Path != "/api/session/ses_chat/compact" {
 		t.Fatalf("compact request = %s %s, want POST /api/session/ses_chat/compact", req.Method, req.Path)
 	}

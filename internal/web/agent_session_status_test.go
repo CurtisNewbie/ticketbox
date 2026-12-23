@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -43,6 +44,15 @@ type webFakeOpenCodePromptRequest struct {
 	Password  string
 	AuthOK    bool
 	Body      []byte
+}
+
+type webFakeOpenCodeCompactRequest struct {
+	SessionId  string
+	Username   string
+	Password   string
+	AuthOK     bool
+	Body       []byte
+	ReceivedAt int64
 }
 
 type webFakeOpenCodeFormRequest struct {
@@ -80,6 +90,9 @@ type webFakeOpenCode struct {
 	promptStatus         int
 	promptBody           string
 	promptRequests       []webFakeOpenCodePromptRequest
+	compactStatus        int
+	compactBody          string
+	compactRequests      []webFakeOpenCodeCompactRequest
 	formReplyStatus      int
 	formCancelStatus     int
 	formRequests         []webFakeOpenCodeFormRequest
@@ -226,6 +239,24 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	promptStatus := f.promptStatus
 	promptBody := f.promptBody
+	compactPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/compact")
+	compactStatus := f.compactStatus
+	compactBody := f.compactBody
+	if compactPath {
+		sessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/compact")
+		var body []byte
+		if r.Body != nil {
+			body, _ = io.ReadAll(r.Body)
+		}
+		f.compactRequests = append(f.compactRequests, webFakeOpenCodeCompactRequest{
+			SessionId:  sessionId,
+			Username:   username,
+			Password:   password,
+			AuthOK:     ok,
+			Body:       body,
+			ReceivedAt: time.Now().UnixMilli(),
+		})
+	}
 	if promptPath {
 		sessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/prompt")
 		var body []byte
@@ -305,6 +336,25 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(messagePage))
+		return
+	}
+
+	if compactPath {
+		if compactStatus != 0 && compactStatus != http.StatusOK {
+			w.WriteHeader(compactStatus)
+			return
+		}
+		if compactBody == "" {
+			sessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/compact")
+			compactBody = `{"data":{"id":"msg_web_compacted","sessionID":"` + sessionId + `","type":"user"}}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(compactBody))
+		return
+	}
+
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/command") {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 

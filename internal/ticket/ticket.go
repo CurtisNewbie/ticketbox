@@ -214,6 +214,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&AgentChat{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_chat table")
 	}
+	if err := db.AutoMigrate(&AgentChatCommandMessage{}); err != nil {
+		return errs.Wrapf(err, "failed to migrate agent_chat_command_message table")
+	}
 	linkTableExisted := db.Migrator().HasTable(&AgentChatTicketLink{})
 	if err := db.AutoMigrate(&AgentChatTicketLink{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_chat_ticket_link table")

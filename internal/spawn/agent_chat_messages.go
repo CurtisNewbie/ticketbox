@@ -151,21 +151,30 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 	if !ok {
 		return AgentChatMessages{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	page, err := fetchOpenCodeMessagePage(endpoint, id, strings.TrimSpace(cursor))
+	trimmedCursor := strings.TrimSpace(cursor)
+	page, err := fetchOpenCodeMessagePage(endpoint, id, trimmedCursor)
 	if err != nil {
 		return AgentChatMessages{}, err
 	}
-	messages := make([]AgentChatMessage, 0, len(page.Data))
-	settledForms := make([]AgentChatSettledForm, 0)
-	for i := len(page.Data) - 1; i >= 0; i-- {
-		if message, forms, ok := openCodeMessageView(page.Data[i]); ok {
-			messages = append(messages, message)
-			settledForms = append(settledForms, forms...)
-		}
+	commands, err := ticket.ListAgentChatCommandMessages(rail, db, id)
+	if err != nil {
+		return AgentChatMessages{}, err
 	}
+	pages := []openCodeMessagePage{page}
+	requestedIndex := 0
+	if len(commands) > 0 {
+		chain, index, err := fetchOpenCodeMessagePageChain(endpoint, id, trimmedCursor, page)
+		if err != nil {
+			return AgentChatMessages{}, err
+		}
+		pages = chain
+		requestedIndex = index
+	}
+	next := pages[requestedIndex].Cursor.Next
+	messages, settledForms := mergeAgentChatCommandMessages(pages, requestedIndex, commands)
 	var nextCursor *string
-	if page.Cursor.Next != "" {
-		value := page.Cursor.Next
+	if next != "" {
+		value := next
 		nextCursor = &value
 	}
 	pendingForms, err := fetchAgentChatPendingForms(endpoint, id)
@@ -213,6 +222,40 @@ func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor strin
 		return openCodeMessagePage{}, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to decode OpenCode message response")
 	}
 	return page, nil
+}
+
+func fetchOpenCodeMessagePageChain(endpoint openCodeEndpoint, sessionId, requestedCursor string, requestedPage openCodeMessagePage) ([]openCodeMessagePage, int, error) {
+	pages := make([]openCodeMessagePage, 0)
+	seen := make(map[string]bool)
+	requestedIndex := -1
+	cursor := ""
+	for {
+		if seen[cursor] {
+			return nil, -1, codedErr(ErrCodeAgentChatFailed, "OpenCode message page chain for session %s loops at cursor %q", sessionId, cursor)
+		}
+		seen[cursor] = true
+		var page openCodeMessagePage
+		if cursor == requestedCursor {
+			page = requestedPage
+			requestedIndex = len(pages)
+		} else {
+			fetched, err := fetchOpenCodeMessagePage(endpoint, sessionId, cursor)
+			if err != nil {
+				return nil, -1, err
+			}
+			page = fetched
+		}
+		pages = append(pages, page)
+		next := strings.TrimSpace(page.Cursor.Next)
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	if requestedIndex < 0 {
+		return nil, -1, codedErr(ErrCodeAgentChatFailed, "OpenCode message cursor %q was not found in session %s", requestedCursor, sessionId)
+	}
+	return pages, requestedIndex, nil
 }
 
 func openCodeMessageView(message openCodeMessage) (AgentChatMessage, []AgentChatSettledForm, bool) {

@@ -10,6 +10,7 @@ import (
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
 	"gorm.io/gorm"
 )
 
@@ -73,7 +74,7 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string, i
 	}
 	if name, args, ok := parseAgentChatSlashCommand(content); ok {
 		if name == agentChatCompactCommand && args == "" {
-			return compactOpenCodeSession(endpoint, id)
+			return compactAgentChatCommand(rail, db, endpoint, id, content)
 		}
 		return runOpenCodeCommand(endpoint, id, name, args)
 	}
@@ -118,6 +119,43 @@ func parseAgentChatSlashCommand(text string) (string, string, bool) {
 		return "", "", false
 	}
 	return name, strings.TrimSpace(rest[idx+1:]), true
+}
+
+func compactAgentChatCommand(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId, text string) (AgentChatSendResult, error) {
+	createdAt := atom.Now()
+	anchor := ""
+	latest, err := latestOpenCodeMessageId(endpoint, sessionId)
+	if err != nil {
+		rail.Warnf("Failed to read latest OpenCode message for session %s before compact: %v", sessionId, err)
+	} else {
+		anchor = latest
+	}
+	result, err := compactOpenCodeSession(endpoint, sessionId)
+	if err != nil {
+		return AgentChatSendResult{}, err
+	}
+	if _, err := ticket.AppendAgentChatCommandMessage(rail, db, ticket.AppendAgentChatCommandMessageParam{
+		SessionId:      sessionId,
+		Text:           text,
+		AfterMessageId: anchor,
+		CreatedAt:      createdAt,
+	}); err != nil {
+		rail.Warnf("Failed to store Agent Chat Command message for session %s: %v", sessionId, err)
+	}
+	return result, nil
+}
+
+func latestOpenCodeMessageId(endpoint openCodeEndpoint, sessionId string) (string, error) {
+	page, err := fetchOpenCodeMessagePage(endpoint, sessionId, "")
+	if err != nil {
+		return "", err
+	}
+	for _, message := range page.Data {
+		if id := strings.TrimSpace(message.ID); id != "" {
+			return id, nil
+		}
+	}
+	return "", nil
 }
 
 func compactOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (AgentChatSendResult, error) {
