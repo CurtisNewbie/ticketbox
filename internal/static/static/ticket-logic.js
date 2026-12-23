@@ -570,6 +570,76 @@
     };
   }
 
+  function tokenInteger(value) {
+    return typeof value === 'number' && isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  }
+
+  function formatTokenCount(value) {
+    var tokens = tokenInteger(value);
+    if (tokens < 1000) {
+      return String(tokens);
+    }
+    if (tokens < 999950) {
+      return (tokens / 1000).toFixed(1) + 'k';
+    }
+    return (tokens / 1000000).toFixed(1) + 'M';
+  }
+
+  function formatExactTokenCount(value) {
+    var digits = String(tokenInteger(value)).split('');
+    var result = '';
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 === 0) {
+        result += ',';
+      }
+      result += digits[i];
+    }
+    return result;
+  }
+
+  function positiveInteger(value) {
+    return typeof value === 'number' && isFinite(value) && value > 0 && Math.floor(value) === value;
+  }
+
+  function normalizeContextUsage(usage) {
+    if (!usage || typeof usage !== 'object') {
+      return null;
+    }
+    var used = usage.usedTokens;
+    var limit = usage.limitTokens;
+    if (!positiveInteger(used) || !positiveInteger(limit)) {
+      return null;
+    }
+    return { usedTokens: used, limitTokens: limit };
+  }
+
+  function agentChatContextUsageView(usage) {
+    var normalized = normalizeContextUsage(usage);
+    if (!normalized) {
+      return null;
+    }
+    var percent = (normalized.usedTokens / normalized.limitTokens * 100).toFixed(1);
+    return {
+      text: formatTokenCount(normalized.usedTokens) + ' / ' + formatTokenCount(normalized.limitTokens),
+      tooltip: 'Context usage: ' + formatExactTokenCount(normalized.usedTokens) + ' / ' +
+        formatExactTokenCount(normalized.limitTokens) + ' tokens (' + percent + '%)'
+    };
+  }
+
+  function agentChatContextUsageUpdate(current, chat, requestFailed) {
+    var previous = normalizeContextUsage(current);
+    if (requestFailed === true) {
+      return previous;
+    }
+    if (!chat || typeof chat !== 'object') {
+      return null;
+    }
+    if (chat.contextUsageError === true) {
+      return previous;
+    }
+    return normalizeContextUsage(chat.contextUsage);
+  }
+
   function agentChatCloseTmuxErrorMessage(err) {
     return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
       ? err.message
@@ -3476,6 +3546,9 @@
     headerRefreshVisible: headerRefreshVisible,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
     agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
+    formatTokenCount: formatTokenCount,
+    agentChatContextUsageView: agentChatContextUsageView,
+    agentChatContextUsageUpdate: agentChatContextUsageUpdate,
     agentChatsChangedSessionIds: agentChatsChangedSessionIds,
     agentChatsRefreshEligible: agentChatsRefreshEligible,
     agentAttachmentsRefreshEligible: agentAttachmentsRefreshEligible,

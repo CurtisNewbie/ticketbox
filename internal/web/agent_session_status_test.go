@@ -66,30 +66,33 @@ type webFakeOpenCodeReadRequest struct {
 }
 
 type webFakeOpenCode struct {
-	mu               sync.Mutex
-	server           *httptest.Server
-	password         string
-	sessions         []webFakeOpenCodeSession
-	active           []string
-	formItems        map[string][]string
-	formsByDir       map[string][]map[string]any
-	permissionItems  map[string][]string
-	messagePages     map[string]map[string]string
-	messageStatus    int
-	messageRequests  []webFakeOpenCodeMessageRequest
-	promptStatus     int
-	promptBody       string
-	promptRequests   []webFakeOpenCodePromptRequest
-	formReplyStatus  int
-	formCancelStatus int
-	formRequests     []webFakeOpenCodeFormRequest
-	sessionGetStatus int
-	sessionBody      string
-	commandStatus    int
-	commandBody      string
-	commandsByDir    map[string][]map[string]any
-	readRequests     []webFakeOpenCodeReadRequest
-	requests         int
+	mu                   sync.Mutex
+	server               *httptest.Server
+	password             string
+	sessions             []webFakeOpenCodeSession
+	active               []string
+	formItems            map[string][]string
+	formsByDir           map[string][]map[string]any
+	permissionItems      map[string][]string
+	messagePages         map[string]map[string]string
+	messageStatus        int
+	messageRequests      []webFakeOpenCodeMessageRequest
+	promptStatus         int
+	promptBody           string
+	promptRequests       []webFakeOpenCodePromptRequest
+	formReplyStatus      int
+	formCancelStatus     int
+	formRequests         []webFakeOpenCodeFormRequest
+	sessionGetStatus     int
+	sessionBody          string
+	commandStatus        int
+	commandBody          string
+	commandsByDir        map[string][]map[string]any
+	readRequests         []webFakeOpenCodeReadRequest
+	contextUsageStatus   int
+	contextUsageBody     string
+	contextUsageRequests []webFakeOpenCodeReadRequest
+	requests             int
 }
 
 func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
@@ -117,6 +120,22 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := r.URL.Query().Get("location[directory]")
+	contextUsagePath := r.Method == http.MethodGet &&
+		strings.HasPrefix(r.URL.Path, "/api/experimental/session/") &&
+		strings.HasSuffix(r.URL.Path, "/context/usage")
+	contextUsageStatus := f.contextUsageStatus
+	contextUsageBody := f.contextUsageBody
+	if contextUsagePath {
+		f.contextUsageRequests = append(f.contextUsageRequests, webFakeOpenCodeReadRequest{
+			Method:    r.Method,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Directory: dir,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
 	sessions := append([]webFakeOpenCodeSession(nil), f.sessions...)
 	active := append([]string(nil), f.active...)
 	formItems := append([]string(nil), f.formItems[dir]...)
@@ -222,6 +241,20 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	f.mu.Unlock()
+
+	if contextUsagePath {
+		if contextUsageStatus != 0 && contextUsageStatus != http.StatusOK {
+			w.WriteHeader(contextUsageStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if contextUsageBody == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(contextUsageBody))
+		return
+	}
 
 	if commandPath {
 		if commandStatus != 0 && commandStatus != http.StatusOK {

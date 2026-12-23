@@ -43,6 +43,13 @@ const (
 	openCodeEventSessionExecutionSuccess = "session.execution.succeeded"
 	openCodeEventSessionExecutionFailed  = "session.execution.failed"
 	openCodeEventSessionExecutionIntr    = "session.execution.interrupted"
+	openCodeEventSessionStepStarted      = "session.step.started"
+	openCodeEventSessionStepStreamed     = "session.step.streamed"
+	openCodeEventSessionStepEnded        = "session.step.ended"
+	openCodeEventSessionStepFailed       = "session.step.failed"
+	openCodeEventSessionStepFirstToken   = "session.step.first-token"
+	openCodeEventSessionUsageUpdated     = "session.usage.updated"
+	openCodeEventSessionUsageRecorded    = "session.usage.recorded"
 )
 
 type openCodeEventSubscriber struct {
@@ -316,8 +323,11 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if envelope.Type == openCodeEventSessionTextEnded {
 			ticket.NotifyAgentChatRefresh(data.SessionID)
 		}
-	case openCodeEventSessionExecutionSuccess, openCodeEventSessionExecutionFailed, openCodeEventSessionExecutionIntr:
-		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session", envelope)
+	case openCodeEventSessionExecutionSuccess, openCodeEventSessionExecutionFailed, openCodeEventSessionExecutionIntr,
+		openCodeEventSessionStepStarted, openCodeEventSessionStepStreamed, openCodeEventSessionStepEnded,
+		openCodeEventSessionStepFailed, openCodeEventSessionStepFirstToken,
+		openCodeEventSessionUsageUpdated, openCodeEventSessionUsageRecorded:
+		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session state", envelope)
 		if !ok {
 			return
 		}

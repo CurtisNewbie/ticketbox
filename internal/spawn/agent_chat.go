@@ -68,6 +68,9 @@ func GetAgentChatEntry(rail miso.Rail, db *gorm.DB, checker *Checker, sessionId 
 		return ticket.AgentChatEntry{}, err
 	}
 	enricher.enrich(&entry)
+	usageResult := fetchOpenCodeContextUsage(rail, entry.SessionId)
+	entry.ContextUsage = usageResult.Usage
+	entry.ContextUsageError = usageResult.TransientError
 	return entry, nil
 }
 

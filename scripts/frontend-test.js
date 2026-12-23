@@ -5066,6 +5066,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     },
     renderAgentChatTitle() {},
     renderAgentChatStatus() {},
+    resetAgentChatContextUsage() {},
     renderAgentChats() {},
     agentChatEntryView() {
       return null;
@@ -5782,6 +5783,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     agentChatKeepAtBottom() {},
     renderAgentChatTitle() {},
     renderAgentChatStatus() {},
+    resetAgentChatContextUsage() {},
     renderAgentChats() {},
     renderAgentChatMessages() {},
     renderAgentChatError() {},
@@ -6319,17 +6321,33 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadOpenedAgentChatEntry(sessionId) {'),
-    extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {')
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {')
   ].join('\n\n');
   const composer = { value: config.composerValue || '', disabled: false };
   const session = { textContent: '' };
   const dialog = { id: 'agent-chat-dialog' };
+  const contextUsage = {
+    hidden: true,
+    textContent: '',
+    title: '',
+    attributes: {},
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+    }
+  };
   const elements = {
     'agent-chat-input': composer,
     'agent-chat-session': session,
-    'agent-chat-dialog': dialog
+    'agent-chat-dialog': dialog,
+    'agent-chat-context-usage': contextUsage
   };
   const renderValues = [];
   const showDialogValues = [];
@@ -6337,10 +6355,15 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const loadCalls = [];
   const readCalls = [];
   const refreshCalls = [];
+  const requestUrls = [];
   const postJson = config.postJson || function () {
     return Promise.resolve({});
   };
-  const requestData = config.requestData || function () {
+  const requestData = function (url) {
+    requestUrls.push(url);
+    if (config.requestData) {
+      return config.requestData(url);
+    }
     return new Promise(function () {});
   };
   const agentPage = config.agentPage || {
@@ -6407,6 +6430,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
       dialogIds.push(target.id);
       showDialogValues.push(composer.value);
     },
+    closeDialogElement() {},
     markAgentChatRead(id) {
       readCalls.push(id);
     },
@@ -6427,6 +6451,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     openedAgentChatSessionId: '',
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
+    openedAgentChatContextUsage: null,
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatState: null
@@ -6437,12 +6462,14 @@ function makeAgentChatOpenHarness(indexSource, options) {
     sandbox,
     composer,
     session,
+    contextUsage,
     renderValues,
     showDialogValues,
     dialogIds,
     loadCalls,
     readCalls,
-    refreshCalls
+    refreshCalls,
+    requestUrls
   };
 }
 
@@ -9879,4 +9906,227 @@ test('narrow Agents cards give every field row a uniform minimum height with cen
   assert.ok(attachedRule, 'missing narrow Agents Attached cell hide rule');
   assert.match(attachedRule.body, /display:\s*none/);
   assert.equal(/#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*(?:height|min-height):/.test(narrowCss(index)), false, 'status cell must use the uniform labelled field row height');
+});
+
+test('formatTokenCount formats raw, k and M token counts', () => {
+  assert.equal(logic.formatTokenCount(0), '0');
+  assert.equal(logic.formatTokenCount(999), '999');
+  assert.equal(logic.formatTokenCount(1000), '1.0k');
+  assert.equal(logic.formatTokenCount(1234), '1.2k');
+  assert.equal(logic.formatTokenCount(172738), '172.7k');
+  assert.equal(logic.formatTokenCount(999949), '999.9k');
+  assert.equal(logic.formatTokenCount(999950), '1.0M');
+  assert.equal(logic.formatTokenCount(999999), '1.0M');
+  assert.equal(logic.formatTokenCount(1000000), '1.0M');
+  assert.equal(logic.formatTokenCount(2500000), '2.5M');
+});
+
+test('agentChatContextUsageView formats compact text, exact tooltip and hides non-positive usage', () => {
+  assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 172738, limitTokens: 1000000 }), {
+    text: '172.7k / 1.0M',
+    tooltip: 'Context usage: 172,738 / 1,000,000 tokens (17.3%)'
+  });
+  assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 500, limitTokens: 1000 }), {
+    text: '500 / 1.0k',
+    tooltip: 'Context usage: 500 / 1,000 tokens (50.0%)'
+  });
+  [
+    null,
+    undefined,
+    {},
+    { usedTokens: 0, limitTokens: 1000 },
+    { usedTokens: -1, limitTokens: 1000 },
+    { usedTokens: 100, limitTokens: 0 },
+    { usedTokens: '100', limitTokens: 1000 },
+    { usedTokens: 100, limitTokens: null }
+  ].forEach((usage) => {
+    assert.equal(logic.agentChatContextUsageView(usage), null, JSON.stringify(usage));
+  });
+});
+
+test('agentChatContextUsageUpdate replaces, retains on transient failures and clears on definitive unavailability', () => {
+  const first = { usedTokens: 100, limitTokens: 1000 };
+  const second = { usedTokens: 200, limitTokens: 1000 };
+  assert.deepEqual(logic.agentChatContextUsageUpdate(null, { contextUsage: first }, false), first);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsage: second }, false), second);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsageError: true }, false), first);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, null, true), first);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(null, null, true), null);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, {}, false), null);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsage: null }, false), null);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsage: { usedTokens: 0, limitTokens: 0 } }, false), null);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(null, { contextUsage: { usedTokens: 0, limitTokens: 1000 } }, false), null);
+});
+
+test('embedded Agent Chat footer places context usage left and groups Add Images and Close right', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const footer = dialog[1].match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/);
+  assert.ok(footer, 'missing agent-chat-dialog footer');
+  const usage = footer[1].match(/<span\b[^>]*id="agent-chat-context-usage"[^>]*>[\s\S]*?<\/span>/);
+  assert.ok(usage, 'missing context usage indicator in footer');
+  assert.match(usage[0], /\bclass="agent-chat-context-usage"/);
+  assert.match(usage[0], /\btabindex="0"/);
+  assert.match(usage[0], /\brole="status"/);
+  assert.match(usage[0], /\bhidden\b/);
+  const actions = footer[1].match(/<div class="agent-chat-footer-actions">([\s\S]*?)<\/div>/);
+  assert.ok(actions, 'missing right action group in footer');
+  assert.match(actions[1], /id="agent-chat-image-pick"[\s\S]*id="agent-chat-image-file"[\s\S]*id="agent-chat-close"/);
+  assert.ok(footer[1].indexOf(usage[0]) < footer[1].indexOf(actions[0]), 'usage must sit before the right action group');
+
+  const usageRule = index.match(/\.agent-chat-context-usage\s*\{([^}]*)\}/);
+  assert.ok(usageRule, 'missing .agent-chat-context-usage CSS rule');
+  assert.match(usageRule[1], /margin-right:\s*auto/);
+  assert.match(usageRule[1], /min-width:\s*0/);
+  assert.match(usageRule[1], /overflow:\s*hidden/);
+  assert.match(usageRule[1], /text-overflow:\s*ellipsis/);
+  assert.match(usageRule[1], /white-space:\s*nowrap/);
+  const actionsRule = index.match(/\.agent-chat-footer-actions\s*\{([^}]*)\}/);
+  assert.ok(actionsRule, 'missing .agent-chat-footer-actions CSS rule');
+  assert.match(actionsRule[1], /display:\s*flex/);
+  assert.match(actionsRule[1], /align-items:\s*center/);
+  assert.match(actionsRule[1], /gap:\s*8px/);
+  assert.match(index, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+});
+
+test('embedded Agent Chat context usage updates from entry loads, retains transients, clears definitively and resets on open and close', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: false, attachedTicketIds: [] }]
+    },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  const usage = harness.contextUsage;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  harness.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(harness.requestUrls, ['/ticket/agent-chats/entry?sessionId=ses_a']);
+  assert.equal(requests.length, 1);
+  assert.equal(usage.hidden, true);
+
+  requests[0].resolve({
+    chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 172738, limitTokens: 1000000 } }
+  });
+  await settle();
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '172.7k / 1.0M');
+  assert.equal(usage.title, 'Context usage: 172,738 / 1,000,000 tokens (17.3%)');
+  assert.equal(usage.getAttribute('aria-label'), 'Context usage: 172,738 / 1,000,000 tokens (17.3%)');
+
+  const transient = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[1].resolve({ chat: { sessionId: 'ses_a', contextUsageError: true } });
+  await transient;
+  assert.equal(usage.hidden, false, 'transient contextUsageError must retain the last value');
+  assert.equal(usage.textContent, '172.7k / 1.0M');
+
+  const failed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[2].reject(new Error('offline'));
+  await failed;
+  assert.equal(usage.hidden, false, 'entry request failure must retain the last value');
+  assert.equal(usage.textContent, '172.7k / 1.0M');
+
+  const replaced = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[3].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 200000, limitTokens: 1000000 } } });
+  await replaced;
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '200.0k / 1.0M');
+  assert.equal(usage.title, 'Context usage: 200,000 / 1,000,000 tokens (20.0%)');
+
+  const definitive = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[4].resolve({ chat: { sessionId: 'ses_a' } });
+  await definitive;
+  assert.equal(usage.hidden, true, 'definitive unavailability must hide the indicator');
+  assert.equal(usage.textContent, '');
+  assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+
+  const reopened = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[5].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 1000, limitTokens: 10000 } } });
+  await reopened;
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '1.0k / 10.0k');
+
+  const beforeOpen = requests.length;
+  harness.sandbox.openAgentChat('ses_b');
+  assert.equal(usage.hidden, true, 'opening another Agent Chat must reset usage');
+  assert.equal(usage.textContent, '');
+  assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+  assert.equal(requests.length, beforeOpen + 1);
+  assert.equal(requests[beforeOpen].url, '/ticket/agent-chats/entry?sessionId=ses_b');
+
+  requests[beforeOpen].resolve({
+    chat: { sessionId: 'ses_b', contextUsage: { usedTokens: 1000, limitTokens: 10000 } }
+  });
+  await settle();
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '1.0k / 10.0k');
+
+  const invalid = harness.sandbox.loadOpenedAgentChatEntry('   ');
+  await invalid;
+  assert.equal(usage.hidden, true, 'blank session id must clear stale usage');
+  assert.equal(usage.textContent, '');
+  assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+
+  const beforeClose = harness.sandbox.loadOpenedAgentChatEntry('ses_b');
+  requests[beforeOpen + 1].resolve({
+    chat: { sessionId: 'ses_b', contextUsage: { usedTokens: 1000, limitTokens: 10000 } }
+  });
+  await beforeClose;
+  assert.equal(usage.hidden, false);
+  harness.sandbox.closeAgentChat();
+  assert.equal(usage.hidden, true, 'closing the Agent Chat must reset usage');
+  assert.equal(usage.textContent, '');
+  assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+});
+
+test('onAgentChatEvent refresh reloads the opened entry while delta events do not', () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {');
+  const loads = [];
+  const entryLoads = [];
+  const reads = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatState: { live: logic.agentChatEmptyLive() },
+    openedAgentChatSessionId: 'ses_a',
+    document: { hidden: true },
+    markAgentChatRead(id) {
+      reads.push(id);
+    },
+    loadAgentChat(id, reset) {
+      loads.push([id, reset]);
+    },
+    loadOpenedAgentChatEntry(id) {
+      entryLoads.push(id);
+    },
+    renderAgentChatDeltaMessage() {},
+    agentChatKeepAtBottom() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#on-agent-chat-event' });
+
+  sandbox.onAgentChatEvent({ data: { sessionId: 'ses_a', type: 'refresh' } });
+  assert.deepEqual(loads, [['ses_a', false]]);
+  assert.deepEqual(entryLoads, ['ses_a']);
+  assert.deepEqual(reads, []);
+
+  sandbox.onAgentChatEvent({
+    data: { sessionId: 'ses_a', type: 'delta', assistantMessageId: 'm1', ordinal: 0, delta: 'x' }
+  });
+  assert.deepEqual(entryLoads, ['ses_a'], 'delta events must not reload entry usage');
+});
+
+test('embedded Agent Chat context usage update ignores malformed current values and keeps non-positive usage hidden', () => {
+  assert.equal(logic.agentChatContextUsageUpdate({ usedTokens: 0, limitTokens: 1000 }, { contextUsageError: true }, false), null);
+  assert.equal(logic.agentChatContextUsageView({ usedTokens: 1.5, limitTokens: 1000 }), null);
+  assert.equal(logic.agentChatContextUsageView({ usedTokens: 100, limitTokens: 0.5 }), null);
 });

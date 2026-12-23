@@ -224,6 +224,48 @@ func TestAgentChatEventSubscriberRelaysRootSessionTextAndRefreshSignals(t *testi
 	}
 }
 
+func TestAgentChatEventSubscriberRefreshesRootAgentChatOnStepAndUsageEvents(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.step.started", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.step.first-token", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.step.streamed", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.step.ended", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.step.failed", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.usage.updated", map[string]any{"sessionID": "ses_root", "cost": 0.01}),
+			openCodeSSEFrame(t, "session.usage.recorded", map[string]any{"sessionID": "ses_root", "cost": 0.02}),
+			openCodeSSEFrame(t, "session.step.ended", map[string]any{"sessionID": "ses_child", "assistantMessageID": "msg_child"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	for _, name := range []string{
+		"step started", "step first token", "step streamed", "step ended", "step failed",
+		"usage updated", "usage recorded",
+	} {
+		event := nextAgentChatEvent(t, events)
+		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
+			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
+		}
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+}
+
 func TestAgentChatEventSubscriberReconnectsWithRefreshAfterStreamEnds(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()

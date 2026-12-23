@@ -33,27 +33,32 @@ type fakeOpenCodeSession struct {
 }
 
 type fakeOpenCodeRequest struct {
-	Path  string
-	Query string
+	Path     string
+	Query    string
+	Username string
+	Password string
+	AuthOK   bool
 }
 
 type fakeOpenCode struct {
-	mu               sync.Mutex
-	server           *httptest.Server
-	password         string
-	username         string
-	sessionsStatus   int
-	activeStatus     int
-	infoStatus       int
-	formStatus       map[string]int
-	permissionStatus map[string]int
-	formItems        map[string][]string
-	permissionItems  map[string][]string
-	sessions         []fakeOpenCodeSession
-	active           []string
-	requests         []fakeOpenCodeRequest
-	hang             bool
-	hangDone         chan struct{}
+	mu                 sync.Mutex
+	server             *httptest.Server
+	password           string
+	username           string
+	sessionsStatus     int
+	activeStatus       int
+	infoStatus         int
+	formStatus         map[string]int
+	permissionStatus   map[string]int
+	formItems          map[string][]string
+	permissionItems    map[string][]string
+	sessions           []fakeOpenCodeSession
+	active             []string
+	requests           []fakeOpenCodeRequest
+	contextUsageStatus int
+	contextUsageBody   string
+	hang               bool
+	hangDone           chan struct{}
 }
 
 func newFakeOpenCode(t *testing.T) *fakeOpenCode {
@@ -82,10 +87,15 @@ func newFakeOpenCode(t *testing.T) *fakeOpenCode {
 func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	dir := r.URL.Query().Get("location[directory]")
 	f.mu.Lock()
-	f.requests = append(f.requests, fakeOpenCodeRequest{Path: r.URL.Path, Query: r.URL.RawQuery})
 	username, password, ok := r.BasicAuth()
 	authOK := ok && username == f.username && password == f.password
+	f.requests = append(f.requests, fakeOpenCodeRequest{
+		Path: r.URL.Path, Query: r.URL.RawQuery,
+		Username: username, Password: password, AuthOK: authOK,
+	})
 	hanging := f.hang
+	contextUsageStatus := f.contextUsageStatus
+	contextUsageBody := f.contextUsageBody
 	var status int
 	switch r.URL.Path {
 	case "/api/info":
@@ -114,6 +124,19 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !authOK {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/experimental/session/") && strings.HasSuffix(r.URL.Path, "/context/usage") {
+		if contextUsageStatus != 0 && contextUsageStatus != http.StatusOK {
+			w.WriteHeader(contextUsageStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if contextUsageBody == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(contextUsageBody))
 		return
 	}
 	if status != 0 && status != http.StatusOK {

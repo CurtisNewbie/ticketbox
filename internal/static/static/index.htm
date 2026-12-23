@@ -275,6 +275,21 @@
   #agent-chat-dialog { width: min(64rem, 94vw); }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; }
+  .agent-chat-context-usage {
+    margin-right: auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .agent-chat-footer-actions {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8px;
+  }
   .agent-chat-error-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent-chat-error-row .error { margin: 0; }
   .agent-chat-messages {
@@ -1842,9 +1857,12 @@
     </div>
   </div>
   <footer class="dialog-footer">
-    <button id="agent-chat-image-pick" type="button" disabled>Add Images</button>
-    <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
-    <button id="agent-chat-close" type="button">Close</button>
+    <span id="agent-chat-context-usage" class="agent-chat-context-usage" role="status" tabindex="0" hidden></span>
+    <div class="agent-chat-footer-actions">
+      <button id="agent-chat-image-pick" type="button" disabled>Add Images</button>
+      <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
+      <button id="agent-chat-close" type="button">Close</button>
+    </div>
   </footer>
 </dialog>
 
@@ -2068,6 +2086,7 @@
   var openedAgentChatSessionId = '';
   var openedAgentChatEntry = null;
   var openedAgentChatTitle = '';
+  var openedAgentChatContextUsage = null;
   var agentChatEntrySeq = 0;
   var agentChatSeq = 0;
   var agentChatCommandsSeq = 0;
@@ -3710,6 +3729,7 @@
     var url = TicketboxTicketLogic.agentChatEntryUrl(id);
     if (id === '' || url === '') {
       openedAgentChatEntry = null;
+      resetAgentChatContextUsage();
       return;
     }
     var seq = ++agentChatEntrySeq;
@@ -3719,6 +3739,12 @@
         return;
       }
       openedAgentChatEntry = data && data.chat && typeof data.chat === 'object' ? data.chat : null;
+      openedAgentChatContextUsage = TicketboxTicketLogic.agentChatContextUsageUpdate(
+        openedAgentChatContextUsage,
+        openedAgentChatEntry,
+        false
+      );
+      renderAgentChatContextUsage();
       renderAgentChatTitle(id);
       renderAgentChatStatus(id);
     } catch (err) {
@@ -3727,8 +3753,28 @@
       }
       console.warn('Failed to load Agent Chat entry for ' + id, err);
       openedAgentChatEntry = null;
+      openedAgentChatContextUsage = TicketboxTicketLogic.agentChatContextUsageUpdate(
+        openedAgentChatContextUsage,
+        null,
+        true
+      );
+      renderAgentChatContextUsage();
       renderAgentChatStatus(id);
     }
+  }
+
+  function renderAgentChatContextUsage() {
+    var host = byId('agent-chat-context-usage');
+    var view = TicketboxTicketLogic.agentChatContextUsageView(openedAgentChatContextUsage);
+    host.hidden = !view;
+    host.textContent = view ? view.text : '';
+    host.title = view ? view.tooltip : '';
+    host.setAttribute('aria-label', view ? view.tooltip : '');
+  }
+
+  function resetAgentChatContextUsage() {
+    openedAgentChatContextUsage = null;
+    renderAgentChatContextUsage();
   }
 
   function renderAgentChatTitle(sessionId) {
@@ -4853,14 +4899,13 @@
     clearAgentChatCommands();
     agentChatImageFlow.reset([]);
     agentChatState.followBottom = true;
+    resetAgentChatContextUsage();
     renderAgentChatTitle(id);
     renderAgentChatStatus(id);
     if (agentChats !== null) {
       renderAgentChats();
     }
-    if (agentChatEntryView(id) === null) {
-      loadOpenedAgentChatEntry(id);
-    }
+    loadOpenedAgentChatEntry(id);
     renderAgentChatMessages();
     renderAgentChatError(null);
     updateAgentChatControls();
@@ -4998,6 +5043,7 @@
   function closeAgentChat() {
     clearAgentChatCommands();
     agentChatImageFlow.reset([]);
+    resetAgentChatContextUsage();
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
@@ -5018,6 +5064,7 @@
         markAgentChatRead(readId);
       }
       loadAgentChat(payload.sessionId, false);
+      loadOpenedAgentChatEntry(payload.sessionId);
     }
   }
 
@@ -9590,6 +9637,7 @@
       agentChatSeq++;
       agentChatState = newAgentChatState();
       agentChatImageFlow.reset([]);
+      resetAgentChatContextUsage();
       byId('agent-chat-messages').textContent = '';
       renderAgentChatTitle('');
       renderAgentChatStatus('');

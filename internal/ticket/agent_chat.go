@@ -40,6 +40,11 @@ type AgentChatAttachedTicket struct {
 	Home  string `json:"home"`
 }
 
+type AgentChatContextUsage struct {
+	UsedTokens  int64 `json:"usedTokens"`
+	LimitTokens int64 `json:"limitTokens"`
+}
+
 type AgentChatEntry struct {
 	SessionId          string                    `json:"sessionId"`
 	SessionName        string                    `json:"sessionName"`
@@ -51,6 +56,8 @@ type AgentChatEntry struct {
 	CanCloseTmux       bool                      `json:"canCloseTmux"`
 	SessionStatus      string                    `json:"sessionStatus"`
 	SessionStatusLabel string                    `json:"sessionStatusLabel"`
+	ContextUsage       *AgentChatContextUsage    `json:"contextUsage,omitempty"`
+	ContextUsageError  bool                      `json:"contextUsageError,omitempty"`
 	CreatedAt          atom.Time                 `json:"createdAt"`
 }
 

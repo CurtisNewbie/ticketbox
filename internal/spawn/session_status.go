@@ -470,6 +470,11 @@ func fetchPendingSessions(oc openCodeClient, path, directory string) (map[string
 }
 
 func (oc openCodeClient) getJSON(path string, query url.Values, out any) bool {
+	_, ok := oc.getJSONStatus(path, query, out)
+	return ok
+}
+
+func (oc openCodeClient) getJSONStatus(path string, query url.Values, out any) (int, bool) {
 	requestCtx, cancel := context.WithTimeout(oc.ctx, openCodeRequestTimeout)
 	defer cancel()
 	target := oc.endpoint.baseURL + path
@@ -479,7 +484,7 @@ func (oc openCodeClient) getJSON(path string, query url.Values, out any) bool {
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target, nil)
 	if err != nil {
 		oc.rail.Warnf("OpenCode request %s failed: %v", path, err)
-		return false
+		return 0, false
 	}
 	req.SetBasicAuth("opencode", oc.endpoint.password)
 	resp, err := openCodeHTTPClient.Do(req)
@@ -487,18 +492,18 @@ func (oc openCodeClient) getJSON(path string, query url.Values, out any) bool {
 		if oc.ctx.Err() == nil {
 			oc.rail.Warnf("OpenCode request %s failed: %v", path, err)
 		}
-		return false
+		return 0, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		oc.rail.Warnf("OpenCode request %s returned status %d", path, resp.StatusCode)
-		return false
+		return resp.StatusCode, false
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		oc.rail.Warnf("OpenCode request %s decode failed: %v", path, err)
-		return false
+		return resp.StatusCode, false
 	}
-	return true
+	return resp.StatusCode, true
 }
 
 func (c *Checker) sessionStatus(sessionId string) string {

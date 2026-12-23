@@ -81,6 +81,10 @@
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "contextUsage": (ticket.AgentChatContextUsage) 
+          - "usedTokens": (int64) 
+          - "limitTokens": (int64) 
+        - "contextUsageError": (bool) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -96,6 +100,11 @@
   	Chats []AgentChatEntry `json:"chats"`
   }
 
+  type AgentChatContextUsage struct {
+  	UsedTokens int64 `json:"usedTokens"`
+  	LimitTokens int64 `json:"limitTokens"`
+  }
+
   type AgentChatEntry struct {
   	SessionId string `json:"sessionId"`
   	SessionName string `json:"sessionName"`
@@ -107,6 +116,8 @@
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	ContextUsage *AgentChatContextUsage `json:"contextUsage"`
+  	ContextUsageError bool `json:"contextUsageError"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -148,6 +159,11 @@
     chats?: AgentChatEntry[];
   }
 
+  export interface AgentChatContextUsage {
+    usedTokens?: number;
+    limitTokens?: number;
+  }
+
   export interface AgentChatEntry {
     sessionId?: string;
     sessionName?: string;
@@ -159,6 +175,8 @@
     canCloseTmux?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    contextUsage?: AgentChatContextUsage;
+    contextUsageError?: boolean;
     createdAt?: number;
   }
 
@@ -223,6 +241,10 @@
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "contextUsage": (ticket.AgentChatContextUsage) 
+          - "usedTokens": (int64) 
+          - "limitTokens": (int64) 
+        - "contextUsageError": (bool) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -233,6 +255,11 @@
   ```go
   type GetAgentChatEntryRes struct {
   	Chat AgentChatEntry `json:"chat"`
+  }
+
+  type AgentChatContextUsage struct {
+  	UsedTokens int64 `json:"usedTokens"`
+  	LimitTokens int64 `json:"limitTokens"`
   }
 
   type AgentChatEntry struct {
@@ -246,6 +273,8 @@
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	ContextUsage *AgentChatContextUsage `json:"contextUsage"`
+  	ContextUsageError bool `json:"contextUsageError"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -283,6 +312,11 @@
     chat?: AgentChatEntry;
   }
 
+  export interface AgentChatContextUsage {
+    usedTokens?: number;
+    limitTokens?: number;
+  }
+
   export interface AgentChatEntry {
     sessionId?: string;
     sessionName?: string;
@@ -294,6 +328,8 @@
     canCloseTmux?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    contextUsage?: AgentChatContextUsage;
+    contextUsageError?: boolean;
     createdAt?: number;
   }
 
