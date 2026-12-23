@@ -1931,6 +1931,24 @@ test('matchesCtrlJ matches only Control+J without Meta, Alt or Shift', () => {
   assert.equal(logic.matchesCtrlJ(null), false);
 });
 
+test('matchesCtrlC matches only literal Control+C without Meta, Alt, Shift or IME composition', () => {
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true }), true);
+  assert.equal(logic.matchesCtrlC({ key: 'C', ctrlKey: true }), true);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, metaKey: true }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, altKey: true }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, shiftKey: true }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: false }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', metaKey: true }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'v', ctrlKey: true }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, isComposing: true }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, keyCode: 229 }), false);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, isComposing: false }), true);
+  assert.equal(logic.matchesCtrlC({ key: 'c', ctrlKey: true, keyCode: 0 }), true);
+  assert.equal(logic.matchesCtrlC(null), false);
+  assert.equal(logic.matchesCtrlC(undefined), false);
+  assert.equal(logic.matchesCtrlC({}), false);
+});
+
 test('spawnControlVisible shows only for a ready ticket without Agent Attachment and not deleted', () => {
   assert.equal(logic.spawnControlVisible('ready', false), true);
   assert.equal(logic.spawnControlVisible('ready', false, null), true);
@@ -5774,6 +5792,66 @@ test('embedded Agent Chat command autocomplete closes on delayed blur and disabl
   assert.equal(failing.posts.length, 1);
 });
 
+test('embedded Agent Chat composer clears selected text on Ctrl+C without sending, keeps focus and ignores modified copy shortcuts', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(indexSource, {
+    commands: [{ name: 'compact' }, { name: 'review' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = 'draft message';
+  harness.input.selectionStart = 0;
+  harness.input.selectionEnd = 5;
+  harness.input.focus();
+  const stateBefore = harness.sandbox.agentChatState;
+  const requestsBefore = harness.requests.length;
+  const focusBefore = harness.focusCalls.length;
+  const clear = harness.keyEvent('c', { ctrlKey: true });
+  harness.sandbox.onAgentChatInputKeydown(clear);
+  assert.equal(clear.prevented, true);
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.ok(harness.focusCalls.slice(focusBefore).includes('agent-chat-input'));
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.sandbox.agentChatState, stateBefore);
+
+  harness.input.value = 'Uppercase draft';
+  const uppercaseClear = harness.keyEvent('C', { ctrlKey: true });
+  harness.sandbox.onAgentChatInputKeydown(uppercaseClear);
+  assert.equal(uppercaseClear.prevented, true);
+  assert.equal(harness.input.value, '');
+
+  const ignored = [
+    harness.keyEvent('c', { metaKey: true }),
+    harness.keyEvent('c', { ctrlKey: true, shiftKey: true }),
+    harness.keyEvent('c', { ctrlKey: true, altKey: true }),
+    harness.keyEvent('c'),
+    harness.keyEvent('v', { ctrlKey: true }),
+    harness.keyEvent('c', { ctrlKey: true, isComposing: true }),
+    harness.keyEvent('c', { ctrlKey: true, keyCode: 229 })
+  ];
+  ignored.forEach((event) => {
+    harness.input.value = 'keep me';
+    harness.sandbox.onAgentChatInputKeydown(event);
+    assert.equal(event.prevented, false);
+    assert.equal(harness.input.value, 'keep me');
+    assert.equal(harness.posts.length, 0);
+  });
+
+  harness.sandbox.agentChatState.sending = true;
+  harness.sandbox.updateAgentChatControls();
+  harness.input.value = 'keep disabled';
+  const disabled = harness.keyEvent('c', { ctrlKey: true });
+  harness.sandbox.onAgentChatInputKeydown(disabled);
+  assert.equal(disabled.prevented, false);
+  assert.equal(harness.input.value, 'keep disabled');
+  harness.sandbox.agentChatState.sending = false;
+  harness.sandbox.updateAgentChatControls();
+});
+
 // Seam: embedded Agent Chat composer image flow executed in a VM with fake DOM and stubbed network calls.
 
 function makeAgentChatImageHarness(indexSource, options) {
@@ -5782,6 +5860,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatInputKeydown(event) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatImages() {'),
     extractEmbeddedFunction(indexSource, 'function syncAgentChatImageControls() {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
@@ -6278,6 +6357,106 @@ test('embedded Agent Chat composer sends ordered imageIds with text, image-only 
   harness.sandbox.openAgentChat('ses_b');
   assert.deepEqual(harness.sandbox.agentChatImages, []);
   assert.equal(harness.images.hidden, true);
+});
+
+test('embedded Agent Chat Ctrl+C clears staged images, cancels pending uploads, closes the command menu and ignores late upload responses', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = [];
+  const harness = makeAgentChatImageHarness(indexSource, {
+    messages: { sessionId: 'ses_a', maxImages: 3, messages: [] },
+    requestData(url) {
+      if (url === '/ticket/image') {
+        const deferred = deferredPromise();
+        pending.push(deferred);
+        return deferred.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', maxImages: 3, messages: [] });
+    }
+  });
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.pasteFile({ name: 'a.png', type: 'image/png' });
+  pending[0].resolve(image('img-a'));
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a']);
+
+  harness.fileInput.value = 'b.png';
+  harness.pasteFile({ name: 'b.png', type: 'image/png' });
+  assert.equal(harness.sandbox.agentChatImageState.pending, 1);
+  assert.equal(harness.pick.disabled, true);
+  assert.equal(harness.fileInput.disabled, true);
+
+  const list = harness.sandbox.byId('agent-chat-command-list');
+  harness.sandbox.agentChatState.commands = ['compact'];
+  harness.sandbox.agentChatState.commandSuggestions = ['compact'];
+  harness.sandbox.agentChatState.commandActiveIndex = 0;
+  list.hidden = false;
+  list.textContent = 'old row';
+  harness.input.setAttribute('aria-expanded', 'true');
+  harness.input.setAttribute('aria-activedescendant', 'agent-chat-command-option-0');
+  harness.errorRow.hidden = false;
+  harness.errorText.textContent = 'existing error';
+
+  harness.input.value = 'draft text';
+  harness.input.selectionStart = 0;
+  harness.input.selectionEnd = 5;
+  harness.input.focus();
+  const stateBefore = harness.sandbox.agentChatState;
+  const historyBefore = stateBefore.messages;
+  const requestsBefore = harness.requests.length;
+  const generationBefore = harness.sandbox.agentChatImageState.generation;
+  const focusBefore = harness.focusCalls.length;
+  const ctrlC = {
+    key: 'c',
+    ctrlKey: true,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    isComposing: false,
+    keyCode: 0,
+    prevented: false,
+    preventDefault() {
+      ctrlC.prevented = true;
+    }
+  };
+  harness.sandbox.onAgentChatInputKeydown(ctrlC);
+
+  assert.equal(ctrlC.prevented, true);
+  assert.equal(harness.input.value, '');
+  assert.deepEqual(harness.sandbox.agentChatImages, []);
+  assert.equal(harness.images.hidden, true);
+  assert.deepEqual(harness.images.children, []);
+  assert.equal(harness.sandbox.agentChatImageState.pending, 0);
+  assert.equal(harness.sandbox.agentChatImageState.generation, generationBefore + 1);
+  assert.deepEqual(harness.sandbox.agentChatImageState.queue, []);
+  assert.equal(harness.sandbox.agentChatImageState.running, false);
+  assert.equal(harness.fileInput.value, '');
+  assert.equal(harness.pick.disabled, false);
+  assert.equal(harness.fileInput.disabled, false);
+  assert.equal(list.hidden, true);
+  assert.equal(list.textContent, '');
+  assert.deepEqual(list.children, []);
+  assert.equal(harness.sandbox.agentChatState.commandSuggestions.length, 0);
+  assert.equal(harness.sandbox.agentChatState.commandActiveIndex, -1);
+  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(harness.input.getAttribute('aria-activedescendant'), null);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.ok(harness.focusCalls.slice(focusBefore).includes('agent-chat-input'));
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.sandbox.agentChatState, stateBefore);
+  assert.equal(harness.sandbox.agentChatState.messages, historyBefore);
+  assert.equal(harness.errorRow.hidden, false);
+  assert.equal(harness.errorText.textContent, 'existing error');
+
+  pending[1].resolve(image('img-b'));
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatImages, []);
+  assert.equal(harness.images.hidden, true);
+  assert.equal(harness.sandbox.agentChatImageState.pending, 0);
+  assert.equal(harness.requests.length, requestsBefore);
 });
 
 test('embedded Agent Chat command autocomplete wires keyboard, blur, pointer selection, send and disabled clearing', () => {

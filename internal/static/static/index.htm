@@ -4915,6 +4915,18 @@
   }
 
   function onAgentChatInputKeydown(event) {
+    if (TicketboxTicketLogic.matchesCtrlC(event)) {
+      var composer = byId('agent-chat-input');
+      if (agentChatComposerDisabled()) {
+        return;
+      }
+      event.preventDefault();
+      composer.value = '';
+      clearAgentChatCommandMenu();
+      agentChatImageFlow.reset([]);
+      composer.focus();
+      return;
+    }
     var menuOpen = !byId('agent-chat-command-list').hidden;
     var action = TicketboxTicketLogic.agentChatCommandKeyAction(
       event,

@@ -3077,6 +3077,19 @@
     return event.key === 'j' || event.key === 'J';
   }
 
+  function matchesCtrlC(event) {
+    if (!event || typeof event !== 'object' || typeof event.key !== 'string') {
+      return false;
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return false;
+    }
+    if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+      return false;
+    }
+    return event.key === 'c' || event.key === 'C';
+  }
+
   function removeImagePlaceholder(description, number) {
     var text = typeof description === 'string' ? description : '';
     if (!isPositiveInteger(number)) {
@@ -3701,6 +3714,7 @@
     insertNewline: insertNewline,
     shouldRestoreDescriptionFocus: shouldRestoreDescriptionFocus,
     matchesCtrlJ: matchesCtrlJ,
+    matchesCtrlC: matchesCtrlC,
     removeImagePlaceholder: removeImagePlaceholder,
     ticketImages: ticketImages,
     unsavedEditImages: unsavedEditImages,
