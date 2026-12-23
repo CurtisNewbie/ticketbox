@@ -1,31 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3b8bf5"/>
+    <linearGradient id="aBg" x1="0.14" y1="0" x2="0.86" y2="1">
+      <stop offset="0" stop-color="#4b98ff"/>
       <stop offset="0.45" stop-color="#1f6feb"/>
-      <stop offset="1" stop-color="#1558c2"/>
+      <stop offset="1" stop-color="#0b3da6"/>
     </linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    <radialGradient id="aGlow" cx="0.4" cy="0.28" r="0.7">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.3"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="aSheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#a9c9f2"/>
-      <stop offset="1" stop-color="#7fabe9"/>
+    <radialGradient id="aTop" cx="0.86" cy="0.16" r="0.62">
+      <stop offset="0" stop-color="#9cc8ff" stop-opacity="0.4"/>
+      <stop offset="0.55" stop-color="#6aa8ff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#6aa8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="aBottom" cx="0.18" cy="0.9" r="0.66">
+      <stop offset="0" stop-color="#04266e" stop-opacity="0.46"/>
+      <stop offset="0.58" stop-color="#04266e" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#04266e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="aVignette" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.45" stop-color="#052a78" stop-opacity="0"/>
+      <stop offset="1" stop-color="#052a78" stop-opacity="0.3"/>
     </linearGradient>
-    <linearGradient id="ticket" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="aCardBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#b4d3ff" stop-opacity="0.3"/>
+    </linearGradient>
+    <linearGradient id="aCardMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#c8dfff" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="aFront" x1="0.12" y1="0" x2="0.88" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e6eefa"/>
+      <stop offset="0.55" stop-color="#f7fbff"/>
+      <stop offset="1" stop-color="#d4e5ff"/>
     </linearGradient>
-    <linearGradient id="tray" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#dce7f6"/>
-    </linearGradient>
+    <clipPath id="aClip">
+      <rect x="100" y="100" width="824" height="824" rx="186"/>
+    </clipPath>
+    <mask id="aTicketMask" maskUnits="userSpaceOnUse" x="-180" y="-240" width="360" height="480">
+      <rect x="-150" y="-215" width="300" height="430" rx="36" fill="#ffffff"/>
+      <circle cx="-150" cy="15" r="32" fill="#000000"/>
+      <circle cx="150" cy="15" r="32" fill="#000000"/>
+      <rect x="-119" y="3" width="30" height="24" rx="12" fill="#000000"/>
+      <rect x="-67" y="3" width="30" height="24" rx="12" fill="#000000"/>
+      <rect x="-15" y="3" width="30" height="24" rx="12" fill="#000000"/>
+      <rect x="37" y="3" width="30" height="24" rx="12" fill="#000000"/>
+      <rect x="89" y="3" width="30" height="24" rx="12" fill="#000000"/>
+    </mask>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
-  <path d="M272 592 H752 L812 676 H212 Z" fill="url(#inside)"/>
-  <path d="M380 212 H644 Q672 212 672 240 V416 A36 36 0 0 0 672 488 V748 H352 V488 A36 36 0 0 0 352 416 V240 Q352 212 380 212 Z" fill="url(#ticket)"/>
-  <line x1="400" y1="452" x2="624" y2="452" stroke="#4f8feb" stroke-width="14" stroke-linecap="round" stroke-dasharray="16 22" opacity="0.75"/>
-  <path d="M212 664 H812 L772 800 Q766 820 744 820 H280 Q258 820 252 800 Z" fill="url(#tray)"/>
+  <g clip-path="url(#aClip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#aBg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#aGlow)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#aTop)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#aBottom)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#aSheen)"/>
+
+    <g transform="translate(0 26) translate(512 742) rotate(-25) translate(0 -253)">
+      <rect x="-150" y="-215" width="300" height="430" rx="36" fill="#042466" opacity="0.3" transform="translate(0 16)"/>
+      <g mask="url(#aTicketMask)">
+        <rect x="-150" y="-215" width="300" height="430" fill="url(#aCardBack)"/>
+        <rect x="-146" y="-211" width="292" height="422" rx="33" fill="none" stroke="#ffffff" stroke-width="4" opacity="0.42"/>
+      </g>
+    </g>
+
+    <g transform="translate(0 26) translate(512 742) rotate(25) translate(0 -253)">
+      <rect x="-150" y="-215" width="300" height="430" rx="36" fill="#042466" opacity="0.3" transform="translate(0 16)"/>
+      <g mask="url(#aTicketMask)">
+        <rect x="-150" y="-215" width="300" height="430" fill="url(#aCardMid)"/>
+        <rect x="-146" y="-211" width="292" height="422" rx="33" fill="none" stroke="#ffffff" stroke-width="4" opacity="0.55"/>
+      </g>
+    </g>
+
+    <g transform="translate(512 742) translate(0 -253)">
+      <rect x="-150" y="-215" width="300" height="430" rx="36" fill="#03205c" opacity="0.42" transform="translate(0 18)"/>
+      <g mask="url(#aTicketMask)">
+        <rect x="-150" y="-215" width="300" height="430" fill="url(#aFront)"/>
+        <rect x="-146" y="-211" width="292" height="422" rx="33" fill="none" stroke="#ffffff" stroke-width="6" opacity="0.85"/>
+      </g>
+    </g>
+
+    <rect x="100" y="100" width="824" height="824" fill="url(#aVignette)"/>
+    <rect x="104" y="104" width="816" height="816" rx="182" fill="none" stroke="#ffffff" stroke-width="6" opacity="0.2"/>
+  </g>
 </svg>
