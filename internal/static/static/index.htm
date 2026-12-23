@@ -2656,6 +2656,14 @@
     }
   }
 
+  function applyRemoteStatus(status) {
+    remoteState.status = status;
+    var view = renderRemoteTabVisibility(status);
+    remoteState.view = view;
+    renderRemoteTab(view);
+    return view;
+  }
+
   function updateRemoteCountdown() {
     var link = remoteState.link;
     var seconds = link ? TicketboxTicketLogic.remoteRemainingSeconds(link.expiresAt, Date.now()) : 0;
@@ -2736,35 +2744,69 @@
     }
     remoteState.abort = controller;
     var issuedBaseUrl = remoteState.selectedBaseUrl;
+    var recoveryAttempted = false;
     try {
-      var payload = TicketboxTicketLogic.remoteLinkPayload(issuedBaseUrl);
-      var link = await requestData('/remote/link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      if (!remoteTabActive(seq)) {
-        return;
-      }
-      remoteState.link = link;
-      renderRemoteLink();
-      if (remoteState.qrVisible) {
-        await fetchRemoteQr(seq);
-      } else {
-        byId('remote-qr').innerHTML = '';
-      }
-      if (!remoteTabActive(seq)) {
-        return;
-      }
-      scheduleRemoteRefresh(seq);
-    } catch (err) {
-      if (err && err.name === 'AbortError') {
-        return;
-      }
-      if (remoteTabActive(seq)) {
-        showRemoteError(err && err.message ? err.message : 'Failed to create One-time Link');
-        scheduleRemoteRetry(seq);
+      while (true) {
+        issuedBaseUrl = remoteState.selectedBaseUrl;
+        try {
+          var payload = TicketboxTicketLogic.remoteLinkPayload(issuedBaseUrl);
+          var link = await requestData('/remote/link', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+          if (!remoteTabActive(seq)) {
+            return;
+          }
+          remoteState.link = link;
+          renderRemoteLink();
+          if (remoteState.qrVisible) {
+            await fetchRemoteQr(seq);
+          } else {
+            byId('remote-qr').innerHTML = '';
+          }
+          if (!remoteTabActive(seq)) {
+            return;
+          }
+          scheduleRemoteRefresh(seq);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            return;
+          }
+          if (!remoteTabActive(seq)) {
+            return;
+          }
+          if (!recoveryAttempted && TicketboxTicketLogic.remoteLinkValidationFailed(err)) {
+            recoveryAttempted = true;
+            var status = null;
+            try {
+              status = await requestData('/remote/status', { signal: controller.signal });
+            } catch (refreshErr) {
+              if (refreshErr && refreshErr.name === 'AbortError') {
+                return;
+              }
+              if (remoteAuth.signedOut) {
+                return;
+              }
+              console.warn('Failed to refresh Remote access status', refreshErr);
+            }
+            if (!remoteTabActive(seq)) {
+              return;
+            }
+            if (status) {
+              var view = applyRemoteStatus(status);
+              remoteState.selectedBaseUrl = TicketboxTicketLogic.remoteSelectedBaseUrl(view.candidates, remoteState.selectedBaseUrl);
+              if (TicketboxTicketLogic.remoteLinkRecoveryEligible(state.tab, view, remoteAuth.signedOut)) {
+                continue;
+              }
+            }
+          }
+          showRemoteError(err && err.message ? err.message : 'Failed to create One-time Link');
+          scheduleRemoteRetry(seq);
+          return;
+        }
       }
     } finally {
       if (remoteTabActive(seq)) {
@@ -2776,7 +2818,7 @@
         if (addressSelect) {
           addressSelect.disabled = false;
         }
-        if (TicketboxTicketLogic.remoteReissueNeeded(issuedBaseUrl, remoteState.selectedBaseUrl)) {
+        if (!recoveryAttempted && TicketboxTicketLogic.remoteReissueNeeded(issuedBaseUrl, remoteState.selectedBaseUrl)) {
           issueRemoteLink(seq);
         }
       }
@@ -2852,10 +2894,7 @@
       if (!remoteTabActive(seq)) {
         return;
       }
-      remoteState.status = status;
-      var view = renderRemoteTabVisibility(status);
-      remoteState.view = view;
-      renderRemoteTab(view);
+      var view = applyRemoteStatus(status);
       if (view.visible) {
         await loadRemoteSessions(seq);
         if (!remoteTabActive(seq)) {

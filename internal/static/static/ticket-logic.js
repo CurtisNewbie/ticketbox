@@ -22,6 +22,7 @@
   var REMOTE_NO_CANDIDATES_HINT = 'No LAN address is available for Remote access.';
   var REMOTE_SIGNED_OUT_MESSAGE = 'Remote session ended. Scan a new QR code from the local Ticketbox app.';
   var REMOTE_UNAUTHORIZED_STATUS = 401;
+  var REMOTE_VALIDATION_FAILED_CODE = 'VALIDATION_FAILED';
   var TRIGGER_EVENT = 'event';
   var TRIGGER_OPEN = 'open';
   var AGENT_CHAT_EVENT_DELTA = 'delta';
@@ -3353,6 +3354,15 @@
     return tab === TAB_REMOTE && !signedOut && !!view && view.visible === true && view.disabled === false && view.enabled === true;
   }
 
+  function remoteLinkValidationFailed(err) {
+    return !!err && err.code === REMOTE_VALIDATION_FAILED_CODE;
+  }
+
+  function remoteLinkRecoveryEligible(tab, view, signedOut) {
+    return remoteLinkUsedRefreshEligible(tab, view, signedOut) &&
+      Array.isArray(view.candidates) && view.candidates.length > 0;
+  }
+
   function remoteAutoRefreshDelay(expiresAt, now) {
     if (typeof expiresAt !== 'number' || !isFinite(expiresAt)) {
       return null;
@@ -3710,7 +3720,10 @@
     remoteToggleConfirm: remoteToggleConfirm,
     REMOTE_SIGNED_OUT_MESSAGE: REMOTE_SIGNED_OUT_MESSAGE,
     REMOTE_UNAUTHORIZED_STATUS: REMOTE_UNAUTHORIZED_STATUS,
+    REMOTE_VALIDATION_FAILED_CODE: REMOTE_VALIDATION_FAILED_CODE,
     remoteAuthTransition: remoteAuthTransition,
-    remoteLinkUsedRefreshEligible: remoteLinkUsedRefreshEligible
+    remoteLinkUsedRefreshEligible: remoteLinkUsedRefreshEligible,
+    remoteLinkValidationFailed: remoteLinkValidationFailed,
+    remoteLinkRecoveryEligible: remoteLinkRecoveryEligible
   };
 });

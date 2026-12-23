@@ -2953,6 +2953,27 @@ test('remoteLinkUsedRefreshEligible refreshes only an active enabled local Remot
   assert.match(handler[1], /loadRemoteSessions\(remoteState\.seq\)/);
 });
 
+test('remoteLinkValidationFailed matches the server VALIDATION_FAILED error code', () => {
+  assert.equal(logic.REMOTE_VALIDATION_FAILED_CODE, 'VALIDATION_FAILED');
+  assert.equal(logic.remoteLinkValidationFailed({ code: 'VALIDATION_FAILED' }), true);
+  assert.equal(logic.remoteLinkValidationFailed({ code: 'REMOTE_UNAVAILABLE', message: 'VALIDATION_FAILED' }), false);
+  assert.equal(logic.remoteLinkValidationFailed(new Error('baseUrl must be one of the candidate origins')), false);
+  assert.equal(logic.remoteLinkValidationFailed(null), false);
+  assert.equal(logic.remoteLinkValidationFailed(undefined), false);
+});
+
+test('remoteLinkRecoveryEligible retries only for an active enabled Remote tab with refreshed candidates', () => {
+  const enabled = { visible: true, disabled: false, enabled: true, candidates: ['http://10.0.0.2:7788'] };
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, enabled, false), true);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, enabled, true), false);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_TICKETS, enabled, false), false);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, { ...enabled, candidates: [] }, false), false);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, { ...enabled, enabled: false }, false), false);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, { ...enabled, disabled: true }, false), false);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, { ...enabled, visible: false }, false), false);
+  assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, null, false), false);
+});
+
 test('remoteToggleConfirm asks before enabling or disabling Remote access', () => {
   const enable = logic.remoteToggleConfirm(true);
   assert.equal(enable.title, 'Enable Remote Access');
@@ -3212,6 +3233,155 @@ test('embedded Remote QR clears stale hidden content when the link changes and n
   assert.equal(elements['remote-qr'].hidden, false);
   assert.equal(elements['remote-qr'].innerHTML, '', 'failed Show must not reveal the old link QR');
   assert.equal(elements['remote-error'].textContent, 'Failed to load One-time Link QR code');
+});
+
+test('embedded Remote link recovers from a stale candidate validation failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let linkAttempt = 0;
+  const harness = makeRemoteQrHarness(index, {
+    issueLink(url, options) {
+      if (url === '/remote/status') {
+        return Promise.resolve({
+          local: true,
+          remoteListening: true,
+          enabled: true,
+          baseUrl: 'http://10.0.0.2:7788',
+          candidates: ['http://10.0.0.2:7788', 'http://10.0.0.3:7788']
+        });
+      }
+      linkAttempt += 1;
+      const body = JSON.parse(options.body);
+      if (linkAttempt === 1) {
+        const err = new Error('baseUrl must be one of the candidate origins');
+        err.code = 'VALIDATION_FAILED';
+        return Promise.reject(err);
+      }
+      return Promise.resolve({
+        url: body.baseUrl + '/remote/connect?token=new',
+        expiresAt: Date.now() + 60000
+      });
+    }
+  });
+  const { sandbox, elements, linkRequests, retryCalls } = harness;
+
+  assert.equal(sandbox.remoteState.selectedBaseUrl, 'http://192.168.1.20:7788');
+  await sandbox.issueRemoteLink(1);
+
+  const links = linkRequests.filter((call) => call.url === '/remote/link');
+  assert.equal(links.length, 2);
+  assert.deepEqual(JSON.parse(links[0].options.body), { baseUrl: 'http://192.168.1.20:7788' });
+  assert.equal(linkRequests.filter((call) => call.url === '/remote/status').length, 1);
+  assert.deepEqual(JSON.parse(links[1].options.body), { baseUrl: 'http://10.0.0.2:7788' });
+  assert.equal(sandbox.remoteState.selectedBaseUrl, 'http://10.0.0.2:7788');
+  assert.equal(elements['remote-address'].value, 'http://10.0.0.2:7788');
+  assert.deepEqual(
+    elements['remote-address'].children.map((option) => option.value),
+    ['http://10.0.0.2:7788', 'http://10.0.0.3:7788']
+  );
+  assert.equal(elements['remote-link-url'].value, 'http://10.0.0.2:7788/remote/connect?token=new');
+  assert.equal(elements['remote-error'].hidden, true);
+  assert.equal(elements['remote-error'].textContent, '');
+  assert.equal(retryCalls.length, 0);
+});
+
+test('embedded Remote link recovery retries only once when the refreshed candidate still fails validation', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let statusCalls = 0;
+  let linkCalls = 0;
+  const harness = makeRemoteQrHarness(index, {
+    issueLink(url) {
+      if (url === '/remote/status') {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return Promise.resolve({
+            local: true,
+            remoteListening: true,
+            enabled: true,
+            baseUrl: 'http://10.0.0.2:7788',
+            candidates: ['http://10.0.0.2:7788']
+          });
+        }
+        return Promise.resolve({ local: true, remoteListening: true, enabled: true, candidates: [] });
+      }
+      linkCalls += 1;
+      const err = new Error(linkCalls === 1 ? 'first validation failure' : 'second validation failure');
+      err.code = 'VALIDATION_FAILED';
+      return Promise.reject(err);
+    }
+  });
+  const { sandbox, elements, linkRequests, retryCalls } = harness;
+
+  await sandbox.issueRemoteLink(1);
+
+  const links = linkRequests.filter((call) => call.url === '/remote/link');
+  assert.equal(links.length, 2);
+  assert.equal(linkRequests.filter((call) => call.url === '/remote/status').length, 1, 'automatic recovery must not refresh twice in one attempt');
+  assert.deepEqual(JSON.parse(links[1].options.body), { baseUrl: 'http://10.0.0.2:7788' });
+  assert.equal(sandbox.remoteState.selectedBaseUrl, 'http://10.0.0.2:7788');
+  assert.equal(retryCalls.length, 1);
+  assert.equal(elements['remote-error'].hidden, false);
+  assert.equal(elements['remote-error'].textContent, 'second validation failure');
+});
+
+test('embedded Remote link recovery keeps the error and retry schedule when refreshed status has no usable Remote access', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const scenarios = [
+    { name: 'no candidates', status: { local: true, remoteListening: true, enabled: true, candidates: [] }, selectedBaseUrl: '' },
+    { name: 'not listening', status: { local: true, remoteListening: false, enabled: true, candidates: ['http://10.0.0.2:7788'] }, selectedBaseUrl: 'http://10.0.0.2:7788' },
+    { name: 'not enabled', status: { local: true, remoteListening: true, enabled: false, candidates: ['http://10.0.0.2:7788'] }, selectedBaseUrl: 'http://10.0.0.2:7788' }
+  ];
+  for (const scenario of scenarios) {
+    const harness = makeRemoteQrHarness(index, {
+      issueLink(url) {
+        if (url === '/remote/status') {
+          return Promise.resolve(scenario.status);
+        }
+        const err = new Error('baseUrl must be one of the candidate origins');
+        err.code = 'VALIDATION_FAILED';
+        return Promise.reject(err);
+      }
+    });
+    const { sandbox, elements, linkRequests, retryCalls } = harness;
+    await sandbox.issueRemoteLink(1);
+    assert.equal(linkRequests.filter((call) => call.url === '/remote/link').length, 1, scenario.name + ': no immediate retry');
+    assert.equal(linkRequests.filter((call) => call.url === '/remote/status').length, 1, scenario.name + ': status refreshed once');
+    assert.equal(retryCalls.length, 1, scenario.name + ': existing retry delay scheduled');
+    assert.equal(elements['remote-error'].hidden, false, scenario.name + ': error shown');
+    assert.equal(elements['remote-error'].textContent, 'baseUrl must be one of the candidate origins', scenario.name);
+    assert.deepEqual(sandbox.remoteState.status, scenario.status, scenario.name + ': status stored');
+    assert.equal(
+      sandbox.remoteState.selectedBaseUrl,
+      scenario.selectedBaseUrl,
+      scenario.name + ': selection follows refreshed candidates'
+    );
+  }
+});
+
+test('embedded Remote link recovery keeps the error and retry schedule when status refresh fails', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeRemoteQrHarness(index, {
+    issueLink(url) {
+      if (url === '/remote/status') {
+        return Promise.reject(new Error('status unavailable'));
+      }
+      const err = new Error('baseUrl must be one of the candidate origins');
+      err.code = 'VALIDATION_FAILED';
+      return Promise.reject(err);
+    }
+  });
+  const { sandbox, elements, linkRequests, retryCalls, warnings } = harness;
+
+  await sandbox.issueRemoteLink(1);
+
+  assert.equal(linkRequests.filter((call) => call.url === '/remote/link').length, 1);
+  assert.equal(linkRequests.filter((call) => call.url === '/remote/status').length, 1);
+  assert.equal(sandbox.remoteState.status, null);
+  assert.equal(retryCalls.length, 1);
+  assert.equal(elements['remote-error'].hidden, false);
+  assert.equal(elements['remote-error'].textContent, 'baseUrl must be one of the candidate origins');
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0][0], 'Failed to refresh Remote access status');
+  assert.equal(warnings[0][1] && warnings[0][1].message, 'status unavailable');
 });
 
 test('remoteAutoRefreshDelay refreshes before expiry and immediately once inside the lead window', () => {
@@ -6213,6 +6383,10 @@ function makeRemoteQrHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function renderRemoteQr() {'),
     extractEmbeddedFunction(indexSource, 'function resetRemoteTabState() {'),
     extractEmbeddedFunction(indexSource, 'function renderRemoteLink() {'),
+    extractEmbeddedFunction(indexSource, 'function renderRemoteTabVisibility(status) {'),
+    extractEmbeddedFunction(indexSource, 'function renderRemoteAddressOptions(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderRemoteTab(view) {'),
+    extractEmbeddedFunction(indexSource, 'function applyRemoteStatus(status) {'),
     extractEmbeddedFunction(indexSource, 'async function issueRemoteLink(seq) {'),
     extractEmbeddedFunction(indexSource, 'function toggleRemoteQr() {'),
     extractEmbeddedFunction(indexSource, 'async function fetchRemoteQr(seq) {')
@@ -6232,6 +6406,8 @@ function makeRemoteQrHarness(indexSource, options) {
   const fetchCalls = [];
   const linkRequests = [];
   const errors = [];
+  const retryCalls = [];
+  const warnings = [];
   const qrResponse = (svg) => ({
     ok: true,
     headers: { get: () => 'image/svg+xml' },
@@ -6240,6 +6416,16 @@ function makeRemoteQrHarness(indexSource, options) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     AbortController,
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+      }
+    },
+    document: {
+      createElement(tagName) {
+        return fakeDomElement(tagName);
+      }
+    },
     byId(id) {
       return element(id);
     },
@@ -6253,7 +6439,9 @@ function makeRemoteQrHarness(indexSource, options) {
     renderRemoteSessions() {},
     updateRemoteCountdown() {},
     scheduleRemoteRefresh() {},
-    scheduleRemoteRetry() {},
+    scheduleRemoteRetry(seq) {
+      retryCalls.push(seq);
+    },
     window: {
       clearTimeout() {},
       setTimeout() { return 0; },
@@ -6278,6 +6466,7 @@ function makeRemoteQrHarness(indexSource, options) {
       return Promise.resolve(qrResponse('<svg>qr</svg>'));
     },
     state: { tab: logic.TAB_REMOTE },
+    remoteAuth: { signedOut: false },
     remoteState: {
       status: null,
       view: { visible: true, disabled: false, enabled: true },
@@ -6311,6 +6500,8 @@ function makeRemoteQrHarness(indexSource, options) {
     fetchCalls,
     linkRequests,
     errors,
+    retryCalls,
+    warnings,
     qrResponse
   };
 }
