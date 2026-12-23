@@ -602,6 +602,9 @@
     return typeof value === 'number' && isFinite(value) && value > 0 && Math.floor(value) === value;
   }
 
+  var CONTEXT_USAGE_WARNING_TOKENS = 200000;
+  var CONTEXT_USAGE_DANGER_TOKENS = 300000;
+
   function normalizeContextUsage(usage) {
     if (!usage || typeof usage !== 'object') {
       return null;
@@ -620,10 +623,17 @@
       return null;
     }
     var percent = (normalized.usedTokens / normalized.limitTokens * 100).toFixed(1);
+    var tone = 'default';
+    if (normalized.usedTokens > CONTEXT_USAGE_DANGER_TOKENS) {
+      tone = 'danger';
+    } else if (normalized.usedTokens > CONTEXT_USAGE_WARNING_TOKENS) {
+      tone = 'warning';
+    }
     return {
       text: formatTokenCount(normalized.usedTokens) + ' / ' + formatTokenCount(normalized.limitTokens),
       tooltip: 'Context usage: ' + formatExactTokenCount(normalized.usedTokens) + ' / ' +
-        formatExactTokenCount(normalized.limitTokens) + ' tokens (' + percent + '%)'
+        formatExactTokenCount(normalized.limitTokens) + ' tokens (' + percent + '%)',
+      tone: tone
     };
   }
 

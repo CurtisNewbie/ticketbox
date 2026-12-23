@@ -284,6 +284,8 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  .agent-chat-context-usage-warning { color: var(--warn-text); }
+  .agent-chat-context-usage-danger { color: var(--danger-text); }
   .agent-chat-footer-actions {
     display: flex;
     align-items: center;
@@ -3811,6 +3813,8 @@
     host.textContent = view ? view.text : '';
     host.title = view ? view.tooltip : '';
     host.setAttribute('aria-label', view ? view.tooltip : '');
+    host.className = 'agent-chat-context-usage' +
+      (view && view.tone !== 'default' ? ' agent-chat-context-usage-' + view.tone : '');
   }
 
   function resetAgentChatContextUsage() {

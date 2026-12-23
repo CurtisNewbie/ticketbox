@@ -6526,6 +6526,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     hidden: true,
     textContent: '',
     title: '',
+    className: 'agent-chat-context-usage',
     attributes: {},
     setAttribute(name, value) {
       this.attributes[name] = String(value);
@@ -10122,11 +10123,13 @@ test('formatTokenCount formats raw, k and M token counts', () => {
 test('agentChatContextUsageView formats compact text, exact tooltip and hides non-positive usage', () => {
   assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 172738, limitTokens: 1000000 }), {
     text: '172.7k / 1.0M',
-    tooltip: 'Context usage: 172,738 / 1,000,000 tokens (17.3%)'
+    tooltip: 'Context usage: 172,738 / 1,000,000 tokens (17.3%)',
+    tone: 'default'
   });
   assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 500, limitTokens: 1000 }), {
     text: '500 / 1.0k',
-    tooltip: 'Context usage: 500 / 1,000 tokens (50.0%)'
+    tooltip: 'Context usage: 500 / 1,000 tokens (50.0%)',
+    tone: 'default'
   });
   [
     null,
@@ -10139,6 +10142,21 @@ test('agentChatContextUsageView formats compact text, exact tooltip and hides no
     { usedTokens: 100, limitTokens: null }
   ].forEach((usage) => {
     assert.equal(logic.agentChatContextUsageView(usage), null, JSON.stringify(usage));
+  });
+});
+
+test('agentChatContextUsageView classifies tone by absolute used tokens with strict thresholds', () => {
+  const tone = (usedTokens, limitTokens) => logic.agentChatContextUsageView({ usedTokens, limitTokens }).tone;
+  assert.equal(tone(200000, 1000000), 'default');
+  assert.equal(tone(200001, 1000000), 'warning');
+  assert.equal(tone(300000, 1000000), 'warning');
+  assert.equal(tone(300001, 1000000), 'danger');
+  assert.equal(tone(200001, 10000000), 'warning');
+  assert.equal(tone(300001, 10000000), 'danger');
+  assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 200001, limitTokens: 1000000 }), {
+    text: '200.0k / 1.0M',
+    tooltip: 'Context usage: 200,001 / 1,000,000 tokens (20.0%)',
+    tone: 'warning'
   });
 });
 
@@ -10211,6 +10229,7 @@ test('embedded Agent Chat context usage updates from entry loads, retains transi
   assert.deepEqual(harness.requestUrls, ['/ticket/agent-chats/entry?sessionId=ses_a']);
   assert.equal(requests.length, 1);
   assert.equal(usage.hidden, true);
+  assert.equal(usage.className, 'agent-chat-context-usage');
 
   requests[0].resolve({
     chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 172738, limitTokens: 1000000 } }
@@ -10220,44 +10239,72 @@ test('embedded Agent Chat context usage updates from entry loads, retains transi
   assert.equal(usage.textContent, '172.7k / 1.0M');
   assert.equal(usage.title, 'Context usage: 172,738 / 1,000,000 tokens (17.3%)');
   assert.equal(usage.getAttribute('aria-label'), 'Context usage: 172,738 / 1,000,000 tokens (17.3%)');
+  assert.equal(usage.className, 'agent-chat-context-usage');
+
+  const warning = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[1].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 200001, limitTokens: 1000000 } } });
+  await warning;
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '200.0k / 1.0M');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning');
 
   const transient = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
-  requests[1].resolve({ chat: { sessionId: 'ses_a', contextUsageError: true } });
+  requests[2].resolve({ chat: { sessionId: 'ses_a', contextUsageError: true } });
   await transient;
   assert.equal(usage.hidden, false, 'transient contextUsageError must retain the last value');
-  assert.equal(usage.textContent, '172.7k / 1.0M');
+  assert.equal(usage.textContent, '200.0k / 1.0M');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning', 'transient contextUsageError must retain the tone class');
 
   const failed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
-  requests[2].reject(new Error('offline'));
+  requests[3].reject(new Error('offline'));
   await failed;
   assert.equal(usage.hidden, false, 'entry request failure must retain the last value');
-  assert.equal(usage.textContent, '172.7k / 1.0M');
+  assert.equal(usage.textContent, '200.0k / 1.0M');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning', 'entry request failure must retain the tone class');
 
   const replaced = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
-  requests[3].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 200000, limitTokens: 1000000 } } });
+  requests[4].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 200000, limitTokens: 1000000 } } });
   await replaced;
   assert.equal(usage.hidden, false);
   assert.equal(usage.textContent, '200.0k / 1.0M');
   assert.equal(usage.title, 'Context usage: 200,000 / 1,000,000 tokens (20.0%)');
+  assert.equal(usage.className, 'agent-chat-context-usage');
+
+  const danger = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[5].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 300001, limitTokens: 1000000 } } });
+  await danger;
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '300.0k / 1.0M');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-danger');
+
+  const boundary = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[6].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 300000, limitTokens: 1000000 } } });
+  await boundary;
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '300.0k / 1.0M');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning');
 
   const definitive = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
-  requests[4].resolve({ chat: { sessionId: 'ses_a' } });
+  requests[7].resolve({ chat: { sessionId: 'ses_a' } });
   await definitive;
   assert.equal(usage.hidden, true, 'definitive unavailability must hide the indicator');
   assert.equal(usage.textContent, '');
   assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+  assert.equal(usage.className, 'agent-chat-context-usage', 'definitive unavailability must clear the tone class');
 
   const reopened = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
-  requests[5].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 1000, limitTokens: 10000 } } });
+  requests[8].resolve({ chat: { sessionId: 'ses_a', contextUsage: { usedTokens: 300001, limitTokens: 1000000 } } });
   await reopened;
   assert.equal(usage.hidden, false);
-  assert.equal(usage.textContent, '1.0k / 10.0k');
+  assert.equal(usage.textContent, '300.0k / 1.0M');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-danger');
 
   const beforeOpen = requests.length;
   harness.sandbox.openAgentChat('ses_b');
   assert.equal(usage.hidden, true, 'opening another Agent Chat must reset usage');
   assert.equal(usage.textContent, '');
   assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+  assert.equal(usage.className, 'agent-chat-context-usage', 'opening another Agent Chat must reset the tone class');
   assert.equal(requests.length, beforeOpen + 1);
   assert.equal(requests[beforeOpen].url, '/ticket/agent-chats/entry?sessionId=ses_b');
 
@@ -10267,12 +10314,14 @@ test('embedded Agent Chat context usage updates from entry loads, retains transi
   await settle();
   assert.equal(usage.hidden, false);
   assert.equal(usage.textContent, '1.0k / 10.0k');
+  assert.equal(usage.className, 'agent-chat-context-usage');
 
   const invalid = harness.sandbox.loadOpenedAgentChatEntry('   ');
   await invalid;
   assert.equal(usage.hidden, true, 'blank session id must clear stale usage');
   assert.equal(usage.textContent, '');
   assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+  assert.equal(usage.className, 'agent-chat-context-usage');
 
   const beforeClose = harness.sandbox.loadOpenedAgentChatEntry('ses_b');
   requests[beforeOpen + 1].resolve({
@@ -10280,10 +10329,25 @@ test('embedded Agent Chat context usage updates from entry loads, retains transi
   });
   await beforeClose;
   assert.equal(usage.hidden, false);
+  assert.equal(usage.className, 'agent-chat-context-usage');
   harness.sandbox.closeAgentChat();
   assert.equal(usage.hidden, true, 'closing the Agent Chat must reset usage');
   assert.equal(usage.textContent, '');
   assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
+  assert.equal(usage.className, 'agent-chat-context-usage', 'closing the Agent Chat must reset the tone class');
+});
+
+test('embedded Agent Chat context usage CSS maps warning and danger tones to theme text tokens', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const baseRule = index.match(/\.agent-chat-context-usage\s*\{([^}]*)\}/);
+  assert.ok(baseRule, 'missing .agent-chat-context-usage CSS rule');
+  assert.match(baseRule[1], /color:\s*var\(--text-muted\)/);
+  const warningRule = index.match(/\.agent-chat-context-usage-warning\s*\{([^}]*)\}/);
+  assert.ok(warningRule, 'missing .agent-chat-context-usage-warning CSS rule');
+  assert.match(warningRule[1], /color:\s*var\(--warn-text\)/);
+  const dangerRule = index.match(/\.agent-chat-context-usage-danger\s*\{([^}]*)\}/);
+  assert.ok(dangerRule, 'missing .agent-chat-context-usage-danger CSS rule');
+  assert.match(dangerRule[1], /color:\s*var\(--danger-text\)/);
 });
 
 test('onAgentChatEvent refresh reloads the opened entry while delta events do not', () => {
