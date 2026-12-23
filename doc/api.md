@@ -59,6 +59,7 @@
 - Query Parameter:
   - "page": 
   - "size": 
+  - "home": 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -88,7 +89,7 @@
         - "createdAt": (int64) 
 - cURL:
   ```sh
-  curl -X GET 'http://localhost:7788/ticket/agent-chats?page=&size='
+  curl -X GET 'http://localhost:7788/ticket/agent-chats?page=&size=&home='
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -128,11 +129,12 @@
   }
 
   // List Agent Chats, paged, with current attachments and cached agent status
-  func ListAgentChats(rail miso.Rail, page string, size string) (ListAgentChatsRes, error) {
+  func ListAgentChats(rail miso.Rail, page string, size string, home string) (ListAgentChatsRes, error) {
   	var res miso.GnResp[ListAgentChatsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats", "ticketbox").
   		AddQuery("page", page).
   		AddQuery("size", size).
+  		AddQuery("home", home).
   		Get().
   		Json(&res)
   	if err != nil {
@@ -200,7 +202,8 @@
   listAgentChats() {
     let page: any | null = null;
     let size: any | null = null;
-    this.http.get<any>(`/ticketbox/ticket/agent-chats?page=${page}&size=${size}`)
+    let home: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats?page=${page}&size=${size}&home=${home}`)
       .subscribe({
         next: (resp) => {
           if (resp.error) {

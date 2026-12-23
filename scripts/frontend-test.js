@@ -8284,7 +8284,7 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
   assert.match(homesFilters, /id="home-option-reset"/);
 
   const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
-  assert.equal(/class="filters"/.test(agentsView), false, 'Agents filter row must be removed');
+  assert.match(agentsView, /class="filters agents-filters"/, 'Agents page has a Home filter row');
   assert.equal(index.includes('id="home-option-refresh"'), false);
   assert.equal(index.includes('id="agents-refresh"'), false);
   assert.match(index, /<button id="remote-refresh" class="primary" type="button">Refresh<\/button>/);
@@ -9163,6 +9163,17 @@ test('agentChatListUrl builds paged list requests and agentChatListData normaliz
   );
   assert.equal(logic.agentChatEntryUrl(' ses_a '), '/ticket/agent-chats/entry?sessionId=ses_a');
   assert.equal(logic.agentChatEntryUrl('  '), '');
+});
+
+test('agentChatListUrl includes encoded home only when a Home is selected', () => {
+  assert.equal(logic.agentChatListUrl(2, 20, ''), '/ticket/agent-chats?page=2&size=20');
+  assert.equal(logic.agentChatListUrl(2, 20, '   '), '/ticket/agent-chats?page=2&size=20');
+  assert.equal(logic.agentChatListUrl(2, 20, null), '/ticket/agent-chats?page=2&size=20');
+  assert.equal(logic.agentChatListUrl(2, 20, 'ticketbox'), '/ticket/agent-chats?page=2&size=20&home=ticketbox');
+  assert.equal(
+    logic.agentChatListUrl(3, 10, '  My Home & Co  '),
+    '/ticket/agent-chats?page=3&size=10&home=My+Home+%26+Co'
+  );
 });
 
 test('agentChatPager labels pages and disables bounds with singular agent chat wording', () => {
@@ -10707,4 +10718,221 @@ test('embedded Agent Chat pending Question Form action row is right-aligned at a
   const actions = card.children.find((node) => node.className === 'agent-chat-form-actions');
   assert.ok(actions, 'missing action row');
   assert.deepEqual(actions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+});
+
+function makeAgentsHomeFilterHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function renderAgentHomeReset() {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentHomeFilter() {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentHomeFilter() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshAgentChats(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'function renderHomeFilterOptions(raw) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadHomeFilterOptions() {')
+  ].join('\n\n');
+  function makeElement(id) {
+    let text = '';
+    const element = {
+      id: id || '',
+      hidden: false,
+      children: [],
+      attributes: {},
+      className: '',
+      title: '',
+      appendChild(child) {
+        element.children.push(child);
+        return child;
+      },
+      addEventListener() {},
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() {
+        return text;
+      },
+      set(value) {
+        text = String(value);
+        element.children = [];
+      }
+    });
+    return element;
+  }
+  function makeSelect(id) {
+    let value = '';
+    const select = makeElement(id);
+    Object.defineProperty(select, 'value', {
+      get() {
+        return value;
+      },
+      set(next) {
+        value = String(next);
+      }
+    });
+    return select;
+  }
+  const elements = {
+    'filter-home': makeSelect('filter-home'),
+    'agents-filter-home': makeSelect('agents-filter-home'),
+    'agents-filter-reset': makeElement('agents-filter-reset')
+  };
+  elements['agents-filter-reset'].hidden = true;
+  const requests = [];
+  const ticketRefreshCalls = [];
+  const agentPage = config.agentPage || { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = makeElement(id);
+      }
+      return elements[id];
+    },
+    document: {
+      createElement() {
+        return makeElement('');
+      }
+    },
+    homeFilterSeq: 0,
+    requestData(url) {
+      requests.push(url);
+      if (config.requestData) {
+        return config.requestData(url);
+      }
+      return Promise.resolve({ page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, chats: [] });
+    },
+    console: { warn() {} },
+    renderHomeFilterPlaceholder() {},
+    renderReset() {},
+    refresh(page) {
+      ticketRefreshCalls.push(page);
+      return Promise.resolve();
+    },
+    state: { tab: config.tab || logic.TAB_AGENTS, page: 1 },
+    agentPage,
+    agentChats: config.agentChats || null,
+    agentChatsSeq: 0,
+    agentChatPagePending: false,
+    openedAgentChatSessionId: '',
+    openedAgentChatEntry: null,
+    showError() {},
+    renderAgentChats() {},
+    renderAgentChatPager() {},
+    renderAgentChatTitle() {},
+    renderAgentChatStatus() {},
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agents-home-filter' });
+  return { sandbox, elements, requests, ticketRefreshCalls, agentPage };
+}
+
+test('embedded Agents Home filter populates Home Options with All homes first, keeps failure fallback, and hides on narrow layout', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  const row = agentsView.match(/<div class="filters agents-filters">([\s\S]*?)<\/div>/);
+  assert.ok(row, 'missing Agents Home filter row');
+  const select = row[1].match(/<select\b[^>]*\bid="agents-filter-home"[^>]*>/);
+  assert.ok(select, 'missing Agents Home select');
+  assert.match(select[0], /aria-label="Home"/);
+  const reset = row[1].match(/<button\b[^>]*\bid="agents-filter-reset"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(reset, 'missing Agents Reset button');
+  assert.match(reset[0], /class="[^"]*copy-icon-button[^"]*"/);
+  assert.match(reset[0], /\btype="button"/);
+  assert.match(reset[0], /\bhidden\b/);
+  assert.match(reset[0], /aria-label="Reset Home filter"/);
+  assert.match(reset[0], /title="Reset Home filter"/);
+  assert.match(reset[1], /<svg\b[^>]*aria-hidden="true"/);
+  assert.equal(reset[1].replace(/<[^>]*>/g, '').trim(), '', 'Reset must be icon-only');
+
+  const hide = narrowRules(index).find((rule) =>
+    /display:\s*none/.test(rule.body) &&
+    rule.selectors.some((selector) => selector === '#agents-view .agents-filters' || selector === '.agents-filters')
+  );
+  assert.ok(hide, 'narrow layout must hide the Agents Home filter row');
+
+  const harness = makeAgentsHomeFilterHarness(index, {
+    requestData(url) {
+      if (url === '/home-option/list?page=1&size=200') {
+        return Promise.resolve({
+          homeOptions: [
+            { id: 'b', name: 'portal' },
+            { id: 'a', name: 'ticketbox' }
+          ]
+        });
+      }
+      return Promise.resolve({ page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, chats: [] });
+    }
+  });
+  await harness.sandbox.loadHomeFilterOptions();
+  const agentsSelect = harness.elements['agents-filter-home'];
+  assert.deepEqual(agentsSelect.children.map((option) => [option.value, option.textContent]), [
+    ['', 'All homes'],
+    ['portal', 'portal'],
+    ['ticketbox', 'ticketbox']
+  ]);
+  assert.equal(agentsSelect.value, '');
+
+  const failing = makeAgentsHomeFilterHarness(index, {
+    requestData() {
+      return Promise.reject(new Error('offline'));
+    }
+  });
+  failing.sandbox.renderHomeFilterOptions(null);
+  await failing.sandbox.loadHomeFilterOptions();
+  const failingSelect = failing.elements['agents-filter-home'];
+  assert.deepEqual(failingSelect.children.map((option) => [option.value, option.textContent]), [['', 'All homes']]);
+  assert.equal(failingSelect.value, '');
+  assert.deepEqual(failing.requests, ['/home-option/list?page=1&size=200']);
+});
+
+test('embedded Agents Home filter resets to page 1 on selection, keeps the filter on paging and refresh, and Reset clears it', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /byId\('agents-filter-home'\)\.addEventListener\('change', applyAgentHomeFilter\);/);
+  assert.match(index, /byId\('agents-filter-reset'\)\.addEventListener\('click', resetAgentHomeFilter\);/);
+
+  const harness = makeAgentsHomeFilterHarness(index, {
+    agentPage: { page: 3, size: 10, total: 30 },
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      return Promise.resolve({
+        page: Number(parsed.searchParams.get('page')),
+        size: Number(parsed.searchParams.get('size')),
+        total: 30,
+        chats: []
+      });
+    }
+  });
+  const select = harness.elements['agents-filter-home'];
+  const reset = harness.elements['agents-filter-reset'];
+
+  select.value = '';
+  harness.sandbox.renderAgentHomeReset();
+  assert.equal(reset.hidden, true);
+
+  select.value = 'ticketbox';
+  await harness.sandbox.applyAgentHomeFilter();
+  assert.equal(harness.sandbox.agentPage.page, 1);
+  assert.equal(reset.hidden, false);
+  assert.equal(harness.requests[0], '/ticket/agent-chats?page=1&size=10&home=ticketbox');
+
+  await harness.sandbox.refreshAgentChats(false, 2);
+  assert.equal(harness.sandbox.agentPage.page, 2);
+  assert.equal(harness.requests[1], '/ticket/agent-chats?page=2&size=10&home=ticketbox');
+
+  await harness.sandbox.refreshAgentChats(false);
+  assert.equal(harness.requests[2], '/ticket/agent-chats?page=2&size=10&home=ticketbox');
+
+  await harness.sandbox.resetAgentHomeFilter();
+  assert.equal(select.value, '');
+  assert.equal(reset.hidden, true);
+  assert.equal(harness.sandbox.agentPage.page, 1);
+  assert.equal(harness.requests[3], '/ticket/agent-chats?page=1&size=10');
 });

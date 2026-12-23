@@ -13,6 +13,7 @@ import (
 type AgentChatListParam struct {
 	Page int
 	Size int
+	Home string
 }
 
 type AgentChatListResult struct {
@@ -39,6 +40,19 @@ func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentC
 	entries, err := listAllAgentChats(rail, db, checker)
 	if err != nil {
 		return AgentChatListResult{}, err
+	}
+	home := strings.TrimSpace(p.Home)
+	if home != "" {
+		matched := make([]ticket.AgentChatEntry, 0, len(entries))
+		for _, entry := range entries {
+			for _, attached := range entry.AttachedTickets {
+				if strings.EqualFold(attached.Home, home) {
+					matched = append(matched, entry)
+					break
+				}
+			}
+		}
+		entries = matched
 	}
 	sortAgentChatEntries(entries)
 	chats := make([]ticket.AgentChatEntry, 0)

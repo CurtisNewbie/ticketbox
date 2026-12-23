@@ -11,10 +11,120 @@ import (
 	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/curtisnewbie/miso/miso"
 	"github.com/curtisnewbie/miso/util/atom"
 	"github.com/curtisnewbie/miso/util/idutil"
 	"gorm.io/gorm"
 )
+
+func createPagingHomeTicket(t *testing.T, rail miso.Rail, db *gorm.DB, title, home string) ticket.Entry {
+	t.Helper()
+	created, err := ticket.Create(rail, db, ticket.CreateParam{
+		Title: title, Home: home, Description: "d", Status: ticket.StatusReady,
+	})
+	if err != nil {
+		t.Fatalf("create ticket %s/%s: %v", title, home, err)
+	}
+	return created
+}
+
+func TestListAgentChatsPagedFiltersByAttachedTicketHomeBeforePaging(t *testing.T) {
+	rail, db, _, checker, _ := newSessionStatusFixture(t)
+	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	tkCase := createPagingHomeTicket(t, rail, db, "Case", "TicketBox")
+	tkPortal := createPagingHomeTicket(t, rail, db, "Portal", "portal")
+	tkPortalOnly := createPagingHomeTicket(t, rail, db, "Portal Only", "portal")
+	tkTicketbox := createPagingHomeTicket(t, rail, db, "Ticketbox", "ticketbox")
+	tkPartial := createPagingHomeTicket(t, rail, db, "Partial", "ticketbox-extra")
+	tkOther := createPagingHomeTicket(t, rail, db, "Other", "other")
+
+	record := func(sessionId string, ticketIds ...string) {
+		t.Helper()
+		if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
+			TicketIds:      ticketIds,
+			Agent:          AgentOpencode,
+			SessionId:      sessionId,
+			TmuxSession:    "dev",
+			TmuxWindowId:   "@" + sessionId,
+			TmuxWindowName: "win-" + sessionId,
+		}); err != nil {
+			t.Fatalf("record attachment %s: %v", sessionId, err)
+		}
+	}
+	record("ses_multi", tkCase.RecordId, tkPortal.RecordId)
+	record("ses_case", tkTicketbox.RecordId)
+	record("ses_portal", tkPortalOnly.RecordId)
+	record("ses_partial", tkPartial.RecordId)
+	record("ses_other", tkOther.RecordId)
+
+	sessions := []string{"ses_multi", "ses_case", "ses_portal", "ses_partial", "ses_other", "ses_detached"}
+	for i, sessionId := range sessions {
+		seedPagingAgentChat(t, db, sessionId, base.Add(time.Duration(i)*time.Minute))
+	}
+
+	collect := func(home string, size int) ([]string, int64) {
+		t.Helper()
+		got := make([]string, 0)
+		var total int64
+		for page := 1; page <= len(sessions)+1; page++ {
+			res, err := ListAgentChatsPaged(rail, db, checker, AgentChatListParam{Page: page, Size: size, Home: home})
+			if err != nil {
+				t.Fatalf("home %q page %d: %v", home, page, err)
+			}
+			if res.Chats == nil {
+				t.Fatalf("home %q page %d chats is nil, want non-nil slice", home, page)
+			}
+			if page == 1 {
+				total = res.Total
+			} else if res.Total != total {
+				t.Fatalf("home %q page %d total = %d, want %d", home, page, res.Total, total)
+			}
+			for _, chat := range res.Chats {
+				got = append(got, chat.SessionId)
+			}
+			if len(res.Chats) < size {
+				if page*size-size >= int(total) {
+					break
+				}
+			}
+		}
+		return got, total
+	}
+
+	got, total := collect("  TICKETBOX  ", 1)
+	slices.Sort(got)
+	if total != 2 || !slices.Equal(got, []string{"ses_case", "ses_multi"}) {
+		t.Fatalf("TicketBox filter = total %d sessions %v, want total 2 [ses_case ses_multi]", total, got)
+	}
+
+	got, total = collect("PORTAL", 10)
+	slices.Sort(got)
+	if total != 2 || !slices.Equal(got, []string{"ses_multi", "ses_portal"}) {
+		t.Fatalf("PORTAL filter = total %d sessions %v, want total 2 [ses_multi ses_portal]", total, got)
+	}
+
+	for _, home := range []string{"", "   "} {
+		res, err := ListAgentChatsPaged(rail, db, checker, AgentChatListParam{Page: 1, Size: 20, Home: home})
+		if err != nil {
+			t.Fatalf("blank home %q: %v", home, err)
+		}
+		if res.Total != 6 || len(res.Chats) != 6 {
+			t.Fatalf("blank home %q = total %d chats %d, want unfiltered total 6", home, res.Total, len(res.Chats))
+		}
+	}
+
+	matched, total := collect("ticket", 10)
+	if total != 0 || len(matched) != 0 {
+		t.Fatalf("partial home filter = total %d sessions %v, want total 0 empty", total, matched)
+	}
+	empty, err := ListAgentChatsPaged(rail, db, checker, AgentChatListParam{Page: 1, Size: 10, Home: "missing"})
+	if err != nil {
+		t.Fatalf("missing home: %v", err)
+	}
+	if empty.Total != 0 || empty.Chats == nil || len(empty.Chats) != 0 {
+		t.Fatalf("missing home = total %d chats %v, want total 0 empty non-nil chats", empty.Total, empty.Chats)
+	}
+}
 
 func seedPagingAgentChat(t *testing.T, db *gorm.DB, sessionId string, at time.Time) {
 	t.Helper()

@@ -11,8 +11,9 @@ import (
 )
 
 type ListAgentChatsReq struct {
-	Page int `json:"page" form:"page"`
-	Size int `json:"size" form:"size"`
+	Page int    `json:"page" form:"page"`
+	Size int    `json:"size" form:"size"`
+	Home string `json:"home" form:"home"`
 }
 
 type ListAgentChatsRes struct {
@@ -90,7 +91,7 @@ type DismissAgentChatFormReq struct {
 // misoapi-http: GET /ticket/agent-chats
 // misoapi-desc: List Agent Chats, paged, with current attachments and cached agent status
 func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {
-	res, err := spawn.ListAgentChatsPaged(inb.Rail(), sqlite.GetDB(), spawnChecker, spawn.AgentChatListParam{Page: req.Page, Size: req.Size})
+	res, err := spawn.ListAgentChatsPaged(inb.Rail(), sqlite.GetDB(), spawnChecker, spawn.AgentChatListParam{Page: req.Page, Size: req.Size, Home: req.Home})
 	if err != nil {
 		return ListAgentChatsRes{}, err
 	}

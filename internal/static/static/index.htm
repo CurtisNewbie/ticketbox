@@ -470,6 +470,7 @@
     #agent-chats-table .agent-chat-session-title { flex: 1 1 auto; }
     #agent-chats-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
     #agent-chats-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
+    #agents-view .agents-filters { display: none; }
   }
   td.cut, td.time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title-cell { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
@@ -1599,6 +1600,12 @@
   </section>
 
   <section id="agents-view" hidden>
+    <div class="filters agents-filters">
+      <select id="agents-filter-home" aria-label="Home"></select>
+      <button id="agents-filter-reset" class="copy-icon-button" type="button" aria-label="Reset Home filter" title="Reset Home filter" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
     <p id="agents-error" class="error" hidden></p>
     <div class="table-wrap">
       <table id="agent-chats-table">
@@ -3448,6 +3455,21 @@
     byId('agents-next').disabled = pager.nextDisabled || agentChatPagePending;
   }
 
+  function renderAgentHomeReset() {
+    byId('agents-filter-reset').hidden = byId('agents-filter-home').value === '';
+  }
+
+  function applyAgentHomeFilter() {
+    renderAgentHomeReset();
+    agentPage.page = 1;
+    return refreshAgentChats(false);
+  }
+
+  function resetAgentHomeFilter() {
+    byId('agents-filter-home').value = '';
+    return applyAgentHomeFilter();
+  }
+
   var agentRowLongPressTimer = null;
   var agentRowMenuReturnFocus = null;
 
@@ -3660,6 +3682,7 @@
   async function loadAgentChats(quiet, page) {
     var target = typeof page === 'number' && page > 0 ? page : agentPage.page;
     var size = agentPage.size > 0 ? agentPage.size : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
+    var home = byId('agents-filter-home').value;
     var seq = ++agentChatsSeq;
     var fetchPage = function (url) {
       return requestData(url).then(function (raw) {
@@ -3670,7 +3693,7 @@
       });
     };
     try {
-      var data = await TicketboxTicketLogic.agentChatLoadPage(target, size, fetchPage);
+      var data = await TicketboxTicketLogic.agentChatLoadPage(target, size, fetchPage, home);
       if (seq !== agentChatsSeq) {
         return;
       }
@@ -5814,16 +5837,18 @@
 
   function renderHomeFilterOptions(raw) {
     var options = TicketboxTicketLogic.homeFilterOptions(raw);
-    var select = byId('filter-home');
-    var current = select.value;
-    select.textContent = '';
-    options.forEach(function (option) {
-      var element = document.createElement('option');
-      element.value = option.value;
-      element.textContent = option.label;
-      select.appendChild(element);
+    ['filter-home', 'agents-filter-home'].forEach(function (id) {
+      var select = byId(id);
+      var current = select.value;
+      select.textContent = '';
+      options.forEach(function (option) {
+        var element = document.createElement('option');
+        element.value = option.value;
+        element.textContent = option.label;
+        select.appendChild(element);
+      });
+      select.value = current;
     });
-    select.value = current;
     return options;
   }
 
@@ -5841,6 +5866,8 @@
     }
     var select = byId('filter-home');
     var previous = select.value;
+    var agentSelect = byId('agents-filter-home');
+    var agentPrevious = agentSelect.value;
     var options = renderHomeFilterOptions(data);
     var next = TicketboxTicketLogic.reconcileHomeFilter(previous, options);
     select.value = next;
@@ -5848,6 +5875,13 @@
     if (next !== previous) {
       renderReset();
       await refresh(state.page);
+    }
+    var agentNext = TicketboxTicketLogic.reconcileHomeFilter(agentPrevious, options);
+    agentSelect.value = agentNext;
+    renderAgentHomeReset();
+    if (agentNext !== agentPrevious && state.tab === TicketboxTicketLogic.TAB_AGENTS) {
+      agentPage.page = 1;
+      await refreshAgentChats(false);
     }
   }
 
@@ -9343,6 +9377,8 @@
     byId('tab-agents').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_AGENTS); });
     byId('tab-remote').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_REMOTE); });
     byId('refresh').addEventListener('click', refreshActiveTab);
+    byId('agents-filter-home').addEventListener('change', applyAgentHomeFilter);
+    byId('agents-filter-reset').addEventListener('click', resetAgentHomeFilter);
     byId('agents-prev').addEventListener('click', function () {
       if (agentChatPagePending) {
         return;
@@ -9828,6 +9864,7 @@
     }, EDIT_SYNC_TICK_MS);
     renderReset();
     renderHomeFilterOptions(null);
+    renderAgentHomeReset();
     renderHomeFilterPlaceholder();
     loadHomeFilterOptions();
     ticketEvents = new EventSource('/ticket/events');

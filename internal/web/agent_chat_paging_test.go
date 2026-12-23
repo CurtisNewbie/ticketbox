@@ -104,6 +104,75 @@ func TestListAgentChatsEndpointPagesNormalizesValidatesAndReturnsEmptyArray(t *t
 	}
 }
 
+func TestListAgentChatsEndpointFiltersByHomeBeforePagingAndPreservesValidation(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	t.Setenv("HOME", t.TempDir())
+	withSpawnAgentRig(t, newFakeLauncher(), &fakeTerminal{})
+
+	tkHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
+	tkMultiHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
+	tkPortal := createSpawnTicket(t, engine, "portal", ticket.StatusReady)
+	tkPartial := createSpawnTicket(t, engine, "ticketbox-extra", ticket.StatusReady)
+	record := func(sessionId string, ticketIds ...string) {
+		t.Helper()
+		if err := ticket.RecordAgentAttachments(miso.EmptyRail(), testDB, ticket.RecordAgentAttachmentsParam{
+			TicketIds:      ticketIds,
+			Agent:          "opencode",
+			SessionId:      sessionId,
+			TmuxSession:    "dev",
+			TmuxWindowId:   "@" + sessionId,
+			TmuxWindowName: "win-" + sessionId,
+		}); err != nil {
+			t.Fatalf("record attachment %s: %v", sessionId, err)
+		}
+	}
+	record("ses_home", tkHome.RecordId)
+	record("ses_multi", tkPortal.RecordId, tkMultiHome.RecordId)
+	record("ses_partial", tkPartial.RecordId)
+
+	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	seedPagedWebAgentChat(t, "ses_home", base)
+	seedPagedWebAgentChat(t, "ses_multi", base.Add(time.Minute))
+	seedPagedWebAgentChat(t, "ses_partial", base.Add(2*time.Minute))
+	seedPagedWebAgentChat(t, "ses_detached", base.Add(3*time.Minute))
+
+	first := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=1&size=1&home=%20TicketBox%20", ""))
+	if first.Error || first.Data.Page != 1 || first.Data.Size != 1 || first.Data.Total != 2 || len(first.Data.Chats) != 1 ||
+		first.Data.Chats[0].SessionId != "ses_multi" {
+		t.Fatalf("filtered page 1 = %+v, want total 2 with ses_multi", first)
+	}
+	second := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=2&size=1&home=TicketBox", ""))
+	if second.Error || second.Data.Page != 2 || second.Data.Size != 1 || second.Data.Total != 2 || len(second.Data.Chats) != 1 ||
+		second.Data.Chats[0].SessionId != "ses_home" {
+		t.Fatalf("filtered page 2 = %+v, want total 2 with ses_home", second)
+	}
+
+	portal := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=portal", ""))
+	if portal.Error || portal.Data.Total != 1 || len(portal.Data.Chats) != 1 || portal.Data.Chats[0].SessionId != "ses_multi" {
+		t.Fatalf("portal filter = %+v, want only ses_multi matched once", portal)
+	}
+
+	blank := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=%20%20", ""))
+	if blank.Error || blank.Data.Total != 4 || len(blank.Data.Chats) != 4 {
+		t.Fatalf("blank home = %+v, want unfiltered total 4", blank)
+	}
+
+	missingRaw := serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=missing", "")
+	if !strings.Contains(missingRaw.Body.String(), `"chats":[]`) {
+		t.Fatalf("missing home body = %s, want empty chats array", missingRaw.Body.String())
+	}
+	missing := decodeResp[listAgentChatsPagedData](t, missingRaw)
+	if missing.Error || missing.Data.Total != 0 || missing.Data.Chats == nil || len(missing.Data.Chats) != 0 {
+		t.Fatalf("missing home = %+v, want total 0 empty non-nil chats", missing)
+	}
+
+	invalid := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=ticketbox&size=-1", ""))
+	if !invalid.Error || invalid.ErrorCode != ticket.ErrCodeValidationFailed || invalid.Msg != "Size must not be negative" {
+		t.Fatalf("invalid paging with home = %+v, want size validation error", invalid)
+	}
+}
+
 func TestListAgentChatsEndpointHugePageReturnsEmptyWithoutOverflowPanic(t *testing.T) {
 	prepare(t)
 	engine := newRouter()

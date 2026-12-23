@@ -766,10 +766,14 @@
     });
   }
 
-  function agentChatListUrl(page, size) {
+  function agentChatListUrl(page, size, home) {
     var params = new URLSearchParams();
     params.set('page', page);
     params.set('size', size);
+    var selectedHome = typeof home === 'string' ? home.trim() : '';
+    if (selectedHome !== '') {
+      params.set('home', selectedHome);
+    }
     return '/ticket/agent-chats?' + params.toString();
   }
 
@@ -827,13 +831,13 @@
     return Math.min(current, agentChatPageCount(size, total));
   }
 
-  async function agentChatLoadPage(page, size, fetchPage) {
+  async function agentChatLoadPage(page, size, fetchPage, home) {
     var targetPage = nonNegativeCount(page) || 1;
     var requestSize = nonNegativeCount(size) || DEFAULT_LIST_PAGE_SIZE;
     var data;
     var clamped;
     do {
-      var raw = await fetchPage(agentChatListUrl(targetPage, requestSize));
+      var raw = await fetchPage(agentChatListUrl(targetPage, requestSize, home));
       data = agentChatListData(raw);
       var effectiveSize = data.size > 0 ? data.size : requestSize;
       clamped = agentChatClampPage(data.page, effectiveSize, data.total);
