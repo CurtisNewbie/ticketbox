@@ -81,7 +81,7 @@
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
-        - "contextUsage": (ticket.AgentChatContextUsage) 
+        - "contextUsage": (*ticket.AgentChatContextUsage) 
           - "usedTokens": (int64) 
           - "limitTokens": (int64) 
         - "contextUsageError": (bool) 
@@ -100,11 +100,6 @@
   	Chats []AgentChatEntry `json:"chats"`
   }
 
-  type AgentChatContextUsage struct {
-  	UsedTokens int64 `json:"usedTokens"`
-  	LimitTokens int64 `json:"limitTokens"`
-  }
-
   type AgentChatEntry struct {
   	SessionId string `json:"sessionId"`
   	SessionName string `json:"sessionName"`
@@ -116,8 +111,8 @@
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
-  	ContextUsage *AgentChatContextUsage `json:"contextUsage"`
-  	ContextUsageError bool `json:"contextUsageError"`
+  	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
+  	ContextUsageError bool `json:"contextUsageError,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -125,6 +120,11 @@
   	Id string `json:"id"`
   	Title string `json:"title"`
   	Home string `json:"home"`
+  }
+
+  type AgentChatContextUsage struct {
+  	UsedTokens int64 `json:"usedTokens"`
+  	LimitTokens int64 `json:"limitTokens"`
   }
 
   // List Agent Chats, paged, with current attachments and cached agent status
@@ -159,11 +159,6 @@
     chats?: AgentChatEntry[];
   }
 
-  export interface AgentChatContextUsage {
-    usedTokens?: number;
-    limitTokens?: number;
-  }
-
   export interface AgentChatEntry {
     sessionId?: string;
     sessionName?: string;
@@ -184,6 +179,11 @@
     id?: string;
     title?: string;
     home?: string;
+  }
+
+  export interface AgentChatContextUsage {
+    usedTokens?: number;
+    limitTokens?: number;
   }
   ```
 
@@ -241,7 +241,7 @@
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
-        - "contextUsage": (ticket.AgentChatContextUsage) 
+        - "contextUsage": (*ticket.AgentChatContextUsage) 
           - "usedTokens": (int64) 
           - "limitTokens": (int64) 
         - "contextUsageError": (bool) 
@@ -257,11 +257,6 @@
   	Chat AgentChatEntry `json:"chat"`
   }
 
-  type AgentChatContextUsage struct {
-  	UsedTokens int64 `json:"usedTokens"`
-  	LimitTokens int64 `json:"limitTokens"`
-  }
-
   type AgentChatEntry struct {
   	SessionId string `json:"sessionId"`
   	SessionName string `json:"sessionName"`
@@ -273,8 +268,8 @@
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
-  	ContextUsage *AgentChatContextUsage `json:"contextUsage"`
-  	ContextUsageError bool `json:"contextUsageError"`
+  	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
+  	ContextUsageError bool `json:"contextUsageError,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -282,6 +277,11 @@
   	Id string `json:"id"`
   	Title string `json:"title"`
   	Home string `json:"home"`
+  }
+
+  type AgentChatContextUsage struct {
+  	UsedTokens int64 `json:"usedTokens"`
+  	LimitTokens int64 `json:"limitTokens"`
   }
 
   // Get one Agent Chat with current attachments and cached agent status
@@ -312,11 +312,6 @@
     chat?: AgentChatEntry;
   }
 
-  export interface AgentChatContextUsage {
-    usedTokens?: number;
-    limitTokens?: number;
-  }
-
   export interface AgentChatEntry {
     sessionId?: string;
     sessionName?: string;
@@ -337,6 +332,11 @@
     id?: string;
     title?: string;
     home?: string;
+  }
+
+  export interface AgentChatContextUsage {
+    usedTokens?: number;
+    limitTokens?: number;
   }
   ```
 

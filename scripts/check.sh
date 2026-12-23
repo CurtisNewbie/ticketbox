@@ -22,9 +22,16 @@ bash scripts/build-app-test.sh
 bash scripts/install-test.sh
 bash scripts/rename-dtc-to-ticketbox-test.sh
 
-if command -v misoapi >/dev/null 2>&1; then
+misoapi_bin=$(command -v misoapi || true)
+if [ -z "$misoapi_bin" ]; then
+	gopath=$(go env GOPATH 2>/dev/null || true)
+	if [ -n "$gopath" ] && [ -x "$gopath/bin/misoapi" ]; then
+		misoapi_bin="$gopath/bin/misoapi"
+	fi
+fi
+if [ -n "$misoapi_bin" ]; then
 	before=$(shasum internal/web/misoapi_generated.go doc/api.md)
-	misoapi >/dev/null
+	"$misoapi_bin" >/dev/null
 	after=$(shasum internal/web/misoapi_generated.go doc/api.md)
 	if [ "$before" != "$after" ]; then
 		echo "misoapi output is stale; run misoapi and commit the result" >&2
