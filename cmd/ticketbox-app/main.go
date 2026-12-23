@@ -1,8 +1,10 @@
 package main
 
 import (
+	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	webview "github.com/webview/webview_go"
@@ -34,13 +36,53 @@ func runWindow(result launchResult, url string) {
 	registerTerminationHook()
 	installEditMenu()
 	w.SetTitle(windowTitle)
-	w.SetSize(1200, 800, webview.HintNone)
+
+	sizePath, pathErr := windowSizeFilePath()
+	size := defaultWindowSize
+	if pathErr == nil {
+		screenWidth, screenHeight := visibleScreenSize(w.Window())
+		size = loadWindowSize(sizePath, screenWidth, screenHeight)
+	} else {
+		log.Printf("ticketbox-app: resolve window size file: %v", pathErr)
+	}
+	w.SetSize(size.Width, size.Height, webview.HintNone)
+	observeWindowSize(w.Window())
+
+	var saveSize func()
+	if pathErr == nil {
+		var once sync.Once
+		saveSize = func() {
+			once.Do(func() {
+				observed, ok := observedWindowSize()
+				if !ok {
+					return
+				}
+				if err := saveWindowSize(sizePath, observed); err != nil {
+					log.Printf("ticketbox-app: save window size: %v", err)
+				}
+			})
+		}
+		setWindowExitSave(saveSize)
+		defer setWindowExitSave(nil)
+	}
+
 	if result.ready {
 		w.Navigate(url)
 	} else {
 		w.SetHtml(result.errorPage)
 	}
 	w.Run()
+	if saveSize != nil {
+		saveSize()
+	}
+}
+
+func windowSizeFilePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return windowSizePath(home), nil
 }
 
 func handleSignals(sup *supervisor) {
@@ -48,6 +90,7 @@ func handleSignals(sup *supervisor) {
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
 		<-sigs
+		invokeWindowExitSave()
 		sup.stop()
 		os.Exit(0)
 	}()
