@@ -3682,6 +3682,61 @@ test('agentChatHeaderHome shows distinct attached-ticket homes from the list or 
   assert.equal(logic.agentChatHeaderHome('   ', page, null), '');
 });
 
+test('agentChatSubagentBadgeView shows positive counts with singular and plural accessible wording', () => {
+  assert.deepEqual(logic.agentChatSubagentBadgeView(1), {
+    text: '1',
+    tooltip: '1 subagent running',
+    accessibleLabel: '1 subagent running'
+  });
+  assert.deepEqual(logic.agentChatSubagentBadgeView(3), {
+    text: '3',
+    tooltip: '3 subagents running',
+    accessibleLabel: '3 subagents running'
+  });
+});
+
+test('agentChatView exposes the running Subagent badge only for running chats with positive counts', () => {
+  assert.equal(logic.agentChatSubagentBadgeView(0), null);
+  assert.equal(logic.agentChatSubagentBadgeView(-1), null);
+  assert.equal(logic.agentChatSubagentBadgeView(undefined), null);
+  assert.equal(logic.agentChatSubagentBadgeView(null), null);
+  assert.equal(logic.agentChatSubagentBadgeView('2'), null);
+  assert.equal(logic.agentChatSubagentBadgeView(1.5), null);
+
+  const running = logic.agentChatView({ sessionId: 'ses_a', running: true, runningSubagentCount: 2 });
+  assert.deepEqual(running.subagentBadge, logic.agentChatSubagentBadgeView(2));
+  assert.equal(running.subagentBadge.accessibleLabel, '2 subagents running');
+
+  const quiet = logic.agentChatView({ sessionId: 'ses_a', running: true, runningSubagentCount: 0 });
+  assert.equal(quiet.subagentBadge, null);
+  const nonRunning = logic.agentChatView({ sessionId: 'ses_a', running: false, runningSubagentCount: 2 });
+  assert.equal(nonRunning.subagentBadge, null);
+  const missing = logic.agentChatView({ sessionId: 'ses_a', running: true });
+  assert.equal(missing.subagentBadge, null);
+});
+
+test('agentChatHeaderSubagentBadge prefers a matching opened entry over the list row and falls back when absent or different', () => {
+  const page = { chats: [{ sessionId: 'ses_a', running: true, runningSubagentCount: 2 }] };
+  const opened = { sessionId: 'ses_a', running: true, runningSubagentCount: 1 };
+  assert.deepEqual(logic.agentChatHeaderSubagentBadge('ses_a', page, opened), logic.agentChatSubagentBadgeView(1));
+  assert.deepEqual(logic.agentChatHeaderSubagentBadge(' ses_a ', page, opened), logic.agentChatSubagentBadgeView(1));
+  assert.deepEqual(logic.agentChatHeaderSubagentBadge('ses_a', page, null), logic.agentChatSubagentBadgeView(2));
+  assert.deepEqual(
+    logic.agentChatHeaderSubagentBadge('ses_a', page, { sessionId: 'ses_b', running: true, runningSubagentCount: 9 }),
+    logic.agentChatSubagentBadgeView(2)
+  );
+  assert.equal(
+    logic.agentChatHeaderSubagentBadge('ses_a', page, { sessionId: 'ses_a', running: true, runningSubagentCount: 0 }),
+    null
+  );
+  assert.equal(
+    logic.agentChatHeaderSubagentBadge('ses_a', page, { sessionId: 'ses_a', running: false, runningSubagentCount: 3 }),
+    null
+  );
+  assert.equal(logic.agentChatHeaderSubagentBadge('ses_a', { chats: [] }, null), null);
+  assert.equal(logic.agentChatHeaderSubagentBadge('   ', page, opened), null);
+});
+
 test('agentChatListView normalizes chat rows and filters invalid entries', () => {
   const views = logic.agentChatListView({
     chats: [
@@ -5390,6 +5445,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
     renderAgentChatStatus() {},
+    renderAgentChatSubagentBadge() {},
     resetAgentChatContextUsage() {},
     renderAgentChats() {},
     agentChatEntryView() {
@@ -6186,6 +6242,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
     renderAgentChatStatus() {},
+    renderAgentChatSubagentBadge() {},
     resetAgentChatContextUsage() {},
     renderAgentChats() {},
     renderAgentChatMessages() {},
@@ -7138,6 +7195,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatHome(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatSubagentBadge(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
@@ -7148,6 +7206,19 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const composer = { value: config.composerValue || '', disabled: false };
   const session = { textContent: '' };
   const home = { textContent: '', title: '', hidden: true };
+  const badge = {
+    hidden: true,
+    textContent: '',
+    title: '',
+    className: 'agent-chat-subagent-badge',
+    attributes: {},
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+    }
+  };
   const dialog = { id: 'agent-chat-dialog' };
   const contextUsage = {
     hidden: true,
@@ -7166,6 +7237,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     'agent-chat-input': composer,
     'agent-chat-session': session,
     'agent-chat-home': home,
+    'agent-chat-subagent-count': badge,
     'agent-chat-dialog': dialog,
     'agent-chat-context-usage': contextUsage
   };
@@ -7283,6 +7355,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     composer,
     session,
     home,
+    badge,
     contextUsage,
     renderValues,
     showDialogValues,
@@ -9741,6 +9814,54 @@ test('narrow Agent Chat header places the status pill beside the heading and ell
   assert.match(pill[1], /max-width:\s*100%/);
 });
 
+test('embedded Agent Chat header pins a hidden neutral Subagent count badge after the status pill in desktop and narrow layouts', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  assert.match(
+    dialog[1],
+    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-status"><\/span>\s*<span id="agent-chat-subagent-count" class="agent-chat-subagent-badge" role="img" hidden><\/span>/
+  );
+
+  const badgeRule = index.match(/\.agent-chat-subagent-badge\s*\{([^}]*)\}/);
+  assert.ok(badgeRule, 'missing .agent-chat-subagent-badge CSS rule');
+  assert.match(badgeRule[1], /display:\s*inline-flex/);
+  assert.match(badgeRule[1], /flex:\s*0 0 auto/);
+  assert.match(badgeRule[1], /border-radius:\s*999px/);
+  assert.match(badgeRule[1], /border:\s*1px solid var\(--status-gray-border\)/);
+  assert.match(badgeRule[1], /background:\s*var\(--status-gray-bg\)/);
+  assert.match(badgeRule[1], /color:\s*var\(--status-gray-text\)/);
+  assert.equal(/danger|status-red|session-tone-error/i.test(badgeRule[1]), false, 'Subagent badge must use neutral styling, not unread or error tones');
+  assert.match(index, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+
+  const desktop = desktopCss(index);
+  const desktopHeader = desktop.match(/\n\s*\.dialog-header\s*\{([^}]*)\}/);
+  assert.ok(desktopHeader, 'missing desktop dialog-header rule');
+  assert.match(desktopHeader[1], /display:\s*flex/);
+  assert.match(desktopHeader[1], /align-items:\s*center/);
+  assert.equal(/flex-wrap/.test(desktopHeader[1]), false, 'desktop Agent Chat header must stay single row');
+  assert.equal(/#agent-chat-dialog \.dialog-header\s*\{/.test(desktop), false, 'desktop Agent Chat header must keep the shared single-row rule');
+
+  const narrow = narrowCss(index);
+  const narrowHeading = narrow.match(/#agent-chat-dialog \.dialog-header h2\s*\{([^}]*)\}/);
+  assert.ok(narrowHeading, 'missing narrow Agent Chat heading rule');
+  assert.match(narrowHeading[1], /flex:\s*0 0 auto/);
+  const narrowStatus = narrow.match(/#agent-chat-dialog #agent-chat-status\s*\{([^}]*)\}/);
+  assert.ok(narrowStatus, 'missing narrow Agent Chat status rule');
+  assert.match(narrowStatus[1], /order:\s*1/);
+  const narrowBadge = narrow.match(/#agent-chat-dialog #agent-chat-subagent-count\s*\{([^}]*)\}/);
+  assert.ok(narrowBadge, 'missing narrow Agent Chat Subagent badge rule');
+  assert.match(narrowBadge[1], /order:\s*1/);
+  assert.match(narrowBadge[1], /flex:\s*0 0 auto/);
+  assert.match(narrowBadge[1], /min-width:\s*0/);
+  const narrowSession = narrow.match(/#agent-chat-dialog #agent-chat-session\s*\{([^}]*)\}/);
+  assert.ok(narrowSession, 'missing narrow Agent Chat session rule');
+  assert.match(narrowSession[1], /order:\s*2/);
+  assert.match(narrowSession[1], /flex:\s*0 0 100%/);
+  assert.match(narrowSession[1], /text-overflow:\s*ellipsis/);
+  assert.match(narrowSession[1], /white-space:\s*nowrap/);
+});
+
 test('narrow Agent Chat keeps long messages and code inside the dialog width and leaves desktop layout unchanged', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const narrow = narrowCss(index);
@@ -9768,6 +9889,122 @@ test('narrow Agent Chat keeps long messages and code inside the dialog width and
   assert.equal(/#agent-chat-dialog \.dialog-header\s*\{/.test(desktop), false, 'desktop Agent Chat header must keep the shared header rule');
   assert.equal(/#agent-chat-dialog #agent-chat-session\s*\{/.test(desktop), false, 'desktop Agent Chat session must keep the shared session rule');
   assert.equal(/#agent-chat-dialog #agent-chat-status\s*\{/.test(desktop), false, 'desktop Agent Chat status must keep the shared status rule');
+});
+
+test('embedded Agent Chat header shows the Subagent badge from server entries, updates on entry and list refresh and hides when non-positive or non-running', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  let listData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: true, runningSubagentCount: 2 }]
+  };
+  const entryRequests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: listData,
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve(listData);
+      }
+      const deferred = deferredPromise();
+      entryRequests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  const badge = harness.badge;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '2');
+  assert.equal(badge.title, '2 subagents running');
+  assert.equal(badge.getAttribute('aria-label'), '2 subagents running');
+
+  entryRequests[0].resolve({ chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 1 } });
+  await settle();
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '1');
+  assert.equal(badge.title, '1 subagent running');
+  assert.equal(badge.getAttribute('aria-label'), '1 subagent running');
+
+  listData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: true, runningSubagentCount: 3 }]
+  };
+  await harness.sandbox.loadAgentChats(true, 1);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '1', 'matching opened entry must take precedence over a stale list row');
+  assert.equal(badge.title, '1 subagent running');
+
+  const refreshed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  entryRequests[1].resolve({ chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 3 } });
+  await refreshed;
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '3');
+  assert.equal(badge.title, '3 subagents running');
+
+  const cleared = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  entryRequests[2].resolve({ chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 0 } });
+  await cleared;
+  assert.equal(badge.hidden, true, 'zero count must hide the badge');
+  assert.equal(badge.textContent, '');
+  assert.equal(badge.title, '');
+  assert.equal(badge.getAttribute('aria-label'), '');
+
+  const fallback = makeAgentChatOpenHarness(indexSource, {
+    agentChats: listData,
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve(listData);
+      }
+      return new Promise(() => {});
+    }
+  });
+  fallback.sandbox.openAgentChat('ses_a');
+  assert.equal(fallback.badge.hidden, false);
+  assert.equal(fallback.badge.textContent, '3', 'list row count is used when no opened entry exists');
+  listData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: false, runningSubagentCount: 4 }]
+  };
+  await fallback.sandbox.loadAgentChats(true, 1);
+  assert.equal(fallback.badge.hidden, true, 'non-running chat must hide the badge');
+  assert.equal(fallback.badge.textContent, '');
+  assert.equal(fallback.badge.title, '');
+  assert.equal(fallback.badge.getAttribute('aria-label'), '');
+
+  const requests = [];
+  const offPage = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  offPage.sandbox.openAgentChat('ses_off');
+  assert.equal(offPage.badge.hidden, true);
+  requests[0].resolve({ chat: { sessionId: 'ses_off', running: true, runningSubagentCount: 1 } });
+  await settle();
+  assert.equal(offPage.badge.hidden, false);
+  assert.equal(offPage.badge.textContent, '1');
+  assert.equal(offPage.badge.title, '1 subagent running');
+  assert.equal(offPage.badge.getAttribute('aria-label'), '1 subagent running');
+
+  const offPageCleared = offPage.sandbox.loadOpenedAgentChatEntry('ses_off');
+  requests[1].resolve({ chat: { sessionId: 'ses_off', running: true, runningSubagentCount: 0 } });
+  await offPageCleared;
+  assert.equal(offPage.badge.hidden, true, 'zero count must hide the badge');
+  assert.equal(offPage.badge.textContent, '');
+  assert.equal(offPage.badge.title, '');
+  assert.equal(offPage.badge.getAttribute('aria-label'), '');
 });
 
 test('Agent Chat aligns User messages right at 85% and Assistant messages left at 95%', () => {
@@ -10146,6 +10383,7 @@ test('agentChatStatusSource prefers the loaded page entry then the opened off-pa
   const offPage = { sessionId: 'ses_off', sessionStatus: 'waiting' };
   const page = { chats: [onPage] };
   assert.deepEqual(logic.agentChatStatusSource('ses_on', page, offPage), onPage);
+  assert.deepEqual(logic.agentChatStatusSource('ses_on', page, { sessionId: 'ses_on', sessionStatus: 'idle' }), onPage);
   assert.deepEqual(logic.agentChatStatusSource('ses_off', page, offPage), offPage);
   assert.equal(logic.agentChatStatusSource('ses_missing', page, offPage), null);
   assert.equal(logic.agentChatStatusSource('ses_other', page, { sessionId: 'ses_off' }), null);
@@ -10831,6 +11069,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       sb.renderAgentChatTitle = function () {};
       sb.renderAgentChatHome = function () {};
       sb.renderAgentChatStatus = function () {};
+      sb.renderAgentChatSubagentBadge = function () {};
       sb.renderAgentChats = function () {};
       sb.loadOpenedAgentChatEntry = function () {};
       sb.renderAgentChatError = function () {};
@@ -12625,6 +12864,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
     renderAgentChatStatus() {},
+    renderAgentChatSubagentBadge() {},
     loadOpenedAgentChatEntry() {
       return Promise.resolve();
     }
@@ -13460,6 +13700,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     resetAgentChatContextUsage() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
+    renderAgentChatSubagentBadge() {},
     renderAgentChats() {},
     agentChatStatusNode() {
       return makeElement('span');

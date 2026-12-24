@@ -50,21 +50,22 @@ type AgentChatContextUsage struct {
 }
 
 type AgentChatEntry struct {
-	SessionId          string                    `json:"sessionId"`
-	SessionName        string                    `json:"sessionName"`
-	Agent              string                    `json:"agent"`
-	Home               string                    `json:"home"`
-	HomeAttached       bool                      `json:"homeAttached"`
-	Unread             bool                      `json:"unread"`
-	AttachedTicketIds  []string                  `json:"attachedTicketIds"`
-	AttachedTickets    []AgentChatAttachedTicket `json:"attachedTickets"`
-	Running            bool                      `json:"running"`
-	CanCloseTmux       bool                      `json:"canCloseTmux"`
-	SessionStatus      string                    `json:"sessionStatus"`
-	SessionStatusLabel string                    `json:"sessionStatusLabel"`
-	ContextUsage       *AgentChatContextUsage    `json:"contextUsage,omitempty"`
-	ContextUsageError  bool                      `json:"contextUsageError,omitempty"`
-	CreatedAt          atom.Time                 `json:"createdAt"`
+	SessionId            string                    `json:"sessionId"`
+	SessionName          string                    `json:"sessionName"`
+	Agent                string                    `json:"agent"`
+	Home                 string                    `json:"home"`
+	HomeAttached         bool                      `json:"homeAttached"`
+	Unread               bool                      `json:"unread"`
+	AttachedTicketIds    []string                  `json:"attachedTicketIds"`
+	AttachedTickets      []AgentChatAttachedTicket `json:"attachedTickets"`
+	Running              bool                      `json:"running"`
+	CanCloseTmux         bool                      `json:"canCloseTmux"`
+	SessionStatus        string                    `json:"sessionStatus"`
+	SessionStatusLabel   string                    `json:"sessionStatusLabel"`
+	RunningSubagentCount int                       `json:"runningSubagentCount,omitempty"`
+	ContextUsage         *AgentChatContextUsage    `json:"contextUsage,omitempty"`
+	ContextUsageError    bool                      `json:"contextUsageError,omitempty"`
+	CreatedAt            atom.Time                 `json:"createdAt"`
 }
 
 type agentChatAttachment struct {

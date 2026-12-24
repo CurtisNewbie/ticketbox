@@ -97,7 +97,7 @@ func (c *Checker) checkSessionStatus(ctx context.Context, rail miso.Rail, db *go
 		return err
 	}
 	if len(running) == 0 {
-		changed, changedSessions := c.applySessionStatuses(nil, nil, nil)
+		changed, changedSessions := c.applySessionStatusSnapshot(newSessionStatusSnapshot(), nil)
 		if len(changed) > 0 {
 			ticket.NotifyAgentAttachmentStateChanges(changed)
 		}
@@ -107,28 +107,25 @@ func (c *Checker) checkSessionStatus(ctx context.Context, rail miso.Rail, db *go
 		return nil
 	}
 
-	derived := map[string]string{}
+	next := newSessionStatusSnapshot()
 	if endpoint, ok := readOpenCodeEndpoint(rail); ok {
-		derived = deriveSessionStatuses(openCodeClient{ctx: ctx, rail: rail, endpoint: endpoint}, running)
+		next = deriveSessionStatusSnapshot(openCodeClient{ctx: ctx, rail: rail, endpoint: endpoint}, running)
 	}
 	if ctx.Err() != nil {
 		return nil
 	}
 
-	nextSession := make(map[string]string, len(derived))
-	nextSpawn := map[string]string{}
-	for sessionId, status := range derived {
+	for sessionId, status := range next.statuses {
 		if status == "" {
 			continue
 		}
-		nextSession[sessionId] = status
 		if info := running[sessionId]; info != nil {
 			for _, spawnId := range info.spawnIds {
-				nextSpawn[spawnId] = status
+				next.spawnStatuses[spawnId] = status
 			}
 		}
 	}
-	changed, changedSessions := c.applySessionStatuses(nextSession, nextSpawn, running)
+	changed, changedSessions := c.applySessionStatusSnapshot(next, running)
 	if len(changed) > 0 {
 		ticket.NotifyAgentAttachmentStateChanges(changed)
 	}
@@ -244,22 +241,38 @@ func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedO
 	return running, nil
 }
 
-func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string, running map[string]*runningAttachmentSession) ([]string, []string) {
-	if nextSession == nil {
-		nextSession = map[string]string{}
+type sessionStatusSnapshot struct {
+	statuses       map[string]string
+	spawnStatuses  map[string]string
+	tickets        map[string][]string
+	subagentCounts map[string]int
+}
+
+func newSessionStatusSnapshot() sessionStatusSnapshot {
+	return sessionStatusSnapshot{
+		statuses:       map[string]string{},
+		spawnStatuses:  map[string]string{},
+		tickets:        map[string][]string{},
+		subagentCounts: map[string]int{},
 	}
-	if nextSpawn == nil {
-		nextSpawn = map[string]string{}
-	}
+}
+
+func (c *Checker) applySessionStatusSnapshot(next sessionStatusSnapshot, running map[string]*runningAttachmentSession) ([]string, []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	previousSession := c.sessionStatuses
-	previousTickets := c.sessionStatusTickets
-	seenIds := make(map[string]bool, len(previousSession)+len(nextSession))
-	for sessionId := range previousSession {
+	previous := c.sessionSnapshot
+	previousCounts := previous.subagentCounts
+	seenIds := make(map[string]bool, len(previous.statuses)+len(next.statuses))
+	for sessionId := range previous.statuses {
 		seenIds[sessionId] = true
 	}
-	for sessionId := range nextSession {
+	for sessionId := range next.statuses {
+		seenIds[sessionId] = true
+	}
+	for sessionId := range previousCounts {
+		seenIds[sessionId] = true
+	}
+	for sessionId := range next.subagentCounts {
 		seenIds[sessionId] = true
 	}
 	sessionIds := make([]string, 0, len(seenIds))
@@ -280,24 +293,27 @@ func (c *Checker) applySessionStatuses(nextSession, nextSpawn map[string]string,
 		}
 	}
 	for _, sessionId := range sessionIds {
-		if previousSession[sessionId] == nextSession[sessionId] {
+		statusChanged := previous.statuses[sessionId] != next.statuses[sessionId]
+		if !statusChanged && previousCounts[sessionId] == next.subagentCounts[sessionId] {
 			continue
 		}
 		changedSessions = append(changedSessions, sessionId)
+		if !statusChanged {
+			continue
+		}
 		if info := running[sessionId]; info != nil {
 			addTickets(info.ticketIds)
 		}
-		addTickets(previousTickets[sessionId])
+		addTickets(previous.tickets[sessionId])
 	}
-	nextTickets := make(map[string][]string, len(nextSession))
-	for sessionId := range nextSession {
+	nextTickets := make(map[string][]string, len(next.statuses))
+	for sessionId := range next.statuses {
 		if info := running[sessionId]; info != nil {
 			nextTickets[sessionId] = append([]string(nil), info.ticketIds...)
 		}
 	}
-	c.sessionStatuses = nextSession
-	c.spawnStatuses = nextSpawn
-	c.sessionStatusTickets = nextTickets
+	next.tickets = nextTickets
+	c.sessionSnapshot = next
 	return changed, changedSessions
 }
 
@@ -347,15 +363,15 @@ func readOpenCodeEndpoint(rail miso.Rail) (openCodeEndpoint, bool) {
 	return openCodeEndpoint{baseURL: strings.TrimRight(u.String(), "/"), password: raw.Password}, true
 }
 
-func deriveSessionStatuses(oc openCodeClient, running map[string]*runningAttachmentSession) map[string]string {
-	result := map[string]string{}
+func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningAttachmentSession) sessionStatusSnapshot {
+	next := newSessionStatusSnapshot()
 	var info map[string]json.RawMessage
 	if !oc.getJSON("/api/info", nil, &info) {
-		return result
+		return next
 	}
 	if info == nil {
 		oc.rail.Warnf("OpenCode /api/info returned no data; session status unavailable")
-		return result
+		return next
 	}
 	var sessionsEnvelope struct {
 		Data *[]struct {
@@ -368,22 +384,22 @@ func deriveSessionStatuses(oc openCodeClient, running map[string]*runningAttachm
 		} `json:"data"`
 	}
 	if !oc.getJSON("/api/session", url.Values{"limit": {"100"}, "order": {"desc"}}, &sessionsEnvelope) {
-		return result
+		return next
 	}
 	if sessionsEnvelope.Data == nil {
 		oc.rail.Warnf("OpenCode /api/session returned no data; session status unavailable")
-		return result
+		return next
 	}
 	sessions := *sessionsEnvelope.Data
 	var activeEnvelope struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
 	if !oc.getJSON("/api/session/active", nil, &activeEnvelope) {
-		return result
+		return next
 	}
 	if activeEnvelope.Data == nil {
 		oc.rail.Warnf("OpenCode /api/session/active returned no data; session status unavailable")
-		return result
+		return next
 	}
 	active := make(map[string]bool, len(activeEnvelope.Data))
 	for id := range activeEnvelope.Data {
@@ -445,26 +461,33 @@ func deriveSessionStatuses(oc openCodeClient, running map[string]*runningAttachm
 	for sessionId, tree := range subtrees {
 		waitingInTree := false
 		activeInTree := false
+		count := 0
 		for _, id := range tree {
 			if waiting[id] {
 				waitingInTree = true
 			}
 			if active[id] {
 				activeInTree = true
+				if id != sessionId && !waiting[id] {
+					count++
+				}
 			}
+		}
+		if count > 0 {
+			next.subagentCounts[sessionId] = count
 		}
 		switch {
 		case waitingInTree:
-			result[sessionId] = SessionStatusWaiting
+			next.statuses[sessionId] = SessionStatusWaiting
 		case activeInTree:
-			result[sessionId] = SessionStatusWorking
+			next.statuses[sessionId] = SessionStatusWorking
 		case byID[sessionId].outcome == sessionOutcomeFailed:
-			result[sessionId] = SessionStatusError
+			next.statuses[sessionId] = SessionStatusError
 		default:
-			result[sessionId] = SessionStatusIdle
+			next.statuses[sessionId] = SessionStatusIdle
 		}
 	}
-	return result
+	return next
 }
 
 func descendantSessionIds(root string, children map[string][]string) []string {
@@ -544,13 +567,19 @@ func (oc openCodeClient) getJSONStatus(path string, query url.Values, out any) (
 func (c *Checker) sessionStatus(sessionId string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.sessionStatuses[sessionId]
+	return c.sessionSnapshot.statuses[sessionId]
 }
 
 func (c *Checker) spawnStatus(spawnId string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.spawnStatuses[spawnId]
+	return c.sessionSnapshot.spawnStatuses[spawnId]
+}
+
+func (c *Checker) subagentCount(sessionId string) int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.sessionSnapshot.subagentCounts[sessionId]
 }
 
 func applyAttachmentSessionStatus(attachment *ticket.AgentAttachment, status string) {

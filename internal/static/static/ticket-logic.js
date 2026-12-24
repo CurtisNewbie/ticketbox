@@ -543,6 +543,7 @@
       running: running,
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
+      subagentBadge: running ? agentChatSubagentBadgeView(chat.runningSubagentCount) : null,
       stateLabel: stateLabel,
       removeVisible: attachedCount === 0 && !homeAttached,
       createdAt: chat.createdAt
@@ -617,6 +618,18 @@
 
   function positiveInteger(value) {
     return typeof value === 'number' && isFinite(value) && value > 0 && Math.floor(value) === value;
+  }
+
+  function agentChatSubagentBadgeView(count) {
+    if (!positiveInteger(count)) {
+      return null;
+    }
+    var label = count === 1 ? '1 subagent running' : count + ' subagents running';
+    return {
+      text: String(count),
+      tooltip: label,
+      accessibleLabel: label
+    };
   }
 
   var CONTEXT_USAGE_WARNING_TOKENS = 200000;
@@ -864,30 +877,39 @@
     return data;
   }
 
+  function agentChatMatchingEntry(entry, id) {
+    return entry && typeof entry === 'object' && entry.sessionId === id ? entry : null;
+  }
+
+  function agentChatListEntry(id, pageData) {
+    var chats = agentChatListData(pageData).chats;
+    for (var i = 0; i < chats.length; i++) {
+      var chat = agentChatMatchingEntry(chats[i], id);
+      if (chat) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
   function agentChatStatusSource(sessionId, pageData, openedEntry) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (id === '') {
       return null;
     }
-    var chats = agentChatListData(pageData).chats;
-    for (var i = 0; i < chats.length; i++) {
-      var chat = chats[i];
-      if (chat && typeof chat === 'object' && chat.sessionId === id) {
-        return chat;
-      }
-    }
-    if (openedEntry && typeof openedEntry === 'object' && openedEntry.sessionId === id) {
-      return openedEntry;
-    }
-    return null;
+    return agentChatListEntry(id, pageData) || agentChatMatchingEntry(openedEntry, id);
   }
 
-  function agentChatHeaderView(sessionId, pageData, openedEntry) {
+  function agentChatSubagentSource(sessionId, pageData, openedEntry) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (id === '') {
       return null;
     }
-    return agentChatView(agentChatStatusSource(id, pageData, openedEntry));
+    return agentChatMatchingEntry(openedEntry, id) || agentChatListEntry(id, pageData);
+  }
+
+  function agentChatHeaderView(sessionId, pageData, openedEntry) {
+    return agentChatView(agentChatStatusSource(sessionId, pageData, openedEntry));
   }
 
   function agentChatHeaderTitle(sessionId, pageData, openedEntry, lastTitle) {
@@ -906,6 +928,11 @@
   function agentChatHeaderHome(sessionId, pageData, openedEntry) {
     var view = agentChatHeaderView(sessionId, pageData, openedEntry);
     return view ? view.home : '';
+  }
+
+  function agentChatHeaderSubagentBadge(sessionId, pageData, openedEntry) {
+    var view = agentChatView(agentChatSubagentSource(sessionId, pageData, openedEntry));
+    return view ? view.subagentBadge : null;
   }
 
   function agentChatRemoveConfirm(sessionId) {
@@ -3789,6 +3816,7 @@
     agentChatStatusSource: agentChatStatusSource,
     agentChatHeaderTitle: agentChatHeaderTitle,
     agentChatHeaderHome: agentChatHeaderHome,
+    agentChatHeaderSubagentBadge: agentChatHeaderSubagentBadge,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentRowMenu: agentRowMenu,
@@ -3798,6 +3826,7 @@
     formatTokenCount: formatTokenCount,
     agentChatContextUsageView: agentChatContextUsageView,
     agentChatContextUsageUpdate: agentChatContextUsageUpdate,
+    agentChatSubagentBadgeView: agentChatSubagentBadgeView,
     agentChatsChangedSessionIds: agentChatsChangedSessionIds,
     agentChatsRefreshEligible: agentChatsRefreshEligible,
     agentAttachmentsRefreshEligible: agentAttachmentsRefreshEligible,

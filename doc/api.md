@@ -186,6 +186,7 @@
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "runningSubagentCount": (int) 
         - "contextUsage": (*ticket.AgentChatContextUsage) 
           - "usedTokens": (int64) 
           - "limitTokens": (int64) 
@@ -218,6 +219,7 @@
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	RunningSubagentCount int `json:"runningSubagentCount,omitempty"`
   	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
   	ContextUsageError bool `json:"contextUsageError,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -280,6 +282,7 @@
     canCloseTmux?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    runningSubagentCount?: number;
     contextUsage?: AgentChatContextUsage;
     contextUsageError?: boolean;
     createdAt?: number;
@@ -354,6 +357,7 @@
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
         - "sessionStatusLabel": (string) 
+        - "runningSubagentCount": (int) 
         - "contextUsage": (*ticket.AgentChatContextUsage) 
           - "usedTokens": (int64) 
           - "limitTokens": (int64) 
@@ -383,6 +387,7 @@
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
   	SessionStatusLabel string `json:"sessionStatusLabel"`
+  	RunningSubagentCount int `json:"runningSubagentCount,omitempty"`
   	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
   	ContextUsageError bool `json:"contextUsageError,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -440,6 +445,7 @@
     canCloseTmux?: boolean;
     sessionStatus?: string;
     sessionStatusLabel?: string;
+    runningSubagentCount?: number;
     contextUsage?: AgentChatContextUsage;
     contextUsageError?: boolean;
     createdAt?: number;

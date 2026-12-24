@@ -273,6 +273,9 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 	if applyStatus {
 		applyAgentChatStatus(entry, status)
 	}
+	if entry.Running {
+		entry.RunningSubagentCount = e.checker.subagentCount(entry.SessionId)
+	}
 }
 
 func applyAgentChatStatus(entry *ticket.AgentChatEntry, status string) {

@@ -58,6 +58,8 @@ type fakeOpenCode struct {
 	requests           []fakeOpenCodeRequest
 	contextUsageStatus int
 	contextUsageBody   string
+	sessionsNoData     bool
+	activeNoData       bool
 	hang               bool
 	hangDone           chan struct{}
 }
@@ -114,6 +116,8 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	active := append([]string(nil), f.active...)
 	formItems := append([]string(nil), f.formItems[dir]...)
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
+	sessionsNoData := f.sessionsNoData
+	activeNoData := f.activeNoData
 	f.mu.Unlock()
 
 	if hanging {
@@ -149,6 +153,10 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/info":
 		_, _ = w.Write([]byte(`{}`))
 	case "/api/session":
+		if sessionsNoData {
+			_, _ = w.Write([]byte(`{}`))
+			break
+		}
 		data := make([]map[string]any, 0, len(sessions))
 		for _, s := range sessions {
 			item := map[string]any{
@@ -167,6 +175,10 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	case "/api/session/active":
+		if activeNoData {
+			_, _ = w.Write([]byte(`{}`))
+			break
+		}
 		data := make(map[string]any, len(active))
 		for _, id := range active {
 			data[id] = true

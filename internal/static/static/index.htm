@@ -276,6 +276,24 @@
   #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; flex-shrink: 0; }
+  .agent-chat-subagent-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--status-gray-border);
+    border-radius: 999px;
+    background: var(--status-gray-bg);
+    color: var(--status-gray-text);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    white-space: nowrap;
+  }
   .agent-chat-context-usage {
     margin-right: auto;
     min-width: 0;
@@ -442,6 +460,7 @@
     #agent-chat-dialog .dialog-header h2 { flex: 0 0 auto; }
     #agent-chat-dialog #agent-chat-session { order: 2; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #agent-chat-dialog #agent-chat-status { order: 1; flex: 0 0 auto; min-width: 0; }
+    #agent-chat-dialog #agent-chat-subagent-count { order: 1; flex: 0 0 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
     #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
@@ -1889,6 +1908,7 @@
     <span id="agent-chat-home" class="narrow-home" hidden></span>
     <span id="agent-chat-session"></span>
     <span id="agent-chat-status"></span>
+    <span id="agent-chat-subagent-count" class="agent-chat-subagent-badge" role="img" hidden></span>
   </header>
   <div class="dialog-body">
     <div id="agent-chat-error-row" class="agent-chat-error-row" hidden>
@@ -3765,6 +3785,7 @@
         renderAgentChatTitle(openedAgentChatSessionId);
         renderAgentChatHome(openedAgentChatSessionId);
         renderAgentChatStatus(openedAgentChatSessionId);
+        renderAgentChatSubagentBadge(openedAgentChatSessionId);
         if (TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, null) === null && openedAgentChatEntry === null) {
           loadOpenedAgentChatEntry(openedAgentChatSessionId);
         }
@@ -3876,6 +3897,7 @@
       renderAgentChatTitle(id);
       renderAgentChatHome(id);
       renderAgentChatStatus(id);
+      renderAgentChatSubagentBadge(id);
     } catch (err) {
       if (seq !== agentChatEntrySeq || openedAgentChatSessionId !== id) {
         return;
@@ -3890,6 +3912,7 @@
       renderAgentChatContextUsage();
       renderAgentChatHome(id);
       renderAgentChatStatus(id);
+      renderAgentChatSubagentBadge(id);
     }
   }
 
@@ -3926,6 +3949,15 @@
     host.hidden = home === '';
     host.textContent = home;
     host.title = home;
+  }
+
+  function renderAgentChatSubagentBadge(sessionId) {
+    var host = byId('agent-chat-subagent-count');
+    var badge = TicketboxTicketLogic.agentChatHeaderSubagentBadge(sessionId, agentChats, openedAgentChatEntry);
+    host.hidden = !badge;
+    host.textContent = badge ? badge.text : '';
+    host.title = badge ? badge.tooltip : '';
+    host.setAttribute('aria-label', badge ? badge.accessibleLabel : '');
   }
 
   function renderAgentChatStatus(sessionId) {
@@ -5206,6 +5238,7 @@
     renderAgentChatTitle(id);
     renderAgentChatHome(id);
     renderAgentChatStatus(id);
+    renderAgentChatSubagentBadge(id);
     if (agentChats !== null) {
       renderAgentChats();
     }
@@ -10035,6 +10068,7 @@
       renderAgentChatTitle('');
       renderAgentChatHome('');
       renderAgentChatStatus('');
+      renderAgentChatSubagentBadge('');
       renderAgentChatError(null);
       updateAgentChatControls();
       if (id !== '') {

@@ -15,24 +15,20 @@ import (
 const CheckInterval = 3 * time.Second
 
 type Checker struct {
-	mu                   sync.RWMutex
-	checkMu              sync.Mutex
-	states               map[string]bool
-	homeChats            map[string]bool
-	trackedSessions      map[string]trackedSessionState
-	sessionStatuses      map[string]string
-	spawnStatuses        map[string]string
-	sessionStatusTickets map[string][]string
+	mu              sync.RWMutex
+	checkMu         sync.Mutex
+	states          map[string]bool
+	homeChats       map[string]bool
+	trackedSessions map[string]trackedSessionState
+	sessionSnapshot sessionStatusSnapshot
 }
 
 func NewChecker() *Checker {
 	return &Checker{
-		states:               make(map[string]bool),
-		homeChats:            make(map[string]bool),
-		trackedSessions:      make(map[string]trackedSessionState),
-		sessionStatuses:      make(map[string]string),
-		spawnStatuses:        make(map[string]string),
-		sessionStatusTickets: make(map[string][]string),
+		states:          make(map[string]bool),
+		homeChats:       make(map[string]bool),
+		trackedSessions: make(map[string]trackedSessionState),
+		sessionSnapshot: newSessionStatusSnapshot(),
 	}
 }
 
