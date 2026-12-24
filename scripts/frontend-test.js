@@ -3651,6 +3651,37 @@ test('agentChatView displays session names, distinct ticket homes and comma-sepa
   assert.equal(noDetails.attachedCount, 2);
 });
 
+test('agentChatHeaderHome shows distinct attached-ticket homes from the list or opened entry and hides without one', () => {
+  const page = {
+    chats: [{
+      sessionId: 'ses_a',
+      attachedTickets: [
+        { id: 't1', title: 'One', home: ' home-a ' },
+        { id: 't2', title: 'Two', home: 'home-b' },
+        { id: 't3', title: 'Three', home: 'home-a' }
+      ]
+    }]
+  };
+  assert.equal(logic.agentChatHeaderHome('ses_a', page, null), 'home-a, home-b');
+  assert.equal(
+    logic.agentChatHeaderHome('ses_a', { chats: [] }, {
+      sessionId: 'ses_a',
+      attachedTickets: [{ id: 't1', home: 'home-c' }]
+    }),
+    'home-c'
+  );
+  assert.equal(
+    logic.agentChatHeaderHome('ses_a', { chats: [] }, {
+      sessionId: 'ses_a',
+      attachedTickets: [{ id: 't1', home: '   ' }]
+    }),
+    ''
+  );
+  assert.equal(logic.agentChatHeaderHome('ses_a', null, null), '');
+  assert.equal(logic.agentChatHeaderHome('ses_a', page, { sessionId: 'ses_b', attachedTickets: [{ home: 'home-z' }] }), 'home-a, home-b');
+  assert.equal(logic.agentChatHeaderHome('   ', page, null), '');
+});
+
 test('agentChatListView normalizes chat rows and filters invalid entries', () => {
   const views = logic.agentChatListView({
     chats: [
@@ -4274,7 +4305,7 @@ test('Agents columns show Session, Home, Status, Attached, Tickets with titles, 
   assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);/);
   assert.match(index, /ticketsCell\.className = 'cut agent-chat-ticket-titles';/);
   assert.equal(/agent-chat-tickets/.test(index), false);
-  assert.equal(/agent-chat-home/.test(index), false);
+  assert.equal(/agent-chat-home/.test(extractEmbeddedFunction(index, 'function renderAgentChats() {')), false);
   assert.equal(/actionCell/.test(index), false);
   assert.equal(/data-label', 'Actions'/.test(extractEmbeddedFunction(index, 'function renderAgentChats() {')), false);
   assert.match(index, /#agent-chats-table \{ min-width: 57rem; \}/);
@@ -5158,7 +5189,7 @@ test('embedded Agent Chat composer omits the pending-question hint and keeps the
   assert.equal(index.includes('Answer or dismiss the pending question to send a message.'), false, 'pending-question reminder text must be removed');
   assert.match(
     dialog[1],
-    /<div class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"/
+    /<div id="agent-chat-composer" class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"/
   );
 });
 
@@ -5176,7 +5207,7 @@ test('embedded Agent Chat command autocomplete exposes combobox/listbox markup a
   assert.match(input[0], /\bdisabled\b/);
   assert.match(
     dialog[1],
-    /<div class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>[\s\S]*?<\/div>/
+    /<div id="agent-chat-composer" class="agent-chat-composer">\s*<div class="agent-chat-input-wrap">\s*<textarea id="agent-chat-input"[\s\S]*?<\/textarea>\s*<div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden><\/div>\s*<\/div>[\s\S]*?<\/div>/
   );
 
   const cssRule = (selector) => {
@@ -5354,6 +5385,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
       }
     },
     renderAgentChatTitle() {},
+    renderAgentChatHome() {},
     renderAgentChatStatus() {},
     resetAgentChatContextUsage() {},
     renderAgentChats() {},
@@ -6139,6 +6171,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     closeDialogElement() {},
     agentChatKeepAtBottom() {},
     renderAgentChatTitle() {},
+    renderAgentChatHome() {},
     renderAgentChatStatus() {},
     resetAgentChatContextUsage() {},
     renderAgentChats() {},
@@ -6512,6 +6545,62 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
   assert.deepEqual(harness.posts[1], {
     url: '/ticket/agent-chats/messages',
     body: { sessionId: 'ses_a', text: 'my draft [image1]', imageIds: ['img-a'] }
+  });
+});
+
+test('embedded Agent Chat hides the composer and Add Images only while a pending Question Form exists and preserves the draft and staged images', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = { sessionId: 'ses_a', maxImages: 20, messages: [], pendingForms: [] };
+  const harness = makeAgentChatImageHarness(indexSource, { messages: page });
+  const composer = harness.sandbox.byId('agent-chat-composer');
+  const close = harness.sandbox.byId('agent-chat-close');
+  const contextUsage = harness.sandbox.byId('agent-chat-context-usage');
+  close.hidden = false;
+  contextUsage.hidden = false;
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(composer.hidden, false);
+  assert.equal(harness.pick.hidden, false);
+
+  harness.input.value = 'keep draft ';
+  harness.input.selectionStart = harness.input.value.length;
+  harness.input.selectionEnd = harness.input.value.length;
+  harness.pasteFile({ name: 'a.png', type: 'image/png' });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  assert.equal(harness.input.value, 'keep draft [image1]');
+
+  page.pendingForms = [{ id: 'frm_1', sessionId: 'ses_a' }];
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  assert.equal(composer.hidden, true);
+  assert.equal(harness.pick.hidden, true);
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.input.value, 'keep draft [image1]');
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  assert.equal(harness.images.children.length, 1);
+  assert.equal(close.hidden, false);
+  assert.equal(contextUsage.hidden, false);
+
+  page.pendingForms = [];
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  assert.equal(composer.hidden, false);
+  assert.equal(harness.pick.hidden, false);
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.input.value, 'keep draft [image1]');
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+
+  const states = [
+    { name: 'sending', apply() { harness.sandbox.agentChatState.sending = true; } },
+    { name: 'unavailable', apply() { harness.sandbox.agentChatState.unavailable = true; } },
+    { name: 'no history', apply() { harness.sandbox.agentChatState.historyAvailable = false; } }
+  ];
+  states.forEach((state) => {
+    Object.assign(harness.sandbox.agentChatState, { sending: false, unavailable: false, historyAvailable: true });
+    state.apply();
+    harness.sandbox.updateAgentChatControls();
+    assert.equal(composer.hidden, false, state.name + ' must keep the composer visible');
+    assert.equal(harness.pick.hidden, false, state.name + ' must keep Add Images visible');
+    assert.equal(harness.input.disabled, true, state.name + ' must keep the composer disabled');
   });
 });
 
@@ -7031,6 +7120,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatHome(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
@@ -7040,6 +7130,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
   ].join('\n\n');
   const composer = { value: config.composerValue || '', disabled: false };
   const session = { textContent: '' };
+  const home = { textContent: '', title: '', hidden: true };
   const dialog = { id: 'agent-chat-dialog' };
   const contextUsage = {
     hidden: true,
@@ -7057,6 +7148,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const elements = {
     'agent-chat-input': composer,
     'agent-chat-session': session,
+    'agent-chat-home': home,
     'agent-chat-dialog': dialog,
     'agent-chat-context-usage': contextUsage
   };
@@ -7173,6 +7265,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     sandbox,
     composer,
     session,
+    home,
     contextUsage,
     renderValues,
     showDialogValues,
@@ -7258,6 +7351,69 @@ test('embedded Agent Chat header updates when the opened entry loads', async () 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(harness.session.textContent, 'Off page chat');
   assert.equal(harness.session.title, 'Off page chat');
+});
+
+test('embedded Agent Chat header shows the session Home chip after the title, hides it without a Home and updates when the entry loads', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const dialog = indexSource.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  assert.match(
+    dialog[1],
+    /<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session">/
+  );
+  assert.match(indexSource, /#agent-chat-dialog \.dialog-header h2\s*\{[^}]*flex-shrink:\s*0;[^}]*\}/);
+  assert.match(indexSource, /#agent-chat-status\s*\{[^}]*flex-shrink:\s*0;[^}]*\}/);
+  assert.match(indexSource, /\.narrow-home\s*\{[^}]*min-width:\s*0;[^}]*font-family:\s*ui-monospace[^}]*font-size:\s*11px[^}]*text-overflow:\s*ellipsis/);
+
+  const listed = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{
+        sessionId: 'ses_a',
+        sessionName: 'Chat A',
+        running: false,
+        attachedTicketIds: ['t1'],
+        attachedTickets: [{ id: 't1', title: 'One', home: 'home-a' }]
+      }]
+    }
+  });
+  listed.sandbox.openAgentChat('ses_a');
+  assert.equal(listed.home.hidden, false);
+  assert.equal(listed.home.textContent, 'home-a');
+  assert.equal(listed.home.title, 'home-a');
+
+  const pending = deferredPromise();
+  const loaded = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData() {
+      return pending.promise;
+    }
+  });
+  loaded.sandbox.openAgentChat('ses_off');
+  assert.equal(loaded.home.hidden, true);
+  assert.equal(loaded.home.textContent, '');
+  pending.resolve({
+    chat: {
+      sessionId: 'ses_off',
+      sessionName: 'Off page chat',
+      running: false,
+      attachedTicketIds: ['t1', 't2', 't3'],
+      attachedTickets: [
+        { id: 't1', title: 'One', home: 'home-a' },
+        { id: 't2', title: 'Two', home: 'home-b' },
+        { id: 't3', title: 'Three', home: 'home-a' }
+      ]
+    }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(loaded.home.hidden, false);
+  assert.equal(loaded.home.textContent, 'home-a, home-b');
+  assert.equal(loaded.home.title, 'home-a, home-b');
 });
 
 test('embedded Agent Chat header updates when the Agents list refreshes', async () => {
@@ -9561,7 +9717,7 @@ test('narrow Agent Chat header places the status pill beside the heading and ell
   const status = narrow.match(/#agent-chat-dialog #agent-chat-status\s*\{([^}]*)\}/);
   assert.ok(status, 'missing narrow Agent Chat status rule');
   assert.match(status[1], /order:\s*1/);
-  assert.match(status[1], /flex:\s*0 1 auto/);
+  assert.match(status[1], /flex:\s*0 0 auto/);
   assert.match(status[1], /min-width:\s*0/);
   const pill = narrow.match(/#agent-chat-dialog #agent-chat-status \.session-pill\s*\{([^}]*)\}/);
   assert.ok(pill, 'missing narrow Agent Chat status pill rule');
@@ -9591,7 +9747,7 @@ test('narrow Agent Chat keeps long messages and code inside the dialog width and
   assert.equal(/#agent-chat-dialog \.dialog-body/.test(desktop), false);
   assert.match(desktop, /\.dialog-header\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center/);
   assert.match(desktop, /#agent-chat-session\s*\{[^}]*overflow-wrap:\s*anywhere/);
-  assert.match(desktop, /#agent-chat-status\s*\{\s*margin-left:\s*auto;\s*\}/);
+  assert.match(desktop, /#agent-chat-status\s*\{[^}]*margin-left:\s*auto;[^}]*flex-shrink:\s*0;[^}]*\}/);
   assert.equal(/#agent-chat-dialog \.dialog-header\s*\{/.test(desktop), false, 'desktop Agent Chat header must keep the shared header rule');
   assert.equal(/#agent-chat-dialog #agent-chat-session\s*\{/.test(desktop), false, 'desktop Agent Chat session must keep the shared session rule');
   assert.equal(/#agent-chat-dialog #agent-chat-status\s*\{/.test(desktop), false, 'desktop Agent Chat status must keep the shared status rule');
@@ -10617,6 +10773,8 @@ function makeAgentChatOpenScrollHarness(index, config) {
     clientHeight: config.clientHeight || 300,
     elements: {
       'agent-chat-input': input,
+      'agent-chat-composer': {},
+      'agent-chat-image-pick': {},
       'agent-chat-dialog': {}
     },
     entrySignatures: [
@@ -10650,6 +10808,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       sb.renderAgentChatImages = function () {};
       sb.resetAgentChatContextUsage = function () {};
       sb.renderAgentChatTitle = function () {};
+      sb.renderAgentChatHome = function () {};
       sb.renderAgentChatStatus = function () {};
       sb.renderAgentChats = function () {};
       sb.loadOpenedAgentChatEntry = function () {};
@@ -10856,6 +11015,37 @@ test('embedded Agent Chat form refresh after open keeps user scroll instead of j
   assert.equal(formRefresh.container.scrollTop, 550, 'form update keeps anchored scroll instead of jumping to question start');
 });
 
+test('embedded Agent Chat restores the composer as soon as the last pending Question Form is removed', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = sampleQuestionForm();
+  let opened = false;
+  const pendingReload = deferredPromise();
+  const { sandbox } = makeAgentChatOpenScrollHarness(index, {
+    pages: [agentChatScrollPage(agentChatScrollMessages, [form])],
+    questionHeight: 600,
+    requestData(url) {
+      if (!opened) {
+        opened = true;
+        return Promise.resolve(agentChatScrollPage(agentChatScrollMessages, [form]));
+      }
+      return pendingReload.promise;
+    }
+  });
+  sandbox.openAgentChat('ses_a');
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  const composer = sandbox.byId('agent-chat-composer');
+  const pick = sandbox.byId('agent-chat-image-pick');
+  assert.equal(composer.hidden, true);
+  assert.equal(pick.hidden, true);
+  const state = sandbox.agentChatState;
+  const refresh = sandbox.refreshAgentChatAfterFormChange('ses_a', state, form.id);
+  assert.equal(composer.hidden, false, 'composer must return before the follow-up page reload finishes');
+  assert.equal(pick.hidden, false, 'Add Images must return before the follow-up page reload finishes');
+  pendingReload.resolve(agentChatScrollPage(agentChatScrollMessages, []));
+  await refresh;
+});
+
 test('embedded Agent Chat question form option re-render preserves the visible message anchor and at-bottom scroll', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const { container, sandbox } = makeAgentChatScrollHarness(index, {
@@ -10937,6 +11127,7 @@ test('embedded Agent Chat answer submission preserves the visible message anchor
           sandbox.agentChatState.pendingForms = [];
         };
         sandbox.renderAgentChatMessages = rerenderMessages;
+        sandbox.updateAgentChatControls = function () {};
         sandbox.loadAgentChat = function () {
           rerenderMessages();
           return Promise.resolve();
@@ -10989,6 +11180,7 @@ test('embedded Agent Chat dismiss posts directly without a confirm dialog', asyn
         delete sandbox.agentChatState.formPending[formId];
       };
       sandbox.renderAgentChatMessages = function () {};
+      sandbox.updateAgentChatControls = function () {};
       sandbox.loadAgentChat = function () {
         return Promise.resolve();
       };
@@ -12410,6 +12602,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
     renderAgentChats() {},
     renderAgentChatPager() {},
     renderAgentChatTitle() {},
+    renderAgentChatHome() {},
     renderAgentChatStatus() {},
     loadOpenedAgentChatEntry() {
       return Promise.resolve();

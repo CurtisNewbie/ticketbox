@@ -273,8 +273,9 @@
     background: var(--danger);
   }
   #agent-chat-dialog { width: min(64rem, 94vw); }
+  #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
-  #agent-chat-status { margin-left: auto; }
+  #agent-chat-status { margin-left: auto; flex-shrink: 0; }
   .agent-chat-context-usage {
     margin-right: auto;
     min-width: 0;
@@ -417,7 +418,7 @@
     #agent-chat-dialog .dialog-header { flex-wrap: wrap; }
     #agent-chat-dialog .dialog-header h2 { flex: 0 0 auto; }
     #agent-chat-dialog #agent-chat-session { order: 2; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #agent-chat-dialog #agent-chat-status { order: 1; flex: 0 1 auto; min-width: 0; }
+    #agent-chat-dialog #agent-chat-status { order: 1; flex: 0 0 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
     #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
@@ -1864,6 +1865,7 @@
 <dialog id="agent-chat-dialog">
   <header class="dialog-header">
     <h2>Agent Chat</h2>
+    <span id="agent-chat-home" class="narrow-home" hidden></span>
     <span id="agent-chat-session"></span>
     <span id="agent-chat-status"></span>
   </header>
@@ -1873,7 +1875,7 @@
       <button id="agent-chat-retry" type="button">Retry</button>
     </div>
     <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
-    <div class="agent-chat-composer">
+    <div id="agent-chat-composer" class="agent-chat-composer">
       <div class="agent-chat-input-wrap">
         <textarea id="agent-chat-input" rows="3" placeholder="Message" aria-label="Message agent" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agent-chat-command-list" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" disabled></textarea>
         <div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden></div>
@@ -3737,6 +3739,7 @@
       }
       if (openedAgentChatSessionId !== '') {
         renderAgentChatTitle(openedAgentChatSessionId);
+        renderAgentChatHome(openedAgentChatSessionId);
         renderAgentChatStatus(openedAgentChatSessionId);
         if (TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, null) === null && openedAgentChatEntry === null) {
           loadOpenedAgentChatEntry(openedAgentChatSessionId);
@@ -3847,6 +3850,7 @@
       );
       renderAgentChatContextUsage();
       renderAgentChatTitle(id);
+      renderAgentChatHome(id);
       renderAgentChatStatus(id);
     } catch (err) {
       if (seq !== agentChatEntrySeq || openedAgentChatSessionId !== id) {
@@ -3860,6 +3864,7 @@
         true
       );
       renderAgentChatContextUsage();
+      renderAgentChatHome(id);
       renderAgentChatStatus(id);
     }
   }
@@ -3889,6 +3894,14 @@
     byId('agent-chat-session').textContent = title;
     byId('agent-chat-session').title = title;
     agentChatKeepAtBottom();
+  }
+
+  function renderAgentChatHome(sessionId) {
+    var host = byId('agent-chat-home');
+    var home = TicketboxTicketLogic.agentChatHeaderHome(sessionId, agentChats, openedAgentChatEntry);
+    host.hidden = home === '';
+    host.textContent = home;
+    host.title = home;
   }
 
   function renderAgentChatStatus(sessionId) {
@@ -4534,6 +4547,7 @@
     removeAgentChatFormState(formId);
     renderAgentChatMessages();
     syncAgentChatScroll(container, anchor);
+    updateAgentChatControls();
     await loadAgentChat(rootId, false);
     if (state === agentChatState && openedAgentChatSessionId === rootId) {
       syncAgentChatScroll(container, anchor);
@@ -4959,6 +4973,9 @@
     if (input.disabled) {
       clearAgentChatCommandMenu();
     }
+    var hasPendingForms = TicketboxTicketLogic.agentChatHasPendingQuestions(agentChatState.pendingForms);
+    byId('agent-chat-composer').hidden = hasPendingForms;
+    byId('agent-chat-image-pick').hidden = hasPendingForms;
     renderAgentChatImages();
     agentChatKeepAtBottom();
   }
@@ -5092,6 +5109,7 @@
     agentChatState.scrollToQuestionOnOpen = true;
     resetAgentChatContextUsage();
     renderAgentChatTitle(id);
+    renderAgentChatHome(id);
     renderAgentChatStatus(id);
     if (agentChats !== null) {
       renderAgentChats();
@@ -9859,6 +9877,7 @@
       resetAgentChatContextUsage();
       byId('agent-chat-messages').textContent = '';
       renderAgentChatTitle('');
+      renderAgentChatHome('');
       renderAgentChatStatus('');
       renderAgentChatError(null);
       updateAgentChatControls();

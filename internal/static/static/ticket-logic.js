@@ -865,17 +865,30 @@
     return null;
   }
 
+  function agentChatHeaderView(sessionId, pageData, openedEntry) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return null;
+    }
+    return agentChatView(agentChatStatusSource(id, pageData, openedEntry));
+  }
+
   function agentChatHeaderTitle(sessionId, pageData, openedEntry, lastTitle) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (id === '') {
       return '';
     }
-    var view = agentChatView(agentChatStatusSource(id, pageData, openedEntry));
+    var view = agentChatHeaderView(id, pageData, openedEntry);
     if (view) {
       return view.sessionName;
     }
     var fallback = typeof lastTitle === 'string' ? lastTitle.trim() : '';
     return fallback !== '' ? fallback : id;
+  }
+
+  function agentChatHeaderHome(sessionId, pageData, openedEntry) {
+    var view = agentChatHeaderView(sessionId, pageData, openedEntry);
+    return view ? view.home : '';
   }
 
   function agentChatRemoveConfirm(sessionId) {
@@ -3659,6 +3672,7 @@
     agentChatLoadPage: agentChatLoadPage,
     agentChatStatusSource: agentChatStatusSource,
     agentChatHeaderTitle: agentChatHeaderTitle,
+    agentChatHeaderHome: agentChatHeaderHome,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentRowMenu: agentRowMenu,
