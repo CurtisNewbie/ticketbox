@@ -95,13 +95,17 @@ func UploadImage(rail miso.Rail, db *gorm.DB, p UploadImageParam) (TicketImage, 
 		return TicketImage{}, validationErr("Unsupported image type %q; allowed types are PNG, JPEG, GIF and WebP", contentType)
 	}
 	filename := sanitizeImageFilename(p.Filename, contentType)
+	stored := p.Data
+	if contentType == ImageTypePNG {
+		stored = optimizePNG(rail, p.Data)
+	}
 	now := atom.Now()
 	row := ticketImageRow{
 		RecordId:    idutil.New(),
 		Filename:    filename,
 		ContentType: contentType,
-		Size:        int64(len(p.Data)),
-		Data:        p.Data,
+		Size:        int64(len(stored)),
+		Data:        stored,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
