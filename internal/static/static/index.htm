@@ -353,14 +353,7 @@
     overflow-wrap: anywhere;
   }
   .agent-chat-suggestion:hover { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
-  .agent-chat-suggestion-dismiss {
-    flex: 0 0 auto;
-    max-width: 100%;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .agent-chat-suggestion:focus-visible,
-  .agent-chat-suggestion-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .agent-chat-suggestion:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .agent-chat-input-wrap { position: relative; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
   .agent-chat-command-list {
@@ -2160,7 +2153,6 @@
       commands: [],
       commandSuggestions: [],
       commandActiveIndex: -1,
-      completionDismissedMessageId: '',
       completionRefreshPending: false
     };
   }
@@ -4861,12 +4853,13 @@
 
   function agentChatCompletionInput() {
     var chat = TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, openedAgentChatEntry);
+    var input = byId('agent-chat-input');
     return {
       messages: agentChatMergedMessages(),
       pendingForms: agentChatState.pendingForms,
       sessionStatus: chat && typeof chat.sessionStatus === 'string' ? chat.sessionStatus : '',
       composerAvailable: agentChatComposerAvailable(),
-      dismissedMessageId: agentChatState.completionDismissedMessageId
+      composerEmpty: input.value === ''
     };
   }
 
@@ -4877,7 +4870,6 @@
   }
 
   function resetAgentChatCompletions(refreshPending) {
-    agentChatState.completionDismissedMessageId = '';
     agentChatState.completionRefreshPending = refreshPending === true;
     hideAgentChatCompletions();
   }
@@ -4902,14 +4894,6 @@
       });
       host.appendChild(chip);
     });
-    var dismiss = document.createElement('button');
-    dismiss.type = 'button';
-    dismiss.className = 'agent-chat-suggestion-dismiss';
-    dismiss.textContent = 'Dismiss';
-    dismiss.title = 'Dismiss Suggestions';
-    dismiss.setAttribute('aria-label', 'Dismiss Suggestions');
-    dismiss.addEventListener('click', dismissAgentChatCompletions);
-    host.appendChild(dismiss);
     host.hidden = false;
   }
 
@@ -4924,14 +4908,6 @@
     input.focus();
     if (typeof input.setSelectionRange === 'function') {
       input.setSelectionRange(name.length, name.length);
-    }
-    renderAgentChatCompletions();
-  }
-
-  function dismissAgentChatCompletions() {
-    var view = TicketboxTicketLogic.agentChatCompletionView(agentChatCompletionInput());
-    if (view.visible && view.messageId !== '') {
-      agentChatState.completionDismissedMessageId = view.messageId;
     }
     renderAgentChatCompletions();
   }
@@ -5063,6 +5039,7 @@
 
   function onAgentChatInput() {
     renderAgentChatCommandMenu();
+    renderAgentChatCompletions();
   }
 
   function onAgentChatInputBlur() {

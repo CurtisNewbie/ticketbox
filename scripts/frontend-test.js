@@ -6003,7 +6003,6 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function acceptAgentChatSuggestion(text) {'),
-    extractEmbeddedFunction(indexSource, 'function dismissAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatInputKeydown(event) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatImages() {'),
@@ -12794,8 +12793,8 @@ test('agentChatMessageCompletions combines matching categories in order without 
   assert.deepEqual(logic.agentChatMessageCompletions(42), []);
 });
 
-test('agentChatCompletionView shows completions only for an idle eligible assistant message', () => {
-  const hidden = { visible: false, messageId: '', completions: [] };
+test('agentChatCompletionView shows completions only for an idle eligible assistant message with an empty composer', () => {
+  const hidden = { visible: false, completions: [] };
   const base = {
     messages: [
       { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] },
@@ -12804,17 +12803,16 @@ test('agentChatCompletionView shows completions only for an idle eligible assist
     pendingForms: [],
     sessionStatus: 'idle',
     composerAvailable: true,
-    dismissedMessageId: ''
+    composerEmpty: true
   };
   assert.deepEqual(logic.agentChatCompletionView(base), {
     visible: true,
-    messageId: 'm2',
     completions: ['/compact', 'impl without compact']
   });
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { pendingForms: null })).visible, true);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, {
     messages: [{ id: 'm1', role: 'assistant', text: 'Run `/compact`', settledForms: [] }]
-  })), { visible: true, messageId: 'm1', completions: ['/compact', 'impl without compact'] });
+  })), { visible: true, completions: ['/compact', 'impl without compact'] });
 
   assert.deepEqual(logic.agentChatCompletionView(null), hidden);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { messages: [] })), hidden);
@@ -12841,31 +12839,16 @@ test('agentChatCompletionView shows completions only for an idle eligible assist
     messages: [{ id: 'm2', role: 'assistant', text: 'Run `/compact`', settledForms: [{ id: 'frm_1' }] }]
   })), hidden);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { composerAvailable: false })), hidden);
-});
-
-test('agentChatCompletionView hides a dismissed newest message until the newest message id changes', () => {
-  const base = {
-    messages: [{ id: 'm2', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }],
-    pendingForms: [],
-    sessionStatus: 'idle',
-    composerAvailable: true,
-    dismissedMessageId: ''
-  };
-  const hidden = { visible: false, messageId: '', completions: [] };
-  assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { dismissedMessageId: 'm2' })), hidden);
-  assert.equal(logic.agentChatCompletionView(Object.assign({}, base, { dismissedMessageId: 'm1' })).visible, true);
-  assert.equal(logic.agentChatCompletionView(Object.assign({}, base, { dismissedMessageId: '' })).visible, true);
-  assert.equal(logic.agentChatCompletionView(Object.assign({}, base, { dismissedMessageId: null })).visible, true);
-  assert.equal(logic.agentChatCompletionView(Object.assign({}, base, { dismissedMessageId: undefined })).visible, true);
-  const changed = Object.assign({}, base, {
-    dismissedMessageId: 'm2',
-    messages: [{ id: 'm3', role: 'assistant', text: 'Confirm spec and these seams?', settledForms: [] }]
+  [false, null, undefined, '', 'true', 1].forEach((composerEmpty) => {
+    assert.deepEqual(
+      logic.agentChatCompletionView(Object.assign({}, base, { composerEmpty: composerEmpty })),
+      hidden,
+      String(composerEmpty)
+    );
   });
-  assert.deepEqual(logic.agentChatCompletionView(changed), {
-    visible: true,
-    messageId: 'm3',
-    completions: ['confirm spec']
-  });
+  const withoutComposerEmpty = Object.assign({}, base);
+  delete withoutComposerEmpty.composerEmpty;
+  assert.deepEqual(logic.agentChatCompletionView(withoutComposerEmpty), hidden);
 });
 
 // Seam: embedded Agent Chat suggestion row markup, DOM rendering and CSS in internal/static/static/index.htm.
@@ -12897,9 +12880,9 @@ test('embedded Agent Chat suggestion row sits above the composer input with acce
   assert.match(chipRule, /color:\s*var\(--text\)/);
   assert.match(chipRule, /max-width:\s*100%/);
   assert.match(chipRule, /overflow-wrap:\s*anywhere/);
-  const dismissRule = cssRule('.agent-chat-suggestion-dismiss');
-  assert.match(dismissRule, /flex:\s*0 0 auto/);
-  assert.match(index, /\.agent-chat-suggestion:focus-visible,\s*\.agent-chat-suggestion-dismiss:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  assert.match(index, /\.agent-chat-suggestion:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  assert.equal(index.includes('agent-chat-suggestion-dismiss'), false, 'suggestion row must not have a dismiss control');
+  assert.equal(index.includes('Dismiss Suggestions'), false, 'suggestion row must not have dismiss labels');
   const composerRule = cssRule('.agent-chat-composer');
   assert.match(composerRule, /display:\s*flex/);
   assert.match(composerRule, /flex-direction:\s*column/);
@@ -13077,7 +13060,6 @@ function makeAgentChatCompletionsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function acceptAgentChatSuggestion(text) {'),
-    extractEmbeddedFunction(indexSource, 'function dismissAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCommandOptionNode(index, name) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCommandMenu() {'),
@@ -13115,7 +13097,7 @@ function makeAgentChatCompletionsHarness(indexSource, options) {
   });
 }
 
-test('embedded Agent Chat renders exact completion chips in order with an accessible dismiss control', () => {
+test('embedded Agent Chat renders exact completion chips in order without a dismiss control', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatCompletionsHarness(index);
   const assistant = (text) => [{ id: 'm1', role: 'assistant', text: text, settledForms: [] }];
@@ -13123,27 +13105,22 @@ test('embedded Agent Chat renders exact completion chips in order with an access
   harness.setMessages(assistant('Run `/compact` before implementation.'));
   harness.render();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact', 'Dismiss']);
-  const chips = harness.host.children.slice(0, 2);
-  chips.forEach((chip) => {
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  harness.host.children.forEach((chip) => {
     assert.equal(chip.tagName, 'BUTTON');
     assert.equal(chip.type, 'button');
     assert.equal(chip.className, 'agent-chat-suggestion');
+    assert.equal(chip.getAttribute('aria-label'), null);
+    assert.equal(chip.title, '');
   });
-  const dismiss = harness.host.children[2];
-  assert.equal(dismiss.tagName, 'BUTTON');
-  assert.equal(dismiss.type, 'button');
-  assert.equal(dismiss.className, 'agent-chat-suggestion-dismiss');
-  assert.equal(dismiss.getAttribute('aria-label'), 'Dismiss Suggestions');
-  assert.equal(dismiss.title, 'Dismiss Suggestions');
 
   harness.setMessages(assistant('Confirm spec and these seams?'));
   harness.render();
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['confirm spec', 'Dismiss']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['confirm spec']);
 
   harness.setMessages(assistant('**User Handover**'));
   harness.render();
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['merge', 'Dismiss']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['merge']);
 
   harness.setMessages([{ id: 'm9', role: 'assistant', text: 'No next step.', settledForms: [] }]);
   harness.render();
@@ -13216,18 +13193,42 @@ test('embedded Agent Chat hides suggestion chips when gating fails or the comman
   assert.equal(harness.host.hidden, false);
 });
 
-test('embedded Agent Chat chip click replaces composer text and keeps images, focus, caret and no send', () => {
+test('embedded Agent Chat hides suggestion chips while the composer has text and restores them when cleared', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCompletionsHarness(index);
+  harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
+  harness.render();
+  assert.equal(harness.host.hidden, false);
+
+  harness.input.value = 'draft';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.host.hidden, true);
+  assert.deepEqual(harness.host.children, []);
+
+  harness.input.value = ' ';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.host.hidden, true, 'whitespace is composer text');
+
+  harness.input.value = '';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.host.hidden, false);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+});
+
+test('embedded Agent Chat chip click fills an empty composer and keeps images, focus, caret and no send', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
   const harness = makeAgentChatCompletionsHarness(index, { images: staged.slice() });
   harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
-  harness.input.value = 'existing draft';
   harness.render();
+  assert.equal(harness.host.hidden, false);
   harness.list.hidden = false;
   harness.list.textContent = '/compact';
 
   harness.host.children[0].dispatchEvent({ type: 'click' });
   assert.equal(harness.input.value, '/compact');
+  assert.equal(harness.host.hidden, true, 'clicking a suggestion leaves composer text and hides the row');
+  assert.deepEqual(harness.host.children, []);
   assert.deepEqual(harness.sandbox.agentChatImages, staged);
   assert.equal(harness.list.hidden, true);
   assert.deepEqual(harness.list.children, []);
@@ -13238,54 +13239,53 @@ test('embedded Agent Chat chip click replaces composer text and keeps images, fo
   assert.equal(harness.posts.length, 0);
   assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
 
-  harness.input.value = 'other draft';
+  harness.input.value = '';
   harness.render();
+  assert.equal(harness.host.hidden, false);
   harness.host.children[1].dispatchEvent({ type: 'click' });
   assert.equal(harness.input.value, 'impl without compact');
+  assert.equal(harness.host.hidden, true);
   assert.equal(harness.input.selectionStart, 'impl without compact'.length);
   assert.equal(harness.input.selectionEnd, 'impl without compact'.length);
   assert.deepEqual(harness.sandbox.agentChatImages, staged);
   assert.equal(harness.posts.length, 0);
 });
 
-test('embedded Agent Chat dismiss hides suggestions until the newest message changes and works alongside slash commands', () => {
+test('embedded Agent Chat composer typing hides suggestions, clearing restores them, and slash commands keep precedence', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatCompletionsHarness(index);
   harness.sandbox.agentChatState.commands = ['compact', 'review'];
   harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
   harness.render();
   assert.equal(harness.host.hidden, false);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 
-  harness.host.children[2].dispatchEvent({ type: 'click' });
+  harness.input.value = 'draft';
+  harness.sandbox.onAgentChatInput();
   assert.equal(harness.host.hidden, true);
   assert.deepEqual(harness.host.children, []);
-  harness.render();
-  assert.equal(harness.host.hidden, true);
+  assert.equal(harness.list.hidden, true);
 
-  harness.setMessages([{ id: 'm2', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
-  harness.render();
+  harness.input.value = '';
+  harness.sandbox.onAgentChatInput();
   assert.equal(harness.host.hidden, false);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 
   harness.input.value = '/';
   harness.sandbox.onAgentChatInput();
   assert.equal(harness.list.hidden, false);
   assert.deepEqual(harness.list.children.map((node) => node.textContent), ['/compact', '/review']);
-  assert.equal(harness.host.hidden, true);
+  assert.equal(harness.host.hidden, true, 'slash command listbox takes precedence over suggestion chips');
 
   harness.list.children[0].dispatchEvent({ type: 'click' });
   assert.equal(harness.input.value, '/compact ');
   assert.equal(harness.list.hidden, true);
-  assert.equal(harness.host.hidden, false);
+  assert.equal(harness.host.hidden, true, 'composer text from a selected command keeps suggestions hidden');
 
-  harness.host.children[2].dispatchEvent({ type: 'click' });
-  assert.equal(harness.host.hidden, true);
-  harness.input.value = '/';
+  harness.input.value = '';
   harness.sandbox.onAgentChatInput();
-  assert.equal(harness.list.hidden, false);
-  assert.equal(harness.host.hidden, true);
-  harness.list.children[0].dispatchEvent({ type: 'click' });
-  assert.equal(harness.list.hidden, true);
-  assert.equal(harness.host.hidden, true, 'dismissed suggestions must stay hidden when the listbox closes');
+  assert.equal(harness.host.hidden, false);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 });
 
 function agentChatCompletionPage(messages, extra) {
@@ -13313,7 +13313,6 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function acceptAgentChatSuggestion(text) {'),
-    extractEmbeddedFunction(indexSource, 'function dismissAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
@@ -13419,7 +13418,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
   };
 }
 
-test('embedded Agent Chat close clears suggestions and dismissal while reopening recomputes them', async () => {
+test('embedded Agent Chat close clears suggestions and reopening recomputes them', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const compact = agentChatCompletionPage([
     { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
@@ -13428,17 +13427,15 @@ test('embedded Agent Chat close clears suggestions and dismissal while reopening
   harness.sandbox.openAgentChat('ses_a');
   await harness.settle();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact', 'Dismiss']);
-
-  harness.host.children[2].dispatchEvent({ type: 'click' });
-  assert.equal(harness.host.hidden, true);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 
   harness.sandbox.closeAgentChat();
   assert.equal(harness.host.hidden, true);
+  assert.deepEqual(harness.host.children, []);
 
   harness.sandbox.openAgentChat('ses_a');
   await harness.settle();
-  assert.equal(harness.host.hidden, false, 'reopening the chat must recompute suggestions without the old dismissal');
+  assert.equal(harness.host.hidden, false, 'reopening the chat must recompute suggestions');
   harness.sandbox.closeAgentChat();
   assert.equal(harness.host.hidden, true, 'closing a chat with visible suggestions must hide the row');
 });
@@ -13480,7 +13477,7 @@ test('embedded Agent Chat recomputes suggestions when a live assistant message c
     })
   });
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact', 'Dismiss']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 
   harness.sandbox.onAgentChatEvent({
     data: JSON.stringify({ sessionId: 'ses_a', type: 'refresh' })
@@ -13509,7 +13506,7 @@ test('embedded Agent Chat recomputes suggestions across refresh, older history a
   await harness.sandbox.loadOlderAgentChat();
   await harness.settle();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact', 'Dismiss']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 
   harness.sandbox.agentChatState.pendingForms = [{ id: 'frm_1', sessionId: 'ses_a' }];
   harness.sandbox.updateAgentChatControls();
@@ -13588,10 +13585,10 @@ test('embedded Agent Chat successful send clears suggestions until the refresh r
   await harness.sandbox.loadAgentChat('ses_a', false);
   await harness.settle();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['confirm spec', 'Dismiss']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['confirm spec']);
 });
 
-test('embedded Agent Chat hides suggestions while a staged image upload disables the composer and restores them after upload settles', async () => {
+test('embedded Agent Chat hides suggestions while a staged image upload disables the composer and keeps them hidden while the Image Placeholder fills it', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const upload = deferredPromise();
   const message = { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] };
@@ -13612,7 +13609,7 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   await harness.settle();
   assert.equal(harness.input.disabled, false);
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact', 'Dismiss']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 
   harness.pasteFile({ name: 'a.png', type: 'image/png' });
   assert.equal(harness.input.disabled, true);
@@ -13622,6 +13619,11 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   upload.resolve({ id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' });
   await harness.settle();
   assert.equal(harness.input.disabled, false);
-  assert.equal(harness.host.hidden, false, 'suggestions must return after the upload settles without being dismissed');
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact', 'Dismiss']);
+  assert.notEqual(harness.input.value, '');
+  assert.equal(harness.host.hidden, true, 'the uploaded Image Placeholder keeps composer text so suggestions stay hidden');
+
+  harness.input.value = '';
+  harness.sandbox.updateAgentChatControls();
+  assert.equal(harness.host.hidden, false, 'suggestions must return after the composer is cleared');
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 });

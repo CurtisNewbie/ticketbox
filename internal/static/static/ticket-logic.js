@@ -1391,11 +1391,14 @@
   }
 
   function agentChatCompletionView(input) {
-    var hidden = { visible: false, messageId: '', completions: [] };
+    var hidden = { visible: false, completions: [] };
     if (!input || typeof input !== 'object') {
       return hidden;
     }
     if (input.composerAvailable !== true) {
+      return hidden;
+    }
+    if (input.composerEmpty !== true) {
       return hidden;
     }
     if (input.sessionStatus !== AGENT_CHAT_SESSION_STATUS_IDLE) {
@@ -1417,14 +1420,11 @@
     if (settled.length > 0) {
       return hidden;
     }
-    if (typeof input.dismissedMessageId === 'string' && input.dismissedMessageId === newest.id) {
-      return hidden;
-    }
     var completions = agentChatMessageCompletions(newest.text);
     if (completions.length === 0) {
       return hidden;
     }
-    return { visible: true, messageId: newest.id, completions: completions };
+    return { visible: true, completions: completions };
   }
 
   function agentChatEventPayload(data) {
