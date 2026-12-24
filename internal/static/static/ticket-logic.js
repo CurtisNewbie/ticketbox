@@ -511,7 +511,7 @@
     }
     var attachedCount = attachedTicketIds.length;
     var unread = chat.unread === true;
-    var canCloseTmux = running && chat.canCloseTmux === true;
+    var canCloseTmux = chat.canCloseTmux === true;
     return {
       sessionId: chat.sessionId,
       sessionName: sessionName,
@@ -534,7 +534,7 @@
 
   function agentChatCloseTmuxState(chat, pending) {
     var view = agentChatView(chat);
-    var visible = !!(view && view.running && view.attachedCount > 0);
+    var visible = !!(view && view.attachedCount > 0 && (view.running || view.canCloseTmux));
     return {
       visible: visible,
       disabled: !!pending || !visible || view.canCloseTmux !== true

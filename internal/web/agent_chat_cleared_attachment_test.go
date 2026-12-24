@@ -65,7 +65,7 @@ func TestAgentChatsEndpointShowsLinkedDoneChatRunningFromLiveProcess(t *testing.
 	}
 }
 
-func TestCloseAgentChatTmuxEndpointRejectsIdleLinkedDoneChatWithLiveProcess(t *testing.T) {
+func TestCloseAgentChatTmuxEndpointClosesIdleLinkedDoneChatWithLiveProcess(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 	launcher := newFakeLauncher()
@@ -104,16 +104,16 @@ func TestCloseAgentChatTmuxEndpointRejectsIdleLinkedDoneChatWithLiveProcess(t *t
 		t.Fatalf("GET /ticket/agent-chats: %+v", list)
 	}
 	chat := findAgentChat(list.Data.Chats, sessionId)
-	if chat == nil || chat.Running || chat.CanCloseTmux || chat.SessionStatus != "" || chat.SessionStatusLabel != "" {
-		t.Fatalf("chat = %+v, want idle linked chat not running, not closable, empty status", chat)
+	if chat == nil || chat.Running || !chat.CanCloseTmux || chat.SessionStatus != "" || chat.SessionStatusLabel != "" {
+		t.Fatalf("chat = %+v, want idle linked chat not running, closable, empty status", chat)
 	}
 	closeResp := decodeResp[closeAgentChatTmuxData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/tmux/close",
 		fmt.Sprintf(`{"sessionId":%q}`, sessionId)))
-	if !closeResp.Error || closeResp.ErrorCode != spawn.ErrCodeAgentNotRunning {
-		t.Fatalf("close = %+v, want %s", closeResp, spawn.ErrCodeAgentNotRunning)
+	if closeResp.Error || closeResp.Data.SessionId != sessionId {
+		t.Fatalf("close = %+v, want success sessionId %s", closeResp, sessionId)
 	}
-	if len(launcher.killCalls) != 0 {
-		t.Fatalf("kill calls = %v, want none", launcher.killCalls)
+	if !slices.Equal(launcher.killCalls, []string{"@7"}) {
+		t.Fatalf("kill calls = %v, want [@7]", launcher.killCalls)
 	}
 	after := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""))
 	if after.Error {
@@ -121,7 +121,7 @@ func TestCloseAgentChatTmuxEndpointRejectsIdleLinkedDoneChatWithLiveProcess(t *t
 	}
 	kept := findAgentChat(after.Data.Chats, sessionId)
 	if kept == nil || kept.Running || kept.CanCloseTmux || !slices.Equal(kept.AttachedTicketIds, []string{tk.RecordId}) {
-		t.Fatalf("chat after rejected close = %+v, want kept linked row not running", kept)
+		t.Fatalf("chat after close = %+v, want kept linked row not running", kept)
 	}
 }
 

@@ -119,7 +119,17 @@ func (f *fakeTmuxLauncher) SwitchClient(tmuxPath, client, session string) error 
 
 func (f *fakeTmuxLauncher) KillWindow(tmuxPath, windowId string) error {
 	f.killCalls = append(f.killCalls, windowId)
-	return f.killErr
+	if f.killErr != nil {
+		return f.killErr
+	}
+	windows := make([]AgentWindow, 0, len(f.agentWindows))
+	for _, window := range f.agentWindows {
+		if window.WindowId != windowId {
+			windows = append(windows, window)
+		}
+	}
+	f.agentWindows = windows
+	return nil
 }
 
 type fakeTerminalLauncher struct {

@@ -201,15 +201,17 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 		if !ok {
 			return
 		}
+		if state.Running {
+			if _, ok := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); ok {
+				entry.CanCloseTmux = true
+			}
+		}
 		status := e.checker.sessionStatus(entry.SessionId)
 		if !linkedClearedSessionRunning(state, status) {
 			return
 		}
 		entry.Running = true
 		applyAgentChatStatus(entry, status)
-		if _, ok := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); ok {
-			entry.CanCloseTmux = true
-		}
 		return
 	}
 	running := false
@@ -230,7 +232,7 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 		}
 	}
 	entry.Running = running
-	entry.CanCloseTmux = running && canClose
+	entry.CanCloseTmux = canClose
 	if !running {
 		return
 	}

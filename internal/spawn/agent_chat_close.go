@@ -58,7 +58,7 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 		addTarget(spawn.TmuxSession, spawn.TmuxWindowId)
 	}
 	state, hasTrackedState := checker.trackedSession(id)
-	if hasTrackedState && (!state.LinkedCleared || linkedClearedSessionRunning(state, checker.sessionStatus(id))) {
+	if hasTrackedState {
 		addTarget(state.TmuxSession, state.TmuxWindowId)
 	}
 	if len(targets) == 0 {

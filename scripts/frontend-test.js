@@ -3687,7 +3687,7 @@ test('agentChatRemoveConfirm names the chat and opencode session consequence', (
   assert.match(confirm.message, /opencode session stays untouched/i);
 });
 
-test('agentChatView exposes canCloseTmux only for running closable chats', () => {
+test('agentChatView exposes canCloseTmux from the server without requiring running', () => {
   const closable = logic.agentChatView({
     sessionId: 'ses_a',
     running: true,
@@ -3710,13 +3710,13 @@ test('agentChatView exposes canCloseTmux only for running closable chats', () =>
     sessionId: 'ses_c',
     running: false,
     canCloseTmux: true,
-    attachedTicketIds: []
+    attachedTicketIds: ['t1']
   });
   assert.equal(stopped.running, false);
-  assert.equal(stopped.canCloseTmux, false);
+  assert.equal(stopped.canCloseTmux, true);
 });
 
-test('agentChatCloseTmuxState shows the row action only for running attached chats and disables when pending or unclosable', () => {
+test('agentChatCloseTmuxState shows the row action for attached chats with running or closable tmux and disables when pending or unclosable', () => {
   const attached = { sessionId: 'ses_a', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] };
   assert.deepEqual(logic.agentChatCloseTmuxState(attached, false), {
     visible: true,
@@ -3735,6 +3735,10 @@ test('agentChatCloseTmuxState shows the row action only for running attached cha
     disabled: true
   });
   assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: false, canCloseTmux: true, attachedTicketIds: ['t1'] }, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState({ sessionId: 'ses_a', running: false, canCloseTmux: false, attachedTicketIds: ['t1'] }, false), {
     visible: false,
     disabled: true
   });
@@ -3762,6 +3766,17 @@ test('agentRowMenu exposes only applicable Close Tmux and Remove items and disab
     remove: { visible: false, disabled: true }
   });
 
+  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_a', running: false, canCloseTmux: true, attachedTicketIds: ['t1'] }, false, false), {
+    visible: true,
+    closeTmux: { visible: true, disabled: false },
+    remove: { visible: false, disabled: true }
+  });
+  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_a', running: false, canCloseTmux: false, attachedTicketIds: ['t1'] }, false, false), {
+    visible: false,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true }
+  });
+
   const detached = { sessionId: 'ses_b', running: false, canCloseTmux: true, attachedTicketIds: [] };
   assert.deepEqual(logic.agentRowMenu(detached, false, false), {
     visible: true,
@@ -3779,7 +3794,7 @@ test('agentRowMenu exposes only applicable Close Tmux and Remove items and disab
     remove: { visible: true, disabled: false }
   });
 
-  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_d', running: false, attachedTicketIds: ['t1'] }, false, false), {
+  assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_d', running: false, canCloseTmux: false, attachedTicketIds: ['t1'] }, false, false), {
     visible: false,
     closeTmux: { visible: false, disabled: true },
     remove: { visible: false, disabled: true }

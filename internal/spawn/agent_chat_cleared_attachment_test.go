@@ -116,11 +116,137 @@ func TestListAgentChatsSetsCanCloseTmuxForLinkedDoneChatWithResolvedTmuxWindow(t
 	}
 }
 
+func TestListAgentChatsNotRunningLinkedClearedChatReportsCanCloseTmuxFromLiveWindow(t *testing.T) {
+	rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
+	process := liveOpencodeProcess(res.SessionId)
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+		Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+	}}
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *fakeOpenCode) {
+		f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+	})
+	if err := checker.CheckSessionStatus(rail, db); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+	entries, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	entry := findAgentChatEntry(entries, res.SessionId)
+	if entry == nil || entry.Running || entry.SessionStatus != "" || entry.SessionStatusLabel != "" {
+		t.Fatalf("entry = %+v, want not running idle with empty status", entry)
+	}
+	if !entry.CanCloseTmux {
+		t.Fatalf("entry CanCloseTmux = false, want true from live resolved tmux window")
+	}
+	if !slices.Equal(entry.AttachedTicketIds, []string{tk.RecordId}) {
+		t.Fatalf("entry attachedTicketIds = %v, want [%s]", entry.AttachedTicketIds, tk.RecordId)
+	}
+}
+
+func TestCloseAgentChatTmuxClosesNotRunningLinkedClearedChatWithLiveWindowAndKeepsRow(t *testing.T) {
+	rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
+	process := liveOpencodeProcess(res.SessionId)
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{
+		{
+			Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+			Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+		},
+		{Session: "dev", WindowId: "@other", WindowName: "other"},
+	}
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *fakeOpenCode) {
+		f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+	})
+	if err := checker.CheckSessionStatus(rail, db); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+	entries, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	entry := findAgentChatEntry(entries, res.SessionId)
+	if entry == nil || entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want not running and CanCloseTmux from live resolved window", entry)
+	}
+
+	closed, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker)
+	if err != nil {
+		t.Fatalf("CloseAgentChatTmux: %v", err)
+	}
+	if closed.SessionId != res.SessionId {
+		t.Fatalf("closed session = %q, want %q", closed.SessionId, res.SessionId)
+	}
+	if !slices.Equal(launcher.killCalls, []string{"@linked"}) {
+		t.Fatalf("kill calls = %v, want only [@linked]", launcher.killCalls)
+	}
+	after, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats after close: %v", err)
+	}
+	kept := findAgentChatEntry(after, res.SessionId)
+	if kept == nil || kept.Running || kept.CanCloseTmux || kept.SessionStatus != "" || kept.SessionStatusLabel != "" ||
+		!slices.Equal(kept.AttachedTicketIds, []string{tk.RecordId}) {
+		t.Fatalf("entry after close = %+v, want kept linked row, not running, not closable", kept)
+	}
+	if _, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker); spawnErrorCode(err) != ErrCodeAgentNotRunning {
+		t.Fatalf("second close error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentNotRunning)
+	}
+	if !slices.Equal(launcher.killCalls, []string{"@linked"}) {
+		t.Fatalf("kill calls after rejected second close = %v, want only [@linked]", launcher.killCalls)
+	}
+}
+
+func TestListAgentChatsAndCloseNotRunningLinkedClearedChatWithoutLiveWindow(t *testing.T) {
+	rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
+	launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *fakeOpenCode) {
+		f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+	})
+	if err := checker.CheckSessionStatus(rail, db); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+	entries, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	entry := findAgentChatEntry(entries, res.SessionId)
+	if entry == nil || entry.Running || entry.CanCloseTmux || entry.SessionStatus != "" || entry.SessionStatusLabel != "" {
+		t.Fatalf("entry = %+v, want not running, not closable, empty status", entry)
+	}
+	if _, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker); spawnErrorCode(err) != ErrCodeAgentNotRunning {
+		t.Fatalf("close error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentNotRunning)
+	}
+	if len(launcher.killCalls) != 0 {
+		t.Fatalf("kill calls = %v, want none", launcher.killCalls)
+	}
+	after, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats after rejected close: %v", err)
+	}
+	kept := findAgentChatEntry(after, res.SessionId)
+	if kept == nil || kept.Running || kept.CanCloseTmux || !slices.Equal(kept.AttachedTicketIds, []string{tk.RecordId}) {
+		t.Fatalf("entry after rejected close = %+v, want kept linked row not running not closable", kept)
+	}
+}
+
 func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.T) {
 	cases := []struct {
 		name       string
 		setup      func(launcher *fakeTmuxLauncher, oc *fakeOpenCode, sessionId string)
 		wantRun    bool
+		wantClose  bool
 		wantStatus string
 		wantLabel  string
 	}{
@@ -150,6 +276,21 @@ func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.
 					f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
 				})
 			},
+		},
+		{
+			name: "idle with live matched window",
+			setup: func(launcher *fakeTmuxLauncher, oc *fakeOpenCode, sessionId string) {
+				process := liveOpencodeProcess(sessionId)
+				launcher.processes = []AgentProcess{process}
+				launcher.agentWindows = []AgentWindow{{
+					Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+					Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+				}}
+				oc.set(func(f *fakeOpenCode) {
+					f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+				})
+			},
+			wantClose: true,
 		},
 		{
 			name: "unknown session absent from list",
@@ -225,8 +366,8 @@ func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.
 			if entry.Running != c.wantRun || entry.SessionStatus != c.wantStatus || entry.SessionStatusLabel != c.wantLabel {
 				t.Fatalf("entry status = running %v %q/%q, want running %v %q/%q", entry.Running, entry.SessionStatus, entry.SessionStatusLabel, c.wantRun, c.wantStatus, c.wantLabel)
 			}
-			if !entry.Running && entry.CanCloseTmux {
-				t.Fatalf("not running entry CanCloseTmux = true, want false")
+			if entry.CanCloseTmux != c.wantClose {
+				t.Fatalf("entry CanCloseTmux = %v, want %v", entry.CanCloseTmux, c.wantClose)
 			}
 		})
 	}
@@ -471,14 +612,14 @@ func TestLinkedClearedChatPendingInputFailureDegradesToWorkingOrNotRunning(t *te
 	}
 }
 
-func TestCloseAgentChatTmuxGatesLinkedClearedChatOnDerivedRunningStatus(t *testing.T) {
+func TestCloseAgentChatTmuxClosesLinkedClearedChatWithLiveWindowAcrossStatuses(t *testing.T) {
 	cases := []struct {
-		name      string
-		setup     func(f *fakeOpenCode, sessionId string)
-		wantClose bool
+		name        string
+		setup       func(f *fakeOpenCode, sessionId string)
+		wantRunning bool
 	}{
 		{
-			name: "idle rejects",
+			name: "idle closes",
 			setup: func(f *fakeOpenCode, sessionId string) {
 				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
 			},
@@ -489,7 +630,7 @@ func TestCloseAgentChatTmuxGatesLinkedClearedChatOnDerivedRunningStatus(t *testi
 				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
 				f.active = []string{sessionId}
 			},
-			wantClose: true,
+			wantRunning: true,
 		},
 		{
 			name: "waiting closes",
@@ -497,14 +638,14 @@ func TestCloseAgentChatTmuxGatesLinkedClearedChatOnDerivedRunningStatus(t *testi
 				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
 				f.formItems["/work-linked"] = []string{sessionId}
 			},
-			wantClose: true,
+			wantRunning: true,
 		},
 		{
 			name: "error closes",
 			setup: func(f *fakeOpenCode, sessionId string) {
 				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Outcome: "failed", Directory: "/work-linked"}}
 			},
-			wantClose: true,
+			wantRunning: true,
 		},
 	}
 	for _, c := range cases {
@@ -528,33 +669,23 @@ func TestCloseAgentChatTmuxGatesLinkedClearedChatOnDerivedRunningStatus(t *testi
 				t.Fatalf("ListAgentChats: %v", err)
 			}
 			entry := findAgentChatEntry(entries, res.SessionId)
-			if entry == nil || entry.Running != c.wantClose || entry.CanCloseTmux != c.wantClose {
-				t.Fatalf("entry = %+v, want running %v canClose %v", entry, c.wantClose, c.wantClose)
+			if entry == nil || entry.Running != c.wantRunning || !entry.CanCloseTmux {
+				t.Fatalf("entry = %+v, want running %v and canClose true", entry, c.wantRunning)
 			}
-			_, err = CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker)
-			if c.wantClose {
-				if err != nil {
-					t.Fatalf("CloseAgentChatTmux: %v", err)
-				}
-				if !slices.Equal(launcher.killCalls, []string{"@linked"}) {
-					t.Fatalf("kill calls = %v, want [@linked]", launcher.killCalls)
-				}
-				return
+			if _, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker); err != nil {
+				t.Fatalf("CloseAgentChatTmux: %v", err)
 			}
-			if spawnErrorCode(err) != ErrCodeAgentNotRunning {
-				t.Fatalf("close error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentNotRunning)
-			}
-			if len(launcher.killCalls) != 0 {
-				t.Fatalf("kill calls = %v, want none", launcher.killCalls)
+			if !slices.Equal(launcher.killCalls, []string{"@linked"}) {
+				t.Fatalf("kill calls = %v, want [@linked]", launcher.killCalls)
 			}
 			after, err := ListAgentChats(rail, db, checker)
 			if err != nil {
-				t.Fatalf("ListAgentChats after rejected close: %v", err)
+				t.Fatalf("ListAgentChats after close: %v", err)
 			}
 			kept := findAgentChatEntry(after, res.SessionId)
-			if kept == nil || kept.Running || kept.SessionStatus != "" || kept.SessionStatusLabel != "" ||
+			if kept == nil || kept.Running || kept.CanCloseTmux || kept.SessionStatus != "" || kept.SessionStatusLabel != "" ||
 				!slices.Equal(kept.AttachedTicketIds, []string{tk.RecordId}) {
-				t.Fatalf("entry after rejected close = %+v, want kept not running linked row", kept)
+				t.Fatalf("entry after close = %+v, want kept linked row, not running, not closable", kept)
 			}
 		})
 	}
