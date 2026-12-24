@@ -191,6 +191,9 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     box-shadow: 0 8px 24px var(--shadow);
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   .context-menu button { text-align: left; }
   button {
@@ -243,7 +246,12 @@
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   .agent-chat-attached { white-space: nowrap; }
   .agent-chat-ticket-titles { color: var(--text-muted); font-size: 12px; }
-  .agent-chat-row { cursor: pointer; }
+  .agent-chat-row {
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
   .agent-chat-session-title {
     display: flex;
     align-items: center;

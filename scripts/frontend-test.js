@@ -4242,6 +4242,14 @@ test('embedded Agents row context menu opens on context menu, long press and key
   assert.match(menuRule[1], /z-index:\s*\d+/);
   assert.match(menuRule[1], /background:\s*var\(--surface\)/);
   assert.match(menuRule[1], /border:\s*1px solid var\(--border\)/);
+  assert.match(menuRule[1], /-webkit-user-select:\s*none/);
+  assert.match(menuRule[1], /user-select:\s*none/);
+  assert.match(menuRule[1], /-webkit-touch-callout:\s*none/);
+  const rowRule = index.match(/\.agent-chat-row \{([^}]*)\}/);
+  assert.ok(rowRule, 'missing .agent-chat-row rule');
+  assert.match(rowRule[1], /-webkit-user-select:\s*none/);
+  assert.match(rowRule[1], /user-select:\s*none/);
+  assert.match(rowRule[1], /-webkit-touch-callout:\s*none/);
 
   assert.match(index, /tr\.addEventListener\('contextmenu', function \(event\) \{\s*if \(openAgentRowMenu\(view, event\.clientX, event\.clientY\)\) \{\s*event\.preventDefault\(\);\s*\}\s*\}\);/);
   assert.equal(/tr\.tabIndex/.test(index), false);
