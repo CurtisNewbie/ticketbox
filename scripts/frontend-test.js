@@ -12881,7 +12881,7 @@ test('embedded Agent Chat suggestion row sits above the composer input with acce
   assert.match(chipRule, /color:\s*var\(--text\)/);
   assert.match(chipRule, /max-width:\s*100%/);
   assert.match(chipRule, /overflow-wrap:\s*anywhere/);
-  assert.match(chipRule, /animation:\s*agent-chat-suggestion-shake\s+4s\b/);
+  assert.match(chipRule, /animation:\s*agent-chat-suggestion-shake\s+3s\b/);
   const keyframesStart = index.indexOf('@keyframes agent-chat-suggestion-shake');
   assert.notEqual(keyframesStart, -1, 'missing agent-chat-suggestion-shake keyframes');
   let keyframesDepth = 0;
@@ -12894,8 +12894,8 @@ test('embedded Agent Chat suggestion row sits above the composer input with acce
   assert.ok(keyframesEnd > keyframesStart, 'unterminated agent-chat-suggestion-shake keyframes');
   const keyframes = index.slice(index.indexOf('{', keyframesStart) + 1, keyframesEnd);
   assert.match(keyframes, /0%[^}]*transform:\s*translate\(0,\s*0\)\s*rotate\(0deg\)/);
-  assert.match(keyframes, /translate\(-\d+(?:\.\d+)?px,\s*0\)\s*rotate\(-0\.4deg\)/);
-  assert.match(keyframes, /translate\(\d+(?:\.\d+)?px,\s*0\)\s*rotate\(0\.4deg\)/);
+  assert.match(keyframes, /translate\(-\d+(?:\.\d+)?px,\s*0\)\s*rotate\(-1\.2deg\)/);
+  assert.match(keyframes, /translate\(\d+(?:\.\d+)?px,\s*0\)\s*rotate\(1\.2deg\)/);
   assert.match(index, /\.agent-chat-suggestion:hover\s*\{[^}]*animation-play-state:\s*paused/);
   assert.match(index, /\.agent-chat-suggestion:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
   assert.match(index, /\.agent-chat-suggestion:focus-visible\s*\{[^}]*animation-play-state:\s*paused/);
