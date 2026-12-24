@@ -70,7 +70,7 @@ func TestCheckerTracksRemarkAttachmentLifecycleAndEmitsStateEvents(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	state, ok := checker.remark("ses_alpha")
+	state, ok := checker.remarkSession("ses_alpha")
 	if !ok {
 		t.Fatal("remark state missing after check")
 	}
@@ -90,7 +90,7 @@ func TestCheckerTracksRemarkAttachmentLifecycleAndEmitsStateEvents(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check process stopped: %v", err)
 	}
-	state, ok = checker.remark("ses_alpha")
+	state, ok = checker.remarkSession("ses_alpha")
 	if !ok || state.Running {
 		t.Fatalf("state after process stopped = %+v (ok %v), want present running false", state, ok)
 	}
@@ -106,7 +106,7 @@ func TestCheckerTracksRemarkAttachmentLifecycleAndEmitsStateEvents(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check process restarted: %v", err)
 	}
-	if state, _ = checker.remark("ses_alpha"); !state.Running {
+	if state, _ = checker.remarkSession("ses_alpha"); !state.Running {
 		t.Fatal("running = false after process restarted, want true")
 	}
 	expectAttachmentStateEvent(t, events, []string{tk.RecordId})
@@ -118,7 +118,7 @@ func TestCheckerTracksRemarkAttachmentLifecycleAndEmitsStateEvents(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check dead pane: %v", err)
 	}
-	if state, _ = checker.remark("ses_alpha"); state.Running {
+	if state, _ = checker.remarkSession("ses_alpha"); state.Running {
 		t.Fatal("running = true for dead pane, want false")
 	}
 	expectAttachmentStateEvent(t, events, []string{tk.RecordId})
@@ -130,7 +130,7 @@ func TestCheckerTracksRemarkAttachmentLifecycleAndEmitsStateEvents(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check live again: %v", err)
 	}
-	if state, _ = checker.remark("ses_alpha"); !state.Running {
+	if state, _ = checker.remarkSession("ses_alpha"); !state.Running {
 		t.Fatal("running = false after live window again")
 	}
 	expectAttachmentStateEvent(t, events, []string{tk.RecordId})
@@ -141,7 +141,7 @@ func TestCheckerTracksRemarkAttachmentLifecycleAndEmitsStateEvents(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check after leaving followed: %v", err)
 	}
-	if _, ok := checker.remark("ses_alpha"); ok {
+	if _, ok := checker.remarkSession("ses_alpha"); ok {
 		t.Fatal("remark state still present after ticket left followed")
 	}
 	expectAttachmentStateEvent(t, events, []string{tk.RecordId})
@@ -157,7 +157,7 @@ func TestCheckerEmitsRemarkAttachmentPresenceWhenProcessNotRunning(t *testing.T)
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	state, ok := checker.remark("ses_idle")
+	state, ok := checker.remarkSession("ses_idle")
 	if !ok || state.Running {
 		t.Fatalf("remark state = %+v (ok %v), want present running false", state, ok)
 	}
@@ -199,7 +199,7 @@ func TestCheckerBatchesStoredAndRemarkTmuxQuery(t *testing.T) {
 	if launcher.listWindowsCalls != 1 {
 		t.Fatalf("list windows calls = %d, want one batched query", launcher.listWindowsCalls)
 	}
-	state, ok := checker.remark("ses_remark")
+	state, ok := checker.remarkSession("ses_remark")
 	if !ok || !state.Running || state.TmuxSession != "dev" || state.TmuxWindowId != "@2" {
 		t.Fatalf("remark state = %+v (ok %v), want live @2", state, ok)
 	}
@@ -225,7 +225,7 @@ func TestCheckerRemarkProcessOutsideTmuxKeepsRunningAndTty(t *testing.T) {
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	state, ok := checker.remark("ses_outside")
+	state, ok := checker.remarkSession("ses_outside")
 	if !ok || !state.Running || state.Tty != "ttys010" || state.TmuxSession != "" || state.TmuxWindowId != "" {
 		t.Fatalf("state = %+v (ok %v), want running with tty and empty tmux fields", state, ok)
 	}
@@ -372,7 +372,7 @@ func TestListTicketsPrefersStoredAgentAttachmentOverRemarkFallback(t *testing.T)
 	if entry.AgentAttachment.TmuxWindow != "stored-win" || entry.AgentAttachment.TmuxSession != "dev" || !entry.AgentAttachment.Running {
 		t.Fatalf("attachment = %+v, want stored-window from stored spawn", entry.AgentAttachment)
 	}
-	if _, ok := checker.remark("ses_remark_same"); ok {
+	if _, ok := checker.remarkSession("ses_remark_same"); ok {
 		t.Fatal("remark state exists for ticket with stored Agent Attachment, want excluded")
 	}
 }
@@ -476,7 +476,7 @@ func TestShowAgentFallbackNotRunningAndMissingWindowFlipsRemarkState(t *testing.
 	if spawnErrorCode(err) != ErrCodeAgentNotRunning {
 		t.Fatalf("missing window err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentNotRunning)
 	}
-	state, ok := checker.remark("ses_show")
+	state, ok := checker.remarkSession("ses_show")
 	if !ok || state.Running {
 		t.Fatalf("remark state = %+v (ok %v), want present running false after missing window", state, ok)
 	}

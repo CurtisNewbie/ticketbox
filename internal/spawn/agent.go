@@ -56,7 +56,7 @@ func ShowAgent(rail miso.Rail, db *gorm.DB, ticketId string, launcher Launcher, 
 	if sessionId == "" {
 		return ShowResult{}, codedErr(ErrCodeAgentNotAttached, "Ticket %s has no Agent Attachment", id)
 	}
-	state, ok := checker.remark(sessionId)
+	state, ok := checker.remarkSession(sessionId)
 	if !ok || !state.Running {
 		return ShowResult{}, codedErr(ErrCodeAgentNotRunning, "Agent for ticket %s is not running", id)
 	}
@@ -70,7 +70,7 @@ func ShowAgent(rail miso.Rail, db *gorm.DB, ticketId string, launcher Launcher, 
 			return ShowResult{}, codedWrapErr(ErrCodeAgentShowFailed, err, "Failed to list tmux windows: %v", err)
 		}
 		if !liveWindowKeys(windows)[windowKey(state.TmuxSession, state.TmuxWindowId)] {
-			if err := checker.MarkRemarkStopped(rail, db, sessionId); err != nil {
+			if err := checker.MarkSessionStopped(rail, db, sessionId); err != nil {
 				rail.Warnf("Failed to mark remark Agent Attachment %s stopped: %v", sessionId, err)
 			}
 			return ShowResult{}, codedErr(ErrCodeAgentNotRunning, "Agent for ticket %s is not running", id)
@@ -194,9 +194,9 @@ func applyTicketAttachments(rail miso.Rail, db *gorm.DB, entries []ticket.Entry,
 		if sessionId == "" {
 			continue
 		}
-		var state remarkAgentState
+		var state trackedSessionState
 		if checker != nil {
-			state, _ = checker.remark(sessionId)
+			state, _ = checker.remarkSession(sessionId)
 		}
 		entry.AgentAttachment = &ticket.AgentAttachment{
 			Agent:       AgentOpencode,
@@ -279,7 +279,7 @@ func GetAgentAttachment(rail miso.Rail, db *gorm.DB, ticketId string, checker *C
 	if sessionId == "" {
 		return nil, nil
 	}
-	state, _ := checker.remark(sessionId)
+	state, _ := checker.remarkSession(sessionId)
 	attachment := &ticket.AgentAttachment{
 		Agent:       AgentOpencode,
 		TmuxSession: state.TmuxSession,

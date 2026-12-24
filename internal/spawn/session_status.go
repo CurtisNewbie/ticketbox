@@ -148,6 +148,27 @@ func (c *Checker) checkSessionStatus(ctx context.Context, rail miso.Rail, db *go
 	return nil
 }
 
+func listLinkedClearedGroups(rail miso.Rail, db *gorm.DB, attached []ticket.AttachedAgent, remarkGroups map[string][]string) (map[string][]string, error) {
+	linkedTickets, err := ticket.ListLinkedClearedAgentTickets(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	linkedGroups := groupLinkedClearedTickets(linkedTickets)
+	activeSessions := make(map[string]bool)
+	for _, agent := range attached {
+		if agent.SessionId != "" {
+			activeSessions[agent.SessionId] = true
+		}
+	}
+	for sessionId := range remarkGroups {
+		activeSessions[sessionId] = true
+	}
+	for sessionId := range activeSessions {
+		delete(linkedGroups, sessionId)
+	}
+	return linkedGroups, nil
+}
+
 func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedOnly bool) (map[string]*runningAttachmentSession, error) {
 	var attached []ticket.AttachedAgent
 	var err error
@@ -196,11 +217,29 @@ func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedO
 	}
 	sort.Strings(sessionIds)
 	for _, sessionId := range sessionIds {
-		state, ok := c.remark(sessionId)
+		state, ok := c.remarkSession(sessionId)
 		if !ok || !state.Running {
 			continue
 		}
 		add(sessionId, remarkGroups[sessionId], "")
+	}
+	if !nonDeletedOnly {
+		linkedGroups, err := listLinkedClearedGroups(rail, db, attached, remarkGroups)
+		if err != nil {
+			return nil, errs.Wrapf(err, "failed to list linked cleared Agent Chats for session status")
+		}
+		linkedSessionIds := make([]string, 0, len(linkedGroups))
+		for sessionId := range linkedGroups {
+			linkedSessionIds = append(linkedSessionIds, sessionId)
+		}
+		sort.Strings(linkedSessionIds)
+		for _, sessionId := range linkedSessionIds {
+			state, ok := c.trackedSession(sessionId)
+			if !ok || !state.LinkedCleared || !state.Running {
+				continue
+			}
+			add(sessionId, nil, "")
+		}
 	}
 	return running, nil
 }

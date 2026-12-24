@@ -127,6 +127,31 @@ func listNonDeletedAgentChatLinks(rail miso.Rail, db *gorm.DB) ([]agentChatLinkR
 	return rows, nil
 }
 
+type LinkedClearedAgentTicket struct {
+	TicketId  string
+	SessionId string
+}
+
+func ListLinkedClearedAgentTickets(rail miso.Rail, db *gorm.DB) ([]LinkedClearedAgentTicket, error) {
+	rows := make([]agentChatLinkRow, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChatTicketLink+" link").
+		Select("link.ticket_id, link.session_id").
+		Joins("JOIN "+TableTicket+" ticket ON ticket.record_id = link.ticket_id").
+		Eq("ticket.deleted", false).
+		In("ticket.status", []string{StatusDone, StatusReady, StatusClosed}).
+		Where("ticket.agent_spawn_id IS NULL OR ticket.agent_spawn_id = ''").
+		Order("link.ticket_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list linked cleared Agent Chats")
+	}
+	result := make([]LinkedClearedAgentTicket, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, LinkedClearedAgentTicket{TicketId: row.TicketId, SessionId: row.SessionId})
+	}
+	return result, nil
+}
+
 func backfillAgentChatTicketLinks(rail miso.Rail, db *gorm.DB) error {
 	attached, err := ListAttachedAgentsNonDeleted(rail, db)
 	if err != nil {

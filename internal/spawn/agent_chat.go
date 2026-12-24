@@ -164,13 +164,29 @@ func newAgentChatEnricher(rail miso.Rail, db *gorm.DB, checker *Checker) (*agent
 
 func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 	spawns := e.spawnsBySession[entry.SessionId]
-	var remarkState remarkAgentState
+	var remarkState trackedSessionState
 	hasRemark := false
 	if e.checker != nil {
-		remarkState, hasRemark = e.checker.remark(entry.SessionId)
+		remarkState, hasRemark = e.checker.remarkSession(entry.SessionId)
 	}
 	entry.SessionName = resolveAgentChatSessionName(entry.SessionId, e.titles[entry.SessionId], spawns, e.checker, remarkState, hasRemark)
 	if e.checker == nil || len(entry.AttachedTicketIds) == 0 {
+		return
+	}
+	if len(spawns) == 0 && !hasRemark {
+		state, ok := e.checker.trackedSession(entry.SessionId)
+		if !ok {
+			return
+		}
+		status := e.checker.sessionStatus(entry.SessionId)
+		if !linkedClearedSessionRunning(state, status) {
+			return
+		}
+		entry.Running = true
+		applyAgentChatStatus(entry, status)
+		if _, ok := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); ok {
+			entry.CanCloseTmux = true
+		}
 		return
 	}
 	running := false
@@ -206,6 +222,10 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 	} else {
 		status = e.checker.sessionStatus(entry.SessionId)
 	}
+	applyAgentChatStatus(entry, status)
+}
+
+func applyAgentChatStatus(entry *ticket.AgentChatEntry, status string) {
 	if sessionStatusLabel(status) == "" {
 		status = ""
 	}
@@ -234,7 +254,7 @@ func openCodeSessionTitles(rail miso.Rail) map[string]string {
 	return titles
 }
 
-func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState remarkAgentState, hasRemark bool) string {
+func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState trackedSessionState, hasRemark bool) string {
 	if title = strings.TrimSpace(title); title != "" {
 		return title
 	}

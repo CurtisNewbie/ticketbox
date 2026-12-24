@@ -2,26 +2,52 @@ package spawn
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 )
 
-type remarkAgentState struct {
+type trackedSessionState struct {
 	Running        bool
 	TmuxSession    string
 	TmuxWindowId   string
 	TmuxWindowName string
 	Tty            string
 	TicketIds      []string
+	LinkedCleared  bool
+}
+
+func groupTicketsBySession[T any](items []T, ticketId, sessionId func(T) string) map[string][]string {
+	groups := make(map[string][]string)
+	for _, item := range items {
+		session := sessionId(item)
+		groups[session] = append(groups[session], ticketId(item))
+	}
+	return groups
 }
 
 func groupRemarkTickets(tickets []ticket.RemarkAgentTicket) map[string][]string {
-	groups := make(map[string][]string)
-	for _, item := range tickets {
-		groups[item.SessionId] = append(groups[item.SessionId], item.TicketId)
+	return groupTicketsBySession(tickets,
+		func(t ticket.RemarkAgentTicket) string { return t.TicketId },
+		func(t ticket.RemarkAgentTicket) string { return t.SessionId })
+}
+
+func groupLinkedClearedTickets(tickets []ticket.LinkedClearedAgentTicket) map[string][]string {
+	return groupTicketsBySession(tickets,
+		func(t ticket.LinkedClearedAgentTicket) string { return t.TicketId },
+		func(t ticket.LinkedClearedAgentTicket) string { return t.SessionId })
+}
+
+func linkedClearedSessionRunning(state trackedSessionState, status string) bool {
+	if !state.LinkedCleared || !state.Running {
+		return false
 	}
-	return groups
+	switch status {
+	case SessionStatusWorking, SessionStatusWaiting, SessionStatusError:
+		return true
+	}
+	return false
 }
 
 func findOpencodeProcess(processes []AgentProcess, sessionId string) (AgentProcess, bool) {
@@ -70,7 +96,16 @@ func findAgentWindowForProcess(windows []AgentWindow, process AgentProcess) (Age
 	return AgentWindow{}, false
 }
 
-func remarkStateChangedTicketIds(previous remarkAgentState, hadPrevious bool, next remarkAgentState) []string {
+func linkedClearedStateChanged(previous, next trackedSessionState) bool {
+	return previous.Running != next.Running ||
+		!slices.Equal(previous.TicketIds, next.TicketIds) ||
+		previous.TmuxSession != next.TmuxSession ||
+		previous.TmuxWindowId != next.TmuxWindowId ||
+		previous.TmuxWindowName != next.TmuxWindowName ||
+		previous.Tty != next.Tty
+}
+
+func remarkStateChangedTicketIds(previous trackedSessionState, hadPrevious bool, next trackedSessionState) []string {
 	if !hadPrevious {
 		return append([]string(nil), next.TicketIds...)
 	}

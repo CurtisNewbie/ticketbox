@@ -57,9 +57,9 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 	for _, spawn := range spawns {
 		addTarget(spawn.TmuxSession, spawn.TmuxWindowId)
 	}
-	remarkState, hasRemarkState := checker.remark(id)
-	if hasRemarkState {
-		addTarget(remarkState.TmuxSession, remarkState.TmuxWindowId)
+	state, hasTrackedState := checker.trackedSession(id)
+	if hasTrackedState && (!state.LinkedCleared || linkedClearedSessionRunning(state, checker.sessionStatus(id))) {
+		addTarget(state.TmuxSession, state.TmuxWindowId)
 	}
 	if len(targets) == 0 {
 		return CloseAgentChatTmuxResult{}, codedErr(ErrCodeAgentNotRunning, "Agent Chat %s has no running tmux window", id)
@@ -88,7 +88,7 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 			return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to close tmux window %s: %v", target.windowId, err)
 		}
 	}
-	if err := markAgentChatStopped(rail, db, checker, spawns, hasRemarkState, id); err != nil {
+	if err := markAgentChatStopped(rail, db, checker, spawns, hasTrackedState, id); err != nil {
 		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to update Agent Chat %s state: %v", id, err)
 	}
 	if _, err := ticket.RemoveAgentChat(rail, db, id); err != nil {
@@ -112,14 +112,14 @@ func agentChatSpawnRecords(rail miso.Rail, db *gorm.DB, sessionId string) ([]tic
 	return rows, nil
 }
 
-func markAgentChatStopped(rail miso.Rail, db *gorm.DB, checker *Checker, spawns []ticket.AgentSpawn, hasRemarkState bool, sessionId string) error {
+func markAgentChatStopped(rail miso.Rail, db *gorm.DB, checker *Checker, spawns []ticket.AgentSpawn, hasTrackedState bool, sessionId string) error {
 	for _, spawn := range spawns {
 		if err := checker.MarkStopped(rail, db, spawn.RecordId); err != nil {
 			return err
 		}
 	}
-	if hasRemarkState {
-		if err := checker.MarkRemarkStopped(rail, db, sessionId); err != nil {
+	if hasTrackedState {
+		if err := checker.MarkSessionStopped(rail, db, sessionId); err != nil {
 			return err
 		}
 	}

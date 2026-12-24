@@ -18,7 +18,7 @@ type Checker struct {
 	mu                   sync.RWMutex
 	checkMu              sync.Mutex
 	states               map[string]bool
-	remarkStates         map[string]remarkAgentState
+	trackedSessions      map[string]trackedSessionState
 	sessionStatuses      map[string]string
 	spawnStatuses        map[string]string
 	sessionStatusTickets map[string][]string
@@ -27,7 +27,7 @@ type Checker struct {
 func NewChecker() *Checker {
 	return &Checker{
 		states:               make(map[string]bool),
-		remarkStates:         make(map[string]remarkAgentState),
+		trackedSessions:      make(map[string]trackedSessionState),
 		sessionStatuses:      make(map[string]string),
 		spawnStatuses:        make(map[string]string),
 		sessionStatusTickets: make(map[string][]string),
@@ -40,14 +40,22 @@ func (c *Checker) Running(spawnId string) bool {
 	return c.states[spawnId]
 }
 
-func (c *Checker) remark(sessionId string) (remarkAgentState, bool) {
+func (c *Checker) trackedSession(sessionId string) (trackedSessionState, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	state, ok := c.remarkStates[sessionId]
+	state, ok := c.trackedSessions[sessionId]
 	if ok {
 		state.TicketIds = append([]string(nil), state.TicketIds...)
 	}
 	return state, ok
+}
+
+func (c *Checker) remarkSession(sessionId string) (trackedSessionState, bool) {
+	state, ok := c.trackedSession(sessionId)
+	if !ok || state.LinkedCleared {
+		return trackedSessionState{}, false
+	}
+	return state, true
 }
 
 func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
@@ -63,10 +71,14 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 		return err
 	}
 	remarkGroups := groupRemarkTickets(remarkTickets)
+	linkedGroups, err := listLinkedClearedGroups(rail, db, attached, remarkGroups)
+	if err != nil {
+		return err
+	}
 
 	next := make(map[string]bool, len(attached))
 	var windows []AgentWindow
-	if len(attached) > 0 || len(remarkGroups) > 0 {
+	if len(attached) > 0 || len(remarkGroups) > 0 || len(linkedGroups) > 0 {
 		tmuxPath, resolveErr := launcher.ResolveBinary("tmux")
 		if resolveErr != nil {
 			rail.Warnf("Agent Attachment checker could not resolve tmux: %v", resolveErr)
@@ -84,20 +96,35 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 		}
 	}
 
-	nextRemark := make(map[string]remarkAgentState, len(remarkGroups))
-	if len(remarkGroups) > 0 {
+	nextTracked := make(map[string]trackedSessionState, len(remarkGroups)+len(linkedGroups))
+	if len(remarkGroups) > 0 || len(linkedGroups) > 0 {
 		processes, processErr := launcher.ListProcesses()
 		if processErr != nil {
 			rail.Warnf("Agent Attachment checker could not list processes: %v", processErr)
 			processes = nil
 		}
-		sessionIds := make([]string, 0, len(remarkGroups))
-		for sessionId := range remarkGroups {
+		type trackedGroup struct {
+			ticketIds []string
+			linked    bool
+		}
+		tracked := make(map[string]trackedGroup, len(remarkGroups)+len(linkedGroups))
+		for sessionId, ticketIds := range remarkGroups {
+			tracked[sessionId] = trackedGroup{ticketIds: ticketIds}
+		}
+		for sessionId, ticketIds := range linkedGroups {
+			tracked[sessionId] = trackedGroup{ticketIds: ticketIds, linked: true}
+		}
+		sessionIds := make([]string, 0, len(tracked))
+		for sessionId := range tracked {
 			sessionIds = append(sessionIds, sessionId)
 		}
 		sort.Strings(sessionIds)
 		for _, sessionId := range sessionIds {
-			state := remarkAgentState{TicketIds: append([]string(nil), remarkGroups[sessionId]...)}
+			group := tracked[sessionId]
+			state := trackedSessionState{
+				TicketIds:     append([]string(nil), group.ticketIds...),
+				LinkedCleared: group.linked,
+			}
 			if processErr == nil {
 				if process, found := findOpencodeProcess(processes, sessionId); found {
 					state.Running = true
@@ -112,61 +139,113 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 					}
 				}
 			}
-			nextRemark[sessionId] = state
+			nextTracked[sessionId] = state
 		}
 	}
 
 	c.mu.Lock()
 	previous := c.states
-	previousRemark := c.remarkStates
+	previousTracked := c.trackedSessions
 	c.states = next
-	c.remarkStates = nextRemark
-	changedIds := make([]string, 0)
-	changedSessionIds := make([]string, 0)
+	c.trackedSessions = nextTracked
+	changes := newTrackedStateChanges()
 	for _, agent := range attached {
 		running := next[agent.RecordId]
 		wasRunning := previous[agent.RecordId]
 		if running != wasRunning {
-			changedIds = append(changedIds, agent.TicketIds...)
-			if agent.SessionId != "" {
-				changedSessionIds = append(changedSessionIds, agent.SessionId)
-			}
+			changes.addTicketIds(agent.TicketIds...)
+			changes.addSession(agent.SessionId)
 		}
 	}
-	nextSessionIds := make([]string, 0, len(nextRemark))
-	for sessionId := range nextRemark {
-		nextSessionIds = append(nextSessionIds, sessionId)
-	}
-	sort.Strings(nextSessionIds)
-	for _, sessionId := range nextSessionIds {
-		state := nextRemark[sessionId]
-		previousState, hadPrevious := previousRemark[sessionId]
-		changedTicketIds := remarkStateChangedTicketIds(previousState, hadPrevious, state)
-		if len(changedTicketIds) > 0 {
-			changedIds = append(changedIds, changedTicketIds...)
-			changedSessionIds = append(changedSessionIds, sessionId)
-		}
-	}
-	previousSessionIds := make([]string, 0, len(previousRemark))
-	for sessionId := range previousRemark {
-		previousSessionIds = append(previousSessionIds, sessionId)
-	}
-	sort.Strings(previousSessionIds)
-	for _, sessionId := range previousSessionIds {
-		if _, still := nextRemark[sessionId]; !still {
-			changedIds = append(changedIds, previousRemark[sessionId].TicketIds...)
-			changedSessionIds = append(changedSessionIds, sessionId)
-		}
-	}
+	collectTrackedSessionChanges(previousTracked, nextTracked, changes)
 	c.mu.Unlock()
 
-	if len(changedIds) > 0 {
-		ticket.NotifyAgentAttachmentStateChanges(changedIds)
+	if len(changes.ticketIds) > 0 {
+		ticket.NotifyAgentAttachmentStateChanges(changes.ticketIds)
 	}
-	if len(changedSessionIds) > 0 {
-		ticket.NotifyAgentChatsChanged(changedSessionIds)
+	if len(changes.sessionIds) > 0 {
+		ticket.NotifyAgentChatsChanged(changes.sessionIds)
 	}
 	return nil
+}
+
+type trackedStateChanges struct {
+	ticketIds    []string
+	sessionIds   []string
+	seenSessions map[string]bool
+}
+
+func newTrackedStateChanges() *trackedStateChanges {
+	return &trackedStateChanges{seenSessions: make(map[string]bool)}
+}
+
+func (c *trackedStateChanges) addTicketIds(ids ...string) {
+	c.ticketIds = append(c.ticketIds, ids...)
+}
+
+func (c *trackedStateChanges) addSession(sessionId string) {
+	if sessionId == "" || c.seenSessions[sessionId] {
+		return
+	}
+	c.seenSessions[sessionId] = true
+	c.sessionIds = append(c.sessionIds, sessionId)
+}
+
+func collectTrackedSessionChanges(previous, next map[string]trackedSessionState, changes *trackedStateChanges) {
+	ids := make(map[string]bool, len(previous)+len(next))
+	for sessionId := range previous {
+		ids[sessionId] = true
+	}
+	for sessionId := range next {
+		ids[sessionId] = true
+	}
+	sessionIds := make([]string, 0, len(ids))
+	for sessionId := range ids {
+		sessionIds = append(sessionIds, sessionId)
+	}
+	sort.Strings(sessionIds)
+	for _, sessionId := range sessionIds {
+		previousState, hadPrevious := previous[sessionId]
+		nextState, hasNext := next[sessionId]
+		collectRemarkSessionChange(sessionId, previousState, hadPrevious, nextState, hasNext, changes)
+		collectLinkedClearedSessionChange(sessionId, previousState, hadPrevious, nextState, hasNext, changes)
+	}
+}
+
+func collectRemarkSessionChange(sessionId string, previous trackedSessionState, hadPrevious bool, next trackedSessionState, hasNext bool, changes *trackedStateChanges) {
+	previousRemark := hadPrevious && !previous.LinkedCleared
+	nextRemark := hasNext && !next.LinkedCleared
+	if previousRemark && !nextRemark {
+		changes.addTicketIds(previous.TicketIds...)
+		changes.addSession(sessionId)
+		return
+	}
+	if !nextRemark {
+		return
+	}
+	var base trackedSessionState
+	if previousRemark {
+		base = previous
+	}
+	changedTicketIds := remarkStateChangedTicketIds(base, previousRemark, next)
+	if len(changedTicketIds) > 0 {
+		changes.addTicketIds(changedTicketIds...)
+		changes.addSession(sessionId)
+	}
+}
+
+func collectLinkedClearedSessionChange(sessionId string, previous trackedSessionState, hadPrevious bool, next trackedSessionState, hasNext bool, changes *trackedStateChanges) {
+	previousLinked := hadPrevious && previous.LinkedCleared
+	nextLinked := hasNext && next.LinkedCleared
+	if nextLinked {
+		if !previousLinked || linkedClearedStateChanged(previous, next) {
+			changes.addSession(sessionId)
+		}
+		return
+	}
+	if previousLinked {
+		changes.addSession(sessionId)
+	}
 }
 
 func (c *Checker) MarkStopped(rail miso.Rail, db *gorm.DB, spawnId string) error {
@@ -196,14 +275,14 @@ func (c *Checker) MarkStopped(rail miso.Rail, db *gorm.DB, spawnId string) error
 	return nil
 }
 
-func (c *Checker) MarkRemarkStopped(rail miso.Rail, db *gorm.DB, sessionId string) error {
+func (c *Checker) MarkSessionStopped(rail miso.Rail, db *gorm.DB, sessionId string) error {
 	c.checkMu.Lock()
 	c.mu.Lock()
-	state, ok := c.remarkStates[sessionId]
+	state, ok := c.trackedSessions[sessionId]
 	wasRunning := ok && state.Running
 	if wasRunning {
 		state.Running = false
-		c.remarkStates[sessionId] = state
+		c.trackedSessions[sessionId] = state
 	}
 	c.mu.Unlock()
 	c.checkMu.Unlock()
