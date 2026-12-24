@@ -23,12 +23,26 @@ type AgentChatListResult struct {
 	Chats []ticket.AgentChatEntry
 }
 
+type agentChatSessionMetadata struct {
+	title           string
+	updatedAtMillis int64
+}
+
+type agentChatListEntry struct {
+	entry                 ticket.AgentChatEntry
+	interactionTimeMillis int64
+}
+
 func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.AgentChatEntry, error) {
-	entries, err := listAllAgentChats(rail, db, checker)
+	items, err := listAllAgentChats(rail, db, checker)
 	if err != nil {
 		return nil, err
 	}
-	sortAgentChatEntries(entries)
+	sortAgentChatEntries(items)
+	entries := make([]ticket.AgentChatEntry, len(items))
+	for i := range items {
+		entries[i] = items[i].entry
+	}
 	return entries, nil
 }
 
@@ -37,26 +51,26 @@ func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentC
 	if err != nil {
 		return AgentChatListResult{}, err
 	}
-	entries, err := listAllAgentChats(rail, db, checker)
+	items, err := listAllAgentChats(rail, db, checker)
 	if err != nil {
 		return AgentChatListResult{}, err
 	}
 	home := strings.TrimSpace(p.Home)
 	if home != "" {
-		matched := make([]ticket.AgentChatEntry, 0, len(entries))
-		for _, entry := range entries {
-			for _, attached := range entry.AttachedTickets {
+		matched := make([]agentChatListEntry, 0, len(items))
+		for _, item := range items {
+			for _, attached := range item.entry.AttachedTickets {
 				if strings.EqualFold(attached.Home, home) {
-					matched = append(matched, entry)
+					matched = append(matched, item)
 					break
 				}
 			}
 		}
-		entries = matched
+		items = matched
 	}
-	sortAgentChatEntries(entries)
+	sortAgentChatEntries(items)
 	chats := make([]ticket.AgentChatEntry, 0)
-	total := len(entries)
+	total := len(items)
 	pages := total / size
 	if total%size != 0 {
 		pages++
@@ -67,7 +81,9 @@ func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentC
 		if end > total {
 			end = total
 		}
-		chats = append(chats, entries[start:end]...)
+		for i := start; i < end; i++ {
+			chats = append(chats, items[i].entry)
+		}
 	}
 	return AgentChatListResult{Page: page, Size: size, Total: int64(total), Chats: chats}, nil
 }
@@ -88,7 +104,7 @@ func GetAgentChatEntry(rail miso.Rail, db *gorm.DB, checker *Checker, sessionId 
 	return entry, nil
 }
 
-func listAllAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.AgentChatEntry, error) {
+func listAllAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]agentChatListEntry, error) {
 	entries, err := ticket.ListAgentChats(rail, db)
 	if err != nil {
 		return nil, err
@@ -97,28 +113,28 @@ func listAllAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.
 	if err != nil {
 		return nil, err
 	}
+	items := make([]agentChatListEntry, len(entries))
 	for i := range entries {
 		enricher.enrich(&entries[i])
+		items[i] = agentChatListEntry{
+			entry:                 entries[i],
+			interactionTimeMillis: enricher.interactionTimeMillis(entries[i]),
+		}
 	}
-	return entries, nil
+	return items, nil
 }
 
-func sortAgentChatEntries(entries []ticket.AgentChatEntry) {
-	sort.SliceStable(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		aAttached := len(a.AttachedTicketIds) > 0
-		bAttached := len(b.AttachedTicketIds) > 0
-		if aAttached != bAttached {
-			return aAttached
-		}
-		aRank, bRank := agentChatStatusRank(a), agentChatStatusRank(b)
+func sortAgentChatEntries(items []agentChatListEntry) {
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		aRank, bRank := agentChatStatusRank(a.entry), agentChatStatusRank(b.entry)
 		if aRank != bRank {
 			return aRank < bRank
 		}
-		if !a.CreatedAt.Equal(b.CreatedAt.Time) {
-			return a.CreatedAt.After(b.CreatedAt)
+		if a.interactionTimeMillis != b.interactionTimeMillis {
+			return a.interactionTimeMillis > b.interactionTimeMillis
 		}
-		return a.SessionId < b.SessionId
+		return a.entry.SessionId < b.entry.SessionId
 	})
 }
 
@@ -138,13 +154,13 @@ func agentChatStatusRank(entry ticket.AgentChatEntry) int {
 }
 
 type agentChatEnricher struct {
-	titles          map[string]string
+	sessionMetadata map[string]agentChatSessionMetadata
 	spawnsBySession map[string][]ticket.AttachedAgent
 	checker         *Checker
 }
 
 func newAgentChatEnricher(rail miso.Rail, db *gorm.DB, checker *Checker) (*agentChatEnricher, error) {
-	titles := openCodeSessionTitles(rail)
+	metadata := openCodeSessionMetadata(rail)
 	attached, err := ticket.ListAttachedAgentsNonDeleted(rail, db)
 	if err != nil {
 		return nil, err
@@ -156,10 +172,17 @@ func newAgentChatEnricher(rail miso.Rail, db *gorm.DB, checker *Checker) (*agent
 		}
 	}
 	return &agentChatEnricher{
-		titles:          titles,
+		sessionMetadata: metadata,
 		spawnsBySession: spawnsBySession,
 		checker:         checker,
 	}, nil
+}
+
+func (e *agentChatEnricher) interactionTimeMillis(entry ticket.AgentChatEntry) int64 {
+	if updated := e.sessionMetadata[entry.SessionId].updatedAtMillis; updated > 0 {
+		return updated
+	}
+	return entry.CreatedAt.UnixMilli()
 }
 
 func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
@@ -169,7 +192,7 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 	if e.checker != nil {
 		remarkState, hasRemark = e.checker.remarkSession(entry.SessionId)
 	}
-	entry.SessionName = resolveAgentChatSessionName(entry.SessionId, e.titles[entry.SessionId], spawns, e.checker, remarkState, hasRemark)
+	entry.SessionName = resolveAgentChatSessionName(entry.SessionId, e.sessionMetadata[entry.SessionId].title, spawns, e.checker, remarkState, hasRemark)
 	if e.checker == nil || len(entry.AttachedTicketIds) == 0 {
 		return
 	}
@@ -233,25 +256,32 @@ func applyAgentChatStatus(entry *ticket.AgentChatEntry, status string) {
 	entry.SessionStatusLabel = sessionStatusLabel(status)
 }
 
-func openCodeSessionTitles(rail miso.Rail) map[string]string {
-	titles := make(map[string]string)
+func openCodeSessionMetadata(rail miso.Rail) map[string]agentChatSessionMetadata {
+	metadata := make(map[string]agentChatSessionMetadata)
 	endpoint, ok := readOpenCodeEndpoint(rail)
 	if !ok {
-		return titles
+		return metadata
 	}
 	sessions, err := fetchOpenCodeSessionList(endpoint)
 	if err != nil {
-		rail.Warnf("Failed to fetch OpenCode session titles: %v", err)
-		return titles
+		rail.Warnf("Failed to fetch OpenCode session metadata: %v", err)
+		return metadata
 	}
 	for _, session := range sessions {
 		id := strings.TrimSpace(session.ID)
-		title := strings.TrimSpace(session.Title)
-		if id != "" && title != "" {
-			titles[id] = title
+		if id == "" {
+			continue
 		}
+		meta := metadata[id]
+		if title := strings.TrimSpace(session.Title); title != "" {
+			meta.title = title
+		}
+		if session.Time.Updated > 0 {
+			meta.updatedAtMillis = session.Time.Updated
+		}
+		metadata[id] = meta
 	}
-	return titles
+	return metadata
 }
 
 func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState trackedSessionState, hasRemark bool) string {

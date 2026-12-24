@@ -368,7 +368,7 @@ func TestListAgentChatsPagedKeepsLinkedClearedRunningStatusHomeFilterAndPaging(t
 		t.Fatalf("ListAgentChatsPaged page 1: %v", err)
 	}
 	if first.Total != 2 || len(first.Chats) != 1 || first.Chats[0].SessionId != res.SessionId {
-		t.Fatalf("page 1 = total %d chats %+v, want linked attached chat first", first.Total, first.Chats)
+		t.Fatalf("page 1 = total %d chats %+v, want linked working chat first", first.Total, first.Chats)
 	}
 	if !first.Chats[0].Running || first.Chats[0].SessionStatus != SessionStatusWorking || first.Chats[0].SessionStatusLabel != "Working" {
 		t.Fatalf("page 1 entry = %+v, want running working status preserved", first.Chats[0])

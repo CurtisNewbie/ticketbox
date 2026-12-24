@@ -140,7 +140,7 @@ func TestListAgentChatsPreservesUnreadAndCreatedAtOnRepeatObservation(t *testing
 	}
 }
 
-func TestListAgentChatsOrdersAttachedThenNewestThenSessionId(t *testing.T) {
+func TestListAgentChatsOrdersNewestThenSessionIdWithoutAttachedFirst(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 	sessions := []string{"ses_a", "ses_b", "ses_c", "ses_d"}
@@ -179,7 +179,7 @@ func TestListAgentChatsOrdersAttachedThenNewestThenSessionId(t *testing.T) {
 	for _, chat := range chats {
 		got = append(got, chat.SessionId)
 	}
-	want := []string{"ses_d", "ses_c", "ses_a", "ses_b"}
+	want := []string{"ses_d", "ses_a", "ses_b", "ses_c"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ordered sessions = %v, want %v", got, want)
 	}

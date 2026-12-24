@@ -28,6 +28,9 @@ type openCodeSessionSummary struct {
 	Location struct {
 		Directory string `json:"directory"`
 	} `json:"location"`
+	Time struct {
+		Updated int64 `json:"updated"`
+	} `json:"time"`
 }
 
 type openCodeForm struct {

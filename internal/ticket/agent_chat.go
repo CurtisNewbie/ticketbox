@@ -336,12 +336,7 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChatEntry, error) {
 	if err := applyAgentChatAttachedTicketDetails(rail, db, entries); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		iAttached := len(entries[i].AttachedTicketIds) > 0
-		jAttached := len(entries[j].AttachedTicketIds) > 0
-		if iAttached != jAttached {
-			return iAttached
-		}
+	sort.Slice(entries, func(i, j int) bool {
 		if !entries[i].CreatedAt.Equal(entries[j].CreatedAt.Time) {
 			return entries[i].CreatedAt.After(entries[j].CreatedAt)
 		}

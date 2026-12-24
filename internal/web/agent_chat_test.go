@@ -13,6 +13,7 @@ import (
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
 )
 
 type listAgentChatsData struct {
@@ -103,8 +104,8 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 	if findAgentChat(resp.Data.Chats, "ses_deleted_web") != nil {
 		t.Fatalf("chats = %+v, deleted ticket session must not be listed", resp.Data.Chats)
 	}
-	if resp.Data.Chats[0].SessionId != sessionId && resp.Data.Chats[0].SessionId != "ses_remark_web" {
-		t.Fatalf("first chat = %+v, want attached entry first", resp.Data.Chats[0])
+	if resp.Data.Chats[0].SessionId != sessionId {
+		t.Fatalf("first chat = %+v, want working stored chat first", resp.Data.Chats[0])
 	}
 
 	oc.set(func(f *webFakeOpenCode) {
@@ -142,6 +143,13 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 	if resp := postID(t, engine, "/ticket/delete", tk.RecordId); resp.Error {
 		t.Fatalf("delete done ticket: %+v", resp)
 	}
+	base := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	if err := testDB.Model(&ticket.AgentChat{}).Where("session_id = ?", sessionId).Update("created_at", atom.WrapTime(base.Add(time.Minute))).Error; err != nil {
+		t.Fatalf("set stored created_at: %v", err)
+	}
+	if err := testDB.Model(&ticket.AgentChat{}).Where("session_id = ?", "ses_remark_web").Update("created_at", atom.WrapTime(base)).Error; err != nil {
+		t.Fatalf("set remark created_at: %v", err)
+	}
 	after := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""))
 	if after.Error {
 		t.Fatalf("GET /ticket/agent-chats after delete: %+v", after)
@@ -156,8 +164,8 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 	if detached.Running || detached.SessionStatus != "" || detached.SessionStatusLabel != "" {
 		t.Fatalf("detached status = %+v, want not running and empty status", detached)
 	}
-	if len(after.Data.Chats) != 2 || after.Data.Chats[0].SessionId != "ses_remark_web" {
-		t.Fatalf("ordered chats after delete = %+v, want attached remark first", after.Data.Chats)
+	if len(after.Data.Chats) != 2 || after.Data.Chats[0].SessionId != sessionId {
+		t.Fatalf("ordered chats after delete = %+v, want newer detached chat first", after.Data.Chats)
 	}
 	if raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""); !strings.Contains(raw.Body.String(), `"attachedTicketIds":[]`) {
 		t.Fatalf("body = %s, want empty attachedTicketIds array", raw.Body.String())

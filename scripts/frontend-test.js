@@ -3669,6 +3669,16 @@ test('agentChatListView normalizes chat rows and filters invalid entries', () =>
   assert.deepEqual(logic.agentChatListView({ chats: null }), []);
 });
 
+test('agentChatListView preserves server order without client-side sorting', () => {
+  const views = logic.agentChatListView({
+    chats: [
+      { sessionId: 'ses_plain_detached', attachedTicketIds: [], running: false, unread: false },
+      { sessionId: 'ses_attached_waiting', attachedTicketIds: ['t1'], running: true, sessionStatus: 'waiting', unread: true }
+    ]
+  });
+  assert.deepEqual(views.map((view) => view.sessionId), ['ses_plain_detached', 'ses_attached_waiting']);
+});
+
 test('agentChatRemoveConfirm names the chat and opencode session consequence', () => {
   const confirm = logic.agentChatRemoveConfirm('ses_a');
   assert.equal(confirm.title, 'Remove Agent Chat');

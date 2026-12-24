@@ -138,7 +138,7 @@ func seedPagingAgentChat(t *testing.T, db *gorm.DB, sessionId string, at time.Ti
 	}
 }
 
-func TestListAgentChatsPagedOrdersAttachedStatusPriorityThenCreatedAtAndSessionIdAndSlicesPages(t *testing.T) {
+func TestListAgentChatsPagedOrdersByStatusPriorityThenUpdatedTimeAndSessionIdAndSlicesPages(t *testing.T) {
 	rail, db, launcher, checker, oc := newSessionStatusFixture(t)
 	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	attached := []struct {
@@ -181,6 +181,7 @@ func TestListAgentChatsPagedOrdersAttachedStatusPriorityThenCreatedAtAndSessionI
 		{"ses_detached_b", base.Add(2 * time.Minute)},
 		{"ses_detached_a", base.Add(2 * time.Minute)},
 		{"ses_detached_new", base.Add(3 * time.Minute)},
+		{"ses_detached_zero", base.Add(2 * time.Minute)},
 	}
 	for _, item := range detached {
 		seedPagingAgentChat(t, db, item.sessionId, item.created)
@@ -191,11 +192,15 @@ func TestListAgentChatsPagedOrdersAttachedStatusPriorityThenCreatedAtAndSessionI
 	}
 	oc.set(func(f *fakeOpenCode) {
 		f.sessions = []fakeOpenCodeSession{
-			{ID: "ses_wait", Directory: "/dir"},
-			{ID: "ses_work", Directory: "/dir"},
-			{ID: "ses_idle_new", Directory: "/dir"},
-			{ID: "ses_idle_old", Directory: "/dir"},
-			{ID: "ses_err", Outcome: "failed", Directory: "/dir"},
+			{ID: "ses_wait", Directory: "/dir", Updated: base.Add(1 * time.Minute).UnixMilli()},
+			{ID: "ses_work", Directory: "/dir", Updated: base.Add(2 * time.Minute).UnixMilli()},
+			{ID: "ses_idle_new", Directory: "/dir", Updated: base.Add(50 * time.Minute).UnixMilli()},
+			{ID: "ses_idle_old", Directory: "/dir", Updated: base.Add(40 * time.Minute).UnixMilli()},
+			{ID: "ses_err", Outcome: "failed", Directory: "/dir", Updated: base.Add(45 * time.Minute).UnixMilli()},
+			{ID: "ses_stopped", Directory: "/dir", Updated: base.Add(20 * time.Minute).UnixMilli()},
+			{ID: "ses_detached_b", Directory: "/dir", Updated: base.Add(25 * time.Minute).UnixMilli()},
+			{ID: "ses_detached_a", Directory: "/dir", Updated: base.Add(25 * time.Minute).UnixMilli()},
+			{ID: "ses_detached_zero", Directory: "/dir"},
 		}
 		f.active = []string{"ses_work"}
 		f.formItems["/dir"] = []string{"ses_wait"}
@@ -205,8 +210,9 @@ func TestListAgentChatsPagedOrdersAttachedStatusPriorityThenCreatedAtAndSessionI
 	}
 
 	want := []string{
-		"ses_wait", "ses_work", "ses_err", "ses_idle_old", "ses_idle_new",
-		"ses_unknown", "ses_stopped", "ses_detached_new", "ses_detached_a", "ses_detached_b",
+		"ses_wait", "ses_work", "ses_idle_new", "ses_err", "ses_idle_old",
+		"ses_unknown", "ses_detached_a", "ses_detached_b", "ses_stopped",
+		"ses_detached_new", "ses_detached_zero",
 	}
 	pages := []struct {
 		page    int

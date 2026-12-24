@@ -29,6 +29,7 @@ type fakeOpenCodeSession struct {
 	Title     string
 	Outcome   string
 	Directory string
+	Updated   int64
 	HasParent bool
 }
 
@@ -154,6 +155,7 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				"id":       s.ID,
 				"outcome":  s.Outcome,
 				"location": map[string]any{"directory": s.Directory},
+				"time":     map[string]any{"updated": s.Updated},
 			}
 			if s.Title != "" {
 				item["title"] = s.Title

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
 	"github.com/curtisnewbie/miso/util/atom"
@@ -170,6 +172,100 @@ func TestListAgentChatsEndpointFiltersByHomeBeforePagingAndPreservesValidation(t
 	invalid := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=ticketbox&size=-1", ""))
 	if !invalid.Error || invalid.ErrorCode != ticket.ErrCodeValidationFailed || invalid.Msg != "Size must not be negative" {
 		t.Fatalf("invalid paging with home = %+v, want size validation error", invalid)
+	}
+}
+
+func TestListAgentChatsEndpointOrdersByStatusThenOpenCodeUpdatedTimeWithoutAttachedFirst(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	withSpawnAgentRig(t, launcher, &fakeTerminal{})
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
+	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
+
+	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	attach := func(sessionId string, running bool, createdAt time.Time) {
+		t.Helper()
+		tk := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
+		if err := ticket.RecordAgentAttachments(miso.EmptyRail(), testDB, ticket.RecordAgentAttachmentsParam{
+			TicketIds:      []string{tk.RecordId},
+			Agent:          "opencode",
+			SessionId:      sessionId,
+			TmuxSession:    "dev",
+			TmuxWindowId:   "@" + sessionId,
+			TmuxWindowName: "win-" + sessionId,
+		}); err != nil {
+			t.Fatalf("record attachment %s: %v", sessionId, err)
+		}
+		if running {
+			launcher.agentWindows = append(launcher.agentWindows, spawn.AgentWindow{
+				Session: "dev", WindowId: "@" + sessionId, WindowName: "win-" + sessionId,
+			})
+		}
+		seedPagedWebAgentChat(t, sessionId, createdAt)
+	}
+	attach("ses_wait_page", true, base)
+	attach("ses_work_page", true, base.Add(time.Minute))
+	attach("ses_idle_old", true, base.Add(2*time.Minute))
+	attach("ses_idle_new", true, base.Add(3*time.Minute))
+	attach("ses_err_page", true, base.Add(4*time.Minute))
+	attach("ses_unknown_page", true, base.Add(5*time.Minute))
+	attach("ses_stopped_page", false, base.Add(20*time.Minute))
+	seedPagedWebAgentChat(t, "ses_detached_page", base.Add(6*time.Minute))
+
+	if err := spawnChecker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{
+			{ID: "ses_wait_page", Directory: "/dir-wait", Updated: base.Add(time.Minute).UnixMilli()},
+			{ID: "ses_work_page", Directory: "/dir-work", Updated: base.Add(2 * time.Minute).UnixMilli()},
+			{ID: "ses_idle_new", Directory: "/dir-idle", Updated: base.Add(50 * time.Minute).UnixMilli()},
+			{ID: "ses_idle_old", Directory: "/dir-idle", Updated: base.Add(40 * time.Minute).UnixMilli()},
+			{ID: "ses_err_page", Outcome: "failed", Directory: "/dir-err", Updated: base.Add(45 * time.Minute).UnixMilli()},
+			{ID: "ses_stopped_page", Directory: "/dir-stopped", Updated: base.Add(7 * time.Minute).UnixMilli()},
+			{ID: "ses_detached_page", Directory: "/dir-detached", Updated: base.Add(10 * time.Minute).UnixMilli()},
+		}
+		f.active = []string{"ses_work_page"}
+		f.formItems["/dir-wait"] = []string{"ses_wait_page"}
+	})
+	if err := spawnChecker.CheckSessionStatus(miso.EmptyRail(), testDB); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+
+	want := []string{
+		"ses_wait_page", "ses_work_page", "ses_idle_new", "ses_err_page",
+		"ses_idle_old", "ses_unknown_page", "ses_detached_page", "ses_stopped_page",
+	}
+	pages := []struct {
+		page    int
+		size    int
+		wantIds []string
+	}{
+		{1, 3, want[:3]},
+		{2, 3, want[3:6]},
+		{3, 3, want[6:]},
+	}
+	for _, c := range pages {
+		resp := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet,
+			fmt.Sprintf("/ticket/agent-chats?page=%d&size=%d", c.page, c.size), ""))
+		if resp.Error || resp.Data.Page != c.page || resp.Data.Size != c.size || resp.Data.Total != int64(len(want)) {
+			t.Fatalf("page %d = %+v, want page %d size %d total %d", c.page, resp, c.page, c.size, len(want))
+		}
+		got := make([]string, 0, len(resp.Data.Chats))
+		for _, chat := range resp.Data.Chats {
+			got = append(got, chat.SessionId)
+		}
+		if !slices.Equal(got, c.wantIds) {
+			t.Fatalf("page %d sessions = %v, want %v", c.page, got, c.wantIds)
+		}
+	}
+
+	first := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=1&size=3", ""))
+	if first.Data.Chats[0].SessionStatus != spawn.SessionStatusWaiting || first.Data.Chats[0].SessionStatusLabel != "Waiting" {
+		t.Fatalf("first chat status = %q/%q, want waiting/Waiting", first.Data.Chats[0].SessionStatus, first.Data.Chats[0].SessionStatusLabel)
 	}
 }
 
