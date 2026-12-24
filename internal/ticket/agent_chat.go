@@ -212,6 +212,75 @@ func ListHomeAttachedAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChat, error
 	return rows, nil
 }
 
+type SetHomeAgentChatTargetParam struct {
+	SessionId      string
+	Home           string
+	TmuxSession    string
+	TmuxWindowId   string
+	TmuxWindowName string
+}
+
+func SetHomeAgentChatTarget(rail miso.Rail, db *gorm.DB, p SetHomeAgentChatTargetParam) error {
+	id := strings.TrimSpace(p.SessionId)
+	if id == "" {
+		return validationErr("Session id is required")
+	}
+	home := strings.TrimSpace(p.Home)
+	if home == "" {
+		return validationErr("Home is required")
+	}
+	unlock := agentChatLocks.Lock(id)
+	_, found, err := FindAgentChatRow(rail, db, id)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if !found {
+		unlock()
+		return errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("home", home).
+		Set("tmux_session", strings.TrimSpace(p.TmuxSession)).
+		Set("tmux_window_id", strings.TrimSpace(p.TmuxWindowId)).
+		Set("tmux_window_name", strings.TrimSpace(p.TmuxWindowName)).
+		UpdateAny(); err != nil {
+		unlock()
+		return errs.Wrapf(err, "failed to set tmux target for Agent Chat %s", id)
+	}
+	unlock()
+	NotifyAgentChatsChanged([]string{id})
+	return nil
+}
+
+type SetAgentSpawnTmuxTargetParam struct {
+	SessionId      string
+	TmuxSession    string
+	TmuxWindowId   string
+	TmuxWindowName string
+}
+
+func SetAgentSpawnTmuxTarget(rail miso.Rail, db *gorm.DB, p SetAgentSpawnTmuxTargetParam) error {
+	id := strings.TrimSpace(p.SessionId)
+	if id == "" {
+		return validationErr("Session id is required")
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentSpawn).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("tmux_session", strings.TrimSpace(p.TmuxSession)).
+		Set("tmux_window_id", strings.TrimSpace(p.TmuxWindowId)).
+		Set("tmux_window_name", strings.TrimSpace(p.TmuxWindowName)).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to set tmux target for Agent Spawn rows of session %s", id)
+	}
+	return nil
+}
+
 func ClearHomeAgentChatTarget(rail miso.Rail, db *gorm.DB, sessionId string) error {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
@@ -494,9 +563,13 @@ func GetAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatEntry
 	if !exists {
 		return AgentChatEntry{}, errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
 	}
-	attachments, err := currentAgentChatAttachments(rail, db)
-	if err != nil {
-		return AgentChatEntry{}, err
+	return LoadAgentChatEntry(rail, db, id)
+}
+
+func LoadAgentChatEntry(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatEntry, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return AgentChatEntry{}, validationErr("Session id is required")
 	}
 	var row AgentChat
 	n, err := dbquery.NewQuery(rail, db).
@@ -509,6 +582,10 @@ func GetAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatEntry
 	}
 	if n < 1 {
 		return AgentChatEntry{}, errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
+	}
+	attachments, err := currentAgentChatAttachments(rail, db)
+	if err != nil {
+		return AgentChatEntry{}, err
 	}
 	entries := []AgentChatEntry{buildAgentChatEntry(row, attachments[row.SessionId])}
 	if err := applyAgentChatAttachedTicketDetails(rail, db, entries); err != nil {

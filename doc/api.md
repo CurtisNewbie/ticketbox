@@ -13,6 +13,7 @@
 - [POST /ticket/agent-chats/read](#post-ticketagent-chatsread)
 - [POST /ticket/agent-chats/remove](#post-ticketagent-chatsremove)
 - [POST /ticket/agent-chats/tmux/close](#post-ticketagent-chatstmuxclose)
+- [POST /ticket/agent-chats/tmux/attach](#post-ticketagent-chatstmuxattach)
 - [POST /edit-draft/ticket/save](#post-edit-draftticketsave)
 - [GET /edit-draft/ticket](#get-edit-draftticket)
 - [POST /edit-draft/ticket/discard](#post-edit-draftticketdiscard)
@@ -1315,6 +1316,95 @@
             return;
           }
           let dat: CloseAgentChatTmuxResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/tmux/attach
+
+- Description: Attach a Not Running Agent Chat to a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AttachAgentChatTmuxResult) response data
+      - "sessionId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/tmux/attach' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type AttachAgentChatTmuxReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type AttachAgentChatTmuxResult struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  // Attach a Not Running Agent Chat to a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
+  func AttachAgentChatTmux(rail miso.Rail, req AttachAgentChatTmuxReq) (AttachAgentChatTmuxResult, error) {
+  	var res miso.GnResp[AttachAgentChatTmuxResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/tmux/attach", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AttachAgentChatTmuxResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface AttachAgentChatTmuxReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AttachAgentChatTmuxResult;
+  }
+
+  export interface AttachAgentChatTmuxResult {
+    sessionId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  attachAgentChatTmux() {
+    let req: AttachAgentChatTmuxReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/tmux/attach`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AttachAgentChatTmuxResult = resp.data;
         },
         error: (err) => {
           console.log(err)

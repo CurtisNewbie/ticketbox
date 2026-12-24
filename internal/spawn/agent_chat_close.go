@@ -17,11 +17,6 @@ type CloseAgentChatTmuxResult struct {
 	SessionId string `json:"sessionId"`
 }
 
-type tmuxCloseTarget struct {
-	session  string
-	windowId string
-}
-
 func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher Launcher, checker *Checker) (CloseAgentChatTmuxResult, error) {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
@@ -49,45 +44,21 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to load Agent Chat %s: %v", id, err)
 	}
 	homeTargetRecorded := found && ticket.AgentChatHomeAttached(row)
-	targets := make([]tmuxCloseTarget, 0, len(spawns)+2)
-	seen := make(map[string]bool, len(spawns)+2)
-	addTarget := func(session, windowId string) {
-		key, ok := tmuxWindowTargetKey(session, windowId)
-		if !ok || seen[key] {
-			return
-		}
-		seen[key] = true
-		targets = append(targets, tmuxCloseTarget{session: session, windowId: windowId})
+	var rowPtr *ticket.AgentChat
+	if found {
+		rowPtr = &row
 	}
-	for _, spawn := range spawns {
-		addTarget(spawn.TmuxSession, spawn.TmuxWindowId)
-	}
-	if homeTargetRecorded {
-		addTarget(row.TmuxSession, row.TmuxWindowId)
-	}
-	state, hasTrackedState := checker.trackedSession(id)
-	if hasTrackedState {
-		addTarget(state.TmuxSession, state.TmuxWindowId)
-	}
+	targets, hasTrackedState := agentChatTmuxTargets(spawns, rowPtr, checker, id)
 	if len(targets) == 0 {
 		return CloseAgentChatTmuxResult{}, codedErr(ErrCodeAgentNotRunning, "Agent Chat %s has no running tmux window", id)
 	}
 
-	tmuxPath, err := launcher.ResolveBinary("tmux")
+	listing, err := liveAgentChatTmuxListing(launcher, targets)
 	if err != nil {
-		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "tmux is unavailable: %v", err)
+		return CloseAgentChatTmuxResult{}, mapTmuxListingError(err, ErrCodeAgentCloseFailed, ErrCodeAgentCloseFailed)
 	}
-	windows, err := launcher.ListWindows(tmuxPath)
-	if err != nil {
-		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to list tmux windows: %v", err)
-	}
-	live := liveWindowKeys(windows)
-	liveTargets := make([]tmuxCloseTarget, 0, len(targets))
-	for _, target := range targets {
-		if live[windowKey(target.session, target.windowId)] {
-			liveTargets = append(liveTargets, target)
-		}
-	}
+	tmuxPath := listing.tmuxPath
+	liveTargets := listing.liveTargets
 	if len(liveTargets) == 0 {
 		if !homeTargetRecorded {
 			return CloseAgentChatTmuxResult{}, codedErr(ErrCodeAgentNotRunning, "Agent Chat %s has no running tmux window", id)
@@ -149,11 +120,4 @@ func markAgentChatStopped(rail miso.Rail, db *gorm.DB, checker *Checker, spawns 
 		}
 	}
 	return nil
-}
-
-func tmuxWindowTargetKey(session, windowId string) (string, bool) {
-	if session == "" || windowId == "" {
-		return "", false
-	}
-	return windowKey(session, windowId), true
 }

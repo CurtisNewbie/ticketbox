@@ -559,6 +559,15 @@
     };
   }
 
+  function agentChatAttachState(chat, pending) {
+    var view = agentChatView(chat);
+    var visible = !!(view && !view.running);
+    return {
+      visible: visible,
+      disabled: !!pending || !visible
+    };
+  }
+
   function agentRowMenu(chat, closeTmuxPending, removePending) {
     var view = agentChatView(chat);
     var closeState = agentChatCloseTmuxState(chat, closeTmuxPending);
@@ -685,6 +694,12 @@
     return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
       ? err.message
       : 'Close Tmux failed';
+  }
+
+  function agentChatAttachErrorMessage(err) {
+    return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
+      ? err.message
+      : 'Attach failed';
   }
 
   function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible) {
@@ -3819,10 +3834,12 @@
     agentChatHeaderSubagentBadge: agentChatHeaderSubagentBadge,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
+    agentChatAttachState: agentChatAttachState,
     agentRowMenu: agentRowMenu,
     headerRefreshVisible: headerRefreshVisible,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
     agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
+    agentChatAttachErrorMessage: agentChatAttachErrorMessage,
     formatTokenCount: formatTokenCount,
     agentChatContextUsageView: agentChatContextUsageView,
     agentChatContextUsageUpdate: agentChatContextUsageUpdate,

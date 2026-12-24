@@ -1928,6 +1928,7 @@
   <footer class="dialog-footer">
     <span id="agent-chat-context-usage" class="agent-chat-context-usage" role="status" tabindex="0" hidden></span>
     <div class="agent-chat-footer-actions">
+      <button id="agent-chat-attach" type="button" hidden>Attach</button>
       <button id="agent-chat-image-pick" type="button" disabled>Add Images</button>
       <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
       <button id="agent-chat-close" type="button">Close</button>
@@ -2150,6 +2151,7 @@
   var agentChatPagePending = false;
   var agentChatRemovePending = false;
   var agentChatClosePending = false;
+  var agentChatAttachPending = false;
   var agentChatReadPending = {};
   var agentChatReadAgain = {};
   var agentChatReadPromises = {};
@@ -2180,6 +2182,7 @@
       sending: false,
       sendErrorMessage: '',
       loadErrorMessage: '',
+      attachErrorMessage: '',
       followBottom: false,
       scrollToQuestionOnOpen: false,
       maxImages: 0,
@@ -3844,11 +3847,53 @@
   }
 
   function renderAgentChatErrorRow() {
-    var message = agentChatState.loadErrorMessage || agentChatState.sendErrorMessage || '';
+    var message = agentChatState.attachErrorMessage || agentChatState.loadErrorMessage || agentChatState.sendErrorMessage || '';
     byId('agent-chat-error-row').hidden = !message;
     showError('agent-chat-error', message);
-    byId('agent-chat-retry').hidden = !agentChatState.loadErrorMessage;
+    byId('agent-chat-retry').hidden = !(agentChatState.loadErrorMessage || agentChatState.attachErrorMessage);
     updateAgentChatControls();
+  }
+
+  function syncAgentChatAttachButton() {
+    var button = byId('agent-chat-attach');
+    var id = openedAgentChatSessionId;
+    var chat = id === '' ? null : TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry);
+    var buttonState = TicketboxTicketLogic.agentChatAttachState(chat, agentChatAttachPending);
+    button.hidden = !buttonState.visible;
+    button.disabled = buttonState.disabled;
+  }
+
+  async function attachAgentChat(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (agentChatAttachPending || id === '') {
+      return;
+    }
+    var chat = TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry);
+    var buttonState = TicketboxTicketLogic.agentChatAttachState(chat, agentChatAttachPending);
+    if (!buttonState.visible || buttonState.disabled) {
+      return;
+    }
+    agentChatAttachPending = true;
+    agentChatState.attachErrorMessage = '';
+    renderAgentChatErrorRow();
+    try {
+      await postJson('/ticket/agent-chats/tmux/attach', { sessionId: id });
+    } catch (err) {
+      console.warn('Failed to attach Agent Chat ' + id, err);
+      if (openedAgentChatSessionId === id) {
+        agentChatState.attachErrorMessage = TicketboxTicketLogic.agentChatAttachErrorMessage(err);
+      }
+    } finally {
+      agentChatAttachPending = false;
+      renderAgentChatErrorRow();
+    }
+    if (openedAgentChatSessionId === id) {
+      await loadOpenedAgentChatEntry(id);
+    }
+    await refreshAgentChats(false);
+    if (openedAgentChatSessionId === id) {
+      renderAgentChatErrorRow();
+    }
   }
 
   function renderAgentChatError(err) {
@@ -3973,6 +4018,7 @@
       agentChatKeepAtBottom();
     }
     renderAgentChatCompletions();
+    syncAgentChatAttachButton();
   }
 
   async function closeAgentRowTmux(sessionId) {
@@ -5101,6 +5147,7 @@
     var hasPendingForms = TicketboxTicketLogic.agentChatHasPendingQuestions(agentChatState.pendingForms);
     byId('agent-chat-composer').hidden = hasPendingForms;
     byId('agent-chat-image-pick').hidden = hasPendingForms;
+    syncAgentChatAttachButton();
     renderAgentChatImages();
     renderAgentChatCompletions();
     agentChatKeepAtBottom();
@@ -10082,7 +10129,14 @@
       }
     });
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
-    byId('agent-chat-retry').addEventListener('click', function () { loadAgentChat(openedAgentChatSessionId, false); });
+    byId('agent-chat-attach').addEventListener('click', function () { attachAgentChat(openedAgentChatSessionId); });
+    byId('agent-chat-retry').addEventListener('click', function () {
+      if (agentChatState.attachErrorMessage) {
+        attachAgentChat(openedAgentChatSessionId);
+        return;
+      }
+      loadAgentChat(openedAgentChatSessionId, false);
+    });
     byId('agent-chat-image-pick').addEventListener('click', function () {
       if (agentChatImageFlow.canEnqueue()) {
         byId('agent-chat-image-file').click();

@@ -263,6 +263,19 @@ type homeLaunchPlan struct {
 }
 
 func prepareHomeLaunch(rail miso.Rail, db *gorm.DB, launcher Launcher, home string) (homeLaunchPlan, error) {
+	plan, err := prepareHomeTarget(rail, db, launcher, home)
+	if err != nil {
+		return homeLaunchPlan{}, err
+	}
+	sessionId, err := newSessionId()
+	if err != nil {
+		return homeLaunchPlan{}, err
+	}
+	plan.sessionId = sessionId
+	return plan, nil
+}
+
+func prepareHomeTarget(rail miso.Rail, db *gorm.DB, launcher Launcher, home string) (homeLaunchPlan, error) {
 	opt, found, err := homeoption.FindActiveByName(rail, db, home)
 	if err != nil {
 		return homeLaunchPlan{}, codedWrapErr(ErrCodeFailed, err, "Failed to load Home Option for %q", home)
@@ -278,17 +291,12 @@ func prepareHomeLaunch(rail miso.Rail, db *gorm.DB, launcher Launcher, home stri
 	if err != nil {
 		return homeLaunchPlan{}, err
 	}
-	sessionId, err := newSessionId()
-	if err != nil {
-		return homeLaunchPlan{}, err
-	}
 	return homeLaunchPlan{
 		option:       opt,
 		workDir:      workDir,
 		tmuxPath:     tmuxPath,
 		opencodePath: opencodePath,
 		sessionName:  sessionName,
-		sessionId:    sessionId,
 	}, nil
 }
 

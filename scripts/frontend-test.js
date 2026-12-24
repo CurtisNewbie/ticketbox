@@ -3912,6 +3912,294 @@ test('agentChatCloseTmuxErrorMessage returns server messages with a fallback', (
   assert.equal(logic.agentChatCloseTmuxErrorMessage(null), 'Close Tmux failed');
 });
 
+test('agentChatAttachState shows Attach only for not running chats and disables while pending', () => {
+  const stopped = { sessionId: 'ses_a', running: false };
+  assert.deepEqual(logic.agentChatAttachState(stopped, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: false, attachedTicketIds: ['t1'] }, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: false, attachedTicketIds: [], homeAttached: false }, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatAttachState(stopped, true), {
+    visible: true,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: true }, false), {
+    visible: false,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: true }, true), {
+    visible: false,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a' }, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatAttachState(null, false), {
+    visible: false,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatAttachState({ sessionId: '' }, false), {
+    visible: false,
+    disabled: true
+  });
+});
+
+test('agentChatAttachErrorMessage returns server messages with a fallback', () => {
+  assert.equal(logic.agentChatAttachErrorMessage({ message: 'No active Home Option matches Home "x"' }), 'No active Home Option matches Home "x"');
+  assert.equal(logic.agentChatAttachErrorMessage(null), 'Attach failed');
+});
+
+test('embedded Agent Chat error row shows an Attach failure before a load error', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(index, 'function renderAgentChatErrorRow() {');
+  const elements = {
+    'agent-chat-error-row': { hidden: true },
+    'agent-chat-error': { textContent: '' },
+    'agent-chat-retry': { hidden: true }
+  };
+  let controlsUpdated = 0;
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatState: {
+      loadErrorMessage: 'Failed to load messages',
+      attachErrorMessage: 'tmux is unavailable',
+      sendErrorMessage: ''
+    },
+    byId(id) {
+      return elements[id];
+    },
+    showError(id, message) {
+      elements[id].textContent = message;
+    },
+    updateAgentChatControls() {
+      controlsUpdated += 1;
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-error-row' });
+
+  sandbox.renderAgentChatErrorRow();
+  assert.equal(elements['agent-chat-error-row'].hidden, false);
+  assert.equal(elements['agent-chat-error'].textContent, 'tmux is unavailable');
+  assert.equal(elements['agent-chat-retry'].hidden, false);
+  assert.equal(controlsUpdated, 1);
+});
+
+test('attachAgentChat clears pending state and re-syncs the dialog after switching chats mid-request', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {');
+  let resolvePost;
+  const posts = [];
+  const entryLoads = [];
+  const listRefreshes = [];
+  const errorRowRenders = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatAttachPending: false,
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { attachErrorMessage: '' },
+    agentChats: {
+      chats: [
+        { sessionId: 'ses_a', running: false },
+        { sessionId: 'ses_b', running: false }
+      ]
+    },
+    openedAgentChatEntry: null,
+    postJson(url, body) {
+      posts.push({ url, body });
+      return new Promise((resolve) => {
+        resolvePost = resolve;
+      });
+    },
+    renderAgentChatErrorRow() {
+      errorRowRenders.push(sandbox.openedAgentChatSessionId);
+    },
+    loadOpenedAgentChatEntry(id) {
+      entryLoads.push(id);
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      listRefreshes.push(quiet);
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-attach' });
+
+  const pending = sandbox.attachAgentChat('ses_a');
+  assert.equal(sandbox.agentChatAttachPending, true);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/tmux/attach');
+  assert.equal(posts[0].body.sessionId, 'ses_a');
+  await sandbox.attachAgentChat('ses_a');
+  assert.equal(posts.length, 1);
+
+  sandbox.openedAgentChatSessionId = 'ses_b';
+  sandbox.agentChatState = { attachErrorMessage: '' };
+  resolvePost({ sessionId: 'ses_a' });
+  await pending;
+
+  assert.equal(sandbox.agentChatAttachPending, false);
+  assert.ok(errorRowRenders.includes('ses_b'), 'pending release must re-sync the open dialog');
+  assert.deepEqual(entryLoads, []);
+  assert.deepEqual(listRefreshes, [false]);
+});
+
+test('attachAgentChat logs a switched-chat failure and keeps the inline error only for the open chat', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {');
+  let rejectPost;
+  const warnings = [];
+  const errorRowRenders = [];
+  const listRefreshes = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatAttachPending: false,
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { attachErrorMessage: '' },
+    agentChats: {
+      chats: [
+        { sessionId: 'ses_a', running: false },
+        { sessionId: 'ses_b', running: false }
+      ]
+    },
+    openedAgentChatEntry: null,
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+      }
+    },
+    postJson() {
+      return new Promise((resolve, reject) => {
+        rejectPost = reject;
+      });
+    },
+    renderAgentChatErrorRow() {
+      errorRowRenders.push(sandbox.openedAgentChatSessionId);
+    },
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      listRefreshes.push(quiet);
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-attach' });
+
+  const pending = sandbox.attachAgentChat('ses_a');
+  sandbox.openedAgentChatSessionId = 'ses_b';
+  const movedState = { attachErrorMessage: '' };
+  sandbox.agentChatState = movedState;
+  rejectPost(new Error('tmux is unavailable'));
+  await pending;
+
+  assert.equal(warnings.length, 1, 'switched-chat attach failure must be logged');
+  assert.match(String(warnings[0][0]), /ses_a/);
+  assert.equal(warnings[0][1].message, 'tmux is unavailable');
+  assert.equal(movedState.attachErrorMessage, '', 'inline error belongs only to the still-open attached chat');
+  assert.equal(sandbox.agentChatAttachPending, false);
+  assert.ok(errorRowRenders.includes('ses_b'), 'pending release must re-sync the open dialog');
+  assert.deepEqual(listRefreshes, [false], 'a failed attach still refreshes the Agents list');
+});
+
+test('attachAgentChat refreshes entry and list after a failed attach and keeps the inline error for retry', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {');
+  let rejectPost;
+  const warnings = [];
+  const events = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatAttachPending: false,
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { attachErrorMessage: '' },
+    agentChats: { chats: [{ sessionId: 'ses_a', running: false }] },
+    openedAgentChatEntry: null,
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+        events.push('warn');
+      }
+    },
+    postJson() {
+      return new Promise((resolve, reject) => {
+        rejectPost = reject;
+      });
+    },
+    renderAgentChatErrorRow() {
+      events.push('render:' + sandbox.agentChatState.attachErrorMessage);
+    },
+    loadOpenedAgentChatEntry(id) {
+      events.push('entry:' + id);
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      events.push('refresh:' + quiet);
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-attach' });
+
+  const pending = sandbox.attachAgentChat('ses_a');
+  rejectPost(new Error('Agent Chat ses_a already has a live tmux window'));
+  await pending;
+
+  assert.equal(warnings.length, 1, 'attach failure must be logged');
+  assert.equal(sandbox.agentChatState.attachErrorMessage, 'Agent Chat ses_a already has a live tmux window');
+  assert.equal(events.includes('entry:ses_a'), true, 'still-open chat entry reloads after failure');
+  assert.equal(events.includes('refresh:false'), true, 'Agents list refreshes after failure');
+  const entryIndex = events.indexOf('entry:ses_a');
+  const refreshIndex = events.indexOf('refresh:false');
+  assert.ok(entryIndex < refreshIndex, 'entry reload runs before list refresh');
+  assert.ok(
+    events.lastIndexOf('render:Agent Chat ses_a already has a live tmux window') > refreshIndex,
+    'error row renders the attach error after refresh'
+  );
+});
+
+test('embedded Agent Chat footer adds Attach, wires direct pending-guarded attach and refreshes entry and list in place', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const actions = dialog[1].match(/<div class="agent-chat-footer-actions">([\s\S]*?)<\/div>/);
+  assert.ok(actions, 'missing right action group in footer');
+  assert.match(actions[1], /<button id="agent-chat-attach"[^>]*type="button"[^>]*hidden[^>]*>Attach<\/button>/);
+  assert.match(actions[1], /id="agent-chat-attach"[\s\S]*id="agent-chat-image-pick"[\s\S]*id="agent-chat-image-file"[\s\S]*id="agent-chat-close"/);
+
+  assert.match(index, /var agentChatAttachPending = false;/);
+  assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?attachErrorMessage: ''/);
+  assert.match(index, /agentChatState\.attachErrorMessage/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatAttachErrorMessage\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatAttachState\(/);
+  assert.match(index, /byId\('agent-chat-attach'\)\.addEventListener\('click', function \(\) \{\s*attachAgentChat\(openedAgentChatSessionId\);\s*\}\);/);
+
+  const start = index.indexOf('async function attachAgentChat(sessionId) {');
+  const end = index.indexOf('\n  function ', start + 1);
+  const body = index.slice(start, end);
+  assert.ok(start !== -1 && end !== -1, 'missing attachAgentChat');
+  assert.match(body, /var buttonState = TicketboxTicketLogic\.agentChatAttachState\(chat, agentChatAttachPending\);/);
+  assert.match(body, /if \(agentChatAttachPending[\s\S]*?return;/);
+  assert.match(body, /agentChatAttachPending = true;/);
+  assert.match(body, /finally \{\s*agentChatAttachPending = false;/);
+  assert.match(body, /await postJson\('\/ticket\/agent-chats\/tmux\/attach', \{ sessionId: id \}\);/);
+  assert.match(body, /agentChatState\.attachErrorMessage = TicketboxTicketLogic\.agentChatAttachErrorMessage\(err\);/);
+  assert.match(body, /await loadOpenedAgentChatEntry\(id\);/);
+  assert.match(body, /await refreshAgentChats\(false\);/);
+  assert.equal(body.includes('askConfirm'), false, 'Attach must fire without a confirmation dialog');
+  assert.equal(body.includes('closeAgentChat('), false, 'Attach must keep the dialog open');
+});
+
 test('embedded Agent Chat dialog header omits the Close Tmux control', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.equal(index.includes('agent-chat-close-tmux'), false);
@@ -4832,7 +5120,7 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
   assert.equal(/addEventListener\('click', loadOlderAgentChat\)/.test(index), false, 'older-messages button click handler must be removed');
   assert.match(index, /addEventListener\('scroll', maybeLoadOlderAgentChat\)/);
-  assert.match(index, /addEventListener\('click', function \(\) \{ loadAgentChat\(openedAgentChatSessionId, false\); \}\)/);
+  assert.match(index, /addEventListener\('click', function \(\) \{\s*if \(agentChatState\.attachErrorMessage\) \{\s*attachAgentChat\(openedAgentChatSessionId\);\s*return;\s*\}\s*loadAgentChat\(openedAgentChatSessionId, false\);\s*\}\)/);
   assert.match(index, /openAgentChat\(view\.sessionId\)/);
   assert.match(index, /function openTicketAgentChat\(/);
   assert.match(index, /openAgentChat\(sessionId\)/);
@@ -5462,6 +5750,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     renderAgentChatImages() {},
     renderAgentChatCompletions() {},
     syncAgentChatImageControls() {},
+    syncAgentChatAttachButton() {},
     agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
     agentChatImages: [],
     agentChatImageFlow: {
@@ -6249,6 +6538,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     renderAgentChatForms() {},
     renderAgentChatError() {},
     syncAgentChatForms() {},
+    syncAgentChatAttachButton() {},
     captureAgentChatScrollAnchor() {
       return null;
     },
@@ -11013,7 +11303,8 @@ function makeAgentChatScrollHarness(index, config) {
         return container;
       }
       return config.elements && config.elements[id] ? config.elements[id] : null;
-    }
+    },
+    syncAgentChatAttachButton() {}
   };
   if (config.setup) {
     config.setup(sandbox, container);
@@ -13300,6 +13591,7 @@ function makeAgentChatHarnessBase(options) {
     agentChatKeepAtBottom() {},
     renderAgentChatError() {},
     renderAgentChatSendError() {},
+    syncAgentChatAttachButton() {},
     agentChatState: null
   }, config.sandbox || {});
   vm.createContext(sandbox);

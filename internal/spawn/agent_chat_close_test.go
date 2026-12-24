@@ -213,6 +213,23 @@ func TestCloseAgentChatTmuxRemovesDetachedChatRow(t *testing.T) {
 	}
 }
 
+func TestCloseAgentChatTmuxPreservesListingFailureMessageAndCode(t *testing.T) {
+	rail, db, launcher, checker, _, res := newCloseFixture(t)
+	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	launcher.listWindowsErr = errors.New("no server running")
+
+	_, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker)
+	if spawnErrorCode(err) != ErrCodeAgentCloseFailed {
+		t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentCloseFailed)
+	}
+	if msg := spawnErrorMessage(t, err); msg != "Failed to list tmux windows: no server running" {
+		t.Fatalf("error msg = %q, want %q", msg, "Failed to list tmux windows: no server running")
+	}
+}
+
 func TestCloseAgentChatTmuxFailureCodesAndStaleWindow(t *testing.T) {
 	rail, db, launcher, checker, tk, res := newCloseFixture(t)
 	if _, err := CloseAgentChatTmux(rail, db, "  ", launcher, checker); spawnErrorCode(err) != ErrCodeValidationFailed {
