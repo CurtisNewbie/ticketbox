@@ -4479,9 +4479,9 @@
       error.textContent = errorMessage;
       card.appendChild(error);
     }
-    var actions = document.createElement('div');
-    actions.className = 'agent-chat-form-actions';
-    if (pager.submitVisible) {
+    if (pager.actionsVisible) {
+      var actions = document.createElement('div');
+      actions.className = 'agent-chat-form-actions';
       var submit = document.createElement('button');
       submit.type = 'button';
       submit.className = 'primary';
@@ -4491,16 +4491,16 @@
         submitAgentChatForm(view.id);
       });
       actions.appendChild(submit);
+      var dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.textContent = pending ? 'Dismissing...' : 'Dismiss';
+      dismiss.disabled = pending;
+      dismiss.addEventListener('click', function () {
+        dismissAgentChatForm(view.id);
+      });
+      actions.appendChild(dismiss);
+      card.appendChild(actions);
     }
-    var dismiss = document.createElement('button');
-    dismiss.type = 'button';
-    dismiss.textContent = pending ? 'Dismissing...' : 'Dismiss';
-    dismiss.disabled = pending;
-    dismiss.addEventListener('click', function () {
-      dismissAgentChatForm(view.id);
-    });
-    actions.appendChild(dismiss);
-    card.appendChild(actions);
     return card;
   }
 

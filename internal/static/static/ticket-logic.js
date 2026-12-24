@@ -2058,7 +2058,7 @@
       total: total,
       prevEnabled: currentIndex > 0,
       nextEnabled: currentIndex < total - 1,
-      submitVisible: total === 0 || currentIndex === total - 1
+      actionsVisible: total === 0 || currentIndex === total - 1
     };
   }
 
