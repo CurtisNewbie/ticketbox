@@ -25,7 +25,6 @@ const (
 	openCodeEventFormCreated             = "form.created"
 	openCodeEventFormReplied             = "form.replied"
 	openCodeEventFormCancelled           = "form.cancelled"
-	openCodeEventPermissionAsked         = "permission.asked"
 	openCodeEventSessionExecutionStarted = "session.execution.started"
 	openCodeEventSessionTextStarted      = "session.text.started"
 	openCodeEventSessionTextEnded        = "session.text.ended"
@@ -238,6 +237,11 @@ type openCodeEventSessionData struct {
 	SessionID string `json:"sessionID"`
 }
 
+type openCodeEventSessionTextEndedData struct {
+	SessionID string `json:"sessionID"`
+	Text      string `json:"text"`
+}
+
 type openCodeEventTextDeltaData struct {
 	SessionID          string `json:"sessionID"`
 	AssistantMessageID string `json:"assistantMessageID"`
@@ -272,8 +276,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !ok {
 			return
 		}
-		s.markAgentChatUnread(data.SessionID)
-		if !s.isRootAgentChat(data.SessionID) {
+		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
 		ticket.NotifyAgentChatDelta(data.SessionID, data.AssistantMessageID, data.Ordinal, data.Delta)
@@ -282,32 +285,35 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !ok {
 			return
 		}
-		s.notifyFormActivity(data.Form.SessionID)
+		s.notifyFormCreated(data.Form.SessionID)
 	case openCodeEventFormReplied, openCodeEventFormCancelled:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "form", envelope)
 		if !ok {
 			return
 		}
-		s.notifyFormActivity(data.SessionID)
-	case openCodeEventPermissionAsked:
-		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "permission", envelope)
-		if !ok {
-			return
-		}
-		if root := s.rootAgentChatSessionId(data.SessionID); root != "" {
-			s.markAgentChatUnread(root)
-		}
+		s.refreshFormRoot(data.SessionID)
 	case openCodeEventSessionExecutionStarted:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session", envelope)
 		if !ok {
 			return
 		}
-		s.markAgentChatUnread(data.SessionID)
-		if !s.isRootAgentChat(data.SessionID) {
+		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
 		ticket.NotifyAgentChatRefresh(data.SessionID)
-	case openCodeEventSessionTextStarted, openCodeEventSessionTextEnded,
+	case openCodeEventSessionTextEnded:
+		data, ok := decodeOpenCodeEventData[openCodeEventSessionTextEndedData](s, "text ended", envelope)
+		if !ok {
+			return
+		}
+		if !s.observeAgentChat(data.SessionID) {
+			return
+		}
+		if strings.TrimSpace(data.Text) != "" {
+			s.markAgentChatUnread(data.SessionID)
+		}
+		ticket.NotifyAgentChatRefresh(data.SessionID)
+	case openCodeEventSessionTextStarted,
 		openCodeEventSessionReasoningStarted, openCodeEventSessionReasoningDelta, openCodeEventSessionReasoningEnded,
 		openCodeEventSessionToolCalled, openCodeEventSessionToolDurable, openCodeEventSessionToolFailed,
 		openCodeEventSessionToolInputDelta, openCodeEventSessionToolInputEnded, openCodeEventSessionToolInputStarted,
@@ -316,13 +322,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !ok {
 			return
 		}
-		s.markAgentChatUnread(data.SessionID)
-		if !s.isRootAgentChat(data.SessionID) {
-			return
-		}
-		if envelope.Type == openCodeEventSessionTextEnded {
-			ticket.NotifyAgentChatRefresh(data.SessionID)
-		}
+		s.observeAgentChat(data.SessionID)
 	case openCodeEventSessionExecutionSuccess, openCodeEventSessionExecutionFailed, openCodeEventSessionExecutionIntr,
 		openCodeEventSessionStepStarted, openCodeEventSessionStepStreamed, openCodeEventSessionStepEnded,
 		openCodeEventSessionStepFailed, openCodeEventSessionStepFirstToken,
@@ -331,7 +331,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !ok {
 			return
 		}
-		if !s.isRootAgentChat(data.SessionID) {
+		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
 		ticket.NotifyAgentChatRefresh(data.SessionID)
@@ -344,12 +344,20 @@ func (s *openCodeEventSubscriber) markAgentChatUnread(sessionId string) {
 	}
 }
 
-func (s *openCodeEventSubscriber) notifyFormActivity(sessionId string) {
+func (s *openCodeEventSubscriber) notifyFormCreated(sessionId string) {
 	root := s.rootAgentChatSessionId(sessionId)
 	if root == "" {
 		return
 	}
 	s.markAgentChatUnread(root)
+	ticket.NotifyAgentChatRefresh(root)
+}
+
+func (s *openCodeEventSubscriber) refreshFormRoot(sessionId string) {
+	root := s.rootAgentChatSessionId(sessionId)
+	if root == "" {
+		return
+	}
 	ticket.NotifyAgentChatRefresh(root)
 }
 
@@ -395,7 +403,7 @@ func (s *openCodeEventSubscriber) isPresentAgentChat(sessionId string) bool {
 	return present
 }
 
-func (s *openCodeEventSubscriber) isRootAgentChat(sessionId string) bool {
+func (s *openCodeEventSubscriber) observeAgentChat(sessionId string) bool {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
 		return false

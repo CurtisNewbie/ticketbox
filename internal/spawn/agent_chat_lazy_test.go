@@ -30,7 +30,7 @@ func TestAgentChatEventSubscriberLazilyObservesAttachedSessionBeforeList(t *test
 		f.frames = [][]string{{
 			openCodeSSEFrame(t, "session.text.delta", map[string]any{"sessionID": "ses_lazy_event", "assistantMessageID": "msg_1", "ordinal": 0, "delta": "Hel"}),
 			openCodeSSEFrame(t, "session.text.delta", map[string]any{"sessionID": "ses_unknown_lazy", "assistantMessageID": "msg_x", "ordinal": 0, "delta": "hidden"}),
-			openCodeSSEFrame(t, "session.execution.succeeded", map[string]any{"sessionID": "ses_lazy_event"}),
+			openCodeSSEFrame(t, "session.text.ended", map[string]any{"sessionID": "ses_lazy_event", "assistantMessageID": "msg_1", "ordinal": 0, "text": "Hello"}),
 		}}
 		f.hold = []bool{true}
 	})
@@ -96,13 +96,13 @@ func TestAgentChatEventSubscriberLazilyObservesAttachedSessionBeforeList(t *test
 	}
 }
 
-func TestCheckerMarksUnreadForAttachedSessionWithoutPriorList(t *testing.T) {
+func TestCheckerObservesAttachedSessionWithoutPriorList(t *testing.T) {
 	rail, db, launcher, checker, oc := newSessionStatusFixture(t)
 	tk := createSpawnFixtureTicket(t, rail, db, "Lazy checker")
 	attachRunningFixture(t, rail, db, launcher, checker, "ses_lazy_checker", tk)
 	changes, unsubscribeChanges := ticket.SubscribeAgentChatChanges()
 	t.Cleanup(unsubscribeChanges)
-	attachments, unsubscribeAttachments := ticket.SubscribeAgentAttachmentChanges()
+	attachments, unsubscribeAttachments := ticket.SubscribeAgentAttachmentStateChanges()
 	t.Cleanup(unsubscribeAttachments)
 	oc.set(func(f *fakeOpenCode) {
 		f.sessions = []fakeOpenCodeSession{{ID: "ses_lazy_checker", Directory: "/work"}}
@@ -135,7 +135,7 @@ func TestCheckerMarksUnreadForAttachedSessionWithoutPriorList(t *testing.T) {
 		t.Fatalf("ListAgentChats: %v", err)
 	}
 	entry := findAgentChatEntry(entries, "ses_lazy_checker")
-	if entry == nil || !entry.Unread || !slices.Equal(entry.AttachedTicketIds, []string{tk.RecordId}) {
-		t.Fatalf("entry = %+v, want unread true attached to %s", entry, tk.RecordId)
+	if entry == nil || entry.Unread || !slices.Equal(entry.AttachedTicketIds, []string{tk.RecordId}) {
+		t.Fatalf("entry = %+v, want unread false attached to %s", entry, tk.RecordId)
 	}
 }

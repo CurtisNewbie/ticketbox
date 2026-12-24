@@ -83,8 +83,8 @@ func TestListAgentChatsShowsLinkedDoneChatWorkingFromLiveTtyProcess(t *testing.T
 	if entry.CanCloseTmux {
 		t.Fatalf("entry CanCloseTmux = true, want false for tty-only process")
 	}
-	if !entry.Unread {
-		t.Fatalf("entry unread = false, want true after working transition")
+	if entry.Unread {
+		t.Fatalf("entry unread = true, want false after working transition")
 	}
 }
 
@@ -232,7 +232,7 @@ func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.
 	}
 }
 
-func TestCheckerMarksLinkedClearedChatUnreadOnWorkingAndWaitingOnly(t *testing.T) {
+func TestCheckerLeavesLinkedClearedChatUnreadUnchangedOnStatusTransitions(t *testing.T) {
 	rail, db, launcher, checker, oc, _, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
 	launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
 	if err := checker.Check(rail, db, launcher); err != nil {
@@ -253,11 +253,11 @@ func TestCheckerMarksLinkedClearedChatUnreadOnWorkingAndWaitingOnly(t *testing.T
 		t.Fatalf("ListAgentChats working: %v", err)
 	}
 	entry := findAgentChatEntry(entries, res.SessionId)
-	if entry == nil || entry.SessionStatus != SessionStatusWorking || !entry.Unread {
-		t.Fatalf("entry after working = %+v, want working unread true", entry)
+	if entry == nil || entry.SessionStatus != SessionStatusWorking || entry.Unread {
+		t.Fatalf("entry after working = %+v, want working unread false", entry)
 	}
-	if _, err := ticket.MarkAgentChatRead(rail, db, res.SessionId); err != nil {
-		t.Fatalf("MarkAgentChatRead: %v", err)
+	if err := ticket.MarkAgentChatUnread(rail, db, res.SessionId); err != nil {
+		t.Fatalf("MarkAgentChatUnread: %v", err)
 	}
 
 	oc.set(func(f *fakeOpenCode) { f.active = nil; f.sessions[0].Outcome = "failed" })
@@ -269,8 +269,11 @@ func TestCheckerMarksLinkedClearedChatUnreadOnWorkingAndWaitingOnly(t *testing.T
 		t.Fatalf("ListAgentChats error: %v", err)
 	}
 	entry = findAgentChatEntry(entries, res.SessionId)
-	if entry == nil || entry.SessionStatus != SessionStatusError || entry.Unread {
-		t.Fatalf("entry after error = %+v, want error with unread false", entry)
+	if entry == nil || entry.SessionStatus != SessionStatusError || !entry.Unread {
+		t.Fatalf("entry after error = %+v, want error with unread true unchanged", entry)
+	}
+	if _, err := ticket.MarkAgentChatRead(rail, db, res.SessionId); err != nil {
+		t.Fatalf("MarkAgentChatRead: %v", err)
 	}
 
 	oc.set(func(f *fakeOpenCode) {
@@ -285,11 +288,8 @@ func TestCheckerMarksLinkedClearedChatUnreadOnWorkingAndWaitingOnly(t *testing.T
 		t.Fatalf("ListAgentChats waiting: %v", err)
 	}
 	entry = findAgentChatEntry(entries, res.SessionId)
-	if entry == nil || entry.SessionStatus != SessionStatusWaiting || entry.SessionStatusLabel != "Waiting" || !entry.Unread {
-		t.Fatalf("entry after waiting = %+v, want waiting with unread true", entry)
-	}
-	if _, err := ticket.MarkAgentChatRead(rail, db, res.SessionId); err != nil {
-		t.Fatalf("MarkAgentChatRead waiting: %v", err)
+	if entry == nil || entry.SessionStatus != SessionStatusWaiting || entry.SessionStatusLabel != "Waiting" || entry.Unread {
+		t.Fatalf("entry after waiting = %+v, want waiting and unread false", entry)
 	}
 	oc.set(func(f *fakeOpenCode) { f.formItems["/work-linked"] = nil })
 	if err := checker.CheckSessionStatus(rail, db); err != nil {

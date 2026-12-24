@@ -79,8 +79,8 @@ func TestAgentChatsEndpointReturnsEmptyArrayAndListsAttachedAndDetached(t *testi
 	if stored == nil {
 		t.Fatalf("chats = %+v, missing %s", resp.Data.Chats, sessionId)
 	}
-	if stored.Agent != "opencode" || !stored.Unread {
-		t.Fatalf("stored chat = %+v, want opencode unread true after working transition", stored)
+	if stored.Agent != "opencode" || stored.Unread {
+		t.Fatalf("stored chat = %+v, want opencode unread false after working transition", stored)
 	}
 	if len(stored.AttachedTicketIds) != 1 || stored.AttachedTicketIds[0] != tk.RecordId {
 		t.Fatalf("stored attachedTicketIds = %v, want [%s]", stored.AttachedTicketIds, tk.RecordId)
