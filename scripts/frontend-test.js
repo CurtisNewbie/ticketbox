@@ -7846,6 +7846,62 @@ test('agentChatFormPager clamps the index and reports counter and arrow bounds',
   assert.equal(logic.agentChatFormPager(null, {}, 0).total, 0);
 });
 
+test('agentChatFormPager reports Submit visible only on the last active question or when no questions are active', () => {
+  const form = {
+    id: 'frm_submit_gate',
+    sessionId: 'ses_root',
+    title: 'Submit gate',
+    fields: [
+      { key: 'a', type: 'string', title: 'A' },
+      { key: 'b', type: 'string', title: 'B' },
+      { key: 'c', type: 'string', title: 'C', when: [{ key: 'a', op: 'eq', value: 'show' }] }
+    ]
+  };
+  assert.equal(
+    logic.agentChatFormPager(form, { a: '' }, 0).submitVisible,
+    false,
+    'first of two active questions hides Submit'
+  );
+  assert.equal(
+    logic.agentChatFormPager(form, { a: '' }, 1).submitVisible,
+    true,
+    'last active question shows Submit'
+  );
+  assert.equal(
+    logic.agentChatFormPager(form, { a: 'show' }, 1).submitVisible,
+    false,
+    'adding a conditional question after the current question hides Submit'
+  );
+  assert.equal(
+    logic.agentChatFormPager(form, { a: 'show' }, 2).submitVisible,
+    true,
+    'new last active question shows Submit'
+  );
+  assert.equal(
+    logic.agentChatFormPager(form, { a: '' }, 5).submitVisible,
+    true,
+    'index clamped to the last active question shows Submit'
+  );
+  assert.equal(
+    logic.agentChatFormPager(
+      { id: 'frm_one', sessionId: 'ses_root', fields: [{ key: 'only', type: 'string', title: 'Only' }] },
+      {},
+      0
+    ).submitVisible,
+    true,
+    'single-question form shows Submit'
+  );
+  assert.equal(
+    logic.agentChatFormPager(
+      { id: 'frm_zero', sessionId: 'ses_root', fields: [{ key: 'hidden', type: 'string', title: 'Hidden', hidden: true }] },
+      {},
+      0
+    ).submitVisible,
+    true,
+    'form with no active questions shows Submit'
+  );
+});
+
 test('agentChatFormErrorTargetIndex jumps to the first invalid active question and keeps the index when none', () => {
   const form = {
     id: 'frm_errors',
@@ -11824,7 +11880,7 @@ test('embedded Agent Chat pending Question Form shows one question with header p
   assert.deepEqual(fieldLabels.map((node) => node.textContent), ['Environment *']);
   assert.equal(multiNodes.some((node) => node.textContent === 'Count' || node.textContent === 'How many'), false);
   const actions = multiNodes.find((node) => node.className === 'agent-chat-form-actions');
-  assert.deepEqual(actions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+  assert.deepEqual(actions.children.map((node) => node.textContent), ['Dismiss']);
 
   const single = harness.card('frm_single');
   assert.ok(single, 'missing single-question card');
@@ -11837,6 +11893,49 @@ test('embedded Agent Chat pending Question Form shows one question with header p
   );
   const singleActions = singleNodes.find((node) => node.className === 'agent-chat-form-actions');
   assert.deepEqual(singleActions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+});
+
+test('embedded Agent Chat Question Form gates Submit to the last active question and keeps Dismiss on every step', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeQuestionFormHarness(index, {
+    forms: [
+      pagerQuestionForm(),
+      singleQuestionForm(),
+      {
+        id: 'frm_zero',
+        sessionId: 'ses_root',
+        title: 'Zero active',
+        fields: [{ key: 'hidden', type: 'string', title: 'Hidden', hidden: true }]
+      }
+    ]
+  });
+  harness.render();
+  const cardNodes = (formId) => flattenFakeDom(harness.card(formId));
+  const actionButtons = (formId) => cardNodes(formId)
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button');
+  const actionLabels = (formId) => actionButtons(formId).map((node) => node.textContent);
+  const pagerButton = (formId, label) => cardNodes(formId)
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+
+  assert.deepEqual(actionLabels('frm_multi'), ['Dismiss'], 'non-last question shows Dismiss only');
+  assert.equal(
+    cardNodes('frm_multi').some((node) => node.tagName === 'BUTTON' && node.textContent === 'Submit'),
+    false,
+    'Submit element is absent on a non-last question'
+  );
+  assert.deepEqual(actionLabels('frm_single'), ['Submit', 'Dismiss'], 'single-question form keeps Submit and Dismiss');
+  assert.deepEqual(actionLabels('frm_zero'), ['Submit', 'Dismiss'], 'form with no active questions keeps Submit and Dismiss');
+
+  pagerButton('frm_multi', 'Next question').click();
+  assert.deepEqual(actionLabels('frm_multi'), ['Submit', 'Dismiss'], 'last active question shows Submit and Dismiss');
+  pagerButton('frm_multi', 'Previous question').click();
+  assert.deepEqual(actionLabels('frm_multi'), ['Dismiss'], 'returning to an earlier question hides Submit again');
+
+  actionButtons('frm_multi')[0].click();
+  await harness.settle();
+  const dismissPost = harness.posts.find((entry) => entry.url === '/ticket/agent-chats/forms/dismiss');
+  assert.ok(dismissPost, 'Dismiss on a non-last question posts a dismissal');
+  assert.equal(dismissPost.body.formId, 'frm_multi');
 });
 
 test('embedded Agent Chat Question Form pager arrows move adjacent questions without wrapping', () => {
@@ -11951,7 +12050,7 @@ test('embedded Agent Chat Question Form pager arrow click keeps the chat transcr
   );
 });
 
-test('embedded Agent Chat Question Form Submit and Dismiss stay on every question and post replies or dismissals', async () => {
+test('embedded Agent Chat Question Form gates Submit and Dismiss actions with posts on the last question', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeQuestionFormHarness(index, { forms: [pagerQuestionForm()] });
   harness.render();
@@ -11959,6 +12058,7 @@ test('embedded Agent Chat Question Form Submit and Dismiss stay on every questio
   const buttons = () => flattenFakeDom(harness.card('frm_multi')).filter((node) => node.tagName === 'BUTTON');
   const actionButtons = () => buttons().filter((button) => button.className !== 'agent-chat-form-pager-button');
 
+  assert.deepEqual(actionButtons().map((button) => button.textContent), ['Dismiss'], 'first question shows Dismiss only');
   cardNodes().find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Next question').click();
   assert.ok(cardNodes().some((node) => node.textContent === '2 / 2'), 'must be on the second question');
   assert.deepEqual(actionButtons().map((button) => button.textContent), ['Submit', 'Dismiss']);
@@ -12004,6 +12104,13 @@ test('embedded Agent Chat Question Form failed Submit jumps to the first invalid
     ['Token *']
   );
   assert.ok(cardNodes().some((node) => hasClass(node, 'agent-chat-form-field-error') && node.textContent === 'This field is required'));
+  const actionLabels = () => cardNodes()
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
+  assert.deepEqual(actionLabels(), ['Dismiss'], 'failed Submit jumps away from the last question and hides Submit');
+  pagerButton('Next question').click();
+  assert.ok(cardNodes().some((node) => node.className === 'agent-chat-form-pager-counter' && node.textContent === '3 / 3'));
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss'], 'returning to the last active question reveals Submit again');
 });
 
 test('embedded Agent Chat Question Form conditional questions update the pager count and clamp the current index', () => {
@@ -12023,31 +12130,45 @@ test('embedded Agent Chat Question Form conditional questions update the pager c
   const cardNodes = () => flattenFakeDom(harness.card('frm_cond'));
   const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
   const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const actionLabels = () => cardNodes()
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
   const pagerButton = (label) => cardNodes()
     .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
 
   assert.equal(counter(), '1 / 3');
+  assert.deepEqual(actionLabels(), ['Dismiss'], 'non-last conditional question shows Dismiss only');
   const prodRadio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'prod');
   prodRadio.dispatchEvent({ type: 'change' });
   assert.equal(counter(), '1 / 2', 'deactivating a conditional question updates the total');
   assert.deepEqual(labels(), ['Env *']);
   assert.equal(pagerButton('Next question').disabled, false);
+  assert.deepEqual(actionLabels(), ['Dismiss'], 'shrinking the active list to two questions still hides Submit on the first');
 
   const devRadio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'dev');
   devRadio.dispatchEvent({ type: 'change' });
   assert.equal(counter(), '1 / 3', 'activating a conditional question updates the total');
   assert.deepEqual(labels(), ['Env *']);
+  assert.deepEqual(actionLabels(), ['Dismiss']);
 
   pagerButton('Next question').click();
   pagerButton('Next question').click();
   assert.equal(counter(), '3 / 3');
   assert.deepEqual(labels(), ['Confirm']);
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss'], 'last active conditional question shows Submit and Dismiss');
 
   harness.sandbox.agentChatState.formValues.frm_cond.env = 'prod';
   harness.render();
   assert.equal(counter(), '2 / 2', 'index beyond the shortened active list clamps to the last question');
   assert.deepEqual(labels(), ['Confirm']);
   assert.equal(pagerButton('Next question').disabled, true);
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss'], 'clamped last question keeps Submit visible');
+
+  harness.sandbox.agentChatState.formValues.frm_cond.env = 'dev';
+  harness.render();
+  assert.equal(counter(), '2 / 3', 'reactivating a conditional question keeps the current index');
+  assert.deepEqual(labels(), ['Note']);
+  assert.deepEqual(actionLabels(), ['Dismiss'], 'a new conditional question after the current question hides Submit');
 });
 
 test('embedded Agent Chat Question Form keeps independent pager indexes across re-renders and refresh while new forms start first', () => {
@@ -12071,10 +12192,17 @@ test('embedded Agent Chat Question Form keeps independent pager indexes across r
   };
   const pagerButton = (formId, label) => cardNodes(formId)
     .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+  const actionLabels = (formId) => cardNodes(formId)
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
 
+  assert.deepEqual(actionLabels('frm_multi'), ['Dismiss'], 'first form starts on a non-last question with Dismiss only');
+  assert.deepEqual(actionLabels('frm_other'), ['Dismiss'], 'second form starts on a non-last question with Dismiss only');
   pagerButton('frm_multi', 'Next question').click();
   assert.equal(counter('frm_multi'), '2 / 2');
   assert.equal(counter('frm_other'), '1 / 2', 'switching one form must not change another form pager');
+  assert.deepEqual(actionLabels('frm_multi'), ['Submit', 'Dismiss'], 'moving one form to its last question reveals Submit there');
+  assert.deepEqual(actionLabels('frm_other'), ['Dismiss'], 'moving one form must not reveal Submit in another form');
 
   harness.sandbox.agentChatState.pendingForms = [
     Object.assign({}, first, { title: 'Deploy plan refreshed' }),
@@ -12084,6 +12212,8 @@ test('embedded Agent Chat Question Form keeps independent pager indexes across r
   harness.render();
   assert.equal(counter('frm_multi'), '2 / 2', 'pager index survives a pending-form data refresh for the same form');
   assert.equal(counter('frm_other'), '1 / 2');
+  assert.deepEqual(actionLabels('frm_multi'), ['Submit', 'Dismiss']);
+  assert.deepEqual(actionLabels('frm_other'), ['Dismiss']);
 
   const countInput = cardNodes('frm_multi').find((node) => node.tagName === 'INPUT' && node.type === 'number');
   countInput.value = '3';

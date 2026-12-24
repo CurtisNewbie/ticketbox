@@ -4481,14 +4481,17 @@
     }
     var actions = document.createElement('div');
     actions.className = 'agent-chat-form-actions';
-    var submit = document.createElement('button');
-    submit.type = 'button';
-    submit.className = 'primary';
-    submit.textContent = pending ? 'Submitting...' : 'Submit';
-    submit.disabled = pending;
-    submit.addEventListener('click', function () {
-      submitAgentChatForm(view.id);
-    });
+    if (pager.submitVisible) {
+      var submit = document.createElement('button');
+      submit.type = 'button';
+      submit.className = 'primary';
+      submit.textContent = pending ? 'Submitting...' : 'Submit';
+      submit.disabled = pending;
+      submit.addEventListener('click', function () {
+        submitAgentChatForm(view.id);
+      });
+      actions.appendChild(submit);
+    }
     var dismiss = document.createElement('button');
     dismiss.type = 'button';
     dismiss.textContent = pending ? 'Dismissing...' : 'Dismiss';
@@ -4496,7 +4499,6 @@
     dismiss.addEventListener('click', function () {
       dismissAgentChatForm(view.id);
     });
-    actions.appendChild(submit);
     actions.appendChild(dismiss);
     card.appendChild(actions);
     return card;

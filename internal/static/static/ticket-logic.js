@@ -2057,7 +2057,8 @@
       current: total > 0 ? currentIndex + 1 : 0,
       total: total,
       prevEnabled: currentIndex > 0,
-      nextEnabled: currentIndex < total - 1
+      nextEnabled: currentIndex < total - 1,
+      submitVisible: total === 0 || currentIndex === total - 1
     };
   }
 
