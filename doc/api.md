@@ -511,6 +511,7 @@
         - "role": (string) 
         - "text": (string) 
         - "createdAt": (int64) 
+      - "queuedMessages": ([]spawn.AgentChatMessage) 
       - "nextCursor": (*string) 
       - "pendingForms": ([]spawn.AgentChatPendingForm) 
         - "id": (string) 
@@ -539,6 +540,7 @@
   	SessionId string `json:"sessionId"`
   	MaxImages int `json:"maxImages"`
   	Messages []AgentChatMessage `json:"messages"`
+  	QueuedMessages []AgentChatMessage `json:"queuedMessages"`
   	NextCursor *string `json:"nextCursor"`
   	PendingForms []AgentChatPendingForm `json:"pendingForms"`
   	SettledForms []AgentChatSettledForm `json:"settledForms"`
@@ -603,6 +605,7 @@
     sessionId?: string;
     maxImages?: number;
     messages?: AgentChatMessage[];
+    queuedMessages?: AgentChatMessage[];
     nextCursor?: string;
     pendingForms?: AgentChatPendingForm[];
     settledForms?: AgentChatSettledForm[];

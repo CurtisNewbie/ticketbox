@@ -266,6 +266,58 @@ func TestAgentChatEventSubscriberRefreshesRootAgentChatOnStepAndUsageEvents(t *t
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 }
 
+func TestAgentChatEventSubscriberRefreshesAgentChatOnSessionInboxEvents(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.inbox.enqueued", map[string]any{"sessionID": "ses_root"}),
+			openCodeSSEFrame(t, "session.inbox.delivered", map[string]any{"sessionID": "ses_root"}),
+			openCodeSSEFrame(t, "session.inbox.cancelled", map[string]any{"sessionID": "ses_root"}),
+			openCodeSSEFrame(t, "session.inbox.delivery.changed", map[string]any{"sessionID": "ses_root"}),
+			openCodeSSEFrame(t, "session.inbox.enqueued", map[string]any{"sessionID": "ses_unknown"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	changes, unsubscribeChanges := ticket.SubscribeAgentChatChanges()
+	defer unsubscribeChanges()
+	events, unsubscribeEvents := ticket.SubscribeAgentChatEvents()
+	defer unsubscribeEvents()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	for _, name := range []string{"inbox enqueued", "inbox delivered", "inbox cancelled", "inbox delivery changed"} {
+		event := nextAgentChatEvent(t, events)
+		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
+			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
+		}
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+	select {
+	case ids := <-changes:
+		t.Fatalf("unexpected agent-chats-changed for inbox events: %v", ids)
+	case <-time.After(100 * time.Millisecond):
+	}
+	chats, err := ticket.ListAgentChats(rail, db)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	for _, chat := range chats {
+		if chat.Unread {
+			t.Fatalf("chat %s unread = true after inbox events, want false", chat.SessionId)
+		}
+	}
+}
+
 func TestAgentChatEventSubscriberReconnectsWithRefreshAfterStreamEnds(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()

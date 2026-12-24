@@ -88,6 +88,9 @@ type webFakeOpenCode struct {
 	messagePages         map[string]map[string]string
 	messageStatus        int
 	messageRequests      []webFakeOpenCodeMessageRequest
+	inboxBodies          map[string]string
+	inboxStatus          int
+	inboxRequests        []webFakeOpenCodeReadRequest
 	promptStatus         int
 	promptBody           string
 	promptRequests       []webFakeOpenCodePromptRequest
@@ -117,6 +120,7 @@ func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 		formsByDir:      map[string][]map[string]any{},
 		permissionItems: map[string][]string{},
 		messagePages:    map[string]map[string]string{},
+		inboxBodies:     map[string]string{},
 		commandsByDir:   map[string][]map[string]any{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
@@ -179,6 +183,24 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
 	messageStatus := f.messageStatus
 	messagePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
+	inboxPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/inbox")
+	inboxStatus := f.inboxStatus
+	inboxBody := `{"data":[]}`
+	if inboxPath {
+		inboxSessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/inbox")
+		if body, ok := f.inboxBodies[inboxSessionId]; ok {
+			inboxBody = body
+		}
+		f.inboxRequests = append(f.inboxRequests, webFakeOpenCodeReadRequest{
+			Method:    r.Method,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Directory: dir,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
 	promptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/prompt")
 	commandPath := r.Method == http.MethodGet && r.URL.Path == "/api/command"
 	sessionGetPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") &&
@@ -339,6 +361,16 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(promptBody))
+		return
+	}
+
+	if inboxPath {
+		if inboxStatus != 0 && inboxStatus != http.StatusOK {
+			w.WriteHeader(inboxStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(inboxBody))
 		return
 	}
 

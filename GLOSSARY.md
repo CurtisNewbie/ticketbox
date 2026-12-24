@@ -116,6 +116,10 @@ response carries the `maxImages` cap and keeps showing `Images sent` for an empt
 that carried images.
 _Avoid_: Attachment, Ticket Image, Photo, Screenshot
 
+**Queued Message**:
+A user message in **Agent Chat** that its opencode session has accepted but not yet delivered to its agent. It appears in chat history as a user message marked `QUEUED` instead of a timestamp until delivered, then becomes a normal user message in history.
+_Avoid_: Pending message, inbox item, unsent message
+
 **Question Form**:
 A question from an opencode agent's question tool, shown inside its **Agent Chat**. A pending
 **Question Form** waits for the user to answer or dismiss it; a settled one stays in the chat as a

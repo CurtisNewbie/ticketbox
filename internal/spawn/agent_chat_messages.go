@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -73,12 +74,13 @@ type AgentChatSettledForm struct {
 }
 
 type AgentChatMessages struct {
-	SessionId    string                 `json:"sessionId"`
-	MaxImages    int                    `json:"maxImages"`
-	Messages     []AgentChatMessage     `json:"messages"`
-	NextCursor   *string                `json:"nextCursor"`
-	PendingForms []AgentChatPendingForm `json:"pendingForms"`
-	SettledForms []AgentChatSettledForm `json:"settledForms"`
+	SessionId      string                 `json:"sessionId"`
+	MaxImages      int                    `json:"maxImages"`
+	Messages       []AgentChatMessage     `json:"messages"`
+	QueuedMessages []AgentChatMessage     `json:"queuedMessages"`
+	NextCursor     *string                `json:"nextCursor"`
+	PendingForms   []AgentChatPendingForm `json:"pendingForms"`
+	SettledForms   []AgentChatSettledForm `json:"settledForms"`
 }
 
 type openCodeMessagePage struct {
@@ -86,6 +88,18 @@ type openCodeMessagePage struct {
 	Cursor struct {
 		Next string `json:"next"`
 	} `json:"cursor"`
+}
+
+type openCodeInboxItem struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	Time struct {
+		Created int64 `json:"created"`
+	} `json:"time"`
+	Payload struct {
+		Text  string            `json:"text"`
+		Files []json.RawMessage `json:"files"`
+	} `json:"payload"`
 }
 
 type openCodeMessage struct {
@@ -152,6 +166,10 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		return AgentChatMessages{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
 	trimmedCursor := strings.TrimSpace(cursor)
+	var inboxItems []openCodeInboxItem
+	if trimmedCursor == "" {
+		inboxItems = readOpenCodeInbox(rail, endpoint, id)
+	}
 	page, err := fetchOpenCodeMessagePage(endpoint, id, trimmedCursor)
 	if err != nil {
 		return AgentChatMessages{}, err
@@ -172,6 +190,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 	}
 	next := pages[requestedIndex].Cursor.Next
 	messages, settledForms := mergeAgentChatCommandMessages(pages, requestedIndex, commands)
+	queuedMessages := mapOpenCodeQueuedMessages(inboxItems, messages)
 	var nextCursor *string
 	if next != "" {
 		value := next
@@ -182,13 +201,74 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		return AgentChatMessages{}, err
 	}
 	return AgentChatMessages{
-		SessionId:    id,
-		MaxImages:    ticket.MaxTicketImages,
-		Messages:     messages,
-		NextCursor:   nextCursor,
-		PendingForms: pendingForms,
-		SettledForms: settledForms,
+		SessionId:      id,
+		MaxImages:      ticket.MaxTicketImages,
+		Messages:       messages,
+		QueuedMessages: queuedMessages,
+		NextCursor:     nextCursor,
+		PendingForms:   pendingForms,
+		SettledForms:   settledForms,
 	}, nil
+}
+
+func readOpenCodeInbox(rail miso.Rail, endpoint openCodeEndpoint, sessionId string) []openCodeInboxItem {
+	items, err := fetchOpenCodeInbox(endpoint, sessionId)
+	if err != nil {
+		rail.Warnf("Failed to read OpenCode inbox for session %s: %v", sessionId, err)
+		return nil
+	}
+	return items
+}
+
+func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCodeInboxItem, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
+	defer cancel()
+	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/inbox"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, errs.Wrapf(err, "Failed to build OpenCode inbox request")
+	}
+	req.SetBasicAuth("opencode", endpoint.password)
+	resp, err := openCodeHTTPClient.Do(req)
+	if err != nil {
+		return nil, errs.Wrapf(err, "Failed to reach OpenCode service")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, errs.NewErrf("OpenCode inbox request returned status %d", resp.StatusCode)
+	}
+	var response struct {
+		Data []openCodeInboxItem `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, errs.Wrapf(err, "Failed to decode OpenCode inbox response")
+	}
+	return response.Data, nil
+}
+
+func mapOpenCodeQueuedMessages(items []openCodeInboxItem, messages []AgentChatMessage) []AgentChatMessage {
+	delivered := make(map[string]bool, len(messages))
+	for _, message := range messages {
+		delivered[message.ID] = true
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].Time.Created < items[j].Time.Created
+	})
+	queued := make([]AgentChatMessage, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if item.Type != openCodeMessageTypeUser || item.ID == "" || seen[item.ID] || delivered[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		queued = append(queued, AgentChatMessage{
+			ID:        item.ID,
+			Role:      agentChatRoleUser,
+			Text:      openCodeUserMessageText(item.Payload.Text, item.Payload.Files),
+			CreatedAt: item.Time.Created,
+		})
+	}
+	return queued
 }
 
 func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor string) (openCodeMessagePage, error) {
@@ -258,13 +338,17 @@ func fetchOpenCodeMessagePageChain(endpoint openCodeEndpoint, sessionId, request
 	return pages, requestedIndex, nil
 }
 
+func openCodeUserMessageText(text string, files []json.RawMessage) string {
+	if len(files) > 0 && text == "" {
+		return agentChatImagesSentPlaceholder
+	}
+	return text
+}
+
 func openCodeMessageView(message openCodeMessage) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
-		text := message.Text
-		if len(message.Files) > 0 && text == "" {
-			text = agentChatImagesSentPlaceholder
-		}
+		text := openCodeUserMessageText(message.Text, message.Files)
 		return AgentChatMessage{ID: message.ID, Role: agentChatRoleUser, Text: text, CreatedAt: message.Time.Created}, nil, true
 	case openCodeMessageTypeAssistant:
 		parts := make([]string, 0, len(message.Content))

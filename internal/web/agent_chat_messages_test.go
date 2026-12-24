@@ -26,6 +26,12 @@ type agentChatMessagesData struct {
 		Text      string `json:"text"`
 		CreatedAt int64  `json:"createdAt"`
 	} `json:"messages"`
+	QueuedMessages []struct {
+		ID        string `json:"id"`
+		Role      string `json:"role"`
+		Text      string `json:"text"`
+		CreatedAt int64  `json:"createdAt"`
+	} `json:"queuedMessages"`
 	NextCursor   *string `json:"nextCursor"`
 	PendingForms []struct {
 		ID        string           `json:"id"`
@@ -190,6 +196,165 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 	}
 	if requests[0].Cursor != "" || requests[1].Cursor != "older_page" {
 		t.Fatalf("request cursors = %q/%q, want empty then older_page", requests[0].Cursor, requests[1].Cursor)
+	}
+}
+
+func TestAgentChatMessagesEndpointMapsQueuedUserMessagesAndExcludesDelivered(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_queued")
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_queued", Directory: "/dir-queued"}}
+		f.messagePages["ses_web_queued"] = map[string]string{
+			"": `{
+				"data": [
+					{"id":"inq_delivered","time":{"created":3000},"type":"user","text":"Already delivered"},
+					{"id":"msg_answer","time":{"created":2500},"type":"assistant","content":[{"type":"text","text":"Working"}]}
+				],
+				"cursor": {"previous":"","next":"older_page"}
+			}`,
+			"older_page": `{
+				"data": [
+					{"id":"msg_old","time":{"created":100},"type":"user","text":"Old page"}
+				],
+				"cursor": {"previous":"","next":""}
+			}`,
+		}
+		f.inboxBodies["ses_web_queued"] = `{
+			"data": [
+				{"id":"inq_second","sessionID":"ses_web_queued","type":"user","delivery":"queue","time":{"created":2000},"payload":{"text":"Second queued","files":[]}},
+				{"id":"inq_synthetic","sessionID":"ses_web_queued","type":"synthetic","delivery":"queue","time":{"created":500},"payload":{"text":"Synthetic item"}},
+				{"id":"inq_files","sessionID":"ses_web_queued","type":"user","delivery":"steer","time":{"created":1000},"payload":{"text":"","files":[{"uri":"data:image/png;base64,AAAA","name":"shot.png"}]}},
+				{"id":"inq_compaction","sessionID":"ses_web_queued","type":"compaction","delivery":"queue","time":{"created":600},"payload":{"text":"Compaction item"}},
+				{"id":"inq_delivered","sessionID":"ses_web_queued","type":"user","delivery":"queue","time":{"created":3000},"payload":{"text":"Already delivered"}},
+				{"id":"inq_first","sessionID":"ses_web_queued","type":"user","delivery":"steer","time":{"created":1500},"payload":{"text":"First queued"}},
+				{"id":"inq_first","sessionID":"ses_web_queued","type":"user","delivery":"steer","time":{"created":1500},"payload":{"text":"First queued duplicate"}},
+				{"id":"inq_move","sessionID":"ses_web_queued","type":"move","delivery":"queue","time":{"created":700},"payload":{"text":"Move item"}}
+			]
+		}`
+	})
+
+	raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_queued", "")
+	resp := decodeResp[agentChatMessagesData](t, raw)
+	if resp.Error {
+		t.Fatalf("GET /ticket/agent-chats/messages: %+v", resp)
+	}
+	if len(resp.Data.Messages) != 2 || len(resp.Data.QueuedMessages) != 3 {
+		t.Fatalf("messages/queuedMessages = %+v/%+v, want 2 messages and 3 queued", resp.Data.Messages, resp.Data.QueuedMessages)
+	}
+	wantQueued := []struct {
+		id        string
+		role      string
+		text      string
+		createdAt int64
+	}{
+		{id: "inq_files", role: "user", text: "Images sent", createdAt: 1000},
+		{id: "inq_first", role: "user", text: "First queued", createdAt: 1500},
+		{id: "inq_second", role: "user", text: "Second queued", createdAt: 2000},
+	}
+	for i, want := range wantQueued {
+		got := resp.Data.QueuedMessages[i]
+		if got.ID != want.id || got.Role != want.role || got.Text != want.text || got.CreatedAt != want.createdAt {
+			t.Fatalf("queuedMessages[%d] = %+v, want %+v", i, got, want)
+		}
+	}
+	body := raw.Body.String()
+	if !strings.Contains(body, `"queuedMessages":[`) {
+		t.Fatalf("response body = %s, want queuedMessages array", body)
+	}
+	for _, excluded := range []string{"data:image", "AAAA", "shot.png", "Synthetic item", "Compaction item", "Move item", "First queued duplicate"} {
+		if strings.Contains(body, excluded) {
+			t.Fatalf("response body = %s, must omit %q", body, excluded)
+		}
+	}
+
+	oc.mu.Lock()
+	inboxRequests := append([]webFakeOpenCodeReadRequest(nil), oc.inboxRequests...)
+	oc.mu.Unlock()
+	if len(inboxRequests) == 0 {
+		t.Fatal("inbox requests = none, want GET /api/session/ses_web_queued/inbox")
+	}
+	for i, req := range inboxRequests {
+		if req.Method != http.MethodGet || req.Path != "/api/session/ses_web_queued/inbox" ||
+			!req.AuthOK || req.Username != "opencode" || req.Password != oc.password {
+			t.Fatalf("inbox request %d = %+v, want authenticated GET inbox", i, req)
+		}
+	}
+
+	olderRaw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_queued&cursor=older_page", "")
+	older := decodeResp[agentChatMessagesData](t, olderRaw)
+	if older.Error || len(older.Data.Messages) != 1 || older.Data.Messages[0].ID != "msg_old" {
+		t.Fatalf("older page = %+v, want msg_old only", older)
+	}
+	if older.Data.QueuedMessages == nil || len(older.Data.QueuedMessages) != 0 {
+		t.Fatalf("older queuedMessages = %#v, want empty array", older.Data.QueuedMessages)
+	}
+	if !strings.Contains(olderRaw.Body.String(), `"queuedMessages":[]`) {
+		t.Fatalf("older body = %s, want queuedMessages empty array", olderRaw.Body.String())
+	}
+}
+
+func TestAgentChatMessagesEndpointDegradesInboxFailureAndKeepsHistoryAndForms(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_inbox_fail")
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_inbox_fail", Directory: "/dir-inbox-fail"}}
+		f.messagePages["ses_web_inbox_fail"] = map[string]string{
+			"": `{
+				"data": [
+					{"id":"msg_kept","time":{"created":1000},"type":"user","text":"Kept history"}
+				],
+				"cursor": {"previous":"","next":""}
+			}`,
+		}
+		f.formsByDir["/dir-inbox-fail"] = []map[string]any{
+			{"id": "frm_kept", "sessionID": "ses_web_inbox_fail", "title": "Keep me", "fields": []any{}},
+		}
+	})
+
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "unauthorized", status: http.StatusUnauthorized},
+		{name: "not found", status: http.StatusNotFound},
+		{name: "server error", status: http.StatusInternalServerError},
+		{name: "malformed json", status: http.StatusOK, body: `{"data":[`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			oc.set(func(f *webFakeOpenCode) {
+				f.inboxStatus = c.status
+				if c.body == "" {
+					delete(f.inboxBodies, "ses_web_inbox_fail")
+				} else {
+					f.inboxBodies["ses_web_inbox_fail"] = c.body
+				}
+			})
+			raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_inbox_fail", "")
+			resp := decodeResp[agentChatMessagesData](t, raw)
+			if resp.Error {
+				t.Fatalf("GET messages with inbox failure: %+v", resp)
+			}
+			if len(resp.Data.Messages) != 1 || resp.Data.Messages[0].ID != "msg_kept" {
+				t.Fatalf("messages = %+v, want kept history", resp.Data.Messages)
+			}
+			if len(resp.Data.PendingForms) != 1 || resp.Data.PendingForms[0].ID != "frm_kept" {
+				t.Fatalf("pendingForms = %+v, want frm_kept", resp.Data.PendingForms)
+			}
+			if resp.Data.QueuedMessages == nil || len(resp.Data.QueuedMessages) != 0 {
+				t.Fatalf("queuedMessages = %#v, want empty array", resp.Data.QueuedMessages)
+			}
+			if !strings.Contains(raw.Body.String(), `"queuedMessages":[]`) {
+				t.Fatalf("response body = %s, want queuedMessages empty array", raw.Body.String())
+			}
+		})
 	}
 }
 

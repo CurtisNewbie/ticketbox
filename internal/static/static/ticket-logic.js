@@ -1075,6 +1075,15 @@
         }
       });
     }
+    var queuedMessages = [];
+    if (Array.isArray(payload.queuedMessages)) {
+      payload.queuedMessages.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (view && view.role === AGENT_CHAT_ROLE_USER) {
+          queuedMessages.push(view);
+        }
+      });
+    }
     var settledForms = [];
     if (Array.isArray(payload.settledForms)) {
       payload.settledForms.forEach(function (form) {
@@ -1089,6 +1098,7 @@
       sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
       maxImages: commentMaxImages(payload),
       messages: messages,
+      queuedMessages: queuedMessages,
       nextCursor: nextCursor !== '' ? nextCursor : null,
       pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : [],
       settledForms: settledForms
@@ -1211,6 +1221,31 @@
 
   function agentChatMergeMessages(current, older) {
     return agentChatMergeById(current, older, agentChatMessageView);
+  }
+
+  function agentChatPruneQueuedMessages(queuedMessages, messages) {
+    var delivered = Object.create(null);
+    if (Array.isArray(messages)) {
+      messages.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (view) {
+          delivered[view.id] = true;
+        }
+      });
+    }
+    var result = [];
+    var seen = Object.create(null);
+    if (Array.isArray(queuedMessages)) {
+      queuedMessages.forEach(function (message) {
+        var view = agentChatMessageView(message);
+        if (!view || view.role !== AGENT_CHAT_ROLE_USER || delivered[view.id] || seen[view.id]) {
+          return;
+        }
+        seen[view.id] = true;
+        result.push(view);
+      });
+    }
+    return result;
   }
 
   function agentChatHasPendingQuestions(pendingForms) {
@@ -3851,6 +3886,7 @@
     agentChatMessageTime: agentChatMessageTime,
     agentChatMessagesData: agentChatMessagesData,
     agentChatMergeMessages: agentChatMergeMessages,
+    agentChatPruneQueuedMessages: agentChatPruneQueuedMessages,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
     agentChatAttachSettledForms: agentChatAttachSettledForms,
     agentChatHasPendingQuestions: agentChatHasPendingQuestions,

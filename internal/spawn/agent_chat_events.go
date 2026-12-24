@@ -49,6 +49,10 @@ const (
 	openCodeEventSessionStepFirstToken   = "session.step.first-token"
 	openCodeEventSessionUsageUpdated     = "session.usage.updated"
 	openCodeEventSessionUsageRecorded    = "session.usage.recorded"
+	openCodeEventSessionInboxEnqueued    = "session.inbox.enqueued"
+	openCodeEventSessionInboxDelivered   = "session.inbox.delivered"
+	openCodeEventSessionInboxCancelled   = "session.inbox.cancelled"
+	openCodeEventSessionInboxDelivery    = "session.inbox.delivery.changed"
 )
 
 type openCodeEventSubscriber struct {
@@ -326,7 +330,9 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 	case openCodeEventSessionExecutionSuccess, openCodeEventSessionExecutionFailed, openCodeEventSessionExecutionIntr,
 		openCodeEventSessionStepStarted, openCodeEventSessionStepStreamed, openCodeEventSessionStepEnded,
 		openCodeEventSessionStepFailed, openCodeEventSessionStepFirstToken,
-		openCodeEventSessionUsageUpdated, openCodeEventSessionUsageRecorded:
+		openCodeEventSessionUsageUpdated, openCodeEventSessionUsageRecorded,
+		openCodeEventSessionInboxEnqueued, openCodeEventSessionInboxDelivered,
+		openCodeEventSessionInboxCancelled, openCodeEventSessionInboxDelivery:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session state", envelope)
 		if !ok {
 			return

@@ -4921,6 +4921,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     sessionId: '',
     maxImages: 0,
     messages: [],
+    queuedMessages: [],
     nextCursor: null,
     pendingForms: [],
     settledForms: []
@@ -4929,6 +4930,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     sessionId: '',
     maxImages: 0,
     messages: [],
+    queuedMessages: [],
     nextCursor: null,
     pendingForms: [],
     settledForms: []
@@ -4999,6 +5001,51 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     retryVisible: true,
     message: 'Failed to load Agent Chat.'
   });
+});
+
+test('agentChatPruneQueuedMessages drops ids delivered into older pages and preserves still-queued order', () => {
+  const queued = [
+    { id: 'q1', role: 'user', text: 'first queued', createdAt: 10 },
+    { id: 'q2', role: 'user', text: 'second queued', createdAt: 20 },
+    { id: 'q3', role: 'user', text: 'third queued', createdAt: 30 }
+  ];
+  const older = [
+    { id: 'm0', role: 'user', text: 'older', createdAt: 0 },
+    { id: 'q2', role: 'user', text: 'delivered', createdAt: 20 }
+  ];
+  assert.deepEqual(
+    logic.agentChatPruneQueuedMessages(queued, older).map((message) => message.id),
+    ['q1', 'q3']
+  );
+  assert.deepEqual(
+    logic.agentChatPruneQueuedMessages(queued, null).map((message) => message.id),
+    ['q1', 'q2', 'q3']
+  );
+  assert.deepEqual(logic.agentChatPruneQueuedMessages(null, older), []);
+  assert.deepEqual(logic.agentChatPruneQueuedMessages([{ id: '', role: 'user', text: 'bad' }], older), []);
+});
+
+test('agentChatMessagesData normalizes queuedMessages separately from message history', () => {
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [{ id: 'm1', role: 'user', text: 'history user', createdAt: 1 }],
+    queuedMessages: [
+      null,
+      { id: 'q1', role: 'user', text: 'Images sent', createdAt: 10 },
+      { id: 'q2', role: 'user', text: 'second queued', createdAt: 20 },
+      { id: 'q3', role: 'assistant', text: 'not a queued user message', createdAt: 30 },
+      { id: '', role: 'user', text: 'missing id', createdAt: 40 },
+      { id: 'q4', role: 'user', text: 'no createdAt', createdAt: 'bad' }
+    ]
+  });
+  assert.deepEqual(page.messages, [{ id: 'm1', role: 'user', text: 'history user', createdAt: 1 }]);
+  assert.deepEqual(page.queuedMessages, [
+    { id: 'q1', role: 'user', text: 'Images sent', createdAt: 10 },
+    { id: 'q2', role: 'user', text: 'second queued', createdAt: 20 },
+    { id: 'q4', role: 'user', text: 'no createdAt', createdAt: 0 }
+  ]);
+  assert.deepEqual(logic.agentChatMessagesData(null).queuedMessages, []);
+  assert.deepEqual(logic.agentChatMessagesData({ queuedMessages: 'bad' }).queuedMessages, []);
 });
 
 test('agentChatScrollAnchor detects at-bottom and normalizes the visible message anchor', () => {
@@ -12402,6 +12449,274 @@ test('embedded Agent Chat role header lays out the time in the same row as the l
   const desktop = desktopCss(index);
   assert.match(desktop, /\.agent-chat-message\.assistant \.agent-chat-role\s*\{[^}]*align-self:\s*flex-start/);
   assert.match(desktop, /\.agent-chat-message\.user \.agent-chat-role\s*\{[^}]*align-self:\s*flex-end/);
+});
+
+test('embedded Agent Chat keeps queuedMessages separate and replaces only on latest-page load', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const queued = (id, text, createdAt) => ({ id: id, role: 'user', text: text, createdAt: createdAt });
+  const pages = [
+    {
+      sessionId: 'ses_a',
+      maxImages: 20,
+      messages: [{ id: 'm1', role: 'user', text: 'm1', createdAt: 1 }],
+      queuedMessages: [queued('q1', 'first queued', 10), queued('q2', 'second queued', 20)],
+      nextCursor: 'older',
+      pendingForms: [],
+      settledForms: []
+    },
+    {
+      sessionId: 'ses_a',
+      maxImages: 20,
+      messages: [{ id: 'm0', role: 'user', text: 'm0', createdAt: 0 }],
+      queuedMessages: [],
+      nextCursor: null,
+      pendingForms: [],
+      settledForms: []
+    },
+    {
+      sessionId: 'ses_a',
+      maxImages: 20,
+      messages: [{ id: 'm1', role: 'user', text: 'm1', createdAt: 1 }],
+      queuedMessages: [queued('q3', 'latest queued', 30)],
+      nextCursor: null,
+      pendingForms: [],
+      settledForms: []
+    }
+  ];
+  const harness = makeAgentChatOpenScrollHarness(index, { pages: pages });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.messages.map((message) => message.id), ['m1']);
+  assert.deepEqual(harness.sandbox.agentChatState.queuedMessages.map((message) => message.id), ['q1', 'q2']);
+
+  await harness.sandbox.loadOlderAgentChat();
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.messages.map((message) => message.id), ['m0', 'm1']);
+  assert.deepEqual(
+    harness.sandbox.agentChatState.queuedMessages.map((message) => message.id),
+    ['q1', 'q2'],
+    'older page load must preserve the queued list'
+  );
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.deepEqual(
+    harness.sandbox.agentChatState.queuedMessages.map((message) => message.id),
+    ['q3'],
+    'latest page load must replace the queued list'
+  );
+});
+
+test('embedded Agent Chat full cursor traversal prunes delivered queued ids from older pages and renders each queued item once in order', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const makePages = () => [
+    {
+      sessionId: 'ses_a',
+      maxImages: 20,
+      messages: [
+        { id: 'm4', role: 'user', text: 'm4', createdAt: 400 },
+        { id: 'm5', role: 'assistant', text: 'm5', createdAt: 500 }
+      ],
+      queuedMessages: [
+        { id: 'q1', role: 'user', text: 'queued one', createdAt: 300 },
+        { id: 'q2', role: 'user', text: 'queued two', createdAt: 350 }
+      ],
+      nextCursor: 'older1',
+      pendingForms: [],
+      settledForms: []
+    },
+    {
+      sessionId: 'ses_a',
+      maxImages: 20,
+      messages: [
+        { id: 'm3', role: 'assistant', text: 'm3', createdAt: 200 },
+        { id: 'q1', role: 'user', text: 'queued one delivered', createdAt: 300 }
+      ],
+      queuedMessages: [{ id: 'q_ignored', role: 'user', text: 'cursor page queued ignored', createdAt: 999 }],
+      nextCursor: 'older2',
+      pendingForms: [],
+      settledForms: []
+    },
+    {
+      sessionId: 'ses_a',
+      maxImages: 20,
+      messages: [
+        { id: 'm2', role: 'user', text: 'm2', createdAt: 100 },
+        { id: 'q2', role: 'user', text: 'queued two delivered', createdAt: 350 }
+      ],
+      queuedMessages: [],
+      nextCursor: null,
+      pendingForms: [],
+      settledForms: []
+    }
+  ];
+  const scenarios = [
+    { name: 'current page anchor', scrollTop: 0, anchor: null },
+    { name: 'delivered queued anchor', scrollTop: 400, anchor: null },
+    {
+      name: 'missing anchor',
+      scrollTop: 0,
+      anchor: { atBottom: false, messageId: 'm_deleted', offset: 0, scrollTop: 0, scrollHeight: 0 }
+    },
+    {
+      name: 'older page anchor',
+      scrollTop: 0,
+      anchor: { atBottom: false, messageId: 'm3', offset: 0, scrollTop: 0, scrollHeight: 0 }
+    },
+    {
+      name: 'empty anchor',
+      scrollTop: 0,
+      anchor: logic.agentChatScrollAnchor(0, 0, 300, '', 0)
+    }
+  ];
+  for (const scenario of scenarios) {
+    const harness = makeAgentChatOpenScrollHarness(index, {
+      pages: makePages(),
+      clientHeight: 300,
+      messageHeight: 200
+    });
+    harness.sandbox.openAgentChat('ses_a');
+    await harness.settle();
+    if (scenario.anchor) {
+      harness.sandbox.captureAgentChatScrollAnchor = function () { return scenario.anchor; };
+    }
+    harness.container.scrollTop = scenario.scrollTop;
+    harness.sandbox.syncAgentChatFollowBottom();
+
+    assert.deepEqual(
+      harness.sandbox.agentChatState.queuedMessages.map((message) => message.id),
+      ['q1', 'q2'],
+      scenario.name + ': latest page queued list'
+    );
+    const latestIds = harness.container.children.map((node) => node.getAttribute('data-message-id'));
+    assert.deepEqual(latestIds, ['m4', 'm5', 'q1', 'q2'], scenario.name + ': latest page render order');
+
+    await harness.sandbox.loadOlderAgentChat();
+    await harness.settle();
+    assert.deepEqual(
+      harness.sandbox.agentChatState.queuedMessages.map((message) => message.id),
+      ['q2'],
+      scenario.name + ': older page must drop delivered queued id q1 and keep q2'
+    );
+    const firstOlderIds = harness.container.children.map((node) => node.getAttribute('data-message-id'));
+    assert.deepEqual(firstOlderIds, ['m3', 'q1', 'm4', 'm5', 'q2'], scenario.name + ': first older page order');
+    assert.equal(firstOlderIds.filter((id) => id === 'q1').length, 1, scenario.name + ': q1 renders once');
+    assert.equal(firstOlderIds.filter((id) => id === 'q2').length, 1, scenario.name + ': q2 renders once');
+    assert.ok(Number.isFinite(harness.container.scrollTop) && harness.container.scrollTop >= 0, scenario.name + ': scrollTop stays valid');
+
+    harness.container.scrollTop = 0;
+    harness.sandbox.syncAgentChatFollowBottom();
+    await harness.sandbox.loadOlderAgentChat();
+    await harness.settle();
+    assert.deepEqual(harness.sandbox.agentChatState.queuedMessages, [], scenario.name + ': second older page drops q2');
+    const secondOlderIds = harness.container.children.map((node) => node.getAttribute('data-message-id'));
+    assert.deepEqual(secondOlderIds, ['m2', 'q2', 'm3', 'q1', 'm4', 'm5'], scenario.name + ': second older page order');
+    assert.equal(secondOlderIds.filter((id) => id === 'q1').length, 1, scenario.name + ': q1 still renders once');
+    assert.equal(secondOlderIds.filter((id) => id === 'q2').length, 1, scenario.name + ': q2 still renders once');
+  }
+});
+
+test('embedded Agent Chat renders queued user messages after live assistant deltas and before pending forms', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = {
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [
+      { id: 'm1', role: 'user', text: 'question', createdAt: 1 },
+      { id: 'm2', role: 'assistant', text: 'answer', createdAt: 2 }
+    ],
+    queuedMessages: [
+      { id: 'q1', role: 'user', text: 'first queued', createdAt: 10 },
+      { id: 'q2', role: 'user', text: 'second queued', createdAt: 20 }
+    ],
+    nextCursor: null,
+    pendingForms: [sampleQuestionForm()],
+    settledForms: []
+  };
+  const harness = makeAgentChatOpenScrollHarness(index, { pages: [page, page] });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.agentChatState.live = logic.agentChatApplyDelta(logic.agentChatEmptyLive(), {
+    sessionId: 'ses_a', type: 'delta', assistantMessageId: 'live1', ordinal: 0, delta: 'streaming'
+  });
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  const order = harness.container.children.map((node) => (
+    node.className === 'agent-chat-form-card' ? 'form' : node.getAttribute('data-message-id')
+  ));
+  assert.deepEqual(order, ['m1', 'm2', 'live1', 'q1', 'q2', 'form']);
+});
+
+function makeAgentChatMessagesRenderHarness(index, state) {
+  const source = [
+    extractEmbeddedFunction(index, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(index, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(index, 'function renderAgentChatMessages() {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
+    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {')
+  ].join('\n\n');
+  const container = makeQuestionFormNode('div');
+  container.id = 'agent-chat-messages';
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: makeQuestionFormNode },
+    window: {},
+    console: { warn() {} },
+    byId(id) {
+      return id === 'agent-chat-messages' ? container : null;
+    },
+    captureAgentChatScrollAnchor() { return null; },
+    renderAgentChatForms() {},
+    renderAgentChatCompletions() {},
+    syncAgentChatScroll() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-queued-render' });
+  sandbox.agentChatState = Object.assign(sandbox.newAgentChatState(), state);
+  sandbox.renderAgentChatMessages();
+  return { container: container, sandbox: sandbox };
+}
+
+test('embedded Agent Chat renders queued user bubbles with a bold uppercase QUEUED badge instead of a timestamp', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const timestamp = new Date(2026, 4, 3, 9, 5).getTime();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [{ id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'history user', createdAt: timestamp }],
+    queuedMessages: [
+      { id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'Images sent', createdAt: timestamp },
+      { id: 'q2', role: logic.AGENT_CHAT_ROLE_USER, text: 'second queued', createdAt: timestamp }
+    ],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  });
+  assert.equal(harness.container.children.length, 3);
+
+  const historyNode = harness.container.children[0];
+  const historyRole = historyNode.children.find((node) => node.className === 'agent-chat-role');
+  assert.deepEqual(historyRole.children.map((node) => node.className), ['agent-chat-role-time', 'agent-chat-role-label']);
+  assert.equal(historyRole.children[0].textContent, '09:05');
+  assert.equal(historyRole.children[1].textContent, 'User');
+
+  const queuedNode = harness.container.children[1];
+  assert.deepEqual(String(queuedNode.className).split(/\s+/), ['agent-chat-message', 'user']);
+  const queuedRole = queuedNode.children.find((node) => node.className === 'agent-chat-role');
+  assert.deepEqual(queuedRole.children.map((node) => node.className), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  assert.equal(queuedRole.children[0].textContent, 'QUEUED');
+  assert.equal(queuedRole.children[1].textContent, 'User');
+  assert.equal(
+    flattenFakeDom(queuedNode).some((node) => node.className === 'agent-chat-role-time'),
+    false,
+    'queued user message must not render a timestamp'
+  );
+  const queuedBubble = queuedNode.children.find((node) => node.className === 'agent-chat-bubble');
+  assert.equal(queuedBubble.textContent, 'Images sent');
+  assert.equal(harness.container.children[2].children.find((node) => node.className === 'agent-chat-bubble').textContent, 'second queued');
+
+  const rule = index.match(/\n  \.agent-chat-role-queued\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing .agent-chat-role-queued rule');
+  assert.match(rule[1], /font-weight:\s*(?:700|bold)/);
 });
 
 test('embedded Agent Chat pending Question Form action row is right-aligned at all widths and keeps Submit before Dismiss', () => {
