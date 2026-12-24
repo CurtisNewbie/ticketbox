@@ -30,6 +30,7 @@
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
+  var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
   var FORM_FIELD_TYPE_INTEGER = 'integer';
@@ -1349,6 +1350,81 @@
       return typeof value === 'string' ? value : '';
     }
     return '/' + name + ' ';
+  }
+
+  function agentChatCompletionText(text) {
+    return typeof text === 'string' ? text : '';
+  }
+
+  function agentChatNormalizeCompletionText(text) {
+    return agentChatCompletionText(text)
+      .toLowerCase()
+      .replace(/[`*_~]/g, '');
+  }
+
+  function agentChatMessageCompletions(text) {
+    var normalized = agentChatNormalizeCompletionText(text);
+    if (normalized.trim() === '') {
+      return [];
+    }
+    var completions = [];
+    var seen = Object.create(null);
+    function add(items) {
+      items.forEach(function (item) {
+        if (!seen[item]) {
+          seen[item] = true;
+          completions.push(item);
+        }
+      });
+    }
+    if (/\brun\b/.test(normalized) && /(?:^|[^\w/])\/compact\b/.test(normalized)) {
+      add(['/compact', 'impl without compact']);
+    }
+    if (/\bconfirm\b[\s\S]*\bspec\b/.test(normalized)) {
+      add(['confirm spec']);
+    }
+    if (/\bhandover\b/.test(normalized) ||
+      (/\bapprove\b/.test(normalized) && /\b(?:squash|merge)\b/.test(normalized))) {
+      add(['merge']);
+    }
+    return completions;
+  }
+
+  function agentChatCompletionView(input) {
+    var hidden = { visible: false, messageId: '', completions: [] };
+    if (!input || typeof input !== 'object') {
+      return hidden;
+    }
+    if (input.composerAvailable !== true) {
+      return hidden;
+    }
+    if (input.sessionStatus !== AGENT_CHAT_SESSION_STATUS_IDLE) {
+      return hidden;
+    }
+    if (agentChatHasPendingQuestions(input.pendingForms)) {
+      return hidden;
+    }
+    var messages = Array.isArray(input.messages) ? input.messages : [];
+    if (messages.length === 0) {
+      return hidden;
+    }
+    var raw = messages[messages.length - 1];
+    var newest = agentChatMessageView(raw);
+    if (!newest || newest.role !== AGENT_CHAT_ROLE_ASSISTANT) {
+      return hidden;
+    }
+    var settled = raw && Array.isArray(raw.settledForms) ? raw.settledForms : [];
+    if (settled.length > 0) {
+      return hidden;
+    }
+    if (typeof input.dismissedMessageId === 'string' && input.dismissedMessageId === newest.id) {
+      return hidden;
+    }
+    var completions = agentChatMessageCompletions(newest.text);
+    if (completions.length === 0) {
+      return hidden;
+    }
+    return { visible: true, messageId: newest.id, completions: completions };
   }
 
   function agentChatEventPayload(data) {
@@ -3708,6 +3784,8 @@
     agentChatCommandIndex: agentChatCommandIndex,
     agentChatCommandSelected: agentChatCommandSelected,
     agentChatCommandSelectionText: agentChatCommandSelectionText,
+    agentChatMessageCompletions: agentChatMessageCompletions,
+    agentChatCompletionView: agentChatCompletionView,
     agentChatEventPayload: agentChatEventPayload,
     agentChatEventMatches: agentChatEventMatches,
     agentChatEmptyLive: agentChatEmptyLive,

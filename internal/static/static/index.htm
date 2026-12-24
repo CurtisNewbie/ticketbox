@@ -343,6 +343,24 @@
   .agent-chat-markdown img { max-width: 100%; height: auto; }
   .agent-chat-markdown table { min-width: 0; display: block; overflow-x: auto; }
   .agent-chat-composer { position: relative; display: flex; flex-direction: column; gap: 8px; }
+  .agent-chat-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+  .agent-chat-suggestion {
+    background: var(--surface-alt);
+    border-color: var(--border-soft);
+    color: var(--text);
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .agent-chat-suggestion:hover { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
+  .agent-chat-suggestion-dismiss {
+    flex: 0 0 auto;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .agent-chat-suggestion:focus-visible,
+  .agent-chat-suggestion-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .agent-chat-input-wrap { position: relative; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
   .agent-chat-command-list {
@@ -1874,6 +1892,7 @@
     </div>
     <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
     <div id="agent-chat-composer" class="agent-chat-composer">
+      <div id="agent-chat-suggestions" class="agent-chat-suggestions" role="group" aria-label="Suggested Replies" hidden></div>
       <div class="agent-chat-input-wrap">
         <textarea id="agent-chat-input" rows="3" placeholder="Message" aria-label="Message agent" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agent-chat-command-list" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" disabled></textarea>
         <div id="agent-chat-command-list" class="agent-chat-command-list" role="listbox" aria-label="Commands" hidden></div>
@@ -2140,7 +2159,9 @@
       maxImages: 0,
       commands: [],
       commandSuggestions: [],
-      commandActiveIndex: -1
+      commandActiveIndex: -1,
+      completionDismissedMessageId: '',
+      completionRefreshPending: false
     };
   }
   var NARROW_MEDIA_QUERY = '(max-width: 48rem)';
@@ -3914,6 +3935,7 @@
       }
       agentChatKeepAtBottom();
     }
+    renderAgentChatCompletions();
   }
 
   async function closeAgentRowTmux(sessionId) {
@@ -4747,6 +4769,7 @@
       });
     }
     renderAgentChatForms();
+    renderAgentChatCompletions();
     syncAgentChatScroll(container, anchor);
   }
 
@@ -4772,6 +4795,7 @@
     var node = agentChatMessageNode(messages[index]);
     if (existing) {
       existing.parentNode.replaceChild(node, existing);
+      renderAgentChatCompletions();
       return;
     }
     if (container.querySelector('.agent-chat-empty')) {
@@ -4792,6 +4816,7 @@
     } else {
       container.appendChild(node);
     }
+    renderAgentChatCompletions();
   }
 
   function agentChatComposerDisabled() {
@@ -4812,6 +4837,7 @@
 
   function syncAgentChatImageControls() {
     setImageInputsDisabled('agent-chat-input', 'agent-chat-image-pick', 'agent-chat-image-file', agentChatInputBlocked());
+    renderAgentChatCompletions();
   }
 
   function renderAgentChatImages() {
@@ -4829,6 +4855,87 @@
     syncAgentChatImageControls();
   }
 
+  function agentChatComposerAvailable() {
+    return byId('agent-chat-composer').hidden !== true && byId('agent-chat-input').disabled !== true;
+  }
+
+  function agentChatCompletionInput() {
+    var chat = TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, openedAgentChatEntry);
+    return {
+      messages: agentChatMergedMessages(),
+      pendingForms: agentChatState.pendingForms,
+      sessionStatus: chat && typeof chat.sessionStatus === 'string' ? chat.sessionStatus : '',
+      composerAvailable: agentChatComposerAvailable(),
+      dismissedMessageId: agentChatState.completionDismissedMessageId
+    };
+  }
+
+  function hideAgentChatCompletions() {
+    var host = byId('agent-chat-suggestions');
+    host.textContent = '';
+    host.hidden = true;
+  }
+
+  function resetAgentChatCompletions(refreshPending) {
+    agentChatState.completionDismissedMessageId = '';
+    agentChatState.completionRefreshPending = refreshPending === true;
+    hideAgentChatCompletions();
+  }
+
+  function renderAgentChatCompletions() {
+    var host = byId('agent-chat-suggestions');
+    var commandList = byId('agent-chat-command-list');
+    var view = TicketboxTicketLogic.agentChatCompletionView(agentChatCompletionInput());
+    if (!view.visible || agentChatState.completionRefreshPending === true ||
+      (commandList && commandList.hidden === false)) {
+      hideAgentChatCompletions();
+      return;
+    }
+    host.textContent = '';
+    view.completions.forEach(function (text) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'agent-chat-suggestion';
+      chip.textContent = text;
+      chip.addEventListener('click', function () {
+        acceptAgentChatSuggestion(text);
+      });
+      host.appendChild(chip);
+    });
+    var dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'agent-chat-suggestion-dismiss';
+    dismiss.textContent = 'Dismiss';
+    dismiss.title = 'Dismiss Suggestions';
+    dismiss.setAttribute('aria-label', 'Dismiss Suggestions');
+    dismiss.addEventListener('click', dismissAgentChatCompletions);
+    host.appendChild(dismiss);
+    host.hidden = false;
+  }
+
+  function acceptAgentChatSuggestion(text) {
+    var name = typeof text === 'string' ? text : '';
+    if (name === '' || !agentChatComposerAvailable()) {
+      return;
+    }
+    var input = byId('agent-chat-input');
+    input.value = name;
+    clearAgentChatCommandMenu();
+    input.focus();
+    if (typeof input.setSelectionRange === 'function') {
+      input.setSelectionRange(name.length, name.length);
+    }
+    renderAgentChatCompletions();
+  }
+
+  function dismissAgentChatCompletions() {
+    var view = TicketboxTicketLogic.agentChatCompletionView(agentChatCompletionInput());
+    if (view.visible && view.messageId !== '') {
+      agentChatState.completionDismissedMessageId = view.messageId;
+    }
+    renderAgentChatCompletions();
+  }
+
   function clearAgentChatCommandMenu() {
     agentChatState.commandSuggestions = [];
     agentChatState.commandActiveIndex = -1;
@@ -4838,6 +4945,7 @@
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
+    renderAgentChatCompletions();
   }
 
   function clearAgentChatCommands() {
@@ -4890,6 +4998,7 @@
     list.hidden = false;
     input.setAttribute('aria-expanded', 'true');
     highlightAgentChatCommand(0);
+    renderAgentChatCompletions();
   }
 
   function highlightAgentChatCommand(index) {
@@ -4975,6 +5084,7 @@
     byId('agent-chat-composer').hidden = hasPendingForms;
     byId('agent-chat-image-pick').hidden = hasPendingForms;
     renderAgentChatImages();
+    renderAgentChatCompletions();
     agentChatKeepAtBottom();
   }
 
@@ -5015,6 +5125,7 @@
       textarea.value = outcome.text;
       renderAgentChatSendError(outcome.error);
       agentChatImageFlow.reset(outcome.images);
+      resetAgentChatCompletions(true);
       agentChatState.followBottom = true;
       loadAgentChat(id, false);
     } catch (err) {
@@ -5180,6 +5291,7 @@
       agentChatState.settledForms = page.settledForms;
       agentChatState.historyAvailable = true;
       agentChatState.maxImages = page.maxImages;
+      agentChatState.completionRefreshPending = false;
       syncAgentChatForms();
       renderAgentChatMessages();
       if (agentChatState.scrollToQuestionOnOpen === true) {
@@ -5264,6 +5376,7 @@
 
   function closeAgentChat() {
     clearAgentChatCommands();
+    resetAgentChatCompletions(false);
     agentChatImageFlow.reset([]);
     resetAgentChatContextUsage();
     closeDialogElement(byId('agent-chat-dialog'));
@@ -9874,6 +9987,7 @@
       agentChatImageFlow.reset([]);
       resetAgentChatContextUsage();
       byId('agent-chat-messages').textContent = '';
+      resetAgentChatCompletions(false);
       renderAgentChatTitle('');
       renderAgentChatHome('');
       renderAgentChatStatus('');
