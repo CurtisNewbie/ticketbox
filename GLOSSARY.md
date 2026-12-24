@@ -67,9 +67,10 @@ _Avoid_: Project, repo, location, target
 
 **Home Option**:
 A curated, selectable **Home** value saved to speed **Ticket** entry, optionally carrying the
-absolute path where work starts and an extra prompt for **Spawn**. **Home** stays free text; a Home
-Option never constrains or rewrites **Tickets**. Deleting a Home Option hides it permanently and is
-not the reversible **Delete** used for **Tickets**.
+absolute path where work starts and an extra prompt for **Spawn**. Starting a ticketless
+**Agent Chat** needs the Home Option's absolute path; the extra prompt is not sent. **Home** stays
+free text; a Home Option never constrains or rewrites **Tickets**. Deleting a Home Option hides it
+permanently and is not the reversible **Delete** used for **Tickets**.
 _Avoid_: Saved home, frequent home, repo option
 
 **Spawn**:
@@ -95,7 +96,9 @@ The user-facing conversation with one opencode agent session, carrying its text 
 Agent Chat; it stays listed after its **Agent Attachment** clears until the user removes it. A
 **Ticket** keeps a link to its latest **Agent Chat** across **Agent Attachment** clearing; the link
 clears when the **Ticket** is **Deleted**, and a linked non-deleted **Ticket** counts as attached to
-the **Agent Chat**.
+the **Agent Chat**. A ticketless Agent Chat started for a **Home Option** records that Home's name
+and stays attached to its Home while its tmux window exists; closing or losing the tmux window
+detaches it. A chat with an attached **Ticket** or an existing tmux window cannot be removed.
 _Avoid_: Agent link, chat session, agent log
 
 **Agent Chat Image**:

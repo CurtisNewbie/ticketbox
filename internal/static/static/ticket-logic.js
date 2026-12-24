@@ -480,6 +480,10 @@
     }
     var ticketTitles = [];
     var homes = [];
+    var chatHome = typeof chat.home === 'string' ? chat.home.trim() : '';
+    if (chatHome !== '') {
+      homes.push(chatHome);
+    }
     if (Array.isArray(chat.attachedTickets)) {
       chat.attachedTickets.forEach(function (ticket) {
         if (!ticket || typeof ticket !== 'object') {
@@ -511,31 +515,43 @@
       stateLabel = statusView.kind === 'pill' ? statusView.label : 'Running';
     }
     var attachedCount = attachedTicketIds.length;
+    var homeAttached = chat.homeAttached === true;
+    var attachedParts = [];
+    if (attachedCount > 0) {
+      attachedParts.push(attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'));
+    }
+    if (homeAttached) {
+      attachedParts.push('Home');
+    }
+    if (attachedParts.length === 0) {
+      attachedParts.push('0 tickets');
+    }
     var unread = chat.unread === true;
     var canCloseTmux = chat.canCloseTmux === true;
     return {
       sessionId: chat.sessionId,
       sessionName: sessionName,
       agent: agent,
+      homeAttached: homeAttached,
       unread: unread,
       unreadDot: { visible: unread },
       attachedTicketIds: attachedTicketIds,
       attachedCount: attachedCount,
-      attachedLabel: attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'),
+      attachedLabel: attachedParts.join(', '),
       home: homes.join(', '),
       attachedTickets: ticketTitles.join(', '),
       running: running,
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
       stateLabel: stateLabel,
-      removeVisible: attachedCount === 0,
+      removeVisible: attachedCount === 0 && !homeAttached,
       createdAt: chat.createdAt
     };
   }
 
   function agentChatCloseTmuxState(chat, pending) {
     var view = agentChatView(chat);
-    var visible = !!(view && view.attachedCount > 0 && (view.running || view.canCloseTmux));
+    var visible = !!(view && (view.attachedCount > 0 || view.homeAttached) && (view.running || view.canCloseTmux));
     return {
       visible: visible,
       disabled: !!pending || !visible || view.canCloseTmux !== true
@@ -3043,6 +3059,30 @@
     return entry && typeof entry.extraPrompt === 'string' ? entry.extraPrompt : '';
   }
 
+  function homeOptionRowKey(entry) {
+    if (!entry || typeof entry !== 'object') {
+      return '';
+    }
+    var id = typeof entry.id === 'string' ? entry.id.trim() : '';
+    if (id !== '') {
+      return id;
+    }
+    return typeof entry.name === 'string' ? entry.name.trim() : '';
+  }
+
+  function homeOptionNewChatButtonState(entry, homeOptionPending, pendingHomeKeys) {
+    var path = entry && typeof entry === 'object' && typeof entry.absolutePath === 'string'
+      ? entry.absolutePath.trim()
+      : '';
+    var visible = path !== '';
+    var key = homeOptionRowKey(entry);
+    var rowPending = key !== '' && Array.isArray(pendingHomeKeys) && pendingHomeKeys.indexOf(key) !== -1;
+    return {
+      visible: visible,
+      disabled: !visible || !!homeOptionPending || rowPending
+    };
+  }
+
   function homeOptionCopyPrefill(entry) {
     return {
       name: '',
@@ -3868,6 +3908,8 @@
     homeOptionFormUnchanged: homeOptionFormUnchanged,
     homeOptionAbsolutePath: homeOptionAbsolutePath,
     homeOptionExtraPrompt: homeOptionExtraPrompt,
+    homeOptionRowKey: homeOptionRowKey,
+    homeOptionNewChatButtonState: homeOptionNewChatButtonState,
     homeOptionCopyPrefill: homeOptionCopyPrefill,
     homeAutocompleteUrl: homeAutocompleteUrl,
     homeAutocompleteSuggestions: homeAutocompleteSuggestions,

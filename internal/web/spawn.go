@@ -37,6 +37,9 @@ func ShowAgentTicket(inb *miso.Inbound, req TicketIDReq) (spawn.ShowResult, erro
 // misoapi-http: GET /ticket/agent-summary
 // misoapi-desc: Summarize attached agents by session status across the ticket box
 func GetAgentSummary(inb *miso.Inbound) (spawn.AgentSummary, error) {
+	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
+		return spawn.AgentSummary{}, err
+	}
 	return spawnChecker.Summarize(inb.Rail(), sqlite.GetDB())
 }
 

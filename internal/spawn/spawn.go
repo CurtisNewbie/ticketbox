@@ -31,6 +31,8 @@ const (
 const (
 	WindowCommand = `exec "$TICKETBOX_OPENCODE" --session "$TICKETBOX_SESSION_ID" --prompt "$TICKETBOX_PROMPT"`
 
+	NewChatWindowCommand = `exec "$TICKETBOX_OPENCODE" --session "$TICKETBOX_SESSION_ID"`
+
 	windowTitleMaxRunes        = 30
 	windowTitleTruncatedSuffix = " ..."
 )
@@ -63,6 +65,18 @@ type Result struct {
 	SessionId   string   `json:"sessionId"`
 	TmuxSession string   `json:"tmuxSession"`
 	WindowName  string   `json:"windowName"`
+}
+
+type NewChatParam struct {
+	Home string
+}
+
+type NewChatResult struct {
+	SessionId   string `json:"sessionId"`
+	Agent       string `json:"agent"`
+	Home        string `json:"home"`
+	TmuxSession string `json:"tmuxSession"`
+	WindowName  string `json:"windowName"`
 }
 
 type Session struct {
@@ -163,46 +177,174 @@ func Spawn(rail miso.Rail, db *gorm.DB, p Param, launcher Launcher) (Result, err
 		}
 	}
 
-	opt, found, err := homeoption.FindActiveByName(rail, db, first.Home)
+	launch, err := prepareHomeLaunch(rail, db, launcher, first.Home)
 	if err != nil {
-		return Result{}, codedWrapErr(ErrCodeFailed, err, "Failed to load Home Option for %q", first.Home)
+		return Result{}, err
+	}
+	prompt := buildPrompt(tickets, launch.option.ExtraPrompt)
+	windowName := windowNameFor(launch.option.Name, tickets)
+	windowId, err := launch.createWindow(launcher, windowName, &prompt, WindowCommand)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
+		TicketIds:      ticketIds,
+		Agent:          AgentOpencode,
+		SessionId:      launch.sessionId,
+		TmuxSession:    launch.sessionName,
+		TmuxWindowId:   windowId,
+		TmuxWindowName: windowName,
+	}); err != nil {
+		rollbackAgentWindow(rail, launcher, launch.tmuxPath, windowId, "Agent Attachment")
+		return Result{}, codedWrapErr(ErrCodeFailed, err, "Failed to record Agent Attachment: %v", err)
+	}
+	return Result{
+		TicketIds:   ticketIds,
+		Agent:       AgentOpencode,
+		SessionId:   launch.sessionId,
+		TmuxSession: launch.sessionName,
+		WindowName:  windowName,
+	}, nil
+}
+
+func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (NewChatResult, error) {
+	home := strings.TrimSpace(p.Home)
+	if home == "" {
+		return NewChatResult{}, codedErr(ErrCodeValidationFailed, "Home is required")
+	}
+	launch, err := prepareHomeLaunch(rail, db, launcher, home)
+	if err != nil {
+		return NewChatResult{}, err
+	}
+	homeSnapshot := strings.TrimSpace(launch.option.Name)
+	windowName := fmt.Sprintf("%s-%s", homeSnapshot, shortId(launch.sessionId))
+	windowId, err := launch.createWindow(launcher, windowName, nil, NewChatWindowCommand)
+	if err != nil {
+		return NewChatResult{}, err
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
+		SessionId:      launch.sessionId,
+		Agent:          AgentOpencode,
+		Home:           homeSnapshot,
+		TmuxSession:    launch.sessionName,
+		TmuxWindowId:   windowId,
+		TmuxWindowName: windowName,
+	}); err != nil {
+		rollbackAgentWindow(rail, launcher, launch.tmuxPath, windowId, "Agent Chat")
+		return NewChatResult{}, codedWrapErr(ErrCodeFailed, err, "Failed to record Agent Chat: %v", err)
+	}
+	return NewChatResult{
+		SessionId:   launch.sessionId,
+		Agent:       AgentOpencode,
+		Home:        homeSnapshot,
+		TmuxSession: launch.sessionName,
+		WindowName:  windowName,
+	}, nil
+}
+
+type homeLaunchPlan struct {
+	option       homeoption.HomeOption
+	workDir      string
+	tmuxPath     string
+	opencodePath string
+	sessionName  string
+	sessionId    string
+}
+
+func prepareHomeLaunch(rail miso.Rail, db *gorm.DB, launcher Launcher, home string) (homeLaunchPlan, error) {
+	opt, found, err := homeoption.FindActiveByName(rail, db, home)
+	if err != nil {
+		return homeLaunchPlan{}, codedWrapErr(ErrCodeFailed, err, "Failed to load Home Option for %q", home)
 	}
 	if !found {
-		return Result{}, codedErr(ErrCodeHomeNotFound, "No active Home Option matches Home %q", first.Home)
+		return homeLaunchPlan{}, codedErr(ErrCodeHomeNotFound, "No active Home Option matches Home %q", home)
 	}
+	workDir, err := validateHomeOptionPath(opt)
+	if err != nil {
+		return homeLaunchPlan{}, err
+	}
+	tmuxPath, opencodePath, sessionName, err := resolveLaunchTools(launcher)
+	if err != nil {
+		return homeLaunchPlan{}, err
+	}
+	sessionId, err := newSessionId()
+	if err != nil {
+		return homeLaunchPlan{}, err
+	}
+	return homeLaunchPlan{
+		option:       opt,
+		workDir:      workDir,
+		tmuxPath:     tmuxPath,
+		opencodePath: opencodePath,
+		sessionName:  sessionName,
+		sessionId:    sessionId,
+	}, nil
+}
 
+func (p homeLaunchPlan) createWindow(launcher Launcher, windowName string, prompt *string, command string) (string, error) {
+	env := []string{
+		EnvOpencode + "=" + p.opencodePath,
+		EnvSessionId + "=" + p.sessionId,
+	}
+	if prompt != nil {
+		env = append(env, EnvPrompt+"="+*prompt)
+	}
+	windowId, err := launcher.NewWindow(WindowRequest{
+		TmuxBinary: p.tmuxPath,
+		Session:    p.sessionName,
+		WindowName: windowName,
+		WorkDir:    p.workDir,
+		Env:        env,
+		Command:    command,
+	})
+	if err != nil {
+		return "", codedWrapErr(ErrCodeFailed, err, "Failed to create tmux window: %v", err)
+	}
+	return windowId, nil
+}
+
+func rollbackAgentWindow(rail miso.Rail, launcher Launcher, tmuxPath, windowId, label string) {
+	if killErr := launcher.KillWindow(tmuxPath, windowId); killErr != nil {
+		rail.Warnf("Failed to kill tmux window %s after %s persistence failure: %v", windowId, label, killErr)
+	}
+}
+
+func validateHomeOptionPath(opt homeoption.HomeOption) (string, error) {
 	workDir := strings.TrimSpace(opt.AbsolutePath)
 	if workDir == "" {
-		return Result{}, codedErr(ErrCodePathMissing, "Home Option %q has no absolute path", opt.Name)
+		return "", codedErr(ErrCodePathMissing, "Home Option %q has no absolute path", opt.Name)
 	}
 	if !filepath.IsAbs(workDir) {
-		return Result{}, codedErr(ErrCodePathInvalid, "Home Option path %q is not absolute", workDir)
+		return "", codedErr(ErrCodePathInvalid, "Home Option path %q is not absolute", workDir)
 	}
 	info, err := os.Stat(workDir)
 	if err != nil {
-		return Result{}, codedWrapErr(ErrCodePathInvalid, err, "Home Option path %q is invalid: %v", workDir, err)
+		return "", codedWrapErr(ErrCodePathInvalid, err, "Home Option path %q is invalid: %v", workDir, err)
 	}
 	if !info.IsDir() {
-		return Result{}, codedErr(ErrCodePathInvalid, "Home Option path %q is not a directory", workDir)
+		return "", codedErr(ErrCodePathInvalid, "Home Option path %q is not a directory", workDir)
 	}
+	return workDir, nil
+}
 
+func resolveLaunchTools(launcher Launcher) (string, string, string, error) {
 	tmuxPath, err := launcher.ResolveBinary("tmux")
 	if err != nil {
-		return Result{}, codedWrapErr(ErrCodeTmuxUnavailable, err, "tmux is unavailable: %v", err)
+		return "", "", "", codedWrapErr(ErrCodeTmuxUnavailable, err, "tmux is unavailable: %v", err)
 	}
 	opencodePath, err := launcher.ResolveBinary(AgentOpencode)
 	if err != nil {
-		return Result{}, codedWrapErr(ErrCodeOpencodeUnavailable, err, "opencode is unavailable: %v", err)
+		return "", "", "", codedWrapErr(ErrCodeOpencodeUnavailable, err, "opencode is unavailable: %v", err)
 	}
 	sessions, err := launcher.ListSessions(tmuxPath)
 	if err != nil {
 		if errors.Is(err, ErrToolUnavailable) {
-			return Result{}, codedWrapErr(ErrCodeTmuxUnavailable, err, "tmux could not be executed: %v", err)
+			return "", "", "", codedWrapErr(ErrCodeTmuxUnavailable, err, "tmux could not be executed: %v", err)
 		}
-		return Result{}, codedWrapErr(ErrCodeNoTmuxSession, err, "No tmux session is available: %v", err)
+		return "", "", "", codedWrapErr(ErrCodeNoTmuxSession, err, "No tmux session is available: %v", err)
 	}
 	if len(sessions) == 0 {
-		return Result{}, codedErr(ErrCodeNoTmuxSession, "No tmux session is available")
+		return "", "", "", codedErr(ErrCodeNoTmuxSession, "No tmux session is available")
 	}
 	session := sessions[0]
 	for _, s := range sessions[1:] {
@@ -210,48 +352,7 @@ func Spawn(rail miso.Rail, db *gorm.DB, p Param, launcher Launcher) (Result, err
 			session = s
 		}
 	}
-
-	sessionId, err := newSessionId()
-	if err != nil {
-		return Result{}, err
-	}
-	prompt := buildPrompt(tickets, opt.ExtraPrompt)
-	windowName := windowNameFor(opt.Name, tickets)
-	windowId, err := launcher.NewWindow(WindowRequest{
-		TmuxBinary: tmuxPath,
-		Session:    session.Name,
-		WindowName: windowName,
-		WorkDir:    workDir,
-		Env: []string{
-			EnvOpencode + "=" + opencodePath,
-			EnvSessionId + "=" + sessionId,
-			EnvPrompt + "=" + prompt,
-		},
-		Command: WindowCommand,
-	})
-	if err != nil {
-		return Result{}, codedWrapErr(ErrCodeFailed, err, "Failed to create tmux window: %v", err)
-	}
-	if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
-		TicketIds:      ticketIds,
-		Agent:          AgentOpencode,
-		SessionId:      sessionId,
-		TmuxSession:    session.Name,
-		TmuxWindowId:   windowId,
-		TmuxWindowName: windowName,
-	}); err != nil {
-		if killErr := launcher.KillWindow(tmuxPath, windowId); killErr != nil {
-			rail.Warnf("Failed to kill tmux window %s after Agent Attachment persistence failure: %v", windowId, killErr)
-		}
-		return Result{}, codedWrapErr(ErrCodeFailed, err, "Failed to record Agent Attachment: %v", err)
-	}
-	return Result{
-		TicketIds:   ticketIds,
-		Agent:       AgentOpencode,
-		SessionId:   sessionId,
-		TmuxSession: session.Name,
-		WindowName:  windowName,
-	}, nil
+	return tmuxPath, opencodePath, session.Name, nil
 }
 
 func normalizeTicketIds(p Param) ([]string, error) {

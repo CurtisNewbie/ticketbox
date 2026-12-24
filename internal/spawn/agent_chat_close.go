@@ -44,8 +44,13 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 	if err != nil {
 		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to load Agent Chat %s spawn records: %v", id, err)
 	}
-	targets := make([]tmuxCloseTarget, 0, len(spawns)+1)
-	seen := make(map[string]bool, len(spawns)+1)
+	row, found, err := ticket.FindAgentChatRow(rail, db, id)
+	if err != nil {
+		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to load Agent Chat %s: %v", id, err)
+	}
+	homeTargetRecorded := found && ticket.AgentChatHomeAttached(row)
+	targets := make([]tmuxCloseTarget, 0, len(spawns)+2)
+	seen := make(map[string]bool, len(spawns)+2)
 	addTarget := func(session, windowId string) {
 		key, ok := tmuxWindowTargetKey(session, windowId)
 		if !ok || seen[key] {
@@ -56,6 +61,9 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 	}
 	for _, spawn := range spawns {
 		addTarget(spawn.TmuxSession, spawn.TmuxWindowId)
+	}
+	if homeTargetRecorded {
+		addTarget(row.TmuxSession, row.TmuxWindowId)
 	}
 	state, hasTrackedState := checker.trackedSession(id)
 	if hasTrackedState {
@@ -81,12 +89,18 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 		}
 	}
 	if len(liveTargets) == 0 {
-		return CloseAgentChatTmuxResult{}, codedErr(ErrCodeAgentNotRunning, "Agent Chat %s has no running tmux window", id)
+		if !homeTargetRecorded {
+			return CloseAgentChatTmuxResult{}, codedErr(ErrCodeAgentNotRunning, "Agent Chat %s has no running tmux window", id)
+		}
+		return detachHomeAgentChat(rail, db, checker, spawns, hasTrackedState, id)
 	}
 	for _, target := range liveTargets {
 		if err := launcher.KillWindow(tmuxPath, target.windowId); err != nil {
 			return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to close tmux window %s: %v", target.windowId, err)
 		}
+	}
+	if homeTargetRecorded {
+		return detachHomeAgentChat(rail, db, checker, spawns, hasTrackedState, id)
 	}
 	if err := markAgentChatStopped(rail, db, checker, spawns, hasTrackedState, id); err != nil {
 		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to update Agent Chat %s state: %v", id, err)
@@ -98,6 +112,17 @@ func CloseAgentChatTmux(rail miso.Rail, db *gorm.DB, sessionId string, launcher 
 		}
 	}
 	return CloseAgentChatTmuxResult{SessionId: id}, nil
+}
+
+func detachHomeAgentChat(rail miso.Rail, db *gorm.DB, checker *Checker, spawns []ticket.AgentSpawn, hasTrackedState bool, sessionId string) (CloseAgentChatTmuxResult, error) {
+	if err := markAgentChatStopped(rail, db, checker, spawns, hasTrackedState, sessionId); err != nil {
+		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to update Agent Chat %s state: %v", sessionId, err)
+	}
+	if err := ticket.ClearHomeAgentChatTarget(rail, db, sessionId); err != nil {
+		return CloseAgentChatTmuxResult{}, codedWrapErr(ErrCodeAgentCloseFailed, err, "Failed to clear Agent Chat %s tmux target: %v", sessionId, err)
+	}
+	checker.markHomeChatStopped(sessionId)
+	return CloseAgentChatTmuxResult{SessionId: sessionId}, nil
 }
 
 func agentChatSpawnRecords(rail miso.Rail, db *gorm.DB, sessionId string) ([]ticket.AgentSpawn, error) {

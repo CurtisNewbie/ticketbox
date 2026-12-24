@@ -226,11 +226,11 @@
   th:nth-child(5), td:nth-child(5) { width: 24%; }
   th:nth-child(6), td:nth-child(6) { width: 16%; }
   #ticket-table { min-width: 72rem; }
-  #home-option-table { min-width: 56rem; }
-  #home-option-table th:nth-child(1), #home-option-table td:nth-child(1) { width: 35%; }
-  #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 20%; }
+  #home-option-table { min-width: 60rem; }
+  #home-option-table th:nth-child(1), #home-option-table td:nth-child(1) { width: 30%; }
+  #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 15%; }
   #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 20%; }
-  #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 25%; }
+  #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 35%; }
   #agent-chats-table { min-width: 57rem; }
   #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 29%; }
   #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 14%; }
@@ -2072,6 +2072,7 @@
   var homeListSeq = 0;
   var homeFilterSeq = 0;
   var homeOptionPending = false;
+  var homeOptionNewChatPendingKeys = [];
   var editingHomeOption = null;
   var homeAutocompletes = {};
   var openedTicket = null;
@@ -6199,6 +6200,14 @@
       button.addEventListener('click', handler);
       return button;
     }
+    var newChatState = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending, homeOptionNewChatPendingKeys);
+    if (newChatState.visible) {
+      var newChatButton = actionButton('New Chat', function () { newHomeOptionChat(entry); });
+      newChatButton.className = 'home-new-chat-button';
+      newChatButton.homeOptionEntry = entry;
+      newChatButton.disabled = newChatState.disabled;
+      wrap.appendChild(newChatButton);
+    }
     wrap.appendChild(actionButton('Copy', function () { openHomeOptionDialog(null, entry); }));
     wrap.appendChild(actionButton('Edit', function () { openHomeOptionDialog(entry); }));
     wrap.appendChild(actionButton('Delete', function () { deleteHomeOption(entry); }));
@@ -6228,6 +6237,13 @@
     refreshHomeOptions(1);
   }
 
+  function syncHomeOptionNewChatButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('#home-options .home-new-chat-button'), function (button) {
+      var state = TicketboxTicketLogic.homeOptionNewChatButtonState(button.homeOptionEntry, homeOptionPending, homeOptionNewChatPendingKeys);
+      button.disabled = state.disabled;
+    });
+  }
+
   function setHomeOptionPending(pending) {
     homeOptionPending = !!pending;
     byId('home-option-add').disabled = homeOptionPending;
@@ -6236,6 +6252,49 @@
     Array.prototype.forEach.call(document.querySelectorAll('#home-options .row-actions button'), function (button) {
       button.disabled = homeOptionPending;
     });
+    syncHomeOptionNewChatButtons();
+  }
+
+  function setHomeOptionNewChatPending(entry, pending) {
+    var key = TicketboxTicketLogic.homeOptionRowKey(entry);
+    if (key === '') {
+      return;
+    }
+    var position = homeOptionNewChatPendingKeys.indexOf(key);
+    if (pending && position === -1) {
+      homeOptionNewChatPendingKeys.push(key);
+    } else if (!pending && position !== -1) {
+      homeOptionNewChatPendingKeys.splice(position, 1);
+    }
+    syncHomeOptionNewChatButtons();
+  }
+
+  async function newHomeOptionChat(entry) {
+    if (!entry || homeOptionPending || TicketboxTicketLogic.homeOptionRowKey(entry) === '') {
+      return;
+    }
+    var state = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending, homeOptionNewChatPendingKeys);
+    if (!state.visible || state.disabled) {
+      return;
+    }
+    setHomeOptionNewChatPending(entry, true);
+    try {
+      var data;
+      try {
+        data = await postJson('/ticket/agent-chats/new', { home: entry.name });
+      } catch (err) {
+        showError('home-option-error', err && err.message ? err.message : 'New Chat failed');
+        return;
+      }
+      showError('home-option-error', '');
+      await refreshAgentChats(false);
+      var sessionId = data && typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
+      if (sessionId !== '') {
+        openAgentChat(sessionId);
+      }
+    } finally {
+      setHomeOptionNewChatPending(entry, false);
+    }
   }
 
   function openHomeOptionDialog(entry, copySource) {

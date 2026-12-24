@@ -213,6 +213,16 @@ func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedO
 		}
 		add(sessionId, remarkGroups[sessionId], "")
 	}
+	homeChats, err := ticket.ListHomeAttachedAgentChats(rail, db)
+	if err != nil {
+		return nil, errs.Wrapf(err, "failed to list home-attached Agent Chats for session status")
+	}
+	for _, chat := range homeChats {
+		if !c.homeChatRunning(chat.SessionId) {
+			continue
+		}
+		add(chat.SessionId, nil, "")
+	}
 	if !nonDeletedOnly {
 		linkedGroups, err := listLinkedClearedGroups(rail, db, attached, remarkGroups)
 		if err != nil {

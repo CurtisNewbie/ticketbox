@@ -23,11 +23,15 @@ const (
 const defaultAgentChatAgent = "opencode"
 
 type AgentChat struct {
-	RecordId  string    `json:"-" gorm:"primaryKey;size:27"`
-	SessionId string    `json:"sessionId" gorm:"not null;uniqueIndex"`
-	Agent     string    `json:"agent" gorm:"not null;default:'opencode'"`
-	Unread    bool      `json:"unread" gorm:"not null;default:false"`
-	CreatedAt atom.Time `json:"createdAt" gorm:"not null"`
+	RecordId       string    `json:"-" gorm:"primaryKey;size:27"`
+	SessionId      string    `json:"sessionId" gorm:"not null;uniqueIndex"`
+	Agent          string    `json:"agent" gorm:"not null;default:'opencode'"`
+	Unread         bool      `json:"unread" gorm:"not null;default:false"`
+	Home           string    `json:"home" gorm:"not null;default:''"`
+	TmuxSession    string    `json:"tmuxSession" gorm:"not null;default:''"`
+	TmuxWindowId   string    `json:"tmuxWindowId" gorm:"not null;default:''"`
+	TmuxWindowName string    `json:"tmuxWindowName" gorm:"not null;default:''"`
+	CreatedAt      atom.Time `json:"createdAt" gorm:"not null"`
 }
 
 func (AgentChat) TableName() string {
@@ -49,6 +53,8 @@ type AgentChatEntry struct {
 	SessionId          string                    `json:"sessionId"`
 	SessionName        string                    `json:"sessionName"`
 	Agent              string                    `json:"agent"`
+	Home               string                    `json:"home"`
+	HomeAttached       bool                      `json:"homeAttached"`
 	Unread             bool                      `json:"unread"`
 	AttachedTicketIds  []string                  `json:"attachedTicketIds"`
 	AttachedTickets    []AgentChatAttachedTicket `json:"attachedTickets"`
@@ -159,6 +165,113 @@ func loadAgentChatUnread(rail miso.Rail, db *gorm.DB, sessionId string) (bool, b
 		return false, false, errs.Wrapf(err, "failed to load Agent Chat %s", sessionId)
 	}
 	return row.Unread, n > 0, nil
+}
+
+type CreateHomeAgentChatParam struct {
+	SessionId      string
+	Agent          string
+	Home           string
+	TmuxSession    string
+	TmuxWindowId   string
+	TmuxWindowName string
+}
+
+func AgentChatHomeAttached(row AgentChat) bool {
+	return strings.TrimSpace(row.Home) != "" &&
+		strings.TrimSpace(row.TmuxSession) != "" &&
+		strings.TrimSpace(row.TmuxWindowId) != ""
+}
+
+func FindAgentChatRow(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChat, bool, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return AgentChat{}, false, nil
+	}
+	var row AgentChat
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		Limit(1).
+		Scan(&row)
+	if err != nil {
+		return AgentChat{}, false, errs.Wrapf(err, "failed to load Agent Chat %s", id)
+	}
+	return row, n > 0, nil
+}
+
+func ListHomeAttachedAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChat, error) {
+	rows := make([]AgentChat, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Where("home <> '' AND tmux_session <> '' AND tmux_window_id <> ''").
+		Order("session_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list home-attached Agent Chats")
+	}
+	return rows, nil
+}
+
+func ClearHomeAgentChatTarget(rail miso.Rail, db *gorm.DB, sessionId string) error {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return nil
+	}
+	unlock := agentChatLocks.Lock(id)
+	row, found, err := FindAgentChatRow(rail, db, id)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if !found || !AgentChatHomeAttached(row) {
+		unlock()
+		return nil
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		Set("tmux_session", "").
+		Set("tmux_window_id", "").
+		Set("tmux_window_name", "").
+		UpdateAny(); err != nil {
+		unlock()
+		return errs.Wrapf(err, "failed to clear tmux target for Agent Chat %s", id)
+	}
+	unlock()
+	NotifyAgentChatsChanged([]string{id})
+	return nil
+}
+
+func CreateHomeAgentChat(rail miso.Rail, db *gorm.DB, p CreateHomeAgentChatParam) error {
+	sessionId := strings.TrimSpace(p.SessionId)
+	if sessionId == "" {
+		return validationErr("Session id is required")
+	}
+	home := strings.TrimSpace(p.Home)
+	if home == "" {
+		return validationErr("Home is required")
+	}
+	agent := strings.TrimSpace(p.Agent)
+	if agent == "" {
+		agent = defaultAgentChatAgent
+	}
+	unlock := agentChatLocks.Lock(sessionId)
+	row := AgentChat{
+		RecordId:       idutil.New(),
+		SessionId:      sessionId,
+		Agent:          agent,
+		Home:           home,
+		TmuxSession:    strings.TrimSpace(p.TmuxSession),
+		TmuxWindowId:   strings.TrimSpace(p.TmuxWindowId),
+		TmuxWindowName: strings.TrimSpace(p.TmuxWindowName),
+		CreatedAt:      atom.Now(),
+	}
+	_, err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Create(&row)
+	unlock()
+	if err != nil {
+		return errs.Wrapf(err, "failed to create Agent Chat %s", sessionId)
+	}
+	NotifyAgentChatsChanged([]string{sessionId})
+	return nil
 }
 
 func createAgentChatRow(rail miso.Rail, db *gorm.DB, sessionId, agent string, unread bool) error {
@@ -350,10 +463,17 @@ func buildAgentChatEntry(row AgentChat, attachment *agentChatAttachment) AgentCh
 	if attachment != nil {
 		ticketIds = append(ticketIds, attachment.ticketIds...)
 	}
+	sessionName := row.SessionId
+	if name := strings.TrimSpace(row.TmuxWindowName); name != "" {
+		sessionName = name
+	}
+	home := strings.TrimSpace(row.Home)
 	return AgentChatEntry{
 		SessionId:         row.SessionId,
-		SessionName:       row.SessionId,
+		SessionName:       sessionName,
 		Agent:             row.Agent,
+		Home:              home,
+		HomeAttached:      AgentChatHomeAttached(row),
 		Unread:            row.Unread,
 		AttachedTicketIds: ticketIds,
 		AttachedTickets:   make([]AgentChatAttachedTicket, 0),
@@ -561,7 +681,7 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 		return RemoveAgentChatResult{}, validationErr("Session id is required")
 	}
 	unlock := agentChatLocks.Lock(id)
-	exists, err := agentChatRowExists(rail, db, id)
+	row, exists, err := FindAgentChatRow(rail, db, id)
 	if err != nil {
 		unlock()
 		return RemoveAgentChatResult{}, err
@@ -569,6 +689,10 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 	if !exists {
 		unlock()
 		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
+	}
+	if AgentChatHomeAttached(row) {
+		unlock()
+		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatAttached, "Agent Chat %s is still attached to Home %q", id, strings.TrimSpace(row.Home))
 	}
 	attachment, err := currentAgentChatAttachment(rail, db, id)
 	if err != nil {

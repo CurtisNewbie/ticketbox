@@ -184,6 +184,59 @@ func TestListAgentChatsSessionNameFallsBackToTmuxWindowRemarkWindowThenSessionId
 	}
 }
 
+func TestListAgentChatsTicketSpawnWithoutSpawnStatusKeepsEmptySessionStatus(t *testing.T) {
+	rail, db, launcher, checker, oc := newSessionStatusFixture(t)
+	spawnTicket, err := ticket.Create(rail, db, ticket.CreateParam{
+		Title: "Spawn without status", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
+	})
+	if err != nil {
+		t.Fatalf("create spawn ticket: %v", err)
+	}
+	const sessionId = "ses_spawn_no_status"
+	if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
+		TicketIds: []string{spawnTicket.RecordId}, Agent: AgentOpencode, SessionId: sessionId,
+		TmuxSession: "dev", TmuxWindowId: "@spawn-missing", TmuxWindowName: "win-missing",
+	}); err != nil {
+		t.Fatalf("record attachment: %v", err)
+	}
+	if _, err := ticket.Transition(rail, db, createSpawnFixtureTicket(t, rail, db, "Remark").RecordId, ticket.StatusFollowed, "session="+sessionId); err != nil {
+		t.Fatalf("followed remark: %v", err)
+	}
+	process := liveOpencodeProcess(sessionId)
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@remark-live", WindowName: "remark-win",
+		Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
+	}}
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *fakeOpenCode) {
+		f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work"}}
+		f.active = []string{sessionId}
+	})
+	if err := checker.CheckSessionStatus(rail, db); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+	entries, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	entry := findAgentChatEntry(entries, sessionId)
+	if entry == nil {
+		t.Fatalf("entries = %+v, missing %s", entries, sessionId)
+	}
+	if entry.Home != "" || entry.HomeAttached {
+		t.Fatalf("entry home = %q homeAttached=%v, want ticket-only", entry.Home, entry.HomeAttached)
+	}
+	if !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry running=%v canClose=%v, want remark running and closeable", entry.Running, entry.CanCloseTmux)
+	}
+	if entry.SessionStatus != "" || entry.SessionStatusLabel != "" {
+		t.Fatalf("entry status = %q/%q, want empty without spawn status for ticket spawn", entry.SessionStatus, entry.SessionStatusLabel)
+	}
+}
+
 func TestListAgentChatsSucceedsWhenOpencodeUnavailableWithFallbackSessionName(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	rail, db, _, _ := newAgentSpawnFixture(t)

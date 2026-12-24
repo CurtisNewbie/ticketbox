@@ -2,6 +2,7 @@
 
 ## Contents
 
+- [POST /ticket/agent-chats/new](#post-ticketagent-chatsnew)
 - [GET /ticket/agent-chats](#get-ticketagent-chats)
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
@@ -53,6 +54,107 @@
 - [POST /ticket/delete](#post-ticketdelete)
 - [POST /ticket/restore](#post-ticketrestore)
 
+## POST /ticket/agent-chats/new
+
+- Description: Start a ticketless Agent Chat for an active Home Option at its absolute path in a new tmux window with no initial prompt
+- JSON Request:
+    - "home": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (NewChatResult) response data
+      - "sessionId": (string) 
+      - "agent": (string) 
+      - "home": (string) 
+      - "tmuxSession": (string) 
+      - "windowName": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/new' \
+    -H 'Content-Type: application/json' \
+    -d '{"home":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type NewAgentChatReq struct {
+  	Home string `json:"home"`
+  }
+
+  type NewChatResult struct {
+  	SessionId string `json:"sessionId"`
+  	Agent string `json:"agent"`
+  	Home string `json:"home"`
+  	TmuxSession string `json:"tmuxSession"`
+  	WindowName string `json:"windowName"`
+  }
+
+  // Start a ticketless Agent Chat for an active Home Option at its absolute path in a new tmux window with no initial prompt
+  func NewAgentChat(rail miso.Rail, req NewAgentChatReq) (NewChatResult, error) {
+  	var res miso.GnResp[NewChatResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/new", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat NewChatResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface NewAgentChatReq {
+    home?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: NewChatResult;
+  }
+
+  export interface NewChatResult {
+    sessionId?: string;
+    agent?: string;
+    home?: string;
+    tmuxSession?: string;
+    windowName?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  newAgentChat() {
+    let req: NewAgentChatReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/new`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: NewChatResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
 ## GET /ticket/agent-chats
 
 - Description: List Agent Chats, paged, with current attachments and cached agent status
@@ -72,6 +174,8 @@
         - "sessionId": (string) 
         - "sessionName": (string) 
         - "agent": (string) 
+        - "home": (string) 
+        - "homeAttached": (bool) 
         - "unread": (bool) 
         - "attachedTicketIds": ([]string) 
         - "attachedTickets": ([]ticket.AgentChatAttachedTicket) 
@@ -105,6 +209,8 @@
   	SessionId string `json:"sessionId"`
   	SessionName string `json:"sessionName"`
   	Agent string `json:"agent"`
+  	Home string `json:"home"`
+  	HomeAttached bool `json:"homeAttached"`
   	Unread bool `json:"unread"`
   	AttachedTicketIds []string `json:"attachedTicketIds"`
   	AttachedTickets []AgentChatAttachedTicket `json:"attachedTickets"`
@@ -165,6 +271,8 @@
     sessionId?: string;
     sessionName?: string;
     agent?: string;
+    home?: string;
+    homeAttached?: boolean;
     unread?: boolean;
     attachedTicketIds?: string[];
     attachedTickets?: AgentChatAttachedTicket[];
@@ -234,6 +342,8 @@
         - "sessionId": (string) 
         - "sessionName": (string) 
         - "agent": (string) 
+        - "home": (string) 
+        - "homeAttached": (bool) 
         - "unread": (bool) 
         - "attachedTicketIds": ([]string) 
         - "attachedTickets": ([]ticket.AgentChatAttachedTicket) 
@@ -264,6 +374,8 @@
   	SessionId string `json:"sessionId"`
   	SessionName string `json:"sessionName"`
   	Agent string `json:"agent"`
+  	Home string `json:"home"`
+  	HomeAttached bool `json:"homeAttached"`
   	Unread bool `json:"unread"`
   	AttachedTicketIds []string `json:"attachedTicketIds"`
   	AttachedTickets []AgentChatAttachedTicket `json:"attachedTickets"`
@@ -319,6 +431,8 @@
     sessionId?: string;
     sessionName?: string;
     agent?: string;
+    home?: string;
+    homeAttached?: boolean;
     unread?: boolean;
     attachedTicketIds?: string[];
     attachedTickets?: AgentChatAttachedTicket[];

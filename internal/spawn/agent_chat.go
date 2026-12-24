@@ -59,6 +59,10 @@ func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentC
 	if home != "" {
 		matched := make([]agentChatListEntry, 0, len(items))
 		for _, item := range items {
+			if strings.EqualFold(item.entry.Home, home) {
+				matched = append(matched, item)
+				continue
+			}
 			for _, attached := range item.entry.AttachedTickets {
 				if strings.EqualFold(attached.Home, home) {
 					matched = append(matched, item)
@@ -192,62 +196,83 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 	if e.checker != nil {
 		remarkState, hasRemark = e.checker.remarkSession(entry.SessionId)
 	}
-	entry.SessionName = resolveAgentChatSessionName(entry.SessionId, e.sessionMetadata[entry.SessionId].title, spawns, e.checker, remarkState, hasRemark)
-	if e.checker == nil || len(entry.AttachedTicketIds) == 0 {
+	fallbackSessionName := entry.SessionName
+	entry.SessionName = resolveAgentChatSessionName(entry.SessionId, e.sessionMetadata[entry.SessionId].title, spawns, e.checker, remarkState, hasRemark, fallbackSessionName)
+	if e.checker == nil {
 		return
 	}
-	if len(spawns) == 0 && !hasRemark {
-		state, ok := e.checker.trackedSession(entry.SessionId)
-		if !ok {
-			return
-		}
-		if state.Running {
-			if _, ok := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); ok {
-				entry.CanCloseTmux = true
-			}
-		}
-		status := e.checker.sessionStatus(entry.SessionId)
-		if !linkedClearedSessionRunning(state, status) {
-			return
-		}
+	homeRunning := entry.HomeAttached && e.checker.homeChatRunning(entry.SessionId)
+	if homeRunning {
 		entry.Running = true
-		applyAgentChatStatus(entry, status)
-		return
-	}
-	running := false
-	canClose := false
-	for _, spawn := range spawns {
-		if !e.checker.Running(spawn.RecordId) {
-			continue
-		}
-		running = true
-		if _, ok := tmuxWindowTargetKey(spawn.TmuxSession, spawn.TmuxWindowId); ok {
-			canClose = true
-		}
-	}
-	if hasRemark && remarkState.Running {
-		running = true
-		if _, target := tmuxWindowTargetKey(remarkState.TmuxSession, remarkState.TmuxWindowId); target {
-			canClose = true
-		}
-	}
-	entry.Running = running
-	entry.CanCloseTmux = canClose
-	if !running {
-		return
+		entry.CanCloseTmux = true
 	}
 	status := ""
-	if len(spawns) > 0 {
+	applyStatus := false
+	switch {
+	case len(entry.AttachedTicketIds) == 0:
+		if homeRunning {
+			status = e.checker.sessionStatus(entry.SessionId)
+			applyStatus = true
+		}
+	case len(spawns) == 0 && !hasRemark:
+		state, ok := e.checker.trackedSession(entry.SessionId)
+		if ok {
+			if state.Running {
+				if _, target := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId); target {
+					entry.CanCloseTmux = true
+				}
+			}
+			status = e.checker.sessionStatus(entry.SessionId)
+			if linkedClearedSessionRunning(state, status) {
+				entry.Running = true
+				applyStatus = true
+			} else if homeRunning {
+				applyStatus = true
+			}
+		} else if homeRunning {
+			status = e.checker.sessionStatus(entry.SessionId)
+			applyStatus = true
+		}
+	default:
+		running := false
+		canClose := false
 		for _, spawn := range spawns {
-			if value := e.checker.spawnStatus(spawn.RecordId); value != "" {
-				status = value
-				break
+			if !e.checker.Running(spawn.RecordId) {
+				continue
+			}
+			running = true
+			if _, ok := tmuxWindowTargetKey(spawn.TmuxSession, spawn.TmuxWindowId); ok {
+				canClose = true
 			}
 		}
-	} else {
-		status = e.checker.sessionStatus(entry.SessionId)
+		if hasRemark && remarkState.Running {
+			running = true
+			if _, target := tmuxWindowTargetKey(remarkState.TmuxSession, remarkState.TmuxWindowId); target {
+				canClose = true
+			}
+		}
+		entry.Running = entry.Running || running
+		entry.CanCloseTmux = entry.CanCloseTmux || canClose
+		if running || homeRunning {
+			if len(spawns) > 0 {
+				for _, spawn := range spawns {
+					if value := e.checker.spawnStatus(spawn.RecordId); value != "" {
+						status = value
+						break
+					}
+				}
+				if status == "" && homeRunning {
+					status = e.checker.sessionStatus(entry.SessionId)
+				}
+			} else {
+				status = e.checker.sessionStatus(entry.SessionId)
+			}
+			applyStatus = true
+		}
 	}
-	applyAgentChatStatus(entry, status)
+	if applyStatus {
+		applyAgentChatStatus(entry, status)
+	}
 }
 
 func applyAgentChatStatus(entry *ticket.AgentChatEntry, status string) {
@@ -286,7 +311,7 @@ func openCodeSessionMetadata(rail miso.Rail) map[string]agentChatSessionMetadata
 	return metadata
 }
 
-func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState trackedSessionState, hasRemark bool) string {
+func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState trackedSessionState, hasRemark bool, fallback string) string {
 	if title = strings.TrimSpace(title); title != "" {
 		return title
 	}
@@ -310,6 +335,9 @@ func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.Attach
 		if name := strings.TrimSpace(remarkState.TmuxWindowName); name != "" {
 			return name
 		}
+	}
+	if name := strings.TrimSpace(fallback); name != "" {
+		return name
 	}
 	return sessionId
 }

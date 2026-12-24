@@ -18,6 +18,7 @@ type Checker struct {
 	mu                   sync.RWMutex
 	checkMu              sync.Mutex
 	states               map[string]bool
+	homeChats            map[string]bool
 	trackedSessions      map[string]trackedSessionState
 	sessionStatuses      map[string]string
 	spawnStatuses        map[string]string
@@ -27,6 +28,7 @@ type Checker struct {
 func NewChecker() *Checker {
 	return &Checker{
 		states:               make(map[string]bool),
+		homeChats:            make(map[string]bool),
 		trackedSessions:      make(map[string]trackedSessionState),
 		sessionStatuses:      make(map[string]string),
 		spawnStatuses:        make(map[string]string),
@@ -38,6 +40,12 @@ func (c *Checker) Running(spawnId string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.states[spawnId]
+}
+
+func (c *Checker) homeChatRunning(sessionId string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.homeChats[sessionId]
 }
 
 func (c *Checker) trackedSession(sessionId string) (trackedSessionState, bool) {
@@ -75,25 +83,26 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 	if err != nil {
 		return err
 	}
+	homeChats, err := ticket.ListHomeAttachedAgentChats(rail, db)
+	if err != nil {
+		return err
+	}
 
 	next := make(map[string]bool, len(attached))
 	var windows []AgentWindow
-	if len(attached) > 0 || len(remarkGroups) > 0 || len(linkedGroups) > 0 {
-		tmuxPath, resolveErr := launcher.ResolveBinary("tmux")
-		if resolveErr != nil {
-			rail.Warnf("Agent Attachment checker could not resolve tmux: %v", resolveErr)
-		} else {
-			listed, listErr := launcher.ListWindows(tmuxPath)
-			if listErr != nil {
-				rail.Warnf("Agent Attachment checker could not list tmux windows: %v", listErr)
-			} else {
-				windows = listed
-			}
-		}
-		live := liveWindowKeys(windows)
+	windowsListed := false
+	var liveWindows map[string]bool
+	if len(attached) > 0 || len(remarkGroups) > 0 || len(linkedGroups) > 0 || len(homeChats) > 0 {
+		snapshot := snapshotTmuxWindows(rail, launcher, "Agent Attachment checker")
+		windows = snapshot.windows
+		windowsListed = snapshot.listed
+		liveWindows = snapshot.live
 		for _, agent := range attached {
-			next[agent.RecordId] = live[windowKey(agent.TmuxSession, agent.TmuxWindowId)]
+			next[agent.RecordId] = liveWindows[windowKey(agent.TmuxSession, agent.TmuxWindowId)]
 		}
+	}
+	if err := c.applyHomeChatWindowListing(rail, db, homeChats, windowsListed, liveWindows); err != nil {
+		return err
 	}
 
 	nextTracked := make(map[string]trackedSessionState, len(remarkGroups)+len(linkedGroups))
@@ -246,6 +255,86 @@ func collectLinkedClearedSessionChange(sessionId string, previous trackedSession
 	if previousLinked {
 		changes.addSession(sessionId)
 	}
+}
+
+func (c *Checker) ReconcileHomeChats(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
+	if c == nil {
+		return nil
+	}
+	c.checkMu.Lock()
+	defer c.checkMu.Unlock()
+	homeChats, err := ticket.ListHomeAttachedAgentChats(rail, db)
+	if err != nil {
+		return err
+	}
+	if len(homeChats) == 0 {
+		c.mu.Lock()
+		c.homeChats = make(map[string]bool)
+		c.mu.Unlock()
+		return nil
+	}
+	snapshot := snapshotTmuxWindows(rail, launcher, "Agent Chat reader")
+	return c.applyHomeChatWindowListing(rail, db, homeChats, snapshot.listed, snapshot.live)
+}
+
+func (c *Checker) markHomeChatStopped(sessionId string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.homeChats[sessionId] = false
+	c.mu.Unlock()
+}
+
+func (c *Checker) applyHomeChatWindowListing(rail miso.Rail, db *gorm.DB, homeChats []ticket.AgentChat, windowsListed bool, live map[string]bool) error {
+	c.mu.RLock()
+	previous := make(map[string]bool, len(c.homeChats))
+	for sessionId, running := range c.homeChats {
+		previous[sessionId] = running
+	}
+	c.mu.RUnlock()
+	next := make(map[string]bool, len(homeChats))
+	for _, chat := range homeChats {
+		if !windowsListed {
+			next[chat.SessionId] = previous[chat.SessionId]
+			continue
+		}
+		running := live[windowKey(chat.TmuxSession, chat.TmuxWindowId)]
+		next[chat.SessionId] = running
+		if running {
+			continue
+		}
+		if err := ticket.ClearHomeAgentChatTarget(rail, db, chat.SessionId); err != nil {
+			return err
+		}
+	}
+	c.mu.Lock()
+	c.homeChats = next
+	c.mu.Unlock()
+	return nil
+}
+
+type tmuxWindowSnapshot struct {
+	listed  bool
+	windows []AgentWindow
+	live    map[string]bool
+}
+
+func snapshotTmuxWindows(rail miso.Rail, launcher Launcher, label string) tmuxWindowSnapshot {
+	if launcher == nil {
+		return tmuxWindowSnapshot{}
+	}
+	tmuxPath, resolveErr := launcher.ResolveBinary("tmux")
+	if resolveErr != nil {
+		rail.Warnf("%s could not resolve tmux: %v", label, resolveErr)
+		return tmuxWindowSnapshot{}
+	}
+	windows, listErr := launcher.ListWindows(tmuxPath)
+	if listErr != nil {
+		rail.Warnf("%s could not list tmux windows: %v", label, listErr)
+		return tmuxWindowSnapshot{}
+	}
+	return tmuxWindowSnapshot{listed: true, windows: windows, live: liveWindowKeys(windows)}
 }
 
 func (c *Checker) MarkStopped(rail miso.Rail, db *gorm.DB, spawnId string) error {

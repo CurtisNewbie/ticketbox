@@ -4469,11 +4469,11 @@ test('Homes table becomes stacked labeled cards at the 48rem breakpoint while de
   const rowActions = index.match(/\n  \.row-actions\s*\{([^}]*)\}/);
   assert.ok(rowActions, 'missing .row-actions rule');
   assert.match(rowActions[1], /gap:\s*8px/);
-  assert.match(index, /#home-option-table \{ min-width: 56rem; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 35%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 20%; \}/);
+  assert.match(index, /#home-option-table \{ min-width: 60rem; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 30%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 15%; \}/);
   assert.match(index, /#home-option-table th:nth-child\(3\), #home-option-table td:nth-child\(3\) \{ width: 20%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 25%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 35%; \}/);
   const renderHomeOptionTableBody = extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {');
   ['Name', 'Created At', 'Updated At', 'Actions'].forEach((label) => {
     assert.match(renderHomeOptionTableBody, new RegExp("setAttribute\\('data-label', '" + label + "'\\)"));
@@ -4500,6 +4500,7 @@ test('embedded Homes tab renders labeled card cells with actions and keeps the e
       return elements[id];
     },
     homeOptionPending: false,
+    homeOptionNewChatPendingKeys: [],
     openHomeOptionDialog() {},
     deleteHomeOption() {}
   };
@@ -13645,4 +13646,148 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   harness.sandbox.updateAgentChatControls();
   assert.equal(harness.host.hidden, false, 'suggestions must return after the composer is cleared');
   assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+});
+
+test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed absolute path and disables the pending row only', () => {
+  assert.deepEqual(logic.homeOptionNewChatButtonState(null, false, []), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({}, false, []), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: '   ' }, false, []), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: 42 }, false, []), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, false, []), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, true, []), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, false, ['a']), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'b', absolutePath: '/tmp' }, false, ['a']), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'b', absolutePath: '/tmp' }, false, ['a', 'b']), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, true, ['b']), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, false, null), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, false, ['b']), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '   ' }, false, ['a']), { visible: false, disabled: true });
+  assert.equal(logic.homeOptionRowKey({ id: '  home-1  ', name: 'ticketbox' }), 'home-1');
+  assert.equal(logic.homeOptionRowKey({ name: '  ticketbox  ' }), 'ticketbox');
+  assert.equal(logic.homeOptionRowKey({ id: '   ', name: '' }), '');
+  assert.equal(logic.homeOptionRowKey(null), '');
+  assert.equal(logic.homeOptionRowKey({}), '');
+});
+
+test('embedded frontend disables only the clicked Home row New Chat action while its request is in flight', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var homeOptionNewChatPendingKeys = \[\];/);
+  assert.match(index, /var newChatState = TicketboxTicketLogic\.homeOptionNewChatButtonState\(entry, homeOptionPending, homeOptionNewChatPendingKeys\);/);
+  assert.match(index, /newChatButton\.homeOptionEntry = entry;/);
+  const syncFn = index.match(/function syncHomeOptionNewChatButtons\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(syncFn, 'missing syncHomeOptionNewChatButtons');
+  assert.match(syncFn[0], /homeOptionNewChatButtonState\(button\.homeOptionEntry, homeOptionPending, homeOptionNewChatPendingKeys\)/);
+  assert.match(syncFn[0], /button\.disabled = state\.disabled;/);
+  assert.equal(/getAttribute\('data-home-key'\)|homeOptionNewChatPendingKeys\.indexOf/.test(syncFn[0]), false, 'sync must delegate pending state to the helper');
+  assert.match(index, /function setHomeOptionNewChatPending\(entry, pending\) \{[\s\S]*?var key = TicketboxTicketLogic\.homeOptionRowKey\(entry\);[\s\S]*?homeOptionNewChatPendingKeys\.push\(key\);[\s\S]*?homeOptionNewChatPendingKeys\.splice\(position, 1\);[\s\S]*?syncHomeOptionNewChatButtons\(\);/);
+  assert.match(index, /function setHomeOptionPending\(pending\) \{[\s\S]*?syncHomeOptionNewChatButtons\(\);/);
+  assert.match(index, /async function newHomeOptionChat\(entry\) \{[\s\S]*?homeOptionNewChatButtonState\(entry, homeOptionPending, homeOptionNewChatPendingKeys\);[\s\S]*?setHomeOptionNewChatPending\(entry, true\);[\s\S]*?setHomeOptionNewChatPending\(entry, false\);/);
+  assert.equal(/button\.disabled = homeOptionPending \|\| homeOptionNewChatPending;/.test(index), false, 'New Chat pending must not disable every Home row');
+});
+
+test('agentChatView combines the Home snapshot with ticket homes and shows Home in Attached when home-attached', () => {
+  const homeChat = logic.agentChatView({
+    sessionId: 'ses_home',
+    sessionName: 'Ticketbox-12345678',
+    home: ' home-a ',
+    homeAttached: true,
+    attachedTicketIds: [],
+    attachedTickets: [],
+    running: false
+  });
+  assert.equal(homeChat.home, 'home-a');
+  assert.equal(homeChat.attachedLabel, 'Home');
+  assert.equal(homeChat.attachedTickets, '');
+
+  const combined = logic.agentChatView({
+    sessionId: 'ses_combined',
+    home: 'home-a',
+    homeAttached: true,
+    attachedTicketIds: ['t1', 't2'],
+    attachedTickets: [
+      { id: 't1', title: 'One', home: 'home-b' },
+      { id: 't2', title: 'Two', home: 'home-a' }
+    ]
+  });
+  assert.equal(combined.home, 'home-a, home-b');
+  assert.equal(combined.attachedLabel, '2 tickets, Home');
+  assert.equal(combined.attachedTickets, 'One, Two');
+
+  const detachedHome = logic.agentChatView({
+    sessionId: 'ses_detached_home',
+    home: 'home-a',
+    homeAttached: false,
+    attachedTicketIds: [],
+    attachedTickets: []
+  });
+  assert.equal(detachedHome.home, 'home-a');
+  assert.equal(detachedHome.attachedLabel, '0 tickets');
+
+  const ticketOnly = logic.agentChatView({
+    sessionId: 'ses_tickets',
+    home: '',
+    homeAttached: false,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'One', home: 'home-c' }]
+  });
+  assert.equal(ticketOnly.home, 'home-c');
+  assert.equal(ticketOnly.attachedLabel, '1 ticket');
+});
+
+test('agentChatView hides Remove while home-attached, shows Close Tmux for home-attached chats and restores Remove after detach', () => {
+  const attachedHome = logic.agentChatView({
+    sessionId: 'ses_home_live',
+    home: 'home-a',
+    homeAttached: true,
+    running: true,
+    canCloseTmux: true,
+    attachedTicketIds: [],
+    attachedTickets: []
+  });
+  assert.equal(attachedHome.homeAttached, true);
+  assert.equal(attachedHome.attachedLabel, 'Home');
+  assert.equal(attachedHome.removeVisible, false);
+  assert.deepEqual(logic.agentRowMenu({
+    sessionId: 'ses_home_live', home: 'home-a', homeAttached: true, running: true, canCloseTmux: true,
+    attachedTicketIds: [], attachedTickets: []
+  }, false, false), {
+    visible: true,
+    closeTmux: { visible: true, disabled: false },
+    remove: { visible: false, disabled: true }
+  });
+  assert.deepEqual(logic.agentChatCloseTmuxState({
+    sessionId: 'ses_home_live', home: 'home-a', homeAttached: true, running: true, canCloseTmux: true
+  }, false), { visible: true, disabled: false });
+
+  const detachedHome = logic.agentChatView({
+    sessionId: 'ses_home_detached',
+    home: 'home-a',
+    homeAttached: false,
+    running: false,
+    canCloseTmux: false,
+    attachedTicketIds: [],
+    attachedTickets: []
+  });
+  assert.equal(detachedHome.home, 'home-a');
+  assert.equal(detachedHome.removeVisible, true);
+  assert.deepEqual(logic.agentRowMenu({
+    sessionId: 'ses_home_detached', home: 'home-a', homeAttached: false, running: false, canCloseTmux: false,
+    attachedTicketIds: [], attachedTickets: []
+  }, false, false), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: true, disabled: false }
+  });
+
+  const combined = logic.agentChatView({
+    sessionId: 'ses_home_ticket',
+    home: 'home-a',
+    homeAttached: true,
+    running: true,
+    canCloseTmux: true,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'One', home: 'home-a' }]
+  });
+  assert.equal(combined.attachedLabel, '1 ticket, Home');
+  assert.equal(combined.removeVisible, false);
 });

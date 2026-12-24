@@ -10,6 +10,10 @@ import (
 	"github.com/curtisnewbie/miso/miso"
 )
 
+type NewAgentChatReq struct {
+	Home string `json:"home"`
+}
+
 type ListAgentChatsReq struct {
 	Page int    `json:"page" form:"page"`
 	Size int    `json:"size" form:"size"`
@@ -88,9 +92,18 @@ type DismissAgentChatFormReq struct {
 	FormId    string `json:"formId"`
 }
 
+// misoapi-http: POST /ticket/agent-chats/new
+// misoapi-desc: Start a ticketless Agent Chat for an active Home Option at its absolute path in a new tmux window with no initial prompt
+func NewAgentChat(inb *miso.Inbound, req NewAgentChatReq) (spawn.NewChatResult, error) {
+	return spawn.NewChat(inb.Rail(), sqlite.GetDB(), spawn.NewChatParam{Home: req.Home}, spawnLauncher)
+}
+
 // misoapi-http: GET /ticket/agent-chats
 // misoapi-desc: List Agent Chats, paged, with current attachments and cached agent status
 func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {
+	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
+		return ListAgentChatsRes{}, err
+	}
 	res, err := spawn.ListAgentChatsPaged(inb.Rail(), sqlite.GetDB(), spawnChecker, spawn.AgentChatListParam{Page: req.Page, Size: req.Size, Home: req.Home})
 	if err != nil {
 		return ListAgentChatsRes{}, err
@@ -101,6 +114,9 @@ func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes
 // misoapi-http: GET /ticket/agent-chats/entry
 // misoapi-desc: Get one Agent Chat with current attachments and cached agent status
 func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentChatEntryRes, error) {
+	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
+		return GetAgentChatEntryRes{}, err
+	}
 	chat, err := spawn.GetAgentChatEntry(inb.Rail(), sqlite.GetDB(), spawnChecker, req.SessionId)
 	if err != nil {
 		return GetAgentChatEntryRes{}, err
@@ -165,6 +181,9 @@ func MarkAgentChatRead(inb *miso.Inbound, req MarkAgentChatReadReq) (MarkAgentCh
 // misoapi-http: POST /ticket/agent-chats/remove
 // misoapi-desc: Remove a detached Agent Chat row without touching the opencode session
 func RemoveAgentChat(inb *miso.Inbound, req RemoveAgentChatReq) (RemoveAgentChatRes, error) {
+	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
+		return RemoveAgentChatRes{}, err
+	}
 	res, err := ticket.RemoveAgentChat(inb.Rail(), sqlite.GetDB(), req.SessionId)
 	if err != nil {
 		return RemoveAgentChatRes{}, err
