@@ -2422,17 +2422,37 @@
     });
   }
 
-  function autoGrowTextarea(textarea) {
+  function autoGrowTextarea(textarea, forceRemeasure) {
     if (!textarea) {
       return;
+    }
+    var length = textarea.value.length;
+    var previousLength = textarea.autoGrowLength;
+    textarea.autoGrowLength = length;
+    if (!forceRemeasure && previousLength !== undefined && length > previousLength) {
+      var growBorder = textarea.offsetHeight - textarea.clientHeight;
+      var growHeight = textarea.scrollHeight + growBorder;
+      if (growHeight > textarea.offsetHeight) {
+        textarea.style.height = growHeight + 'px';
+      }
+      return;
+    }
+    var scrollTops = [];
+    for (var parent = textarea.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollTop) {
+        scrollTops.push({ element: parent, top: parent.scrollTop });
+      }
     }
     textarea.style.height = 'auto';
     var border = textarea.offsetHeight - textarea.clientHeight;
     textarea.style.height = textarea.scrollHeight + border + 'px';
+    scrollTops.forEach(function (entry) {
+      entry.element.scrollTop = entry.top;
+    });
   }
 
   function autoGrowDescription(id) {
-    autoGrowTextarea(byId(id));
+    autoGrowTextarea(byId(id), true);
   }
 
   var lastAutoGrowWidth = window.innerWidth;

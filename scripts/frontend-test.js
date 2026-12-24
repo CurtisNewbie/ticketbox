@@ -2194,7 +2194,7 @@ test('View description fits text from a one-line floor without 16rem minimum whi
 
 test('frontend auto-grows the View description on open, comment render and resize while Create and Edit keep auto-grow', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const autoGrow = index.match(/function autoGrowTextarea\(textarea\) \{[\s\S]*?\n  \}/);
+  const autoGrow = index.match(/function autoGrowTextarea\([^)]*\) \{[\s\S]*?\n  \}/);
   assert.ok(autoGrow, 'missing autoGrowTextarea');
   assert.match(autoGrow[0], /textarea\.style\.height = 'auto'/);
   assert.match(autoGrow[0], /textarea\.style\.height = textarea\.scrollHeight \+ border \+ 'px'/);
@@ -8770,6 +8770,134 @@ test('dialog backdrop blur is removed under 48rem and kept on desktop', () => {
   assert.ok(baseBackdrop, 'missing dialog::backdrop rule');
   assert.match(baseBackdrop[1], /-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(baseBackdrop[1], /(?:^|[^-])backdrop-filter:\s*blur\(8px\)/);
+});
+
+test('auto-grow grows a long description without collapsing the dialog scroll position', () => {
+  // Seam: embedded page autoGrowTextarea with fake DOM layout and scroll-container model.
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const autoGrow = index.match(/function autoGrowTextarea\([^)]*\) \{[\s\S]*?\n  \}/);
+  assert.ok(autoGrow, 'missing autoGrowTextarea');
+  const sandbox = {};
+  vm.runInNewContext(autoGrow[0], sandbox);
+
+  function harness() {
+    let auto = true;
+    let explicitHeight = 432;
+    let contentHeight = 100;
+    let innerTop = 0;
+    let outerTop = 0;
+    let heightWrites = 0;
+    let autoWrites = 0;
+    let parentTopWrites = 0;
+    let outerTopWrites = 0;
+    const height = () => (auto ? 432 : explicitHeight);
+    const outer = {
+      parentElement: null,
+      get clientHeight() { return 500; },
+      get scrollHeight() { return 278 + height(); }
+    };
+    Object.defineProperty(outer, 'scrollTop', {
+      get() { return outerTop; },
+      set(value) {
+        outerTopWrites += 1;
+        outerTop = Math.max(0, Math.min(value, Math.max(0, outer.scrollHeight - outer.clientHeight)));
+      }
+    });
+    const parent = {
+      parentElement: outer,
+      get clientHeight() { return 703; },
+      get scrollHeight() { return 278 + height(); }
+    };
+    Object.defineProperty(parent, 'scrollTop', {
+      get() { return innerTop; },
+      set(value) {
+        parentTopWrites += 1;
+        innerTop = Math.max(0, Math.min(value, Math.max(0, parent.scrollHeight - parent.clientHeight)));
+      }
+    });
+    function layout() {
+      innerTop = Math.min(innerTop, Math.max(0, 278 + height() - 703));
+      outerTop = Math.min(outerTop, Math.max(0, 278 + height() - 500));
+    }
+    const textarea = {
+      value: 'a'.repeat(100),
+      parentElement: parent,
+      style: {
+        get height() { return auto ? 'auto' : explicitHeight + 'px'; },
+        set height(value) {
+          heightWrites += 1;
+          if (value === 'auto') {
+            auto = true;
+            autoWrites += 1;
+          } else {
+            auto = false;
+            explicitHeight = parseFloat(value);
+          }
+        }
+      },
+      get offsetHeight() { layout(); return height(); },
+      get clientHeight() { layout(); return height() - 2; },
+      get scrollHeight() { layout(); return Math.max(height() - 2, contentHeight); }
+    };
+    return {
+      setContent(length, height) { textarea.value = 'a'.repeat(length); contentHeight = height; },
+      run(forceRemeasure) { sandbox.autoGrowTextarea(textarea, forceRemeasure); },
+      scrollToBottom() {
+        parent.scrollTop = parent.scrollHeight - parent.clientHeight;
+        outer.scrollTop = 300;
+      },
+      resetWrites() { heightWrites = 0; autoWrites = 0; parentTopWrites = 0; outerTopWrites = 0; },
+      get heightWrites() { return heightWrites; },
+      get autoWrites() { return autoWrites; },
+      get parentTopWrites() { return parentTopWrites; },
+      get outerTopWrites() { return outerTopWrites; },
+      get scrollTop() { return parent.scrollTop; },
+      get outerScrollTop() { return outer.scrollTop; },
+      get textareaHeight() { return textarea.offsetHeight; }
+    };
+  }
+
+  const growing = harness();
+  growing.setContent(100, 100);
+  growing.run();
+  growing.setContent(2000, 981);
+  growing.run();
+  assert.equal(growing.textareaHeight, 983);
+  growing.scrollToBottom();
+  assert.equal(growing.scrollTop, 558);
+  assert.equal(growing.outerScrollTop, 300);
+  growing.resetWrites();
+  growing.setContent(2001, 981);
+  growing.run();
+  assert.equal(growing.textareaHeight, 983, 'growing content keeps the textarea height');
+  assert.equal(growing.scrollTop, 558, 'growing content keeps the dialog scroll position');
+  assert.equal(growing.outerScrollTop, 300, 'growing content keeps outer scroll positions');
+  assert.equal(growing.autoWrites, 0, 'growing content must not collapse the textarea to auto height');
+  assert.equal(growing.heightWrites, 0, 'growing content that does not change height writes no height');
+  assert.equal(growing.parentTopWrites, 0, 'growing content writes no dialog scroll position');
+  assert.equal(growing.outerTopWrites, 0, 'growing content writes no outer scroll position');
+
+  const shrinking = harness();
+  shrinking.setContent(100, 100);
+  shrinking.run();
+  shrinking.setContent(2000, 981);
+  shrinking.run();
+  shrinking.scrollToBottom();
+  shrinking.setContent(1900, 600);
+  shrinking.run();
+  assert.equal(shrinking.textareaHeight, 602, 'shrinking content shrinks the textarea');
+  assert.equal(shrinking.scrollTop, 177, 'shrinking content clamps the dialog scroll instead of jumping to the top');
+  assert.equal(shrinking.outerScrollTop, 300, 'shrinking content restores outer scroll positions');
+
+  const remeasured = harness();
+  remeasured.setContent(2000, 981);
+  remeasured.run(true);
+  remeasured.scrollToBottom();
+  remeasured.setContent(2000, 600);
+  remeasured.run(true);
+  assert.equal(remeasured.textareaHeight, 602, 'forced remeasure shrinks same-length content');
+  assert.equal(remeasured.scrollTop, 177, 'forced remeasure clamps the dialog scroll instead of jumping to the top');
+  assert.equal(remeasured.outerScrollTop, 300, 'forced remeasure restores outer scroll positions');
 });
 
 test('window resize auto-grow skips height-only resizes and recalculates only when viewport width changes', () => {
