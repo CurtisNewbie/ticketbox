@@ -12881,7 +12881,7 @@ test('embedded Agent Chat suggestion row sits above the composer input with acce
   assert.match(chipRule, /color:\s*var\(--text\)/);
   assert.match(chipRule, /max-width:\s*100%/);
   assert.match(chipRule, /overflow-wrap:\s*anywhere/);
-  assert.match(chipRule, /animation:\s*agent-chat-suggestion-shake\s+3s\b/);
+  assert.match(chipRule, /animation:\s*agent-chat-suggestion-shake\s+2s\b/);
   const keyframesStart = index.indexOf('@keyframes agent-chat-suggestion-shake');
   assert.notEqual(keyframesStart, -1, 'missing agent-chat-suggestion-shake keyframes');
   let keyframesDepth = 0;
