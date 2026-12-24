@@ -13235,40 +13235,102 @@ test('embedded Agent Chat hides suggestion chips while the composer has text and
   assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 });
 
-test('embedded Agent Chat chip click fills an empty composer and keeps images, focus, caret and no send', () => {
+test('embedded Agent Chat chip click sends the exact completion immediately and clears the composer and images on success', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
   const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
-  const harness = makeAgentChatCompletionsHarness(index, { images: staged.slice() });
-  harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
-  harness.render();
+  const post = deferredPromise();
+  const refresh = deferredPromise();
+  let loadCalls = 0;
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return post.promise;
+    },
+    requestData() {
+      loadCalls += 1;
+      if (loadCalls === 1) {
+        return Promise.resolve(initialPage);
+      }
+      if (loadCalls === 2) {
+        return refresh.promise;
+      }
+      return Promise.resolve(initialPage);
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
   assert.equal(harness.host.hidden, false);
+  harness.sandbox.agentChatImages = staged.slice();
   harness.list.hidden = false;
   harness.list.textContent = '/compact';
+  const focusBefore = harness.focusCalls.length;
 
   harness.host.children[0].dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.deepEqual(harness.posts[0].body, {
+    sessionId: 'ses_a',
+    text: '/compact',
+    imageIds: ['img-1']
+  });
   assert.equal(harness.input.value, '/compact');
-  assert.equal(harness.host.hidden, true, 'clicking a suggestion leaves composer text and hides the row');
+  assert.equal(harness.host.hidden, true, 'clicking a suggestion hides the row');
   assert.deepEqual(harness.host.children, []);
-  assert.deepEqual(harness.sandbox.agentChatImages, staged);
-  assert.equal(harness.list.hidden, true);
+  assert.equal(harness.list.hidden, true, 'clicking a suggestion clears the command listbox');
   assert.deepEqual(harness.list.children, []);
-  assert.equal(harness.sandbox.document.activeElement, harness.input);
-  assert.ok(harness.focusCalls.includes('agent-chat-input'));
-  assert.equal(harness.input.selectionStart, '/compact'.length);
-  assert.equal(harness.input.selectionEnd, '/compact'.length);
-  assert.equal(harness.posts.length, 0);
-  assert.equal(harness.input.getAttribute('aria-expanded'), 'false');
+  assert.equal(harness.focusCalls.length, focusBefore, 'clicking a suggestion must not focus the composer');
+  assert.equal(harness.sandbox.document.activeElement, null);
+  assert.equal(harness.input.selectionStart, 0);
+  assert.equal(harness.input.selectionEnd, 0);
+  assert.equal(harness.sandbox.agentChatState.sending, true);
 
-  harness.input.value = '';
-  harness.render();
-  assert.equal(harness.host.hidden, false);
-  harness.host.children[1].dispatchEvent({ type: 'click' });
-  assert.equal(harness.input.value, 'impl without compact');
+  post.resolve({});
+  await harness.settle();
+  assert.equal(harness.input.value, '', 'successful send clears the composer');
+  assert.deepEqual(harness.sandbox.agentChatImages, [], 'successful send clears staged images');
   assert.equal(harness.host.hidden, true);
-  assert.equal(harness.input.selectionStart, 'impl without compact'.length);
-  assert.equal(harness.input.selectionEnd, 'impl without compact'.length);
-  assert.deepEqual(harness.sandbox.agentChatImages, staged);
-  assert.equal(harness.posts.length, 0);
+  refresh.resolve(initialPage);
+  await harness.settle();
+});
+
+test('embedded Agent Chat chip click during an in-flight send does not send again or replace the text, and a failed send leaves the completion for retry', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const post = deferredPromise();
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return post.promise;
+    },
+    requestData() {
+      return Promise.resolve(initialPage);
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.host.hidden, false);
+  const chips = harness.host.children.slice();
+  assert.deepEqual(chips.map((node) => node.textContent), ['/compact', 'impl without compact']);
+
+  chips[1].dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.equal(harness.posts[0].body.sessionId, 'ses_a');
+  assert.equal(harness.posts[0].body.text, 'impl without compact');
+  chips[0].dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1, 'a second chip click while sending must not post again');
+  assert.equal(harness.input.value, 'impl without compact', 'a second chip click while sending must not replace the in-flight text');
+  assert.equal(harness.sandbox.agentChatState.sending, true);
+
+  post.reject(new Error('OpenCode service is offline'));
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.input.value, 'impl without compact', 'a failed chip send leaves the completion text for retry');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.host.hidden, true);
 });
 
 test('embedded Agent Chat composer typing hides suggestions, clearing restores them, and slash commands keep precedence', () => {
@@ -13358,7 +13420,11 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
       agentChatEntrySeq: 0,
       agentChatSeq: 0,
       agentChatCommandsSeq: 0,
-      agentChatImageFlow: { reset() {} }
+      agentChatImageFlow: {
+        reset(images) {
+          harness.sandbox.agentChatImages = Array.isArray(images) ? images.slice() : [];
+        }
+      }
     }
   });
   const sandbox = harness.sandbox;

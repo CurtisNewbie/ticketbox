@@ -4912,17 +4912,13 @@
 
   function acceptAgentChatSuggestion(text) {
     var name = typeof text === 'string' ? text : '';
-    if (name === '' || !agentChatComposerAvailable()) {
+    if (name === '' || !agentChatComposerAvailable() || agentChatState.sending === true) {
       return;
     }
     var input = byId('agent-chat-input');
     input.value = name;
     clearAgentChatCommandMenu();
-    input.focus();
-    if (typeof input.setSelectionRange === 'function') {
-      input.setSelectionRange(name.length, name.length);
-    }
-    renderAgentChatCompletions();
+    sendAgentChatMessage();
   }
 
   function clearAgentChatCommandMenu() {
