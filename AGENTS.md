@@ -49,6 +49,10 @@ Go 1.26.5 is installed at `/Users/photon/sdk/go1.26.5/bin`. When `go` is not on 
 commands — including commits, whose hook runs `./scripts/check.sh` — with
 `PATH="/Users/photon/sdk/go1.26.5/bin:$PATH"`.
 
+The commit hook runs `./scripts/check.sh` on every commit. Per-ticket and WIP commits on a feature
+branch may pass `git commit --no-verify`; the final integration and squash commits must run the hook
+and pass.
+
 `Ticketbox.app` is the desktop app. On launch it starts its bundled ticketbox backend, which writes output to
 `~/.ticketbox/ticketbox.log` with rotation (10 MiB per file, at most 3 backups, backups older than 30 days
 deleted), and closing the app stops that backend. If `http://127.0.0.1:7788` already responds, the
@@ -60,8 +64,10 @@ To run the desktop app against isolated data, build it with `./scripts/build-app
 clash with the installed app on `7788`, and the SQLite file and log stay under `<tmp>/.ticketbox/`.
 
 After merging a change into `main`, install the new build and restart the desktop app so the user can
-review it: quit Ticketbox and wait for the `ticketbox-app` and bundled `ticketbox` processes to exit
-(macOS reopens a still-running instance instead of loading the installed build), run
+review it: stop Ticketbox with
+`kill -TERM $(pgrep -f '^/Applications/Ticketbox.app/Contents/MacOS/ticketbox-app$')` and wait for the
+`ticketbox-app` and bundled `ticketbox` processes to exit (`osascript` quit does not stop the app, and
+macOS reopens a still-running instance instead of loading the installed build), run
 `./scripts/install.sh`, then `open /Applications/Ticketbox.app`.
 
 To check the embedded frontend in a browser against isolated data, build first (`go build -o <tmp>/ticketbox .`; `go run .`
