@@ -46,6 +46,9 @@ func linkedClearedSessionRunning(state trackedSessionState, status string) bool 
 	switch status {
 	case SessionStatusWorking, SessionStatusWaiting, SessionStatusError:
 		return true
+	case SessionStatusIdle:
+		_, ok := tmuxWindowTargetKey(state.TmuxSession, state.TmuxWindowId)
+		return ok
 	}
 	return false
 }

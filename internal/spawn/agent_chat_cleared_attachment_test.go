@@ -116,7 +116,7 @@ func TestListAgentChatsSetsCanCloseTmuxForLinkedDoneChatWithResolvedTmuxWindow(t
 	}
 }
 
-func TestListAgentChatsNotRunningLinkedClearedChatReportsCanCloseTmuxFromLiveWindow(t *testing.T) {
+func TestListAgentChatsLinkedClearedIdleChatReportsIdleLabelAndCanCloseTmux(t *testing.T) {
 	rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
 	process := liveOpencodeProcess(res.SessionId)
 	launcher.processes = []AgentProcess{process}
@@ -138,8 +138,8 @@ func TestListAgentChatsNotRunningLinkedClearedChatReportsCanCloseTmuxFromLiveWin
 		t.Fatalf("ListAgentChats: %v", err)
 	}
 	entry := findAgentChatEntry(entries, res.SessionId)
-	if entry == nil || entry.Running || entry.SessionStatus != "" || entry.SessionStatusLabel != "" {
-		t.Fatalf("entry = %+v, want not running idle with empty status", entry)
+	if entry == nil || !entry.Running || entry.SessionStatus != SessionStatusIdle || entry.SessionStatusLabel != "Idle" {
+		t.Fatalf("entry = %+v, want running idle with Idle label", entry)
 	}
 	if !entry.CanCloseTmux {
 		t.Fatalf("entry CanCloseTmux = false, want true from live resolved tmux window")
@@ -149,7 +149,7 @@ func TestListAgentChatsNotRunningLinkedClearedChatReportsCanCloseTmuxFromLiveWin
 	}
 }
 
-func TestCloseAgentChatTmuxClosesNotRunningLinkedClearedChatWithLiveWindowAndKeepsRow(t *testing.T) {
+func TestCloseAgentChatTmuxClosesIdleLinkedClearedChatWithLiveWindowAndKeepsRow(t *testing.T) {
 	rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
 	process := liveOpencodeProcess(res.SessionId)
 	launcher.processes = []AgentProcess{process}
@@ -174,8 +174,8 @@ func TestCloseAgentChatTmuxClosesNotRunningLinkedClearedChatWithLiveWindowAndKee
 		t.Fatalf("ListAgentChats: %v", err)
 	}
 	entry := findAgentChatEntry(entries, res.SessionId)
-	if entry == nil || entry.Running || !entry.CanCloseTmux {
-		t.Fatalf("entry = %+v, want not running and CanCloseTmux from live resolved window", entry)
+	if entry == nil || !entry.Running || entry.SessionStatus != SessionStatusIdle || entry.SessionStatusLabel != "Idle" || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want running idle with Idle label and CanCloseTmux from live resolved window", entry)
 	}
 
 	closed, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker)
@@ -290,7 +290,16 @@ func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.
 					f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
 				})
 			},
-			wantClose: true,
+			wantRun: true, wantClose: true, wantStatus: SessionStatusIdle, wantLabel: "Idle",
+		},
+		{
+			name: "idle with dead process",
+			setup: func(launcher *fakeTmuxLauncher, oc *fakeOpenCode, sessionId string) {
+				launcher.processes = nil
+				oc.set(func(f *fakeOpenCode) {
+					f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+				})
+			},
 		},
 		{
 			name: "unknown session absent from list",
@@ -330,7 +339,20 @@ func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.
 			},
 		},
 		{
-			name: "dead matched pane",
+			name: "idle with dead matched pane",
+			setup: func(launcher *fakeTmuxLauncher, oc *fakeOpenCode, sessionId string) {
+				process := liveOpencodeProcess(sessionId)
+				launcher.agentWindows = []AgentWindow{{
+					Session: "dev", WindowId: "@linked", WindowName: "linked-win", Dead: true,
+					Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+				}}
+				oc.set(func(f *fakeOpenCode) {
+					f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+				})
+			},
+		},
+		{
+			name: "working with dead matched pane",
 			setup: func(launcher *fakeTmuxLauncher, oc *fakeOpenCode, sessionId string) {
 				process := liveOpencodeProcess(sessionId)
 				launcher.agentWindows = []AgentWindow{{
@@ -375,7 +397,12 @@ func TestListAgentChatsLinkedClearedRunningStatusAndNonRunningStates(t *testing.
 
 func TestCheckerLeavesLinkedClearedChatUnreadUnchangedOnStatusTransitions(t *testing.T) {
 	rail, db, launcher, checker, oc, _, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
-	launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
+	process := liveOpencodeProcess(res.SessionId)
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+		Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+	}}
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check: %v", err)
 	}
@@ -441,8 +468,8 @@ func TestCheckerLeavesLinkedClearedChatUnreadUnchangedOnStatusTransitions(t *tes
 		t.Fatalf("ListAgentChats idle: %v", err)
 	}
 	entry = findAgentChatEntry(entries, res.SessionId)
-	if entry == nil || entry.Running || entry.Unread {
-		t.Fatalf("entry after idle = %+v, want not running and unread false", entry)
+	if entry == nil || !entry.Running || entry.SessionStatus != SessionStatusIdle || entry.SessionStatusLabel != "Idle" || entry.Unread {
+		t.Fatalf("entry after idle = %+v, want running idle and unread false", entry)
 	}
 }
 
@@ -623,6 +650,7 @@ func TestCloseAgentChatTmuxClosesLinkedClearedChatWithLiveWindowAcrossStatuses(t
 			setup: func(f *fakeOpenCode, sessionId string) {
 				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
 			},
+			wantRunning: true,
 		},
 		{
 			name: "working closes",
@@ -927,7 +955,12 @@ func TestLinkedClearedChatDefersToActiveSpawnAttachment(t *testing.T) {
 
 func TestCheckerNotifiesLinkedClearedChatOnRunningAndStatusChanges(t *testing.T) {
 	rail, db, launcher, checker, oc, _, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
-	launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
+	process := liveOpencodeProcess(res.SessionId)
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+		Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+	}}
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check: %v", err)
 	}
@@ -991,6 +1024,98 @@ func TestListAgentChatsShowsLinkedReadyAndClosedChatsRunningFromLiveProcess(t *t
 			}
 			if !entry.Running || entry.SessionStatus != SessionStatusWorking || entry.SessionStatusLabel != "Working" {
 				t.Fatalf("entry status = running %v %q/%q, want running working/Working for %s", entry.Running, entry.SessionStatus, entry.SessionStatusLabel, target)
+			}
+		})
+	}
+}
+
+func TestListAgentChatsShowsLinkedClearedIdleChatRunningWithLiveMatchedWindow(t *testing.T) {
+	for _, target := range []string{ticket.StatusDone, ticket.StatusReady, ticket.StatusClosed} {
+		t.Run(target, func(t *testing.T) {
+			rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, target)
+			process := liveOpencodeProcess(res.SessionId)
+			launcher.processes = []AgentProcess{process}
+			launcher.agentWindows = []AgentWindow{{
+				Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+				Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+			}}
+			if err := checker.Check(rail, db, launcher); err != nil {
+				t.Fatalf("checker check: %v", err)
+			}
+			oc.set(func(f *fakeOpenCode) {
+				f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+			})
+			if err := checker.CheckSessionStatus(rail, db); err != nil {
+				t.Fatalf("CheckSessionStatus: %v", err)
+			}
+			entries, err := ListAgentChats(rail, db, checker)
+			if err != nil {
+				t.Fatalf("ListAgentChats: %v", err)
+			}
+			entry := findAgentChatEntry(entries, res.SessionId)
+			if entry == nil || !entry.Running || entry.SessionStatus != SessionStatusIdle || entry.SessionStatusLabel != "Idle" || !entry.CanCloseTmux || entry.Unread {
+				t.Fatalf("entry = %+v, want running idle/Idle closable unread false for %s ticket %s", entry, target, tk.RecordId)
+			}
+			single, err := GetAgentChatEntry(rail, db, checker, res.SessionId)
+			if err != nil {
+				t.Fatalf("GetAgentChatEntry: %v", err)
+			}
+			if !single.Running || single.SessionStatus != SessionStatusIdle || single.SessionStatusLabel != "Idle" || !single.CanCloseTmux {
+				t.Fatalf("single entry = %+v, want running idle/Idle closable", single)
+			}
+		})
+	}
+}
+
+func TestLinkedClearedIdleChatStopsRunningWhenTmuxWindowTargetIsLost(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(launcher *fakeTmuxLauncher)
+	}{
+		{name: "window removed", mutate: func(launcher *fakeTmuxLauncher) { launcher.agentWindows = nil }},
+		{name: "tmux window list failure", mutate: func(launcher *fakeTmuxLauncher) { launcher.listWindowsErr = errors.New("tmux list failed") }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rail, db, launcher, checker, oc, _, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
+			process := liveOpencodeProcess(res.SessionId)
+			launcher.processes = []AgentProcess{process}
+			launcher.agentWindows = []AgentWindow{{
+				Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+				Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+			}}
+			if err := checker.Check(rail, db, launcher); err != nil {
+				t.Fatalf("checker check: %v", err)
+			}
+			oc.set(func(f *fakeOpenCode) {
+				f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+			})
+			if err := checker.CheckSessionStatus(rail, db); err != nil {
+				t.Fatalf("CheckSessionStatus: %v", err)
+			}
+			before, err := ListAgentChats(rail, db, checker)
+			if err != nil {
+				t.Fatalf("ListAgentChats before: %v", err)
+			}
+			entry := findAgentChatEntry(before, res.SessionId)
+			if entry == nil || !entry.Running || entry.SessionStatus != SessionStatusIdle || entry.SessionStatusLabel != "Idle" || !entry.CanCloseTmux {
+				t.Fatalf("entry = %+v, want running idle/Idle closable before %s", entry, c.name)
+			}
+
+			c.mutate(launcher)
+			if err := checker.Check(rail, db, launcher); err != nil {
+				t.Fatalf("checker check with %s: %v", c.name, err)
+			}
+			if err := checker.CheckSessionStatus(rail, db); err != nil {
+				t.Fatalf("CheckSessionStatus with %s: %v", c.name, err)
+			}
+			after, err := ListAgentChats(rail, db, checker)
+			if err != nil {
+				t.Fatalf("ListAgentChats after: %v", err)
+			}
+			entry = findAgentChatEntry(after, res.SessionId)
+			if entry == nil || entry.Running || entry.CanCloseTmux || entry.SessionStatus != "" || entry.SessionStatusLabel != "" {
+				t.Fatalf("entry = %+v, want not running, not closable, empty status after %s", entry, c.name)
 			}
 		})
 	}

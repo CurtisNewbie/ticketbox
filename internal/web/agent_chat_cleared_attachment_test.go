@@ -65,7 +65,7 @@ func TestAgentChatsEndpointShowsLinkedDoneChatRunningFromLiveProcess(t *testing.
 	}
 }
 
-func TestCloseAgentChatTmuxEndpointClosesIdleLinkedDoneChatWithLiveProcess(t *testing.T) {
+func TestCloseAgentChatTmuxEndpointClosesIdleLinkedDoneChatWithLiveWindow(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 	launcher := newFakeLauncher()
@@ -104,8 +104,14 @@ func TestCloseAgentChatTmuxEndpointClosesIdleLinkedDoneChatWithLiveProcess(t *te
 		t.Fatalf("GET /ticket/agent-chats: %+v", list)
 	}
 	chat := findAgentChat(list.Data.Chats, sessionId)
-	if chat == nil || chat.Running || !chat.CanCloseTmux || chat.SessionStatus != "" || chat.SessionStatusLabel != "" {
-		t.Fatalf("chat = %+v, want idle linked chat not running, closable, empty status", chat)
+	if chat == nil || !chat.Running || !chat.CanCloseTmux || chat.SessionStatus != "idle" || chat.SessionStatusLabel != "Idle" {
+		t.Fatalf("chat = %+v, want idle linked chat running with Idle label and closable", chat)
+	}
+	single := decodeResp[getAgentChatEntryData](t, serve(t, engine, http.MethodGet,
+		"/ticket/agent-chats/entry?sessionId="+sessionId, ""))
+	if single.Error || !single.Data.Chat.Running || single.Data.Chat.SessionStatus != "idle" ||
+		single.Data.Chat.SessionStatusLabel != "Idle" || !single.Data.Chat.CanCloseTmux {
+		t.Fatalf("single chat = %+v, want idle linked chat running with Idle label and closable", single.Data.Chat)
 	}
 	closeResp := decodeResp[closeAgentChatTmuxData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/tmux/close",
 		fmt.Sprintf(`{"sessionId":%q}`, sessionId)))
@@ -194,5 +200,60 @@ func TestCloseAgentChatTmuxEndpointClosesLinkedDoneChatWindowAndKeepsRow(t *test
 	second := closeChat()
 	if !second.Error || second.ErrorCode != spawn.ErrCodeAgentNotRunning {
 		t.Fatalf("second close = %+v, want %s", second, spawn.ErrCodeAgentNotRunning)
+	}
+}
+
+func TestAgentChatsEndpointKeepsIdleLinkedDoneChatTtyOnlyNotRunningAndRejectsClose(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
+	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
+	launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-t"}}
+	tk, sessionId := spawnOneForSession(t, engine, launcher, "@7")
+	launcher.processes = []spawn.AgentProcess{{
+		Pid: 900, Ppid: 1, Tty: "ttys101",
+		Args: "/fake/bin/opencode --session " + sessionId + " --prompt work",
+	}}
+	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusFollowed); resp.Error {
+		t.Fatalf("followed: %+v", resp)
+	}
+	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusDone); resp.Error {
+		t.Fatalf("done: %+v", resp)
+	}
+	if err := spawnChecker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/dir-linked-done"}}
+	})
+	if err := spawnChecker.CheckSessionStatus(miso.EmptyRail(), testDB); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+	list := decodeResp[listAgentChatsData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats", ""))
+	if list.Error {
+		t.Fatalf("GET /ticket/agent-chats: %+v", list)
+	}
+	chat := findAgentChat(list.Data.Chats, sessionId)
+	if chat == nil || chat.Running || chat.CanCloseTmux || chat.SessionStatus != "" || chat.SessionStatusLabel != "" {
+		t.Fatalf("chat = %+v, want not running, not closable, empty status", chat)
+	}
+	single := decodeResp[getAgentChatEntryData](t, serve(t, engine, http.MethodGet,
+		"/ticket/agent-chats/entry?sessionId="+sessionId, ""))
+	if single.Error || single.Data.Chat.Running || single.Data.Chat.CanCloseTmux ||
+		single.Data.Chat.SessionStatus != "" || single.Data.Chat.SessionStatusLabel != "" {
+		t.Fatalf("single chat = %+v, want not running, not closable, empty status", single.Data.Chat)
+	}
+	closeResp := decodeResp[closeAgentChatTmuxData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/tmux/close",
+		fmt.Sprintf(`{"sessionId":%q}`, sessionId)))
+	if !closeResp.Error || closeResp.ErrorCode != spawn.ErrCodeAgentNotRunning {
+		t.Fatalf("close = %+v, want %s", closeResp, spawn.ErrCodeAgentNotRunning)
+	}
+	if len(launcher.killCalls) != 0 {
+		t.Fatalf("kill calls = %v, want none", launcher.killCalls)
 	}
 }
