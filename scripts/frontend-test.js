@@ -10371,6 +10371,9 @@ test('embedded Follow-Up dialog markup and wiring prefills Home, keeps read-only
   const followLink = viewDialog.match(/<button[^>]*id="v-follow-up-link"[^>]*>/);
   assert.ok(followLink, 'missing Follow-Up Of link button');
   assert.match(followLink[0], /\bdisabled\b/);
+  const followUpDd = viewDialog.match(/<dd[^>]*id="v-follow-up-of"[^>]*>([\s\S]*?)<\/dd>/);
+  assert.ok(followUpDd, 'missing Follow-Up Of value cell');
+  assert.match(followUpDd[1], /^<button\b[\s\S]*<\/button>$/, 'Follow-Up Of value cell must not carry whitespace preserved by detail dd pre-wrap');
 
   assert.match(index, /function syncViewFollowUpButton\(ticket\) \{\s*var state = TicketboxTicketLogic\.followUpButtonState\(ticket, viewActionPending\);\s*var button = byId\('v-follow-up'\);\s*button\.hidden = !state\.visible;\s*button\.disabled = state\.disabled;\s*\}/);
   assert.match(index, /function openFollowUpDialog\(previous\) \{[\s\S]*?TicketboxTicketLogic\.followUpCreateDialogState\(previous\)[\s\S]*?resetCreateFormFields\(\)[\s\S]*?byId\('f-home'\)\.value = followUp\.home;[\s\S]*?setCreateFollowUpReference\(followUp\.followUpOf, previous\);[\s\S]*?showDialog\(byId\('create-dialog'\)\);[\s\S]*?byId\('f-title'\)\.focus\(\);/);
