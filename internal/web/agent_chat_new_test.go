@@ -89,6 +89,7 @@ func TestAgentChatNewEndpointLaunchesAndProjectsHomeEntry(t *testing.T) {
 
 func TestAgentChatNewEndpointFailureCodesCreateNoWindowOrRow(t *testing.T) {
 	prepare(t)
+	t.Setenv("HOME", t.TempDir())
 	engine := newRouter()
 	launcher := newFakeLauncher()
 	terminal := &fakeTerminal{}
@@ -148,6 +149,7 @@ func TestAgentChatNewEndpointFailureCodesCreateNoWindowOrRow(t *testing.T) {
 
 func TestAgentChatNewEndpointKillsWindowWhenRowWriteFails(t *testing.T) {
 	prepare(t)
+	t.Setenv("HOME", t.TempDir())
 	engine := newRouter()
 	launcher := newFakeLauncher()
 	terminal := &fakeTerminal{}

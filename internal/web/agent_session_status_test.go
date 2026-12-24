@@ -133,6 +133,22 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
+		var payload struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": payload.ID}})
+		return
+	}
+	if r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/") {
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	dir := r.URL.Query().Get("location[directory]")
 	contextUsagePath := r.Method == http.MethodGet &&
 		strings.HasPrefix(r.URL.Path, "/api/experimental/session/") &&

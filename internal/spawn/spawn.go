@@ -218,8 +218,18 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	}
 	homeSnapshot := strings.TrimSpace(launch.option.Name)
 	windowName := fmt.Sprintf("%s-%s", homeSnapshot, shortId(launch.sessionId))
+	sessionEndpoint, sessionCreated, err := createOpenCodeSession(rail, launch.sessionId, launch.workDir)
+	if err != nil {
+		return NewChatResult{}, err
+	}
+	cleanupSession := func() {
+		if sessionCreated {
+			deleteOpenCodeSession(rail, sessionEndpoint, launch.sessionId)
+		}
+	}
 	windowId, err := launch.createWindow(launcher, windowName, nil, NewChatWindowCommand)
 	if err != nil {
+		cleanupSession()
 		return NewChatResult{}, err
 	}
 	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
@@ -231,6 +241,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 		TmuxWindowName: windowName,
 	}); err != nil {
 		rollbackAgentWindow(rail, launcher, launch.tmuxPath, windowId, "Agent Chat")
+		cleanupSession()
 		return NewChatResult{}, codedWrapErr(ErrCodeFailed, err, "Failed to record Agent Chat: %v", err)
 	}
 	return NewChatResult{

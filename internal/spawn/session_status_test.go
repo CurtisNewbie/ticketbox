@@ -5,6 +5,7 @@ package spawn
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +90,10 @@ func newFakeOpenCode(t *testing.T) *fakeOpenCode {
 
 func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	dir := r.URL.Query().Get("location[directory]")
+	var createBody []byte
+	if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
+		createBody, _ = io.ReadAll(r.Body)
+	}
 	f.mu.Lock()
 	username, password, ok := r.BasicAuth()
 	authOK := ok && username == f.username && password == f.password
@@ -149,6 +154,14 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(createBody, &req)
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": req.ID}})
+		return
+	}
 	switch r.URL.Path {
 	case "/api/info":
 		_, _ = w.Write([]byte(`{}`))
