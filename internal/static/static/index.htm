@@ -346,14 +346,27 @@
   .agent-chat-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; }
   .agent-chat-suggestion {
     background: var(--surface-alt);
+    border-style: dashed;
     border-color: var(--border-soft);
     color: var(--text);
     max-width: 100%;
     min-width: 0;
     overflow-wrap: anywhere;
+    animation: agent-chat-suggestion-shake 4s ease-in-out infinite;
   }
-  .agent-chat-suggestion:hover { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); }
-  .agent-chat-suggestion:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .agent-chat-suggestion:hover { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); animation-play-state: paused; }
+  .agent-chat-suggestion:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; animation-play-state: paused; }
+  @keyframes agent-chat-suggestion-shake {
+    0%, 88%, 100% { transform: translate(0, 0) rotate(0deg); }
+    90% { transform: translate(-1px, 0) rotate(-0.4deg); }
+    92% { transform: translate(1px, 0) rotate(0.4deg); }
+    94% { transform: translate(-1px, 0) rotate(-0.4deg); }
+    96% { transform: translate(1px, 0) rotate(0.4deg); }
+    98% { transform: translate(0, 0) rotate(0deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .agent-chat-suggestion { animation: none; }
+  }
   .agent-chat-input-wrap { position: relative; }
   .agent-chat-composer textarea { width: 100%; min-height: 3rem; resize: vertical; }
   .agent-chat-command-list {

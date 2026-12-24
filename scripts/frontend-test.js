@@ -12876,11 +12876,30 @@ test('embedded Agent Chat suggestion row sits above the composer input with acce
   assert.equal(/(?:position:\s*(?:absolute|fixed))/.test(rowRule), false, 'suggestion row must stay in normal flow');
   const chipRule = cssRule('.agent-chat-suggestion');
   assert.match(chipRule, /background:\s*var\(--surface-alt\)/);
+  assert.match(chipRule, /border-style:\s*dashed/);
   assert.match(chipRule, /border-color:\s*var\(--border-soft\)/);
   assert.match(chipRule, /color:\s*var\(--text\)/);
   assert.match(chipRule, /max-width:\s*100%/);
   assert.match(chipRule, /overflow-wrap:\s*anywhere/);
+  assert.match(chipRule, /animation:\s*agent-chat-suggestion-shake\s+4s\b/);
+  const keyframesStart = index.indexOf('@keyframes agent-chat-suggestion-shake');
+  assert.notEqual(keyframesStart, -1, 'missing agent-chat-suggestion-shake keyframes');
+  let keyframesDepth = 0;
+  let keyframesEnd = -1;
+  for (let i = index.indexOf('{', keyframesStart); i < index.length; i++) {
+    if (index[i] === '{') keyframesDepth++;
+    if (index[i] === '}') keyframesDepth--;
+    if (keyframesDepth === 0) { keyframesEnd = i; break; }
+  }
+  assert.ok(keyframesEnd > keyframesStart, 'unterminated agent-chat-suggestion-shake keyframes');
+  const keyframes = index.slice(index.indexOf('{', keyframesStart) + 1, keyframesEnd);
+  assert.match(keyframes, /0%[^}]*transform:\s*translate\(0,\s*0\)\s*rotate\(0deg\)/);
+  assert.match(keyframes, /translate\(-\d+(?:\.\d+)?px,\s*0\)\s*rotate\(-0\.4deg\)/);
+  assert.match(keyframes, /translate\(\d+(?:\.\d+)?px,\s*0\)\s*rotate\(0\.4deg\)/);
+  assert.match(index, /\.agent-chat-suggestion:hover\s*\{[^}]*animation-play-state:\s*paused/);
   assert.match(index, /\.agent-chat-suggestion:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  assert.match(index, /\.agent-chat-suggestion:focus-visible\s*\{[^}]*animation-play-state:\s*paused/);
+  assert.match(index, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.agent-chat-suggestion\s*\{[^}]*animation:\s*none/);
   assert.equal(index.includes('agent-chat-suggestion-dismiss'), false, 'suggestion row must not have a dismiss control');
   assert.equal(index.includes('Dismiss Suggestions'), false, 'suggestion row must not have dismiss labels');
   const composerRule = cssRule('.agent-chat-composer');
