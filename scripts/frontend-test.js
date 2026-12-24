@@ -7769,6 +7769,136 @@ test('agentChatFormFieldActive applies AND when rules, unanswered false and mult
   assert.equal(logic.agentChatFormFieldActive(form, 'env', { env: 'dev' }), true);
 });
 
+test('agentChatFormActiveFields keeps visible active fields in field order including external nodes', () => {
+  const form = {
+    id: 'frm_active',
+    sessionId: 'ses_root',
+    title: 'Active',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', default: 'dev' },
+      { key: 'note', type: 'string', title: 'Note', when: [{ key: 'env', op: 'eq', value: 'dev' }] },
+      { key: 'hidden', type: 'string', title: 'Hidden', hidden: true },
+      { key: 'docs', type: 'external', title: 'Docs', url: 'https://example.test/docs', when: [{ key: 'env', op: 'eq', value: 'dev' }] },
+      { key: 'prodNote', type: 'string', title: 'Prod note', when: [{ key: 'env', op: 'eq', value: 'prod' }] }
+    ]
+  };
+  assert.deepEqual(
+    logic.agentChatFormActiveFields(form, { env: 'dev' }).map((field) => field.key),
+    ['env', 'note', 'docs']
+  );
+  assert.deepEqual(
+    logic.agentChatFormActiveFields(form, { env: 'prod' }).map((field) => field.key),
+    ['env', 'prodNote']
+  );
+  assert.deepEqual(logic.agentChatFormActiveFields(null, {}), []);
+});
+
+test('agentChatFormPager clamps the index and reports counter and arrow bounds', () => {
+  const form = {
+    id: 'frm_pager',
+    sessionId: 'ses_root',
+    title: 'Pager',
+    fields: [
+      { key: 'a', type: 'string', title: 'A' },
+      { key: 'b', type: 'string', title: 'B' },
+      { key: 'c', type: 'string', title: 'C', when: [{ key: 'a', op: 'eq', value: 'show' }] }
+    ]
+  };
+  let pager = logic.agentChatFormPager(form, { a: '' }, 0);
+  assert.deepEqual(pager.fields.map((field) => field.key), ['a', 'b']);
+  assert.equal(pager.index, 0);
+  assert.equal(pager.current, 1);
+  assert.equal(pager.total, 2);
+  assert.equal(pager.prevEnabled, false);
+  assert.equal(pager.nextEnabled, true);
+
+  pager = logic.agentChatFormPager(form, { a: 'show' }, 2);
+  assert.deepEqual(pager.fields.map((field) => field.key), ['a', 'b', 'c']);
+  assert.equal(pager.index, 2);
+  assert.equal(pager.current, 3);
+  assert.equal(pager.total, 3);
+  assert.equal(pager.prevEnabled, true);
+  assert.equal(pager.nextEnabled, false);
+
+  pager = logic.agentChatFormPager(form, { a: '' }, 2);
+  assert.equal(pager.index, 1, 'index beyond the end clamps to the last active question');
+  assert.equal(pager.current, 2);
+  assert.equal(pager.prevEnabled, true);
+  assert.equal(pager.nextEnabled, false);
+
+  pager = logic.agentChatFormPager(form, { a: '' }, -3);
+  assert.equal(pager.index, 0, 'index below the start clamps to the first active question');
+  assert.equal(pager.current, 1);
+  assert.equal(pager.prevEnabled, false);
+  assert.equal(pager.nextEnabled, true);
+
+  pager = logic.agentChatFormPager(form, { a: '' }, 'bad');
+  assert.equal(pager.index, 0);
+  pager = logic.agentChatFormPager(form, { a: '' }, 1.7);
+  assert.equal(pager.index, 1);
+
+  pager = logic.agentChatFormPager({ id: 'frm_empty', sessionId: 'ses_root', fields: [] }, {}, 1);
+  assert.equal(pager.index, 0);
+  assert.equal(pager.current, 0);
+  assert.equal(pager.total, 0);
+  assert.equal(pager.prevEnabled, false);
+  assert.equal(pager.nextEnabled, false);
+  assert.equal(logic.agentChatFormPager(null, {}, 0).total, 0);
+});
+
+test('agentChatFormErrorTargetIndex jumps to the first invalid active question and keeps the index when none', () => {
+  const form = {
+    id: 'frm_errors',
+    sessionId: 'ses_root',
+    title: 'Errors',
+    fields: [
+      { key: 'a', type: 'string', title: 'A' },
+      { key: 'hidden', type: 'string', title: 'Hidden', hidden: true },
+      { key: 'b', type: 'string', title: 'B', when: [{ key: 'a', op: 'eq', value: 'show' }] },
+      { key: 'docs', type: 'external', title: 'Docs', url: 'https://example.test/docs' },
+      { key: 'c', type: 'string', title: 'C' },
+      { key: 'inactive', type: 'string', title: 'Inactive', when: [{ key: 'a', op: 'eq', value: 'never' }] }
+    ]
+  };
+  assert.equal(
+    logic.agentChatFormErrorTargetIndex(
+      form,
+      { a: 'show' },
+      [{ key: 'c', message: 'Required' }, { key: 'b', message: 'Required' }],
+      3
+    ),
+    1,
+    'first invalid question follows active field order, not error order'
+  );
+  assert.equal(
+    logic.agentChatFormErrorTargetIndex(
+      form,
+      { a: 'show' },
+      [{ key: 'c', message: 'Required' }, { key: 'a', message: 'Required' }],
+      3
+    ),
+    0
+  );
+  assert.equal(
+    logic.agentChatFormErrorTargetIndex(
+      form,
+      { a: '' },
+      [
+        { key: 'hidden', message: 'Required' },
+        { key: 'b', message: 'Required' },
+        { key: 'docs', message: 'Invalid' },
+        { key: 'inactive', message: 'Required' }
+      ],
+      2
+    ),
+    2,
+    'hidden, inactive and external errors leave the index unchanged'
+  );
+  assert.equal(logic.agentChatFormErrorTargetIndex(form, { a: '' }, [{ key: 'b', message: 'Required' }], 1), 1);
+  assert.equal(logic.agentChatFormErrorTargetIndex(form, { a: '' }, null, 2), 2);
+  assert.equal(logic.agentChatFormErrorTargetIndex(form, { a: '' }, [], 0), 0);
+});
+
 test('agentChatFormBuildAnswer includes active typed values and excludes hidden, inactive and external fields', () => {
   const form = sampleQuestionForm();
   const values = {
@@ -8138,7 +8268,7 @@ test('embedded Agent Chat renders pending question form cards and posts replies 
   assert.match(index, /function renderAgentChatForms\(\)/);
   assert.match(index, /function renderAgentChatFormCard\(view\)/);
   assert.match(index, /TicketboxTicketLogic\.agentChatFormView\(/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatFormFieldActive\(/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatFormPager\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatFormBuildAnswer\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatFormSafeUrl\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatFormErrorMessage\(/);
@@ -9183,6 +9313,9 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
     '#agent-chat-dialog .agent-chat-settled-form',
     '#agent-chat-dialog .agent-chat-compaction-card',
     '#agent-chat-dialog .agent-chat-form-header',
+    '#agent-chat-dialog .agent-chat-form-pager',
+    '#agent-chat-dialog .agent-chat-form-pager-button',
+    '#agent-chat-dialog .agent-chat-form-pager-counter',
     '#agent-chat-dialog .agent-chat-form-title',
     '#agent-chat-dialog .agent-chat-compaction-title',
     '#agent-chat-dialog .agent-chat-form-status',
@@ -11406,7 +11539,10 @@ test('embedded Agent Chat pending Question Form action row is right-aligned at a
     'narrow rules must not override the action row right alignment'
   );
 
-  const source = extractEmbeddedFunction(index, 'function renderAgentChatFormCard(view) {');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatFormQuestionIndexMap() {'),
+    extractEmbeddedFunction(index, 'function renderAgentChatFormCard(view) {')
+  ].join('\n\n');
   const sandbox = {
     TicketboxTicketLogic: logic,
     document: { createElement: fakeDomElement },
@@ -11418,6 +11554,556 @@ test('embedded Agent Chat pending Question Form action row is right-aligned at a
   const actions = card.children.find((node) => node.className === 'agent-chat-form-actions');
   assert.ok(actions, 'missing action row');
   assert.deepEqual(actions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+});
+
+// Seam: embedded Agent Chat pending Question Form DOM executed in a VM with a minimal fake DOM and stubbed network calls.
+
+function makeQuestionFormNode(tagName) {
+  let textContent = '';
+  const listeners = {};
+  const node = {
+    tagName: String(tagName || 'DIV').toUpperCase(),
+    id: '',
+    className: '',
+    htmlFor: '',
+    type: '',
+    value: '',
+    checked: false,
+    disabled: false,
+    hidden: false,
+    placeholder: '',
+    title: '',
+    step: '',
+    min: '',
+    max: '',
+    target: '',
+    rel: '',
+    href: '',
+    children: [],
+    attributes: {},
+    parentNode: null,
+    appendChild(child) {
+      if (child && child.parentNode && typeof child.parentNode.removeChild === 'function') {
+        child.parentNode.removeChild(child);
+      }
+      if (child) {
+        child.parentNode = node;
+      }
+      node.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const index = node.children.indexOf(child);
+      if (index !== -1) {
+        node.children.splice(index, 1);
+      }
+      if (child) {
+        child.parentNode = null;
+      }
+      return child;
+    },
+    setAttribute(name, value) {
+      node.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+    },
+    addEventListener(type, handler) {
+      if (!listeners[type]) {
+        listeners[type] = [];
+      }
+      listeners[type].push(handler);
+    },
+    dispatchEvent(event) {
+      const evt = event || {};
+      if (!evt.type) {
+        evt.type = 'click';
+      }
+      (listeners[evt.type] || []).forEach((handler) => handler(evt));
+      return true;
+    },
+    click() {
+      node.dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {} });
+    },
+    querySelectorAll(selector) {
+      const matches = [];
+      const visit = (current, isRoot) => {
+        if (!isRoot) {
+          if (selector.startsWith('.')) {
+            const className = selector.slice(1);
+            if (String(current.className || '').split(/\s+/).includes(className)) {
+              matches.push(current);
+            }
+          } else if (selector === 'input[type="checkbox"]') {
+            if (current.tagName === 'INPUT' && current.type === 'checkbox') {
+              matches.push(current);
+            }
+          } else if (selector === 'input[type="radio"]') {
+            if (current.tagName === 'INPUT' && current.type === 'radio') {
+              matches.push(current);
+            }
+          }
+        }
+        (current.children || []).forEach((child) => visit(child, false));
+      };
+      visit(node, true);
+      return matches;
+    },
+    querySelector(selector) {
+      const matches = node.querySelectorAll(selector);
+      return matches.length > 0 ? matches[0] : null;
+    }
+  };
+  Object.defineProperty(node, 'textContent', {
+    get() {
+      return textContent;
+    },
+    set(value) {
+      textContent = String(value);
+      node.children.forEach((child) => {
+        child.parentNode = null;
+      });
+      node.children = [];
+    }
+  });
+  return node;
+}
+
+const QUESTION_FORM_EMBEDDED_FUNCTIONS = [
+  'function syncAgentChatForms() {',
+  'function currentAgentChatFormView(formId) {',
+  'function agentChatFormQuestionIndexMap() {',
+  'function agentChatFormDomId(view, field, suffix) {',
+  'function configureAgentChatTextInput(input) {',
+  'function setAgentChatFormValue(view, field, value, clearError) {',
+  'function agentChatFormFieldLabel(view, field, controlId) {',
+  'function agentChatFormFieldGroupLabel(field, controlId) {',
+  'function appendAgentChatFormFieldDescription(wrap, field) {',
+  'function agentChatFormOptionText(option) {',
+  'function appendAgentChatFormFieldError(wrap, message) {',
+  'function agentChatFormExternalNode(field) {',
+  'function agentChatFormFieldControl(view, field, values, pending) {',
+  'function renderAgentChatFormCard(view) {',
+  'function renderAgentChatForms() {',
+  'function captureAgentChatScrollAnchor(container) {',
+  'function findAgentChatMessageNode(container, messageId) {',
+  'function restoreAgentChatScrollAnchor(container, anchor) {',
+  'function syncAgentChatScroll(container, anchor) {',
+  'function agentChatKeepAtBottom() {',
+  'function scrollAgentChatToBottom() {',
+  'async function submitAgentChatForm(formId) {',
+  'async function dismissAgentChatForm(formId) {'
+];
+
+function questionFormEmbeddedSource(indexSource) {
+  return QUESTION_FORM_EMBEDDED_FUNCTIONS
+    .map((signature) => extractEmbeddedFunction(indexSource, signature))
+    .join('\n\n');
+}
+
+function makeQuestionFormHarness(indexSource, options) {
+  const config = options || {};
+  const source = questionFormEmbeddedSource(indexSource);
+  const container = makeQuestionFormNode('div');
+  container.id = 'agent-chat-messages';
+  container.scrollTop = 0;
+  container.scrollHeight = 0;
+  container.clientHeight = 300;
+  container.getBoundingClientRect = () => ({ top: 0, bottom: 300, height: 300 });
+  const posts = [];
+  const refreshes = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: {
+      createElement(tagName) {
+        return makeQuestionFormNode(tagName);
+      }
+    },
+    byId(id) {
+      return id === 'agent-chat-messages' ? container : null;
+    },
+    openedAgentChatSessionId: config.sessionId || 'ses_root',
+    agentChatState: Object.assign({
+      messages: [],
+      nextCursor: null,
+      pendingForms: (config.forms || []).slice(),
+      settledForms: [],
+      formValues: config.formValues || {},
+      formFieldErrors: {},
+      formErrors: {},
+      formPending: {},
+      formQuestionIndex: {},
+      historyAvailable: true,
+      unavailable: false,
+      loadingOlder: false,
+      sending: false,
+      followBottom: false,
+      maxImages: 0
+    }, config.state || {}),
+    postJson(url, body) {
+      posts.push({ url, body });
+      if (config.postJson) {
+        return config.postJson(url, body);
+      }
+      return Promise.resolve({});
+    },
+    refreshAgentChatAfterFormChange(rootId, state, formId) {
+      refreshes.push({ rootId, formId });
+      return Promise.resolve();
+    },
+    console: { warn() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-question-form-pager' });
+  return {
+    sandbox,
+    container,
+    posts,
+    refreshes,
+    render() {
+      sandbox.renderAgentChatForms();
+    },
+    card(formId) {
+      const cards = container.querySelectorAll('.agent-chat-form-card');
+      if (formId === undefined) {
+        return cards.length > 0 ? cards[0] : null;
+      }
+      return cards.find((card) => card.getAttribute('data-form-id') === formId) || null;
+    },
+    settle() {
+      return new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+function pagerQuestionForm() {
+  return {
+    id: 'frm_multi',
+    sessionId: 'ses_root',
+    title: 'Deploy plan',
+    description: 'Choose deployment details',
+    fields: [
+      { key: 'env', type: 'string', title: 'Environment', description: 'Target environment', required: true, options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], default: 'dev' },
+      { key: 'count', type: 'integer', title: 'Count', description: 'How many', default: 2 }
+    ]
+  };
+}
+
+function singleQuestionForm() {
+  return {
+    id: 'frm_single',
+    sessionId: 'ses_root',
+    title: 'Single question',
+    fields: [
+      { key: 'name', type: 'string', title: 'Name' }
+    ]
+  };
+}
+
+test('embedded Agent Chat pending Question Form shows one question with header pager and no pager for a single question', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeQuestionFormHarness(index, { forms: [pagerQuestionForm(), singleQuestionForm()] });
+  harness.render();
+
+  const multi = harness.card('frm_multi');
+  assert.ok(multi, 'missing multi-question card');
+  const multiNodes = flattenFakeDom(multi);
+  const header = multiNodes.find((node) => node.className === 'agent-chat-form-header');
+  assert.ok(header, 'missing header');
+  assert.equal(multiNodes.find((node) => node.className === 'agent-chat-form-title').textContent, 'Deploy plan');
+  const pager = multiNodes.find((node) => node.className === 'agent-chat-form-pager');
+  assert.ok(pager, 'missing header pager');
+  const buttons = flattenFakeDom(pager).filter((node) => node.tagName === 'BUTTON');
+  assert.deepEqual(buttons.map((button) => button.getAttribute('aria-label')), ['Previous question', 'Next question']);
+  assert.equal(buttons[0].disabled, true, 'previous arrow is disabled on the first question');
+  assert.equal(buttons[1].disabled, false, 'next arrow is enabled on the first question');
+  const counter = flattenFakeDom(pager).find((node) => node.className === 'agent-chat-form-pager-counter');
+  assert.ok(counter, 'missing pager counter');
+  assert.equal(counter.textContent, '1 / 2');
+  const fieldLabels = multiNodes.filter((node) => node.className === 'agent-chat-form-field-label');
+  assert.deepEqual(fieldLabels.map((node) => node.textContent), ['Environment *']);
+  assert.equal(multiNodes.some((node) => node.textContent === 'Count' || node.textContent === 'How many'), false);
+  const actions = multiNodes.find((node) => node.className === 'agent-chat-form-actions');
+  assert.deepEqual(actions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+
+  const single = harness.card('frm_single');
+  assert.ok(single, 'missing single-question card');
+  const singleNodes = flattenFakeDom(single);
+  assert.equal(singleNodes.some((node) => node.className === 'agent-chat-form-pager'), false, 'single-question form has no pager');
+  assert.equal(singleNodes.some((node) => node.className === 'agent-chat-form-pager-counter'), false, 'single-question form has no counter');
+  assert.deepEqual(
+    singleNodes.filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent),
+    ['Name']
+  );
+  const singleActions = singleNodes.find((node) => node.className === 'agent-chat-form-actions');
+  assert.deepEqual(singleActions.children.map((node) => node.textContent), ['Submit', 'Dismiss']);
+});
+
+test('embedded Agent Chat Question Form pager arrows move adjacent questions without wrapping', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeQuestionFormHarness(index, { forms: [pagerQuestionForm()] });
+  harness.render();
+  const pagerNodes = () => flattenFakeDom(harness.card('frm_multi'));
+  const pager = () => pagerNodes().find((node) => node.className === 'agent-chat-form-pager');
+  const buttons = () => flattenFakeDom(pager()).filter((node) => node.tagName === 'BUTTON');
+  const counter = () => flattenFakeDom(pager()).find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => pagerNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+
+  buttons()[0].click();
+  assert.equal(counter(), '1 / 2', 'disabled previous arrow at the first question must not navigate');
+
+  buttons()[1].click();
+  assert.equal(counter(), '2 / 2');
+  assert.equal(buttons()[0].disabled, false);
+  assert.equal(buttons()[1].disabled, true);
+  assert.deepEqual(labels(), ['Count']);
+
+  buttons()[1].click();
+  assert.equal(counter(), '2 / 2', 'disabled next arrow at the last question must not wrap');
+
+  buttons()[0].click();
+  assert.equal(counter(), '1 / 2');
+  assert.equal(buttons()[0].disabled, true);
+  assert.equal(buttons()[1].disabled, false);
+  assert.deepEqual(labels(), ['Environment *']);
+});
+
+test('embedded Agent Chat Question Form pager arrows navigate while required questions are unanswered', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_required',
+    sessionId: 'ses_root',
+    title: 'Required',
+    fields: [
+      { key: 'first', type: 'string', title: 'First', required: true },
+      { key: 'second', type: 'string', title: 'Second', required: true }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_required'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const pagerButton = (label) => cardNodes()
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_required.first, '');
+  assert.equal(counter(), '1 / 2');
+  assert.deepEqual(labels(), ['First *']);
+  assert.equal(pagerButton('Previous question').disabled, true);
+  assert.equal(pagerButton('Next question').disabled, false, 'next arrow is enabled while the current required question is unanswered');
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '2 / 2');
+  assert.deepEqual(labels(), ['Second *']);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_required.second, '');
+  assert.equal(pagerButton('Previous question').disabled, false);
+  assert.equal(pagerButton('Next question').disabled, true);
+
+  pagerButton('Previous question').click();
+  assert.equal(counter(), '1 / 2');
+  assert.deepEqual(labels(), ['First *']);
+});
+
+test('embedded Agent Chat Question Form pager arrow click keeps the chat transcript scroll position', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: QUESTION_FORM_EMBEDDED_FUNCTIONS,
+    filename: 'index.htm#agent-chat-question-pager-scroll',
+    setup(sb, c) {
+      for (let i = 1; i <= 5; i++) {
+        c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-message', 'm' + i, 200));
+      }
+      sb.document = {
+        createElement(tagName) {
+          const node = makeQuestionFormNode(tagName);
+          node.height = 400;
+          return node;
+        }
+      };
+      sb.openedAgentChatSessionId = 'ses_root';
+      sb.agentChatState = {
+        pendingForms: [pagerQuestionForm()],
+        formValues: {},
+        formFieldErrors: {},
+        formErrors: {},
+        formPending: {},
+        formQuestionIndex: {},
+        followBottom: false
+      };
+    }
+  });
+  sandbox.renderAgentChatForms();
+  assert.equal(container.scrollHeight, 1400);
+  container.scrollTop = 900;
+  const card = container.querySelectorAll('.agent-chat-form-card')[0];
+  assert.ok(card, 'missing form card');
+  const next = flattenFakeDom(card)
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Next question');
+  assert.ok(next, 'missing next arrow');
+  next.click();
+  assert.equal(container.scrollTop, 900, 'pager arrow click must keep the chat transcript scroll position');
+  const updated = container.querySelectorAll('.agent-chat-form-card')[0];
+  assert.equal(
+    flattenFakeDom(updated).find((node) => node.className === 'agent-chat-form-pager-counter').textContent,
+    '2 / 2',
+    'pager arrow must switch to the next question'
+  );
+});
+
+test('embedded Agent Chat Question Form Submit and Dismiss stay on every question and post replies or dismissals', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeQuestionFormHarness(index, { forms: [pagerQuestionForm()] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_multi'));
+  const buttons = () => flattenFakeDom(harness.card('frm_multi')).filter((node) => node.tagName === 'BUTTON');
+  const actionButtons = () => buttons().filter((button) => button.className !== 'agent-chat-form-pager-button');
+
+  cardNodes().find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Next question').click();
+  assert.ok(cardNodes().some((node) => node.textContent === '2 / 2'), 'must be on the second question');
+  assert.deepEqual(actionButtons().map((button) => button.textContent), ['Submit', 'Dismiss']);
+
+  actionButtons()[1].click();
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/forms/dismiss');
+  assert.equal(harness.posts[0].body.formId, 'frm_multi');
+
+  harness.sandbox.agentChatState.formPending.frm_multi = false;
+  harness.render();
+  actionButtons()[0].click();
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.posts[1].url, '/ticket/agent-chats/forms/reply');
+  assert.deepEqual(harness.posts[1].body.answer, { env: 'dev', count: 2 });
+});
+
+test('embedded Agent Chat Question Form failed Submit jumps to the first invalid question with its error', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = pagerQuestionForm();
+  form.fields.splice(1, 0, { key: 'token', type: 'string', title: 'Token', required: true });
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const pagerButton = (label) => flattenFakeDom(harness.card('frm_multi'))
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+  pagerButton('Next question').click();
+  pagerButton('Next question').click();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_multi'));
+  assert.ok(cardNodes().some((node) => node.className === 'agent-chat-form-pager-counter' && node.textContent === '3 / 3'));
+
+  cardNodes().find((node) => node.tagName === 'BUTTON' && node.textContent === 'Submit').click();
+  const hasClass = (node, name) => String(node.className || '').split(/\s+/).includes(name);
+  assert.ok(cardNodes().some((node) => hasClass(node, 'agent-chat-form-error') && node.textContent === 'Please fix the highlighted fields.'));
+  assert.equal(
+    cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent,
+    '2 / 3',
+    'failed Submit must jump to the first invalid active question'
+  );
+  assert.deepEqual(
+    cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent),
+    ['Token *']
+  );
+  assert.ok(cardNodes().some((node) => hasClass(node, 'agent-chat-form-field-error') && node.textContent === 'This field is required'));
+});
+
+test('embedded Agent Chat Question Form conditional questions update the pager count and clamp the current index', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_cond',
+    sessionId: 'ses_root',
+    title: 'Conditional',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', required: true, options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], default: 'dev' },
+      { key: 'note', type: 'string', title: 'Note', when: [{ key: 'env', op: 'eq', value: 'dev' }] },
+      { key: 'confirm', type: 'boolean', title: 'Confirm' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_cond'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const pagerButton = (label) => cardNodes()
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+
+  assert.equal(counter(), '1 / 3');
+  const prodRadio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'prod');
+  prodRadio.dispatchEvent({ type: 'change' });
+  assert.equal(counter(), '1 / 2', 'deactivating a conditional question updates the total');
+  assert.deepEqual(labels(), ['Env *']);
+  assert.equal(pagerButton('Next question').disabled, false);
+
+  const devRadio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'dev');
+  devRadio.dispatchEvent({ type: 'change' });
+  assert.equal(counter(), '1 / 3', 'activating a conditional question updates the total');
+  assert.deepEqual(labels(), ['Env *']);
+
+  pagerButton('Next question').click();
+  pagerButton('Next question').click();
+  assert.equal(counter(), '3 / 3');
+  assert.deepEqual(labels(), ['Confirm']);
+
+  harness.sandbox.agentChatState.formValues.frm_cond.env = 'prod';
+  harness.render();
+  assert.equal(counter(), '2 / 2', 'index beyond the shortened active list clamps to the last question');
+  assert.deepEqual(labels(), ['Confirm']);
+  assert.equal(pagerButton('Next question').disabled, true);
+});
+
+test('embedded Agent Chat Question Form keeps independent pager indexes across re-renders and refresh while new forms start first', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const first = pagerQuestionForm();
+  const second = {
+    id: 'frm_other',
+    sessionId: 'ses_root',
+    title: 'Other',
+    fields: [
+      { key: 'a', type: 'string', title: 'A' },
+      { key: 'b', type: 'string', title: 'B' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [first, second] });
+  harness.render();
+  const cardNodes = (formId) => flattenFakeDom(harness.card(formId));
+  const counter = (formId) => {
+    const node = cardNodes(formId).find((item) => item.className === 'agent-chat-form-pager-counter');
+    return node ? node.textContent : '';
+  };
+  const pagerButton = (formId, label) => cardNodes(formId)
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+
+  pagerButton('frm_multi', 'Next question').click();
+  assert.equal(counter('frm_multi'), '2 / 2');
+  assert.equal(counter('frm_other'), '1 / 2', 'switching one form must not change another form pager');
+
+  harness.sandbox.agentChatState.pendingForms = [
+    Object.assign({}, first, { title: 'Deploy plan refreshed' }),
+    second
+  ];
+  harness.sandbox.syncAgentChatForms();
+  harness.render();
+  assert.equal(counter('frm_multi'), '2 / 2', 'pager index survives a pending-form data refresh for the same form');
+  assert.equal(counter('frm_other'), '1 / 2');
+
+  const countInput = cardNodes('frm_multi').find((node) => node.tagName === 'INPUT' && node.type === 'number');
+  countInput.value = '3';
+  countInput.dispatchEvent({ type: 'input' });
+  countInput.dispatchEvent({ type: 'change' });
+  assert.equal(counter('frm_multi'), '2 / 2', 'pager index survives re-render after editing');
+
+  harness.sandbox.agentChatState.pendingForms = [second, {
+    id: 'frm_new',
+    sessionId: 'ses_root',
+    title: 'New',
+    fields: [
+      { key: 'x', type: 'string', title: 'X' },
+      { key: 'y', type: 'string', title: 'Y' }
+    ]
+  }];
+  harness.sandbox.syncAgentChatForms();
+  harness.render();
+  assert.equal(counter('frm_new'), '1 / 2', 'a newly seen form starts at the first question');
+  assert.equal(Object.prototype.hasOwnProperty.call(harness.sandbox.agentChatState.formQuestionIndex, 'frm_multi'), false, 'removed forms drop their pager index');
 });
 
 function makeAgentsHomeFilterHarness(indexSource, options) {

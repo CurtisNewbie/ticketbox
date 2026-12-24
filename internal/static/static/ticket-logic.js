@@ -2030,6 +2030,56 @@
     return fieldsByKey;
   }
 
+  function agentChatFormActiveFields(form, values) {
+    var view = agentChatFormView(form);
+    if (!view) {
+      return [];
+    }
+    var fieldsByKey = formFieldsByKey(view);
+    var resolved = formResolvedValues(view, values);
+    var active = [];
+    view.fields.forEach(function (field) {
+      if (formFieldActive(fieldsByKey, field, resolved, null)) {
+        active.push(field);
+      }
+    });
+    return active;
+  }
+
+  function agentChatFormPager(form, values, index) {
+    var active = agentChatFormActiveFields(form, values);
+    var total = active.length;
+    var requested = typeof index === 'number' && isFinite(index) ? Math.floor(index) : 0;
+    var currentIndex = total > 0 ? Math.max(0, Math.min(total - 1, requested)) : 0;
+    return {
+      fields: active,
+      index: currentIndex,
+      current: total > 0 ? currentIndex + 1 : 0,
+      total: total,
+      prevEnabled: currentIndex > 0,
+      nextEnabled: currentIndex < total - 1
+    };
+  }
+
+  function agentChatFormErrorTargetIndex(form, values, errors, index) {
+    var unchanged = typeof index === 'number' && isFinite(index) ? Math.floor(index) : 0;
+    var keys = {};
+    if (Array.isArray(errors)) {
+      errors.forEach(function (entry) {
+        if (isPlainObject(entry) && typeof entry.key === 'string' && entry.key !== '') {
+          keys[entry.key] = true;
+        }
+      });
+    }
+    var active = agentChatFormActiveFields(form, values);
+    for (var i = 0; i < active.length; i++) {
+      if (active[i].type !== FORM_FIELD_TYPE_EXTERNAL && keys[active[i].key]) {
+        return i;
+      }
+    }
+    return unchanged;
+  }
+
   function agentChatFormFieldActive(form, fieldKey, values) {
     var view = agentChatFormView(form);
     if (!view) {
@@ -3661,6 +3711,9 @@
     agentChatFormView: agentChatFormView,
     agentChatFormDefaultValues: agentChatFormDefaultValues,
     agentChatFormHasValue: agentChatFormHasValue,
+    agentChatFormActiveFields: agentChatFormActiveFields,
+    agentChatFormPager: agentChatFormPager,
+    agentChatFormErrorTargetIndex: agentChatFormErrorTargetIndex,
     agentChatFormFieldActive: agentChatFormFieldActive,
     agentChatFormBuildAnswer: agentChatFormBuildAnswer,
     agentChatFormSafeUrl: agentChatFormSafeUrl,

@@ -379,6 +379,9 @@
   .agent-chat-compaction-title { margin: 0; font-size: 14px; font-weight: 600; }
   .agent-chat-form-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .agent-chat-form-status { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+  .agent-chat-form-pager { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+  .agent-chat-form-pager-button { flex: 0 0 auto; width: 24px; height: 24px; padding: 0; line-height: 1; }
+  .agent-chat-form-pager-counter { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .agent-chat-form-description { margin: 0; color: var(--text-muted); font-size: 12px; }
   .agent-chat-form-fields { display: flex; flex-direction: column; gap: 8px; }
   .agent-chat-form-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -426,6 +429,9 @@
     #agent-chat-dialog .agent-chat-settled-form,
     #agent-chat-dialog .agent-chat-compaction-card,
     #agent-chat-dialog .agent-chat-form-header,
+    #agent-chat-dialog .agent-chat-form-pager,
+    #agent-chat-dialog .agent-chat-form-pager-button,
+    #agent-chat-dialog .agent-chat-form-pager-counter,
     #agent-chat-dialog .agent-chat-form-title,
     #agent-chat-dialog .agent-chat-compaction-title,
     #agent-chat-dialog .agent-chat-form-status,
@@ -2121,6 +2127,7 @@
       formFieldErrors: {},
       formErrors: {},
       formPending: {},
+      formQuestionIndex: {},
       historyAvailable: false,
       unavailable: false,
       loadingOlder: false,
@@ -4047,7 +4054,7 @@
         current[view.id] = true;
       }
     });
-    ['formValues', 'formFieldErrors', 'formErrors', 'formPending'].forEach(function (name) {
+    ['formValues', 'formFieldErrors', 'formErrors', 'formPending', 'formQuestionIndex'].forEach(function (name) {
       if (!agentChatState[name] || typeof agentChatState[name] !== 'object') {
         agentChatState[name] = {};
       }
@@ -4073,6 +4080,7 @@
     delete agentChatState.formFieldErrors[formId];
     delete agentChatState.formErrors[formId];
     delete agentChatState.formPending[formId];
+    delete agentChatState.formQuestionIndex[formId];
   }
 
   function currentAgentChatFormView(formId) {
@@ -4084,6 +4092,13 @@
       }
     }
     return null;
+  }
+
+  function agentChatFormQuestionIndexMap() {
+    if (!agentChatState.formQuestionIndex || typeof agentChatState.formQuestionIndex !== 'object') {
+      agentChatState.formQuestionIndex = {};
+    }
+    return agentChatState.formQuestionIndex;
   }
 
   function agentChatFormDomId(view, field, suffix) {
@@ -4388,13 +4403,58 @@
   function renderAgentChatFormCard(view) {
     var values = agentChatState.formValues[view.id] || TicketboxTicketLogic.agentChatFormDefaultValues(view);
     var pending = agentChatState.formPending[view.id] === true;
+    var questionIndexes = agentChatFormQuestionIndexMap();
+    var pager = TicketboxTicketLogic.agentChatFormPager(view, values, questionIndexes[view.id]);
+    questionIndexes[view.id] = pager.index;
+    var goToQuestion = function (nextIndex) {
+      agentChatFormQuestionIndexMap()[view.id] = nextIndex;
+      renderAgentChatForms();
+    };
     var card = document.createElement('section');
     card.className = 'agent-chat-form-card';
     card.setAttribute('data-form-id', view.id);
+    var header = document.createElement('div');
+    header.className = 'agent-chat-form-header';
     var title = document.createElement('h3');
     title.className = 'agent-chat-form-title';
     title.textContent = view.title || 'Question';
-    card.appendChild(title);
+    header.appendChild(title);
+    if (pager.total > 1) {
+      var pagerNav = document.createElement('div');
+      pagerNav.className = 'agent-chat-form-pager';
+      var prev = document.createElement('button');
+      prev.type = 'button';
+      prev.className = 'agent-chat-form-pager-button';
+      prev.setAttribute('aria-label', 'Previous question');
+      prev.textContent = '\u2039';
+      prev.disabled = !pager.prevEnabled;
+      prev.addEventListener('click', function () {
+        if (!pager.prevEnabled) {
+          return;
+        }
+        goToQuestion(pager.index - 1);
+      });
+      var counter = document.createElement('span');
+      counter.className = 'agent-chat-form-pager-counter';
+      counter.textContent = pager.current + ' / ' + pager.total;
+      var next = document.createElement('button');
+      next.type = 'button';
+      next.className = 'agent-chat-form-pager-button';
+      next.setAttribute('aria-label', 'Next question');
+      next.textContent = '\u203a';
+      next.disabled = !pager.nextEnabled;
+      next.addEventListener('click', function () {
+        if (!pager.nextEnabled) {
+          return;
+        }
+        goToQuestion(pager.index + 1);
+      });
+      pagerNav.appendChild(prev);
+      pagerNav.appendChild(counter);
+      pagerNav.appendChild(next);
+      header.appendChild(pagerNav);
+    }
+    card.appendChild(header);
     if (view.description) {
       var description = document.createElement('p');
       description.className = 'agent-chat-form-description';
@@ -4403,16 +4463,14 @@
     }
     var fields = document.createElement('div');
     fields.className = 'agent-chat-form-fields';
-    view.fields.forEach(function (field) {
-      if (field.hidden || !TicketboxTicketLogic.agentChatFormFieldActive(view, field.key, values)) {
-        return;
-      }
-      if (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_EXTERNAL) {
-        fields.appendChild(agentChatFormExternalNode(field));
+    var activeField = pager.total > 0 ? pager.fields[pager.index] : null;
+    if (activeField) {
+      if (activeField.type === TicketboxTicketLogic.FORM_FIELD_TYPE_EXTERNAL) {
+        fields.appendChild(agentChatFormExternalNode(activeField));
       } else {
-        fields.appendChild(agentChatFormFieldControl(view, field, values, pending));
+        fields.appendChild(agentChatFormFieldControl(view, activeField, values, pending));
       }
-    });
+    }
     card.appendChild(fields);
     var errorMessage = agentChatState.formErrors[view.id] || '';
     if (errorMessage) {
@@ -4501,6 +4559,13 @@
       });
       state.formFieldErrors[formId] = fieldErrors;
       state.formErrors[formId] = 'Please fix the highlighted fields.';
+      var questionIndexes = agentChatFormQuestionIndexMap();
+      questionIndexes[formId] = TicketboxTicketLogic.agentChatFormErrorTargetIndex(
+        view,
+        values,
+        built.errors,
+        questionIndexes[formId]
+      );
       renderAgentChatForms();
       return;
     }
