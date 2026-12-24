@@ -2210,10 +2210,10 @@ test('frontend auto-grows the View description on open, comment render and resiz
   assert.match(index, /editDescription\.addEventListener\('input', function \(\) \{\s*autoGrowTextarea\(editDescription\);\s*\}\)/);
   const createDescription = index.match(/<textarea[^>]*id="f-description"[^>]*>/);
   assert.ok(createDescription, 'missing Create description textarea');
-  assert.match(createDescription[0], /\brows="22"/);
+  assert.match(createDescription[0], /\brows="1"/);
   const editDescription = index.match(/<textarea[^>]*id="t-edit-description"[^>]*>/);
   assert.ok(editDescription, 'missing Edit description textarea');
-  assert.match(editDescription[0], /\brows="22"/);
+  assert.match(editDescription[0], /\brows="1"/);
 });
 
 test('frontend captures enqueue focus and restores description focus after successful image upload', () => {
@@ -8968,90 +8968,107 @@ test('dialog backdrop blur is removed under 48rem and kept on desktop', () => {
   assert.match(baseBackdrop[1], /(?:^|[^-])backdrop-filter:\s*blur\(8px\)/);
 });
 
-test('auto-grow grows a long description without collapsing the dialog scroll position', () => {
-  // Seam: embedded page autoGrowTextarea with fake DOM layout and scroll-container model.
+function autoGrowTestSandbox() {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const autoGrow = index.match(/function autoGrowTextarea\([^)]*\) \{[\s\S]*?\n  \}/);
   assert.ok(autoGrow, 'missing autoGrowTextarea');
   const sandbox = {};
   vm.runInNewContext(autoGrow[0], sandbox);
+  return { index, sandbox };
+}
 
-  function harness() {
-    let auto = true;
-    let explicitHeight = 432;
-    let contentHeight = 100;
-    let innerTop = 0;
-    let outerTop = 0;
-    let heightWrites = 0;
-    let autoWrites = 0;
-    let parentTopWrites = 0;
-    let outerTopWrites = 0;
-    const height = () => (auto ? 432 : explicitHeight);
-    const outer = {
-      parentElement: null,
-      get clientHeight() { return 500; },
-      get scrollHeight() { return 278 + height(); }
-    };
-    Object.defineProperty(outer, 'scrollTop', {
-      get() { return outerTop; },
-      set(value) {
-        outerTopWrites += 1;
-        outerTop = Math.max(0, Math.min(value, Math.max(0, outer.scrollHeight - outer.clientHeight)));
-      }
-    });
-    const parent = {
-      parentElement: outer,
-      get clientHeight() { return 703; },
-      get scrollHeight() { return 278 + height(); }
-    };
-    Object.defineProperty(parent, 'scrollTop', {
-      get() { return innerTop; },
-      set(value) {
-        parentTopWrites += 1;
-        innerTop = Math.max(0, Math.min(value, Math.max(0, parent.scrollHeight - parent.clientHeight)));
-      }
-    });
-    function layout() {
-      innerTop = Math.min(innerTop, Math.max(0, 278 + height() - 703));
-      outerTop = Math.min(outerTop, Math.max(0, 278 + height() - 500));
+const AUTO_GROW_LAYOUT = { lineHeight: 19.2, padding: 12, border: 2 };
+
+function autoGrowHarness(sandbox, options) {
+  const opts = options || {};
+  const metrics = opts.layout || AUTO_GROW_LAYOUT;
+  const lineHeight = metrics.lineHeight;
+  const padding = metrics.padding;
+  const border = metrics.border;
+  const rows = opts.rows === undefined ? 22 : opts.rows;
+  const minHeight = opts.minHeight === undefined ? 0 : opts.minHeight;
+  const autoHeight = rows * lineHeight + padding + border;
+  let auto = true;
+  let explicitHeight = autoHeight;
+  let contentHeight = 100;
+  let innerTop = 0;
+  let outerTop = 0;
+  let heightWrites = 0;
+  let autoWrites = 0;
+  let parentTopWrites = 0;
+  let outerTopWrites = 0;
+  const height = () => Math.max(auto ? autoHeight : explicitHeight, minHeight);
+  const outer = {
+    parentElement: null,
+    get clientHeight() { return 500; },
+    get scrollHeight() { return 278 + height(); }
+  };
+  Object.defineProperty(outer, 'scrollTop', {
+    get() { return outerTop; },
+    set(value) {
+      outerTopWrites += 1;
+      outerTop = Math.max(0, Math.min(value, Math.max(0, outer.scrollHeight - outer.clientHeight)));
     }
-    const textarea = {
-      value: 'a'.repeat(100),
-      parentElement: parent,
-      style: {
-        get height() { return auto ? 'auto' : explicitHeight + 'px'; },
-        set height(value) {
-          heightWrites += 1;
-          if (value === 'auto') {
-            auto = true;
-            autoWrites += 1;
-          } else {
-            auto = false;
-            explicitHeight = parseFloat(value);
-          }
-        }
-      },
-      get offsetHeight() { layout(); return height(); },
-      get clientHeight() { layout(); return height() - 2; },
-      get scrollHeight() { layout(); return Math.max(height() - 2, contentHeight); }
-    };
-    return {
-      setContent(length, height) { textarea.value = 'a'.repeat(length); contentHeight = height; },
-      run(forceRemeasure) { sandbox.autoGrowTextarea(textarea, forceRemeasure); },
-      scrollToBottom() {
-        parent.scrollTop = parent.scrollHeight - parent.clientHeight;
-        outer.scrollTop = 300;
-      },
-      resetWrites() { heightWrites = 0; autoWrites = 0; parentTopWrites = 0; outerTopWrites = 0; },
-      get heightWrites() { return heightWrites; },
-      get autoWrites() { return autoWrites; },
-      get parentTopWrites() { return parentTopWrites; },
-      get outerTopWrites() { return outerTopWrites; },
-      get scrollTop() { return parent.scrollTop; },
-      get outerScrollTop() { return outer.scrollTop; },
-      get textareaHeight() { return textarea.offsetHeight; }
-    };
+  });
+  const parent = {
+    parentElement: outer,
+    get clientHeight() { return 703; },
+    get scrollHeight() { return 278 + height(); }
+  };
+  Object.defineProperty(parent, 'scrollTop', {
+    get() { return innerTop; },
+    set(value) {
+      parentTopWrites += 1;
+      innerTop = Math.max(0, Math.min(value, Math.max(0, parent.scrollHeight - parent.clientHeight)));
+    }
+  });
+  function layout() {
+    innerTop = Math.min(innerTop, Math.max(0, 278 + height() - 703));
+    outerTop = Math.min(outerTop, Math.max(0, 278 + height() - 500));
   }
+  const textarea = {
+    value: 'a'.repeat(100),
+    parentElement: parent,
+    style: {
+      get height() { return auto ? 'auto' : explicitHeight + 'px'; },
+      set height(value) {
+        heightWrites += 1;
+        if (value === 'auto') {
+          auto = true;
+          autoWrites += 1;
+        } else {
+          auto = false;
+          explicitHeight = parseFloat(value);
+        }
+      }
+    },
+    get offsetHeight() { layout(); return height(); },
+    get clientHeight() { layout(); return height() - border; },
+    get scrollHeight() { layout(); return Math.max(height() - border, contentHeight); }
+  };
+  return {
+    setContent(length, content) { textarea.value = 'a'.repeat(length); contentHeight = content; },
+    run(forceRemeasure) { sandbox.autoGrowTextarea(textarea, forceRemeasure); },
+    scrollToBottom() {
+      parent.scrollTop = parent.scrollHeight - parent.clientHeight;
+      outer.scrollTop = 300;
+    },
+    resetWrites() { heightWrites = 0; autoWrites = 0; parentTopWrites = 0; outerTopWrites = 0; },
+    get heightWrites() { return heightWrites; },
+    get autoWrites() { return autoWrites; },
+    get parentTopWrites() { return parentTopWrites; },
+    get outerTopWrites() { return outerTopWrites; },
+    get scrollTop() { return parent.scrollTop; },
+    get outerScrollTop() { return outer.scrollTop; },
+    get textareaHeight() { return textarea.offsetHeight; }
+  };
+}
+
+test('auto-grow grows a long description without collapsing the dialog scroll position', () => {
+  // Seam: embedded page autoGrowTextarea with fake DOM layout and scroll-container model.
+  const { sandbox } = autoGrowTestSandbox();
+
+  const harness = () => autoGrowHarness(sandbox);
 
   const growing = harness();
   growing.setContent(100, 100);
@@ -9094,6 +9111,47 @@ test('auto-grow grows a long description without collapsing the dialog scroll po
   assert.equal(remeasured.textareaHeight, 602, 'forced remeasure shrinks same-length content');
   assert.equal(remeasured.scrollTop, 177, 'forced remeasure clamps the dialog scroll instead of jumping to the top');
   assert.equal(remeasured.outerScrollTop, 300, 'forced remeasure restores outer scroll positions');
+});
+
+test('Create and Edit short descriptions stay at the 16rem minimum instead of inheriting the multiline rows floor', () => {
+  // Seam: embedded page autoGrowTextarea with fake DOM layout.
+  const { index, sandbox } = autoGrowTestSandbox();
+  const minHeight = 256;
+  const expectedHeight = (lines) => Math.max(
+    lines * AUTO_GROW_LAYOUT.lineHeight + AUTO_GROW_LAYOUT.padding + AUTO_GROW_LAYOUT.border,
+    minHeight
+  );
+  function rowsFor(id) {
+    const tag = index.match(new RegExp('<textarea[^>]*id="' + id + '"[^>]*>'));
+    assert.ok(tag, 'missing ' + id);
+    const rows = tag[0].match(/\brows="(\d+)"/);
+    assert.ok(rows, 'missing rows on ' + id);
+    return Number(rows[1]);
+  }
+  function measure(rows, lines) {
+    const harness = autoGrowHarness(sandbox, {
+      layout: AUTO_GROW_LAYOUT,
+      rows: rows,
+      minHeight: minHeight
+    });
+    harness.setContent(lines * 40, lines * AUTO_GROW_LAYOUT.lineHeight + AUTO_GROW_LAYOUT.padding);
+    harness.run(true);
+    return harness.textareaHeight;
+  }
+  const descriptions = [
+    ['Create', rowsFor('f-description')],
+    ['Edit', rowsFor('t-edit-description')]
+  ];
+  descriptions.forEach(([label, rows]) => {
+    assert.equal(rows, 1, label + ' description rows must not raise the short-text floor above 16rem');
+    [0, 1, 6, 30].forEach((lines) => {
+      assert.equal(
+        measure(rows, lines),
+        expectedHeight(lines),
+        label + ' ' + lines + '-line description height'
+      );
+    });
+  });
 });
 
 test('window resize auto-grow skips height-only resizes and recalculates only when viewport width changes', () => {
