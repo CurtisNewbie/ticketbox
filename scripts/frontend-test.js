@@ -19843,7 +19843,7 @@ test('embedded Agent Chat Diff button is hidden for a draft chat, shown for a se
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   const actions = dialog[1].match(/<div class="agent-chat-footer-actions">([\s\S]*?)<\/div>/);
   assert.ok(actions, 'missing Agent Chat footer actions');
-  assert.match(actions[1], /<button id="agent-chat-diff" type="button" hidden>Diff<\/button>/);
+  assert.match(actions[1], /<button id="agent-chat-diff" class="copy-icon-button" type="button" aria-label="Diff" title="Diff" hidden>/);
   assert.match(actions[1], /id="agent-chat-image-file"[\s\S]*id="agent-chat-diff"[\s\S]*id="agent-chat-close"/);
   assert.match(index, /byId\('agent-chat-diff'\)\.addEventListener\('click', function \(\) \{\s*openAgentChatDiff\(openedAgentChatSessionId\);\s*\}\);/);
 
