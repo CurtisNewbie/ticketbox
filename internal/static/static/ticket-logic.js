@@ -33,6 +33,7 @@
   var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
+  var AGENT_CHAT_EXIT_TEXT = 'exit';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
   var FORM_FIELD_TYPE_INTEGER = 'integer';
@@ -1603,6 +1604,14 @@
       return true;
     }
     return agentChatSendText(text).charAt(0) !== '/';
+  }
+
+  function agentChatExitAction(text, images, chat) {
+    if (typeof text !== 'string' || text.trim().toLowerCase() !== AGENT_CHAT_EXIT_TEXT || ticketImages(images).length > 0) {
+      return 'send';
+    }
+    var closeState = agentChatCloseTmuxState(chat, false);
+    return closeState.visible && !closeState.disabled ? 'close' : 'ignore';
   }
 
   function agentChatSendDisplayText(text, images) {
@@ -4277,6 +4286,7 @@
     agentChatFirstMessageOutcome: agentChatFirstMessageOutcome,
     agentChatSendText: agentChatSendText,
     agentChatSendIsPrompt: agentChatSendIsPrompt,
+    agentChatExitAction: agentChatExitAction,
     agentChatSendDisplayText: agentChatSendDisplayText,
     agentChatSendPayload: agentChatSendPayload,
     agentChatComposerCheck: agentChatComposerCheck,

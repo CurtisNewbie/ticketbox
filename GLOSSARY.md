@@ -146,6 +146,13 @@ message carrying an **Agent Chat Image** is sent as plain prompt text even when 
 starts with `/`.
 _Avoid_: Slash command, action
 
+**Exit**:
+A message in **Agent Chat** whose trimmed text is `exit` (case-insensitive) and which carries no
+**Agent Chat Images**. When the chat has a closable tmux window, sending it closes that window and
+leaves the chat dialog instead of sending the message to the agent; otherwise nothing is sent or
+closed.
+_Avoid_: Exit command, quit
+
 **Delete**:
 Flagging a **Ticket** so it leaves the list while its row and **Status** stay. Reversible.
 _Avoid_: Remove, archive, trash

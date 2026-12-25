@@ -6083,6 +6083,53 @@ test('agentChatSendIsPrompt treats image sends and non-slash text as normal prom
   assert.equal(logic.agentChatSendIsPrompt(null, null), true);
 });
 
+test('agentChatExitAction treats trimmed case-insensitive exit without images as Exit and closes only a closable chat', () => {
+  const image = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const ticketChat = {
+    sessionId: 'ses_ticket',
+    running: true,
+    canCloseTmux: true,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'One', home: 'repo' }]
+  };
+  const homeChat = {
+    sessionId: 'ses_home',
+    running: false,
+    canCloseTmux: true,
+    homeAttached: true,
+    attachedTicketIds: []
+  };
+  assert.equal(logic.agentChatExitAction('exit', [], ticketChat), 'close');
+  assert.equal(logic.agentChatExitAction('  EXIT  ', null, ticketChat), 'close');
+  assert.equal(logic.agentChatExitAction('ExIt', [], homeChat), 'close');
+
+  assert.equal(logic.agentChatExitAction('exit', [], {
+    sessionId: 'ses_closed',
+    running: true,
+    canCloseTmux: false,
+    attachedTicketIds: ['t1']
+  }), 'ignore');
+  assert.equal(logic.agentChatExitAction('exit', [], {
+    sessionId: 'ses_missing_state',
+    attachedTicketIds: ['t1']
+  }), 'ignore');
+  assert.equal(logic.agentChatExitAction('exit', [], {
+    sessionId: 'ses_unattached',
+    running: true,
+    canCloseTmux: true,
+    attachedTicketIds: []
+  }), 'ignore');
+  assert.equal(logic.agentChatExitAction('exit', [], null), 'ignore');
+  assert.equal(logic.agentChatExitAction('exit', [], undefined), 'ignore');
+
+  for (const text of ['hello', 'exit please', 'please exit', '/exit', 'quit', ':q', '', 'exit\nmore']) {
+    assert.equal(logic.agentChatExitAction(text, [], ticketChat), 'send', JSON.stringify(text));
+  }
+  assert.equal(logic.agentChatExitAction('exit', [image], ticketChat), 'send');
+  assert.equal(logic.agentChatExitAction('  EXIT  ', [image], ticketChat), 'send');
+  assert.equal(logic.agentChatExitAction(null, null, ticketChat), 'send');
+});
+
 test('agentChatPrunePendingSends drops matched ids from messages and queuedMessages and keeps unmatched order', () => {
   const pending = [
     { id: 'msg_1', role: 'user', text: 'one', createdAt: 1, queued: true },
@@ -7567,9 +7614,11 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function syncAgentChatImageControls() {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatErrorRow() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatError(err) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSendError(message) {'),
     extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
@@ -7600,6 +7649,7 @@ function makeAgentChatImageHarness(indexSource, options) {
   const elements = {};
   const focusCalls = [];
   const previewCalls = [];
+  const closedDialogs = [];
   const documentRef = { activeElement: null };
   const makeElement = (tagName, id) => {
     let textContent = '';
@@ -7623,6 +7673,12 @@ function makeAgentChatImageHarness(indexSource, options) {
       appendChild(child) {
         element.children.push(child);
         return child;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      querySelector() {
+        return null;
       },
       setAttribute(name, value) {
         element.attributes[name] = String(value);
@@ -7739,7 +7795,9 @@ function makeAgentChatImageHarness(indexSource, options) {
       warn() {}
     },
     showDialog() {},
-    closeDialogElement() {},
+    closeDialogElement(dialog) {
+      closedDialogs.push(dialog && dialog.id ? dialog.id : '');
+    },
     agentChatKeepAtBottom() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
@@ -7749,18 +7807,22 @@ function makeAgentChatImageHarness(indexSource, options) {
     renderAgentChats() {},
     renderAgentChatMessages() {},
     renderAgentChatForms() {},
-    renderAgentChatError() {},
     syncAgentChatForms() {},
     syncAgentChatAttachButton() {},
     captureAgentChatScrollAnchor() {
       return null;
     },
     syncAgentChatScroll() {},
-    agentChatEntryView() {
-      return null;
-    },
     loadOpenedAgentChatEntry(id) {
-      sandbox.openedAgentChatEntry = { sessionId: id, running: true, sessionStatus: config.sessionStatus || 'idle' };
+      var entry = { sessionId: id, running: true, sessionStatus: config.sessionStatus || 'idle' };
+      var extra = typeof config.entry === 'function' ? config.entry(id) : config.entry;
+      if (extra && typeof extra === 'object') {
+        Object.keys(extra).forEach(function (key) {
+          entry[key] = extra[key];
+        });
+        entry.sessionId = id;
+      }
+      sandbox.openedAgentChatEntry = entry;
       return Promise.resolve();
     },
     markAgentChatRead() {},
@@ -7826,10 +7888,340 @@ function makeAgentChatImageHarness(indexSource, options) {
     posts,
     focusCalls,
     previewCalls,
+    closedDialogs,
     pasteFile,
     settle
   };
 }
+
+test('embedded Agent Chat Exit on a closable chat sends the close endpoint without a message, pending bubble, or confirmation and closes the dialog', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const closePost = deferredPromise();
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return closePost.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  const requestsBefore = harness.requests.length;
+  const messagesBefore = harness.sandbox.agentChatState.messages.length;
+  harness.input.value = '  EXIT  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/tmux/close');
+  assert.equal(harness.posts[0].body.sessionId, 'ses_a');
+  assert.deepEqual(Array.from(Object.keys(harness.posts[0].body)), ['sessionId']);
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.sandbox.agentChatState.exitClosePending, true);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+  assert.equal(harness.errorRow.hidden, true);
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.deepEqual(harness.closedDialogs, []);
+  closePost.resolve({ closed: true });
+  await send;
+  await harness.settle();
+  assert.deepEqual(harness.closedDialogs, ['agent-chat-dialog']);
+  assert.equal(harness.sandbox.agentChatState.exitClosePending, false);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.equal(harness.sandbox.agentChatState.messages.length, messagesBefore);
+  const container = harness.elements['agent-chat-messages'];
+  const messageNodes = container
+    ? container.children.filter((node) => typeof node.getAttribute === 'function' && node.getAttribute('data-message-id'))
+    : [];
+  assert.deepEqual(messageNodes, []);
+});
+
+test('embedded Agent Chat Exit close failure keeps the dialog open with a cleared composer, mapped error and retry', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const closeBodies = [];
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url, body) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        closeBodies.push(body);
+        if (closeBodies.length === 1) {
+          return Promise.reject(new Error('tmux window busy'));
+        }
+        return Promise.resolve({});
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = 'exit';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/tmux/close');
+  assert.deepEqual(harness.closedDialogs, []);
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.sandbox.agentChatState.exitClosePending, false);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'tmux window busy');
+  assert.equal(harness.errorRow.hidden, false);
+  assert.equal(harness.errorText.textContent, 'tmux window busy');
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+
+  harness.input.value = '  EXIT  ';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.posts[1].url, '/ticket/agent-chats/tmux/close');
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+  assert.equal(harness.errorRow.hidden, true);
+  assert.deepEqual(harness.closedDialogs, ['agent-chat-dialog']);
+});
+
+test('embedded Agent Chat Exit on a non-closable chat clears the composer and command and completion UI without a request', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: false, attachedTicketIds: ['t1'] },
+    postJson() {
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  const requestsBefore = harness.requests.length;
+  const list = harness.sandbox.byId('agent-chat-command-list');
+  list.hidden = false;
+  list.textContent = '/compact';
+  harness.host.hidden = false;
+  harness.host.appendChild(harness.sandbox.document.createElement('button'));
+  harness.sandbox.agentChatState.commandSuggestions = ['/compact'];
+  harness.input.value = ' exit ';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.input.value, '');
+  assert.deepEqual(harness.posts, []);
+  assert.equal(harness.requests.length, requestsBefore);
+  assert.equal(list.hidden, true);
+  assert.equal(list.textContent, '');
+  assert.equal(harness.host.hidden, true);
+  assert.deepEqual(Array.from(harness.sandbox.agentChatState.commandSuggestions), []);
+  assert.equal(harness.errorRow.hidden, true);
+  assert.equal(harness.input.disabled, false);
+  assert.deepEqual(harness.closedDialogs, []);
+});
+
+test('embedded Agent Chat reopen clears an Exit close failure error', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return Promise.reject(new Error('tmux window busy'));
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = 'exit';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.errorRow.hidden, false);
+  assert.equal(harness.errorText.textContent, 'tmux window busy');
+
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+  assert.equal(harness.errorRow.hidden, true);
+  assert.equal(harness.errorText.textContent, '');
+});
+
+test('embedded Agent Chat Exit leaves non-Exit text, slash forms and exit with staged images on the normal send path', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    messages: { sessionId: 'ses_a', maxImages: 20, messages: [] },
+    uploadedImage: { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' },
+    postJson() {
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  for (const text of ['hello', '/exit', 'quit', ':q', 'exit please']) {
+    harness.input.value = text;
+    await harness.sandbox.sendAgentChatMessage();
+    await harness.settle();
+    const sent = harness.posts[harness.posts.length - 1];
+    assert.equal(sent.url, '/ticket/agent-chats/messages', text);
+    assert.equal(sent.body.text, text, text);
+    assert.equal(sent.body.sessionId, 'ses_a', text);
+  }
+
+  harness.pasteFile({ name: 'a.png', type: 'image/png' });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a']);
+  harness.input.value = 'exit';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  const sent = harness.posts[harness.posts.length - 1];
+  assert.equal(sent.url, '/ticket/agent-chats/messages');
+  assert.equal(sent.body.text, 'exit');
+  assert.deepEqual(Array.from(sent.body.imageIds), ['img-a']);
+  assert.deepEqual(harness.closedDialogs, []);
+});
+
+test('embedded Agent Chat pending Exit close disables the composer and blocks duplicate sends until it settles', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const closePost = deferredPromise();
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return closePost.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = 'exit';
+  const pending = harness.sandbox.sendAgentChatMessage();
+  let duplicateExit = null;
+  try {
+    assert.equal(harness.posts.length, 1);
+    assert.equal(harness.posts[0].url, '/ticket/agent-chats/tmux/close');
+    assert.equal(harness.sandbox.agentChatState.exitClosePending, true);
+    assert.equal(harness.input.disabled, true);
+    assert.equal(harness.pick.disabled, true);
+    assert.equal(harness.fileInput.disabled, true);
+
+    harness.input.value = 'hello';
+    await harness.sandbox.sendAgentChatMessage();
+    harness.input.value = 'exit';
+    duplicateExit = harness.sandbox.sendAgentChatMessage();
+    await harness.settle();
+    assert.equal(harness.posts.length, 1, 'duplicate sends while the Exit close is pending must be ignored');
+    assert.equal(harness.sandbox.agentChatState.sending, false);
+  } finally {
+    closePost.resolve({});
+    await pending;
+    if (duplicateExit) {
+      await duplicateExit;
+    }
+    await harness.settle();
+  }
+  assert.deepEqual(harness.closedDialogs, ['agent-chat-dialog']);
+  assert.equal(harness.sandbox.agentChatState.exitClosePending, false);
+});
+
+test('embedded Agent Chat stale Exit close responses after switching chats are ignored', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const entry = (id) => ({ running: true, canCloseTmux: id === 'ses_a', attachedTicketIds: ['t1'] });
+  const closeSuccess = deferredPromise();
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry,
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return closeSuccess.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = 'exit';
+  const pending = harness.sandbox.sendAgentChatMessage();
+  harness.sandbox.openAgentChat('ses_b');
+  await harness.settle();
+  const stateB = harness.sandbox.agentChatState;
+  harness.input.value = 'unsent in b';
+  closeSuccess.resolve({});
+  await pending;
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.sandbox.agentChatState, stateB);
+  assert.equal(stateB.sendErrorMessage, '');
+  assert.equal(harness.input.value, 'unsent in b');
+  assert.deepEqual(harness.closedDialogs, []);
+
+  const closeFailure = deferredPromise();
+  const failed = makeAgentChatImageHarness(indexSource, {
+    entry,
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return closeFailure.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  failed.sandbox.openAgentChat('ses_a');
+  await failed.settle();
+  failed.input.value = 'exit';
+  const failedPending = failed.sandbox.sendAgentChatMessage();
+  failed.sandbox.openAgentChat('ses_b');
+  await failed.settle();
+  const failedStateB = failed.sandbox.agentChatState;
+  closeFailure.reject(new Error('stale close failure'));
+  await failedPending;
+  await failed.settle();
+  assert.equal(failed.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(failed.sandbox.agentChatState, failedStateB);
+  assert.equal(failedStateB.sendErrorMessage, '');
+  assert.equal(failed.errorRow.hidden, true);
+  assert.deepEqual(failed.closedDialogs, []);
+});
+
+test('embedded Agent Chat stale Exit close responses after closing the dialog are ignored', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const closeSuccess = deferredPromise();
+  const harness = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return closeSuccess.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = 'exit';
+  const pending = harness.sandbox.sendAgentChatMessage();
+  harness.sandbox.closeAgentChat();
+  assert.deepEqual(harness.closedDialogs, ['agent-chat-dialog']);
+  closeSuccess.resolve({});
+  await pending;
+  await harness.settle();
+  assert.deepEqual(harness.closedDialogs, ['agent-chat-dialog']);
+  assert.equal(harness.sandbox.agentChatState.exitClosePending, false);
+
+  const closeFailure = deferredPromise();
+  const failed = makeAgentChatImageHarness(indexSource, {
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return closeFailure.promise;
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  failed.sandbox.openAgentChat('ses_a');
+  await failed.settle();
+  failed.input.value = 'exit';
+  const failedPending = failed.sandbox.sendAgentChatMessage();
+  failed.sandbox.closeAgentChat();
+  closeFailure.reject(new Error('late close failure'));
+  await failedPending;
+  await failed.settle();
+  assert.equal(failed.errorRow.hidden, true);
+  assert.equal(failed.errorText.textContent, '');
+  assert.equal(failed.sandbox.agentChatState.sendErrorMessage, '');
+  assert.equal(failed.sandbox.agentChatState.exitClosePending, false);
+  assert.deepEqual(failed.closedDialogs, ['agent-chat-dialog']);
+});
 
 test('embedded Agent Chat composer inserts Image Placeholders at the caret, labels staged thumbnails and renumbers on removal', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
@@ -17010,6 +17402,12 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     renderAgentChatCompletions() {},
     resetAgentChatCompletions() {},
     syncAgentChatForms() {},
+    agentChatComposerDisabled() {
+      return false;
+    },
+    agentChatEntryView() {
+      return null;
+    },
     updateAgentChatControls() {},
     agentChatKeepAtBottom() {},
     captureAgentChatScrollAnchor() { return null; },
@@ -17952,4 +18350,22 @@ test('embedded Agent Chat draft first send opens returned chat, clears draft tex
   assert.equal(harness.input.disabled, false);
   assert.deepEqual(harness.loads, ['entry:ses_new', 'messages:ses_new:true', 'commands:ses_new']);
   assert.deepEqual(harness.refreshes, [true]);
+});
+
+test('embedded Agent Chat draft Exit clears the draft composer without starting a session or tmux close', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDraftHarness(indexSource);
+  sandboxOpenDraft(harness, 'Ticketbox');
+  harness.input.value = ' EXIT ';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.deepEqual(harness.posts, []);
+  assert.deepEqual(harness.requests, []);
+  assert.deepEqual(harness.loads, []);
+  assert.deepEqual(harness.closed, []);
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
 });

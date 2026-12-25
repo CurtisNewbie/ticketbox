@@ -2294,6 +2294,7 @@
       live: TicketboxTicketLogic.agentChatEmptyLive(),
       sending: false,
       cancelPending: false,
+      exitClosePending: false,
       sendErrorMessage: '',
       loadErrorMessage: '',
       attachErrorMessage: '',
@@ -5224,7 +5225,7 @@
     return TicketboxTicketLogic.agentChatInputDisabled(
       agentChatState.historyAvailable,
       agentChatState.unavailable,
-      agentChatState.sending,
+      agentChatState.sending || agentChatState.exitClosePending === true,
       agentChatState.pendingForms,
       draft.draft
     );
@@ -5481,7 +5482,7 @@
     if ((draft.home === '' && id === '') || TicketboxTicketLogic.agentChatInputDisabled(
       state.historyAvailable,
       state.unavailable,
-      state.sending,
+      state.sending || state.exitClosePending === true,
       state.pendingForms,
       draft.draft
     )) {
@@ -5498,6 +5499,34 @@
       if (check.error) {
         renderAgentChatSendError(check.error);
       }
+      return;
+    }
+    var exitAction = TicketboxTicketLogic.agentChatExitAction(typed, agentChatImages, agentChatEntryView(id));
+    if (exitAction !== 'send') {
+      clearAgentChatCommandMenu();
+      textarea.value = '';
+      renderAgentChatSendError('');
+      resetAgentChatCompletions(false);
+      if (exitAction === 'ignore') {
+        return;
+      }
+      state.exitClosePending = true;
+      updateAgentChatControls();
+      try {
+        await postJson('/ticket/agent-chats/tmux/close', { sessionId: id });
+      } catch (err) {
+        if (state !== agentChatState || openedAgentChatSessionId !== id || state.exitClosePending !== true) {
+          return;
+        }
+        state.exitClosePending = false;
+        renderAgentChatSendError(TicketboxTicketLogic.agentChatCloseTmuxErrorMessage(err));
+        return;
+      }
+      if (state !== agentChatState || openedAgentChatSessionId !== id || state.exitClosePending !== true) {
+        return;
+      }
+      state.exitClosePending = false;
+      closeAgentChat();
       return;
     }
     clearAgentChatCommandMenu();
@@ -5927,6 +5956,7 @@
     agentChatImageFlow.reset([]);
     resetAgentChatContextUsage();
     agentChatDraftHome = '';
+    agentChatState.exitClosePending = false;
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
