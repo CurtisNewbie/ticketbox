@@ -487,7 +487,10 @@ test('frontend comment rows expose an icon-only Comment Actions toggle with inli
   const buttonsRule = index.match(/\.comment-action-buttons \{([^}]*)\}/);
   assert.ok(buttonsRule, 'missing .comment-action-buttons rule');
   assert.match(buttonsRule[1], /gap:\s*6px/);
-  assert.equal(/\.comment-actions \.comment-action-buttons button\s*\{/.test(index), false, 'comment action buttons must rely on the base compact button rule');
+  const actionButtonRule = index.match(/\.comment-actions \.comment-action-buttons button \{([^}]*)\}/);
+  assert.ok(actionButtonRule, 'missing Edit/Delete button styling rule');
+  assert.match(actionButtonRule[1], /padding:\s*2px 8px/);
+  assert.match(actionButtonRule[1], /font-size:\s*12px/);
   const activeRule = index.match(/\.comment-actions \.comment-actions-toggle\[aria-expanded="true"\] \{([^}]*)\}/);
   assert.ok(activeRule, 'missing expanded toggle active style');
   assert.match(activeRule[1], /color:\s*var\(--text\)/);
@@ -5244,7 +5247,7 @@ test('Agents desktop table rows keep a uniform height with clipped status badges
   assert.match(index, /statusCell\.className = 'agent-chat-status-cell';/);
   assert.match(index, /#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*overflow:\s*hidden/);
   assert.match(index, /#agent-chats-table td\.agent-chat-status-cell \.session-pill\s*\{[^}]*max-width:\s*100%/);
-  assert.equal(/#remote-sessions-table \.row-actions button\s*\{/.test(index), false, 'remote session row actions must rely on the base compact button rule');
+  assert.match(index, /#remote-sessions-table \.row-actions button\s*\{[^}]*padding:\s*4px 10px/);
   assert.equal(/#agent-chats-table \.row-actions/.test(index), false);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table tbody tr \{[^}]*height:\s*auto/);
   assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table td\.agent-chat-status-cell \{ overflow: visible; \}/);
@@ -5584,10 +5587,13 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
   assert.equal(menu.children.every((item) => item.disabled === false), true);
 });
 
-test('embedded Homes tab New Chat button uses the base compact button sizing without a scoped rule', () => {
+test('embedded Homes tab New Chat button uses compact sizing scoped to Home Option entries', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.equal(/\.home-new-chat-button\s*\{/.test(index), false, 'New Chat must not carry a scoped sizing rule');
-  assert.match(index, /newChatButton\.className = 'home-new-chat-button';/);
+  const rule = index.match(/#home-option-table \.home-new-chat-button \{([^}]*)\}/);
+  assert.ok(rule, 'missing Home Option New Chat compact sizing rule');
+  assert.match(rule[1], /padding:\s*2px 8px/);
+  assert.match(rule[1], /font-size:\s*12px/);
+  assert.equal(index.match(/\.home-new-chat-button\s*\{/g).length, 1, 'only the scoped Home Option New Chat rule may size the button');
 });
 
 test('embedded Homes tab renders labeled card cells with New Chat and an actions trigger and keeps the empty state', () => {
@@ -10555,7 +10561,7 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
   assert.match(refreshButton[0], /title="Refresh"/);
   assert.match(refreshButton[1], /<svg\b/);
   assert.equal(refreshButton[1].replace(/<[^>]*>/g, '').trim(), '', 'header Refresh must be icon-only');
-  assert.match(index, /#refresh, #theme-toggle, #agents-discover, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; font: inherit; \}/);
+  assert.match(index, /#refresh, #theme-toggle, #agents-discover, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; \}/);
   assert.match(index, /#refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
 
   const ticketsView = index.match(/<section id="tickets-view">[\s\S]*?<\/section>/)[0];
@@ -11686,7 +11692,7 @@ test('narrow View Ticket footer keeps its controls on one row with compact gap a
   assert.match(spawn.body, /gap:\s*4px/, 'narrow View Ticket spawn controls must use a compact gap');
   const buttons = rules.find((rule) => rule.selectors.includes('#view-dialog .dialog-footer button'));
   assert.ok(buttons, 'missing narrow compact View Ticket footer button rule');
-  assert.equal(/padding:/.test(buttons.body), false, 'narrow View Ticket footer buttons must rely on the base compact button padding');
+  assert.match(buttons.body, /padding:\s*4px\s*6px/, 'narrow View Ticket footer buttons must use compact padding');
   assert.match(buttons.body, /white-space:\s*nowrap/, 'narrow View Ticket footer buttons must stay on one line');
   const select = rules.find((rule) => rule.selectors.includes('#view-dialog .spawn-controls select'));
   assert.ok(select, 'missing narrow View Ticket select rule');
@@ -16515,62 +16521,54 @@ test('embedded Agent Chat older-page load prunes matched pending sends and keeps
   );
 });
 
-test('standard buttons use compact base sizing and normalized variants without redundant overrides', () => {
+test('standard buttons restore pre-compact base sizing and variant sizes', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const base = index.match(/\n  button \{([^}]*)\}/);
   assert.ok(base, 'missing base button rule');
   assert.match(base[1], /font:\s*inherit;/);
-  assert.match(base[1], /padding:\s*2px 8px;/);
-  assert.match(base[1], /font-size:\s*12px;/);
-  assert.ok(
-    base[1].indexOf('font: inherit;') < base[1].indexOf('font-size: 12px;'),
-    'base button font-size must override the font shorthand'
-  );
-  assert.equal(/padding:\s*6px 12px/.test(index), false, 'old default button padding must be gone');
+  assert.match(base[1], /padding:\s*6px 12px;/);
+  assert.equal(/font-size:/.test(base[1]), false, 'base buttons must inherit the page font size');
 
-  assert.equal(/padding:|font-size:/.test(indexCssRule(index, 'button.primary')), false, 'primary buttons must use base compact sizing');
-  assert.equal(/padding:|font-size:/.test(indexCssRule(index, 'button.danger')), false, 'danger buttons must use base compact sizing');
-  assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.tabs button')), false, 'tab buttons must use base compact sizing');
-  assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.context-menu button')), false, 'context-menu buttons must use base compact sizing');
+  assert.equal(/padding:|font-size:/.test(indexCssRule(index, 'button.primary')), false, 'primary buttons must use base button sizing');
+  assert.equal(/padding:|font-size:/.test(indexCssRule(index, 'button.danger')), false, 'danger buttons must use base button sizing');
+  assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.tabs button')), false, 'tab buttons must use base button sizing');
+  assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.context-menu button')), false, 'context-menu buttons must use base button sizing');
 
   const diffToggle = indexCssRule(index, '#t-diff-toggle');
-  assert.equal(/padding:|font-size:/.test(diffToggle), false, 'diff toggle must use base compact sizing');
+  assert.match(diffToggle, /padding:\s*4px 10px/);
+  assert.match(diffToggle, /font-size:\s*12px/);
   assert.match(diffToggle, /margin-left:\s*auto/);
   assert.match(diffToggle, /white-space:\s*nowrap/);
 
   const statusOption = indexCssRule(index, '.status-dropdown-option');
-  assert.equal(/padding:|font-size:/.test(statusOption), false, 'status dropdown options must use base compact sizing');
+  assert.match(statusOption, /padding:\s*4px 6px/);
+  assert.equal(/font-size:/.test(statusOption), false, 'status dropdown options must use base button font size');
 
   const narrowAction = indexCssRule(index, '.narrow-action');
-  assert.equal(/padding:|font-size:|line-height:/.test(narrowAction), false, 'narrow row actions must use base compact sizing');
+  assert.match(narrowAction, /padding:\s*3px 9px/);
+  assert.match(narrowAction, /font-size:\s*12px/);
+  assert.match(narrowAction, /line-height:\s*18px/);
   assert.match(narrowAction, /flex:\s*none/);
   assert.match(narrowAction, /margin-top:\s*2px/);
 
   const rules = narrowRules(index);
-  assert.equal(
-    rules.some((candidate) => candidate.selectors.includes('html.narrow-list-mode #tickets-view .filters button')),
-    false,
-    'narrow ticket filter buttons must rely on base compact sizing'
-  );
+  const narrowFilterButton = rules.find((candidate) => candidate.selectors.includes('html.narrow-list-mode #tickets-view .filters button'));
+  assert.ok(narrowFilterButton, 'missing narrow ticket filter button sizing rule');
+  assert.match(narrowFilterButton.body, /padding:\s*6px 10px/);
 });
 
-test('icon-only and structural full-width controls keep their padding, font size and dimensions under compact base button sizing', () => {
+test('icon-only and structural full-width controls keep their pre-compact rules without compact font compensations', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const iconButtons = indexCssRule(index, '#refresh, #theme-toggle, #agents-discover, #remote-sign-out');
-  assert.match(iconButtons, /padding:\s*6px/);
-  assert.match(iconButtons, /font:\s*inherit/);
-  assert.match(index, /#refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
-
   const copyIcon = indexCssRule(index, '.copy-icon-button');
   assert.match(copyIcon, /padding:\s*4px/);
   assert.match(copyIcon, /line-height:\s*0/);
-  assert.match(copyIcon, /font:\s*inherit/);
+  assert.equal(/font:/.test(copyIcon), false, 'copy icon button must not carry a compact font compensation');
 
   const thumbOpen = indexCssRule(index, '.image-thumb-open');
   assert.match(thumbOpen, /width:\s*96px/);
   assert.match(thumbOpen, /height:\s*96px/);
   assert.match(thumbOpen, /padding:\s*0/);
-  assert.match(thumbOpen, /font:\s*inherit/);
+  assert.equal(/font:/.test(thumbOpen), false, 'image thumb open must not carry a compact font compensation');
 
   const thumbRemove = indexCssRule(index, '.image-thumb-remove');
   assert.match(thumbRemove, /width:\s*22px/);
@@ -16582,22 +16580,22 @@ test('icon-only and structural full-width controls keep their padding, font size
   assert.match(pagerButton, /width:\s*24px/);
   assert.match(pagerButton, /height:\s*24px/);
   assert.match(pagerButton, /padding:\s*0/);
-  assert.match(pagerButton, /font:\s*inherit/);
   assert.match(pagerButton, /line-height:\s*1/);
+  assert.equal(/font:/.test(pagerButton), false, 'pager button must not carry a compact font compensation');
 
   const pickerRow = indexCssRule(index, '.picker-row');
   assert.match(pickerRow, /width:\s*100%/);
   assert.match(pickerRow, /padding:\s*8px 10px/);
-  assert.match(pickerRow, /font:\s*inherit/);
+  assert.equal(/font:/.test(pickerRow), false, 'picker row must not carry a compact font compensation');
 
   const sessionButton = indexCssRule(index, '.agent-chat-session-button');
   assert.match(sessionButton, /padding:\s*0/);
-  assert.match(sessionButton, /font:\s*inherit/);
+  assert.equal(/font:/.test(sessionButton), false, 'session button must not carry a compact font compensation');
 
   const groupHead = indexCssRule(index, '.narrow-group-head');
   assert.match(groupHead, /width:\s*100%/);
   assert.match(groupHead, /padding:\s*8px 10px/);
-  assert.match(groupHead, /font:\s*inherit/);
+  assert.equal(/font:/.test(groupHead), false, 'narrow group head must not carry a compact font compensation');
 
   const rowTitle = indexCssRule(index, '.narrow-row-title');
   assert.match(rowTitle, /padding:\s*0/);
