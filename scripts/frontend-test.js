@@ -5195,11 +5195,17 @@ test('embedded Homes tab Home Option Actions trigger, menu and CSS keep hover, f
   const actionsCellBody = extractEmbeddedFunction(index, 'function homeOptionActionsCell(entry) {');
   assert.equal(/mouseenter|mouseover|pointerenter/.test(actionsCellBody), false, 'hover alone must not open the Home Option Actions menu');
 
-  assert.match(index, /addMenuItem\('Copy', '', function \(\) \{\s*openHomeOptionDialog\(null, entry\);\s*\}\);/);
-  assert.match(index, /addMenuItem\('Edit', '', function \(\) \{\s*openHomeOptionDialog\(entry\);\s*\}\);/);
-  assert.match(index, /addMenuItem\('Delete', 'danger', function \(\) \{\s*deleteHomeOption\(entry\);\s*\}\);/);
+  assert.match(index, /function addMenuItem\(label, onSelect\) \{/);
+  assert.match(index, /addMenuItem\('Copy', function \(\) \{\s*openHomeOptionDialog\(null, entry\);\s*\}\);/);
+  assert.match(index, /addMenuItem\('Edit', function \(\) \{\s*openHomeOptionDialog\(entry\);\s*\}\);/);
+  const openMenuBody = extractEmbeddedFunction(index, 'function openHomeOptionMenu(entry, trigger) {');
+  assert.deepEqual(
+    [...openMenuBody.matchAll(/addMenuItem\('([^']+)'/g)].map((match) => match[1]),
+    ['Copy', 'Edit'],
+    'Home Option Actions menu must contain only Copy and Edit in order'
+  );
+  assert.equal(/item\.className =/.test(openMenuBody), false, 'Home Option Actions menu items take no className');
   assert.match(index, /item\.setAttribute\('role', 'menuitem'\);/);
-  assert.match(index, /item\.className = className;/);
   assert.match(index, /button\.danger \{ background: var\(--danger\); border-color: var\(--danger\); color: var\(--on-solid\); \}/);
 
   const hoverMedia = index.match(/\n  @media \(hover: hover\) and \(pointer: fine\) \{([\s\S]*?)\n  \}/);
@@ -5339,7 +5345,8 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
     'home-option-menu': menu,
     'home-option-add': interactiveElement('button'),
     'home-option-cancel': interactiveElement('button'),
-    'home-option-save': interactiveElement('button')
+    'home-option-save': interactiveElement('button'),
+    'home-option-delete': interactiveElement('button')
   };
   const actionCalls = [];
   function recordAction(name, args) {
@@ -5371,9 +5378,6 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
     openHomeOptionDialog() {
       recordAction('openHomeOptionDialog', Array.prototype.slice.call(arguments));
     },
-    deleteHomeOption() {
-      recordAction('deleteHomeOption', Array.prototype.slice.call(arguments));
-    },
     syncHomeOptionNewChatButtons() {},
     homeOptionPending: false
   };
@@ -5386,11 +5390,9 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
   sandbox.toggleHomeOptionMenu(entry, trigger);
   assert.equal(menu.hidden, false);
   assert.equal(trigger.getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(menu.children.map((item) => item.textContent), ['Copy', 'Edit', 'Delete']);
+  assert.deepEqual(menu.children.map((item) => item.textContent), ['Copy', 'Edit']);
   assert.equal(menu.children.every((item) => item.getAttribute('role') === 'menuitem'), true);
-  assert.equal(menu.children[0].className, '');
-  assert.equal(menu.children[1].className, '');
-  assert.equal(menu.children[2].className, 'danger');
+  assert.equal(menu.children.every((item) => item.className === ''), true);
   assert.equal(menu.children.every((item) => item.disabled === false), true);
   assert.equal(focusedElement, menu.children[0]);
   assert.equal(menu.style.left, '840px');
@@ -5403,7 +5405,7 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
   assert.equal(trigger2.getAttribute('aria-expanded'), 'true');
   assert.equal(menu.style.left, '0px');
   assert.equal(menu.style.top, '680px');
-  assert.equal(menu.children.length, 3);
+  assert.equal(menu.children.length, 2);
   assert.equal(focusedElement, menu.children[0]);
 
   sandbox.toggleHomeOptionMenu(entry2, trigger2);
@@ -5431,15 +5433,6 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
     menuItems: 0,
     expanded: 'false'
   });
-  sandbox.toggleHomeOptionMenu(entry, trigger);
-  menu.children[2].click();
-  assert.deepEqual(actionCalls[2], {
-    name: 'deleteHomeOption',
-    args: [entry],
-    menuHidden: true,
-    menuItems: 0,
-    expanded: 'false'
-  });
 
   sandbox.toggleHomeOptionMenu(entry, trigger);
   activeElement = menu.children[0];
@@ -5456,10 +5449,12 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
   assert.equal(trigger.disabled, true);
   assert.equal(trigger2.disabled, true);
   assert.equal(elements['home-option-add'].disabled, true);
+  assert.equal(elements['home-option-delete'].disabled, true);
   sandbox.toggleHomeOptionMenu(entry, trigger);
   assert.equal(menu.hidden, true);
   sandbox.setHomeOptionPending(false);
   assert.equal(trigger.disabled, false);
+  assert.equal(elements['home-option-delete'].disabled, false);
   sandbox.toggleHomeOptionMenu(entry, trigger);
   assert.equal(menu.hidden, false);
   assert.equal(menu.children.every((item) => item.disabled === false), true);
@@ -5544,6 +5539,160 @@ test('embedded Homes tab renders labeled card cells with New Chat and an actions
   assert.equal(emptyCell.className, 'empty');
   assert.equal(emptyCell.textContent, 'No home options yet.');
   assert.deepEqual(flattenFakeDom(emptyRow).filter((node) => node.tagName === 'BUTTON'), []);
+});
+
+test('embedded Homes tab Home Option Edit dialog footer places a hidden danger Delete left and keeps the Add/Copy footer', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="home-option-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing Home Option dialog');
+  const footer = dialog[1].match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/);
+  assert.ok(footer, 'missing Home Option dialog footer');
+  const buttons = [...footer[1].matchAll(/<button\b[^>]*\bid="([^"]+)"[^>]*>([^<]*)<\/button>/g)].map((match) => ({
+    id: match[1],
+    markup: match[0],
+    text: match[2].trim()
+  }));
+  assert.deepEqual(buttons.map((button) => button.id), ['home-option-delete', 'home-option-cancel', 'home-option-save']);
+  assert.deepEqual(buttons.map((button) => button.text), ['Delete', 'Cancel', 'Save']);
+  assert.match(buttons[0].markup, /\bclass="danger"/);
+  assert.match(buttons[0].markup, /\btype="button"/);
+  assert.match(buttons[0].markup, /\bhidden\b/);
+  assert.match(buttons[1].markup, /\btype="button"/);
+  assert.match(buttons[2].markup, /\bclass="primary"/);
+  assert.match(buttons[2].markup, /\btype="submit"/);
+  assert.match(index, /#home-option-delete \{ margin-right: auto; \}/);
+  assert.match(index, /#home-option-delete:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
+  const footerRule = index.match(/\n  \.dialog-footer \{([^}]*)\}/);
+  assert.ok(footerRule, 'missing .dialog-footer rule');
+  assert.match(footerRule[1], /display:\s*flex/);
+  assert.match(footerRule[1], /justify-content:\s*flex-end/);
+  assert.match(footerRule[1], /gap:\s*8px/);
+  assert.match(index, /button\.danger \{ background: var\(--danger\); border-color: var\(--danger\); color: var\(--on-solid\); \}/);
+});
+
+test('embedded Homes tab Edit dialog shows Delete only in Edit mode and disables it while pending', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeHomeOptionDialogHarness(index);
+  const entry = { id: 'h1', name: 'Alpha', absolutePath: '/tmp/alpha', extraPrompt: 'prompt' };
+
+  harness.elements['home-option-delete'].hidden = true;
+  harness.sandbox.openHomeOptionDialog(entry);
+  assert.equal(harness.elements['home-option-delete'].hidden, false);
+  assert.equal(harness.elements['home-option-delete'].disabled, false);
+  assert.equal(harness.elements['home-option-dialog-title'].textContent, 'Edit Home');
+  assert.equal(harness.elements['home-option-save'].textContent, 'Save');
+  assert.equal(harness.elements['home-option-name'].value, 'Alpha');
+
+  harness.elements['home-option-delete'].hidden = false;
+  harness.sandbox.openHomeOptionDialog(null);
+  assert.equal(harness.elements['home-option-delete'].hidden, true);
+  assert.equal(harness.elements['home-option-dialog-title'].textContent, 'Add Home');
+  assert.equal(harness.elements['home-option-save'].textContent, 'Add');
+
+  harness.elements['home-option-delete'].hidden = false;
+  harness.sandbox.openHomeOptionDialog(null, entry);
+  assert.equal(harness.elements['home-option-delete'].hidden, true);
+  assert.equal(harness.elements['home-option-name'].value, '');
+  assert.equal(harness.elements['home-option-absolute-path'].value, '/tmp/alpha');
+  assert.equal(harness.elements['home-option-extra-prompt'].value, 'prompt');
+
+  harness.sandbox.setHomeOptionPending(true);
+  assert.equal(harness.elements['home-option-delete'].disabled, true);
+  assert.equal(harness.elements['home-option-cancel'].disabled, true);
+  assert.equal(harness.elements['home-option-save'].disabled, true);
+  assert.equal(harness.elements['home-option-add'].disabled, true);
+  harness.sandbox.setHomeOptionPending(false);
+  assert.equal(harness.elements['home-option-delete'].disabled, false);
+  assert.equal(harness.elements['home-option-cancel'].disabled, false);
+  assert.equal(harness.elements['home-option-save'].disabled, false);
+  assert.equal(harness.elements['home-option-add'].disabled, false);
+});
+
+test('embedded Homes tab Edit dialog Delete cancel returns to the Edit dialog with entered fields intact', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeHomeOptionDialogHarness(index, { wireDelete: true, confirmAnswer: false });
+  const entry = { id: 'h1', name: 'Alpha', absolutePath: '/tmp/alpha', extraPrompt: 'old prompt' };
+  harness.sandbox.openHomeOptionDialog(entry);
+  harness.elements['home-option-name'].value = 'Alpha Changed';
+  harness.elements['home-option-absolute-path'].value = '/tmp/changed';
+  harness.elements['home-option-extra-prompt'].value = 'new prompt';
+
+  harness.elements['home-option-delete'].click();
+  await harness.settle();
+
+  assert.equal(harness.records.confirm.length, 1);
+  assert.equal(harness.records.confirm[0].title, 'Delete Home Option');
+  assert.equal(harness.records.confirm[0].okLabel, 'Delete');
+  assert.equal(harness.records.confirm[0].danger, true);
+  assert.match(harness.records.confirm[0].message, /Alpha/);
+  assert.equal(harness.records.posts.length, 0);
+  assert.equal(harness.elements['home-option-dialog'].open, true);
+  assert.equal(harness.sandbox.editingHomeOption, entry);
+  assert.equal(harness.elements['home-option-name'].value, 'Alpha Changed');
+  assert.equal(harness.elements['home-option-absolute-path'].value, '/tmp/changed');
+  assert.equal(harness.elements['home-option-extra-prompt'].value, 'new prompt');
+  assert.equal(harness.elements['home-option-delete'].disabled, false);
+  assert.equal(harness.elements['home-option-cancel'].disabled, false);
+  assert.equal(harness.elements['home-option-save'].disabled, false);
+  assert.equal(harness.elements['home-option-add'].disabled, false);
+  assert.equal(harness.elements['home-option-delete'].hidden, false);
+  assert.deepEqual(harness.records.closed, []);
+  assert.deepEqual(harness.records.refresh, []);
+  assert.equal(harness.records.filter.length, 0);
+});
+
+test('embedded Homes tab Edit dialog Delete confirm disables controls while pending, then deletes, closes and refreshes', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pendingPost = deferredPromise();
+  const harness = makeHomeOptionDialogHarness(index, { wireDelete: true, confirmAnswer: true, postPromise: pendingPost.promise });
+  const entry = { id: 'h1', name: 'Alpha', absolutePath: '/tmp/alpha', extraPrompt: 'old prompt' };
+  harness.sandbox.openHomeOptionDialog(entry);
+
+  harness.elements['home-option-delete'].click();
+  await harness.settle();
+
+  assert.equal(harness.records.confirm.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.records.posts)), [{ url: '/home-option/delete', payload: { id: 'h1' } }]);
+  assert.equal(harness.elements['home-option-delete'].disabled, true);
+  assert.equal(harness.elements['home-option-cancel'].disabled, true);
+  assert.equal(harness.elements['home-option-save'].disabled, true);
+  assert.equal(harness.elements['home-option-add'].disabled, true);
+  assert.equal(harness.elements['home-option-dialog'].open, true);
+
+  pendingPost.resolve({});
+  await harness.settle();
+
+  assert.equal(harness.elements['home-option-dialog'].open, false);
+  assert.equal(harness.sandbox.editingHomeOption, null);
+  assert.deepEqual(harness.records.refresh, [2]);
+  assert.equal(harness.records.filter.length, 1);
+  assert.equal(harness.elements['home-option-delete'].disabled, false);
+  assert.equal(harness.elements['home-option-cancel'].disabled, false);
+  assert.equal(harness.elements['home-option-save'].disabled, false);
+  assert.equal(harness.elements['home-option-add'].disabled, false);
+  assert.equal(harness.elements['home-option-delete'].hidden, false);
+});
+
+test('embedded Homes tab Edit dialog Delete failure shows the dialog error and keeps the Edit dialog open', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeHomeOptionDialogHarness(index, { wireDelete: true, confirmAnswer: true, postError: new Error('delete failed') });
+  const entry = { id: 'h1', name: 'Alpha', absolutePath: '/tmp/alpha', extraPrompt: 'old prompt' };
+  harness.sandbox.openHomeOptionDialog(entry);
+  harness.elements['home-option-name'].value = 'Alpha Changed';
+
+  harness.elements['home-option-delete'].click();
+  await harness.settle();
+
+  assert.equal(harness.elements['home-option-dialog'].open, true);
+  assert.equal(harness.sandbox.editingHomeOption, entry);
+  assert.equal(harness.elements['home-option-form-error'].hidden, false);
+  assert.equal(harness.elements['home-option-form-error'].textContent, 'delete failed');
+  assert.equal(harness.elements['home-option-error'].hidden, true);
+  assert.equal(harness.elements['home-option-name'].value, 'Alpha Changed');
+  assert.deepEqual(harness.records.refresh, []);
+  assert.equal(harness.records.filter.length, 0);
+  assert.equal(harness.elements['home-option-delete'].disabled, false);
+  assert.equal(harness.elements['home-option-delete'].hidden, false);
 });
 
 test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {
@@ -8125,6 +8274,139 @@ function fakeDomElement(tagName) {
     }
   });
   return element;
+}
+
+function makeHomeOptionDialogHarness(indexSource, options) {
+  const config = options || {};
+  const records = {
+    confirm: [],
+    posts: [],
+    refresh: [],
+    filter: [],
+    closed: []
+  };
+  const elements = {};
+  function makeElement(id, tagName) {
+    return {
+      id,
+      tagName: String(tagName || 'div').toUpperCase(),
+      value: '',
+      textContent: '',
+      hidden: id === 'home-option-delete',
+      disabled: false,
+      maxLength: 0,
+      open: false,
+      focused: false,
+      listeners: {},
+      addEventListener(type, listener) {
+        this.listeners[type] = listener;
+      },
+      focus() {
+        this.focused = true;
+      },
+      click() {
+        if (this.disabled) {
+          return;
+        }
+        if (this.listeners.click) {
+          this.listeners.click({ target: this });
+        }
+      },
+      reset() {}
+    };
+  }
+  [
+    ['home-option-dialog', 'dialog'],
+    ['home-option-form', 'form'],
+    ['home-option-dialog-title', 'h2'],
+    ['home-option-name', 'input'],
+    ['home-option-absolute-path', 'input'],
+    ['home-option-extra-prompt', 'textarea'],
+    ['home-option-form-error', 'p'],
+    ['home-option-error', 'p'],
+    ['home-option-delete', 'button'],
+    ['home-option-cancel', 'button'],
+    ['home-option-save', 'button'],
+    ['home-option-add', 'button']
+  ].forEach(([id, tag]) => {
+    elements[id] = makeElement(id, tag);
+  });
+  elements['home-option-form-error'].hidden = true;
+  elements['home-option-error'].hidden = true;
+  elements['home-option-form'].reset = function () {
+    elements['home-option-name'].value = '';
+    elements['home-option-absolute-path'].value = '';
+    elements['home-option-extra-prompt'].value = '';
+  };
+
+  let source = [
+    'var editingHomeOption = null;',
+    'var homeOptionPending = false;',
+    'var homeOptionNewChatPendingKeys = [];',
+    extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
+    extractEmbeddedFunction(indexSource, 'function openHomeOptionDialog(entry, copySource) {'),
+    extractEmbeddedFunction(indexSource, 'function closeHomeOptionDialog() {'),
+    extractEmbeddedFunction(indexSource, 'function setHomeOptionPending(pending) {'),
+    extractEmbeddedFunction(indexSource, 'async function deleteHomeOption(entry) {')
+  ].join('\n\n');
+  if (config.wireDelete) {
+    const wiring = indexSource.match(/byId\('home-option-delete'\)\.addEventListener\('click', function \(\) \{\s*deleteHomeOption\(editingHomeOption\);\s*\}\);/);
+    assert.ok(wiring, 'missing Home Option Delete button click wiring');
+    source += '\n\n' + wiring[0];
+  }
+
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    homeState: { maxNameLen: 512, page: config.page || 2 },
+    byId(id) {
+      return elements[id] || null;
+    },
+    document: {
+      querySelectorAll() {
+        return [];
+      }
+    },
+    showDialog(dialog) {
+      dialog.open = true;
+    },
+    closeDialogElement(dialog) {
+      dialog.open = false;
+      records.closed.push(dialog.id);
+    },
+    askConfirm(title, message, okLabel, danger, withRemark) {
+      records.confirm.push({ title, message, okLabel, danger, withRemark });
+      const answer = config.confirmAnswer === undefined ? true : config.confirmAnswer;
+      return Promise.resolve(typeof answer === 'function' ? answer(records) : answer);
+    },
+    postJson(url, payload) {
+      records.posts.push({ url, payload });
+      if (config.postError) {
+        return Promise.reject(config.postError);
+      }
+      return config.postPromise || Promise.resolve({});
+    },
+    refreshHomeOptions(page) {
+      records.refresh.push(page);
+      return Promise.resolve();
+    },
+    loadHomeFilterOptions() {
+      records.filter.push(true);
+      return Promise.resolve();
+    },
+    closeHomeOptionMenu() {},
+    syncHomeOptionNewChatButtons() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#home-option-dialog' });
+  return {
+    sandbox,
+    elements,
+    records,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
 }
 
 function flattenFakeDom(node) {

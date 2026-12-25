@@ -958,6 +958,8 @@
   #confirm-dialog { width: min(24rem, 92vw); }
   #confirm-dialog .dialog-body p { margin: 0; }
   #home-option-dialog { width: min(28rem, 92vw); }
+  #home-option-delete { margin-right: auto; }
+  #home-option-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #create-dialog { width: min(46rem, 94vw); }
   .spawn-controls { display: flex; align-items: center; gap: 8px; margin-right: auto; }
   .spawn-controls label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
@@ -2094,6 +2096,7 @@
       <p id="home-option-form-error" class="error" hidden></p>
     </div>
     <footer class="dialog-footer">
+      <button id="home-option-delete" class="danger" type="button" hidden>Delete</button>
       <button id="home-option-cancel" type="button">Cancel</button>
       <button id="home-option-save" class="primary" type="submit">Save</button>
     </footer>
@@ -6580,12 +6583,11 @@
     }
     homeOptionMenuTrigger = trigger;
     trigger.setAttribute('aria-expanded', 'true');
-    function addMenuItem(label, className, onSelect) {
+    function addMenuItem(label, onSelect) {
       var item = document.createElement('button');
       item.type = 'button';
       item.setAttribute('role', 'menuitem');
       item.textContent = label;
-      item.className = className;
       item.addEventListener('click', function () {
         closeHomeOptionMenu();
         onSelect();
@@ -6593,9 +6595,8 @@
       menu.appendChild(item);
       return item;
     }
-    addMenuItem('Copy', '', function () { openHomeOptionDialog(null, entry); });
-    addMenuItem('Edit', '', function () { openHomeOptionDialog(entry); });
-    addMenuItem('Delete', 'danger', function () { deleteHomeOption(entry); });
+    addMenuItem('Copy', function () { openHomeOptionDialog(null, entry); });
+    addMenuItem('Edit', function () { openHomeOptionDialog(entry); });
     menu.hidden = false;
     positionHomeOptionMenu(menu, trigger);
     for (var i = 0; i < menu.children.length; i++) {
@@ -6727,6 +6728,7 @@
     byId('home-option-add').disabled = homeOptionPending;
     byId('home-option-cancel').disabled = homeOptionPending;
     byId('home-option-save').disabled = homeOptionPending;
+    byId('home-option-delete').disabled = homeOptionPending;
     Array.prototype.forEach.call(document.querySelectorAll('#home-options .row-actions button'), function (button) {
       button.disabled = homeOptionPending;
     });
@@ -6784,6 +6786,7 @@
     showError('home-option-form-error', '');
     byId('home-option-dialog-title').textContent = entry ? 'Edit Home' : 'Add Home';
     byId('home-option-save').textContent = entry ? 'Save' : 'Add';
+    byId('home-option-delete').hidden = !entry;
     var prefill = copySource
       ? TicketboxTicketLogic.homeOptionCopyPrefill(copySource)
       : {
@@ -6857,10 +6860,10 @@
       try {
         await postJson('/home-option/delete', { id: entry.id });
       } catch (err) {
-        showError('home-option-error', err.message);
+        showError('home-option-form-error', err.message);
         return;
       }
-      showError('home-option-error', '');
+      closeHomeOptionDialog();
       await refreshHomeOptions(homeState.page);
       await loadHomeFilterOptions();
     } finally {
@@ -10190,6 +10193,7 @@
     });
     byId('home-option-form').addEventListener('submit', submitHomeOption);
     byId('home-option-cancel').addEventListener('click', closeHomeOptionDialog);
+    byId('home-option-delete').addEventListener('click', function () { deleteHomeOption(editingHomeOption); });
     byId('home-option-dialog').addEventListener('cancel', function (event) {
       if (dialogBlocksCancel(byId('home-option-dialog'))) {
         event.preventDefault();
