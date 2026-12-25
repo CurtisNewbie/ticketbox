@@ -3175,18 +3175,7 @@
     return { visible: true, checked: ids.indexOf(ticket.id) !== -1, disabled: false };
   }
 
-  function spawnBulkState(count) {
-    var n = Number(count) || 0;
-    return {
-      visible: n > 0,
-      batchVisible: n > 1,
-      batchLabel: n > 1 ? 'Spawn Batch (' + n + ')' : '',
-      eachVisible: n > 0,
-      eachLabel: n > 0 ? 'Spawn Each (' + n + ')' : ''
-    };
-  }
-
-  function spawnBatchRequests(tickets, selectedIds) {
+  function spawnGroups(tickets, selectedIds) {
     var list = Array.isArray(tickets) ? tickets : [];
     var ids = pruneSpawnSelection(list, selectedIds);
     var groups = Object.create(null);
@@ -3211,7 +3200,28 @@
       groups[key].push(id);
     });
     return order.map(function (key) {
-      return spawnPayload(groups[key]);
+      return groups[key];
+    });
+  }
+
+  function spawnBulkState(tickets, selectedIds) {
+    var groups = spawnGroups(tickets, selectedIds);
+    var n = 0;
+    groups.forEach(function (group) {
+      n += group.length;
+    });
+    return {
+      visible: n > 0,
+      batchVisible: n > 1,
+      batchLabel: n > 1 ? 'Spawn Batch (' + groups.length + ')' : '',
+      eachVisible: n > 0,
+      eachLabel: n > 0 ? 'Spawn Each (' + n + ')' : ''
+    };
+  }
+
+  function spawnBatchRequests(tickets, selectedIds) {
+    return spawnGroups(tickets, selectedIds).map(function (ids) {
+      return spawnPayload(ids);
     });
   }
 

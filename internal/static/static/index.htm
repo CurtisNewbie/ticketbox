@@ -6610,8 +6610,7 @@
   }
 
   function renderBulkSpawnBar() {
-    var count = spawnSelection.length;
-    var bulk = TicketboxTicketLogic.spawnBulkState(count);
+    var bulk = TicketboxTicketLogic.spawnBulkState(currentTickets, spawnSelection);
     byId('bulk-spawn-bar').hidden = !bulk.visible;
     byId('bulk-spawn-batch').hidden = !bulk.batchVisible;
     byId('bulk-spawn-batch').textContent = bulk.batchLabel;

@@ -2029,22 +2029,36 @@ test('spawnRowSelection shows enabled checkboxes on every eligible row regardles
     { visible: false, checked: false, disabled: false });
 });
 
-test('spawnBulkState shows both actions with counts at two or more and only Spawn Each at one', () => {
-  assert.deepEqual(logic.spawnBulkState(3), {
+test('spawnBulkState labels Spawn Batch with the unique Home group count and Spawn Each with the ticket count', () => {
+  const tickets = [
+    { id: 'a', status: 'ready', home: 'ticketbox' },
+    { id: 'b', status: 'ready', home: ' Portal ' },
+    { id: 'c', status: 'ready', home: 'TICKETBOX' },
+    { id: 'd', status: 'ready', home: 'portal' },
+    { id: 'draft', status: 'draft', home: 'ticketbox' }
+  ];
+  assert.deepEqual(logic.spawnBulkState(tickets, ['a', 'b', 'c']), {
     visible: true,
     batchVisible: true,
-    batchLabel: 'Spawn Batch (3)',
+    batchLabel: 'Spawn Batch (2)',
     eachVisible: true,
     eachLabel: 'Spawn Each (3)'
   });
-  assert.deepEqual(logic.spawnBulkState(1), {
+  assert.deepEqual(logic.spawnBulkState(tickets, ['a', 'c', 'draft']), {
+    visible: true,
+    batchVisible: true,
+    batchLabel: 'Spawn Batch (1)',
+    eachVisible: true,
+    eachLabel: 'Spawn Each (2)'
+  });
+  assert.deepEqual(logic.spawnBulkState(tickets, ['a']), {
     visible: true,
     batchVisible: false,
     batchLabel: '',
     eachVisible: true,
     eachLabel: 'Spawn Each (1)'
   });
-  assert.deepEqual(logic.spawnBulkState(0), {
+  assert.deepEqual(logic.spawnBulkState(tickets, []), {
     visible: false,
     batchVisible: false,
     batchLabel: '',
@@ -2166,7 +2180,7 @@ test('embedded bulk bar has no Agent select and Spawn Batch comes before Spawn E
   assert.ok(batchPos !== -1, 'missing Spawn Batch button');
   assert.ok(eachPos !== -1, 'missing Spawn Each button');
   assert.ok(batchPos < eachPos, 'Spawn Batch must come before Spawn Each');
-  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?var bulk = TicketboxTicketLogic\.spawnBulkState\(count\);/);
+  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?var bulk = TicketboxTicketLogic\.spawnBulkState\(currentTickets, spawnSelection\);/);
   assert.match(index, /byId\('bulk-spawn-bar'\)\.hidden = !bulk\.visible;/);
   assert.match(index, /byId\('bulk-spawn-batch'\)\.hidden = !bulk\.batchVisible;/);
   assert.match(index, /byId\('bulk-spawn-batch'\)\.textContent = bulk\.batchLabel;/);
