@@ -101,6 +101,12 @@ and stays attached to its Home while its tmux window exists; closing or losing t
 detaches it. A chat with an attached **Ticket** or an existing tmux window cannot be removed.
 _Avoid_: Agent link, chat session, agent log
 
+**Unknown Session**:
+A root opencode session with no **Agent Chat** in the Ticket box and not referenced by a current
+**Agent Attachment**, ticket chat link or followed remark. The Agents page's Discover dialog lists
+**Unknown Sessions** so the user can attach one as an **Agent Chat**.
+_Avoid_: Unattached session, external session, orphan session
+
 **Subagent**:
 An opencode session descended from an **Agent Chat**'s root session at any depth. A running
 Subagent is one opencode reports as active; a waiting, idle, failed or finished Subagent is not

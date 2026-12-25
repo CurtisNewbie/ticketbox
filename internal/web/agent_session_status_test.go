@@ -25,6 +25,7 @@ import (
 type webFakeOpenCodeSession struct {
 	ID        string
 	ParentID  string
+	Title     string
 	Outcome   string
 	Directory string
 	Updated   int64
@@ -81,6 +82,7 @@ type webFakeOpenCode struct {
 	server               *httptest.Server
 	password             string
 	sessions             []webFakeOpenCodeSession
+	sessionsStatus       int
 	active               []string
 	formItems            map[string][]string
 	formsByDir           map[string][]map[string]any
@@ -171,6 +173,7 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	sessions := append([]webFakeOpenCodeSession(nil), f.sessions...)
+	sessionsStatus := f.sessionsStatus
 	active := append([]string(nil), f.active...)
 	formItems := append([]string(nil), f.formItems[dir]...)
 	var richForms []map[string]any
@@ -421,6 +424,10 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/info":
 		_, _ = w.Write([]byte(`{}`))
 	case "/api/session":
+		if sessionsStatus != 0 && sessionsStatus != http.StatusOK {
+			w.WriteHeader(sessionsStatus)
+			return
+		}
 		data := make([]map[string]any, 0, len(sessions))
 		for _, s := range sessions {
 			item := map[string]any{
@@ -428,6 +435,9 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				"outcome":  s.Outcome,
 				"location": map[string]any{"directory": s.Directory},
 				"time":     map[string]any{"updated": s.Updated},
+			}
+			if s.Title != "" {
+				item["title"] = s.Title
 			}
 			if s.HasParent {
 				item["parentID"] = s.ParentID

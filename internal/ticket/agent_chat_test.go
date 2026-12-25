@@ -106,6 +106,54 @@ func TestAgentChatRegistryUpsertsUniqueSessionsAndKeepsDetachedRows(t *testing.T
 	}
 }
 
+func TestCreateHomeAndAttachedAgentChatTrimDefaultsAndRejectDuplicatesConsistently(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	if err := CreateHomeAgentChat(rail, db, CreateHomeAgentChatParam{
+		SessionId: "  ses_shared_create  ", Agent: "  ", Home: "  Home  ",
+	}); err != nil {
+		t.Fatalf("CreateHomeAgentChat: %v", err)
+	}
+	row, found, err := FindAgentChatRow(rail, db, "ses_shared_create")
+	if err != nil || !found {
+		t.Fatalf("FindAgentChatRow = %+v found=%v err=%v", row, found, err)
+	}
+	if row.SessionId != "ses_shared_create" || row.Agent != defaultAgentChatAgent || row.Home != "Home" {
+		t.Fatalf("row = %+v, want trimmed session, default agent %q and trimmed home", row, defaultAgentChatAgent)
+	}
+
+	if err := CreateHomeAgentChat(rail, db, CreateHomeAgentChatParam{
+		SessionId: "ses_shared_create", Agent: "opencode", Home: "Other",
+	}); errorCode(err) != ErrCodeAgentChatExists {
+		t.Fatalf("duplicate CreateHomeAgentChat err = %v (code %q), want %q", err, errorCode(err), ErrCodeAgentChatExists)
+	}
+	if err := CreateAttachedAgentChat(rail, db, CreateHomeAgentChatParam{
+		SessionId: "  ses_shared_create  ", Agent: "", Home: "",
+	}); errorCode(err) != ErrCodeAgentChatExists {
+		t.Fatalf("duplicate CreateAttachedAgentChat err = %v (code %q), want %q", err, errorCode(err), ErrCodeAgentChatExists)
+	}
+	if err := CreateAttachedAgentChat(rail, db, CreateHomeAgentChatParam{
+		SessionId: "  ses_attached_only  ", Agent: "", Home: "",
+	}); err != nil {
+		t.Fatalf("CreateAttachedAgentChat: %v", err)
+	}
+	attached, found, err := FindAgentChatRow(rail, db, "ses_attached_only")
+	if err != nil || !found {
+		t.Fatalf("FindAgentChatRow attached = %+v found=%v err=%v", attached, found, err)
+	}
+	if attached.SessionId != "ses_attached_only" || attached.Agent != defaultAgentChatAgent || attached.Home != "" {
+		t.Fatalf("attached row = %+v, want trimmed session, default agent and empty home", attached)
+	}
+	var count int64
+	if err := db.Table(TableAgentChat).Count(&count).Error; err != nil {
+		t.Fatalf("count agent_chat: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("agent_chat rows = %d, want 2", count)
+	}
+}
+
 func TestListAgentChatsPreservesUnreadAndCreatedAtOnRepeatObservation(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()

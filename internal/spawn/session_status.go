@@ -82,6 +82,10 @@ type openCodeClient struct {
 	endpoint openCodeEndpoint
 }
 
+func newOpenCodeClient(rail miso.Rail, endpoint openCodeEndpoint) openCodeClient {
+	return openCodeClient{ctx: rail, rail: rail, endpoint: endpoint}
+}
+
 var openCodeHTTPClient = &http.Client{}
 
 func (c *Checker) CheckSessionStatus(rail miso.Rail, db *gorm.DB) error {
@@ -375,76 +379,47 @@ func readOpenCodeEndpoint(rail miso.Rail) (openCodeEndpoint, bool) {
 	return openCodeEndpoint{baseURL: strings.TrimRight(u.String(), "/"), password: raw.Password}, true
 }
 
-func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningAttachmentSession) sessionStatusSnapshot {
-	next := newSessionStatusSnapshot()
-	var info map[string]json.RawMessage
-	if !oc.getJSON("/api/info", nil, &info) {
-		return next
-	}
-	if info == nil {
-		oc.rail.Warnf("OpenCode /api/info returned no data; session status unavailable")
-		return next
-	}
-	var sessionsEnvelope struct {
-		Data *[]struct {
-			ID       string `json:"id"`
-			ParentID string `json:"parentID"`
-			Outcome  string `json:"outcome"`
-			Location struct {
-				Directory string `json:"directory"`
-			} `json:"location"`
-		} `json:"data"`
-	}
-	if !oc.getJSON("/api/session", url.Values{"limit": {"100"}, "order": {"desc"}}, &sessionsEnvelope) {
-		return next
-	}
-	if sessionsEnvelope.Data == nil {
-		oc.rail.Warnf("OpenCode /api/session returned no data; session status unavailable")
-		return next
-	}
-	sessions := *sessionsEnvelope.Data
-	var activeEnvelope struct {
-		Data map[string]json.RawMessage `json:"data"`
-	}
-	if !oc.getJSON("/api/session/active", nil, &activeEnvelope) {
-		return next
-	}
-	if activeEnvelope.Data == nil {
-		oc.rail.Warnf("OpenCode /api/session/active returned no data; session status unavailable")
-		return next
-	}
-	active := make(map[string]bool, len(activeEnvelope.Data))
-	for id := range activeEnvelope.Data {
-		active[id] = true
-	}
+type sessionStatusNode struct {
+	outcome   string
+	directory string
+}
 
-	type sessionInfo struct {
-		outcome   string
-		directory string
-	}
-	byID := make(map[string]sessionInfo, len(sessions))
-	children := make(map[string][]string)
-	for _, s := range sessions {
-		if s.ID == "" {
+type sessionStatusTree struct {
+	nodes       map[string]sessionStatusNode
+	subtrees    map[string][]string
+	directories []string
+}
+
+func buildSessionStatusTree(sessions []openCodeSessionSummary, roots []string, rail miso.Rail, warnMissing bool) sessionStatusTree {
+	nodes := make(map[string]sessionStatusNode, len(sessions))
+	children := make(map[string][]string, len(sessions))
+	for _, session := range sessions {
+		id := strings.TrimSpace(session.ID)
+		if id == "" {
 			continue
 		}
-		byID[s.ID] = sessionInfo{outcome: s.Outcome, directory: s.Location.Directory}
-		if s.ParentID != "" {
-			children[s.ParentID] = append(children[s.ParentID], s.ID)
+		nodes[id] = sessionStatusNode{
+			outcome:   strings.TrimSpace(session.Outcome),
+			directory: session.Location.Directory,
+		}
+		if parent := strings.TrimSpace(session.ParentID); parent != "" {
+			children[parent] = append(children[parent], id)
 		}
 	}
-
-	subtrees := make(map[string][]string, len(running))
+	subtrees := make(map[string][]string, len(roots))
 	directorySet := map[string]bool{}
-	for sessionId := range running {
-		if _, ok := byID[sessionId]; !ok {
-			oc.rail.Warnf("OpenCode session %s not found in session list; session status unavailable", sessionId)
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if _, ok := nodes[root]; !ok {
+			if warnMissing {
+				rail.Warnf("OpenCode session %s not found in session list; session status unavailable", root)
+			}
 			continue
 		}
-		tree := descendantSessionIds(sessionId, children)
-		subtrees[sessionId] = tree
+		tree := descendantSessionIds(root, children)
+		subtrees[root] = tree
 		for _, id := range tree {
-			if dir := byID[id].directory; dir != "" {
+			if dir := nodes[id].directory; dir != "" {
 				directorySet[dir] = true
 			}
 		}
@@ -454,7 +429,28 @@ func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningA
 		directories = append(directories, dir)
 	}
 	sort.Strings(directories)
+	return sessionStatusTree{nodes: nodes, subtrees: subtrees, directories: directories}
+}
 
+func fetchActiveSessionIds(oc openCodeClient) (map[string]bool, bool) {
+	var activeEnvelope struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if !oc.getJSON("/api/session/active", nil, &activeEnvelope) {
+		return nil, false
+	}
+	if activeEnvelope.Data == nil {
+		oc.rail.Warnf("OpenCode /api/session/active returned no data; session status unavailable")
+		return nil, false
+	}
+	active := make(map[string]bool, len(activeEnvelope.Data))
+	for id := range activeEnvelope.Data {
+		active[id] = true
+	}
+	return active, true
+}
+
+func fetchSessionWaitingIds(oc openCodeClient, directories []string) map[string]bool {
 	waiting := map[string]bool{}
 	for _, dir := range directories {
 		forms, formsOk := fetchPendingSessions(oc, "/api/form", dir)
@@ -469,39 +465,75 @@ func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningA
 			waiting[id] = true
 		}
 	}
+	return waiting
+}
 
-	for sessionId, tree := range subtrees {
-		waitingInTree := false
-		activeInTree := false
-		count := 0
-		for _, id := range tree {
-			if waiting[id] {
-				waitingInTree = true
-			}
-			if active[id] {
-				activeInTree = true
-				if id != sessionId && !waiting[id] {
-					count++
-				}
+func evaluateSessionSubtree(root string, tree []string, waiting, active map[string]bool, outcome string) (string, int) {
+	waitingInTree := false
+	activeInTree := false
+	activeDescendants := 0
+	for _, id := range tree {
+		if waiting[id] {
+			waitingInTree = true
+		}
+		if active[id] {
+			activeInTree = true
+			if id != root && !waiting[id] {
+				activeDescendants++
 			}
 		}
+	}
+	status := SessionStatusIdle
+	switch {
+	case waitingInTree:
+		status = SessionStatusWaiting
+	case activeInTree:
+		status = SessionStatusWorking
+	case outcome == sessionOutcomeFailed:
+		status = SessionStatusError
+	}
+	return status, activeDescendants
+}
+
+func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningAttachmentSession) sessionStatusSnapshot {
+	next := newSessionStatusSnapshot()
+	var info map[string]json.RawMessage
+	if !oc.getJSON("/api/info", nil, &info) {
+		return next
+	}
+	if info == nil {
+		oc.rail.Warnf("OpenCode /api/info returned no data; session status unavailable")
+		return next
+	}
+	var sessionsEnvelope struct {
+		Data *[]openCodeSessionSummary `json:"data"`
+	}
+	if !oc.getJSON("/api/session", url.Values{"limit": {"100"}, "order": {"desc"}}, &sessionsEnvelope) {
+		return next
+	}
+	if sessionsEnvelope.Data == nil {
+		oc.rail.Warnf("OpenCode /api/session returned no data; session status unavailable")
+		return next
+	}
+	active, activeOK := fetchActiveSessionIds(oc)
+	if !activeOK {
+		return next
+	}
+	roots := make([]string, 0, len(running))
+	for sessionId := range running {
+		roots = append(roots, sessionId)
+	}
+	tree := buildSessionStatusTree(*sessionsEnvelope.Data, roots, oc.rail, true)
+	waiting := fetchSessionWaitingIds(oc, tree.directories)
+	for sessionId, subtree := range tree.subtrees {
+		status, count := evaluateSessionSubtree(sessionId, subtree, waiting, active, tree.nodes[sessionId].outcome)
 		if count > 0 {
 			next.subagentCounts[sessionId] = count
 		}
-		switch {
-		case waitingInTree:
-			next.statuses[sessionId] = SessionStatusWaiting
-		case activeInTree:
-			next.statuses[sessionId] = SessionStatusWorking
-		case byID[sessionId].outcome == sessionOutcomeFailed:
-			next.statuses[sessionId] = SessionStatusError
-		default:
-			next.statuses[sessionId] = SessionStatusIdle
-		}
+		next.statuses[sessionId] = status
 	}
 	return next
 }
-
 func descendantSessionIds(root string, children map[string][]string) []string {
 	result := []string{root}
 	visited := map[string]bool{root: true}

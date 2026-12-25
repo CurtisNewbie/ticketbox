@@ -3952,9 +3952,320 @@ test('agentChatAttachState shows Attach only for not running chats and disables 
   });
 });
 
-test('agentChatAttachErrorMessage returns server messages with a fallback', () => {
+test('agentChatAttachErrorMessage returns server messages without trimming and a fallback', () => {
   assert.equal(logic.agentChatAttachErrorMessage({ message: 'No active Home Option matches Home "x"' }), 'No active Home Option matches Home "x"');
+  assert.equal(logic.agentChatAttachErrorMessage({ message: '  Agent Chat ses_a already exists  ' }), '  Agent Chat ses_a already exists  ');
+  assert.equal(logic.agentChatAttachErrorMessage({ message: '' }), 'Attach failed');
   assert.equal(logic.agentChatAttachErrorMessage(null), 'Attach failed');
+});
+
+test('unknownSessionsUrl and unknownSessionsData provide the endpoint and safe session list', () => {
+  assert.equal(logic.unknownSessionsUrl(), '/ticket/agent-chats/unknown');
+  assert.deepEqual(logic.unknownSessionsData(null), []);
+  assert.deepEqual(logic.unknownSessionsData({}), []);
+  assert.deepEqual(logic.unknownSessionsData({ sessions: 'bad' }), []);
+  const sessions = [{ sessionId: 'ses_a' }, null, 'bad', { sessionId: 'ses_b' }];
+  assert.deepEqual(logic.unknownSessionsData({ sessions }), [{ sessionId: 'ses_a' }, { sessionId: 'ses_b' }]);
+});
+
+test('unknownSessionView trims the title, falls back to session id and uses the server status label with raw fallback', () => {
+  assert.deepEqual(logic.unknownSessionView({
+    sessionId: '  ses_a  ',
+    title: '  Fix Login  ',
+    directory: '  /repo/a  ',
+    status: 'waiting',
+    statusLabel: 'Waiting'
+  }), {
+    sessionId: 'ses_a',
+    title: 'Fix Login',
+    directory: '/repo/a',
+    status: 'waiting',
+    statusLabel: 'Waiting',
+    statusView: {
+      kind: 'pill',
+      value: 'waiting',
+      label: 'Waiting',
+      tone: 'waiting',
+      icon: 'alert',
+      glyph: '!',
+      accessibleLabel: 'Waiting',
+      tooltip: 'Waiting'
+    }
+  });
+  const customLabel = logic.unknownSessionView({ sessionId: 'ses_custom', status: 'waiting', statusLabel: '  Awaiting You  ' });
+  assert.equal(customLabel.statusLabel, 'Awaiting You');
+  assert.equal(customLabel.statusView.label, 'Awaiting You');
+  const fallback = logic.unknownSessionView({
+    sessionId: 'ses_blank',
+    title: '   ',
+    directory: '/repo/b',
+    status: 'working',
+    statusLabel: ''
+  });
+  assert.equal(fallback.title, 'ses_blank');
+  assert.equal(fallback.statusLabel, 'working');
+  assert.equal(fallback.statusView.label, 'working');
+  assert.equal(fallback.statusView.tone, 'working');
+  const noLabel = logic.unknownSessionView({ sessionId: 'ses_c', status: 'error' });
+  assert.equal(noLabel.statusLabel, 'error');
+  assert.equal(logic.sessionStatusLabel, undefined);
+  const empty = logic.unknownSessionView({ sessionId: 'ses_d', status: '', statusLabel: '' });
+  assert.equal(empty.status, '');
+  assert.equal(empty.statusLabel, '');
+  assert.equal(empty.statusView, null);
+  assert.equal(logic.unknownSessionView(null), null);
+  assert.equal(logic.unknownSessionView({ sessionId: '   ' }), null);
+});
+
+test('unknownSessionListView keeps only valid rows in server order', () => {
+  const views = logic.unknownSessionListView({
+    sessions: [
+      { sessionId: 'ses_first', title: 'First', directory: '/a', status: 'idle', statusLabel: 'Idle' },
+      { sessionId: '', title: 'Blank', directory: '/b' },
+      null,
+      { sessionId: 'ses_second', title: '', directory: '/c', status: 'waiting', statusLabel: 'Waiting' }
+    ]
+  });
+  assert.deepEqual(views.map((view) => view.sessionId), ['ses_first', 'ses_second']);
+  assert.equal(views[1].title, 'ses_second');
+  assert.deepEqual(logic.unknownSessionListView(null), []);
+  assert.deepEqual(logic.unknownSessionListView({ sessions: [] }), []);
+});
+
+test('unknownSessionsDialogView maps loading, empty, error and row states', () => {
+  assert.deepEqual(logic.unknownSessionsDialogView({ loading: true, error: 'ignored', sessions: [{ sessionId: 'ses_a' }] }), {
+    loading: true,
+    error: '',
+    errorVisible: false,
+    retryVisible: false,
+    emptyVisible: false,
+    rows: []
+  });
+  assert.deepEqual(logic.unknownSessionsDialogView({ loading: false, error: '', sessions: [] }), {
+    loading: false,
+    error: '',
+    errorVisible: false,
+    retryVisible: false,
+    emptyVisible: true,
+    rows: []
+  });
+  const errorView = logic.unknownSessionsDialogView({
+    loading: false,
+    error: 'OpenCode service is offline. Retry when the service is running.',
+    sessions: [{ sessionId: 'ses_a' }]
+  });
+  assert.equal(errorView.loading, false);
+  assert.equal(errorView.errorVisible, true);
+  assert.equal(errorView.retryVisible, true);
+  assert.equal(errorView.emptyVisible, false);
+  assert.deepEqual(errorView.rows, []);
+  const rowsView = logic.unknownSessionsDialogView({
+    loading: false,
+    error: '',
+    sessions: [
+      { sessionId: 'ses_a', title: 'A', directory: '/a', status: 'idle', statusLabel: 'Idle' },
+      null
+    ]
+  });
+  assert.equal(rowsView.emptyVisible, false);
+  assert.equal(rowsView.errorVisible, false);
+  assert.equal(rowsView.rows.length, 1);
+  assert.equal(rowsView.rows[0].sessionId, 'ses_a');
+  assert.deepEqual(logic.unknownSessionsDialogView(null), {
+    loading: false,
+    error: '',
+    errorVisible: false,
+    retryVisible: false,
+    emptyVisible: true,
+    rows: []
+  });
+});
+
+test('unknownSessionsErrorMessage maps unavailable service and falls back', () => {
+  assert.equal(
+    logic.unknownSessionsErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'OpenCode service is unavailable' }),
+    'OpenCode service is offline. Retry when the service is running.'
+  );
+  assert.equal(logic.unknownSessionsErrorMessage({ message: 'Failed to list OpenCode sessions' }), 'Failed to list OpenCode sessions');
+  assert.equal(logic.unknownSessionsErrorMessage(null), 'Failed to load unknown sessions.');
+});
+
+test('embedded Agents toolbar Discover button opens Discover Sessions dialog with loading, empty, error and rows', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+
+  const toolbar = index.match(/<div class="agents-toolbar">([\s\S]*?)<\/div>/);
+  assert.ok(toolbar, 'missing agents-toolbar');
+  assert.match(toolbar[1], /<button id="agents-discover"[^>]*type="button"[^>]*>Discover<\/button>/);
+
+  const dialog = index.match(/<dialog id="discover-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing discover-dialog markup');
+  assert.match(dialog[1], /<h2>Discover Sessions<\/h2>/);
+  assert.match(dialog[1], /id="discover-loading"/);
+  assert.match(dialog[1], /id="discover-empty"/);
+  assert.match(dialog[1], /id="discover-error"/);
+  assert.match(dialog[1], /<button id="discover-retry"[^>]*type="button"[^>]*hidden[^>]*>Retry<\/button>/);
+  assert.match(dialog[1], /id="discover-sessions"/);
+  assert.match(dialog[1], /<button id="discover-close"[^>]*type="button"[^>]*>Close<\/button>/);
+
+  assert.match(index, /var discoverState = \{ loading: false, error: '', sessions: \[\] \};/);
+  assert.match(index, /var discoverSeq = 0;/);
+
+  const renderStart = index.indexOf('function renderDiscoverDialog() {');
+  const renderEnd = index.indexOf('\n  function ', renderStart + 1);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderDiscoverDialog');
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.match(renderBody, /TicketboxTicketLogic\.unknownSessionsDialogView\(discoverState\)/);
+  assert.match(renderBody, /byId\('discover-loading'\)\.hidden = !view\.loading;/);
+  assert.match(renderBody, /byId\('discover-empty'\)\.hidden = !view\.emptyVisible;/);
+  assert.match(renderBody, /byId\('discover-error-row'\)\.hidden = !view\.errorVisible;/);
+  assert.match(renderBody, /byId\('discover-retry'\)\.hidden = !view\.retryVisible;/);
+  assert.match(renderBody, /showError\('discover-error', view\.error\);/);
+  assert.match(renderBody, /view\.rows\.forEach/);
+  assert.match(renderBody, /row\.title/);
+  assert.match(renderBody, /row\.sessionId/);
+  assert.match(renderBody, /row\.directory/);
+  assert.match(renderBody, /row\.statusView/);
+
+  const openStart = index.indexOf('function openDiscoverDialog() {');
+  const openEnd = index.indexOf('\n  function ', openStart + 1);
+  assert.ok(openStart !== -1 && openEnd !== -1, 'missing openDiscoverDialog');
+  const openBody = index.slice(openStart, openEnd);
+  assert.match(openBody, /showDialog\(byId\('discover-dialog'\)\);/);
+  assert.match(openBody, /loadUnknownSessions\(\);/);
+
+  const loadStart = index.indexOf('async function loadUnknownSessions() {');
+  const loadEnd = index.indexOf('\n  function ', loadStart + 1);
+  assert.ok(loadStart !== -1 && loadEnd !== -1, 'missing loadUnknownSessions');
+  const loadBody = index.slice(loadStart, loadEnd);
+  assert.match(loadBody, /requestData\(TicketboxTicketLogic\.unknownSessionsUrl\(\)\)/);
+  assert.match(loadBody, /TicketboxTicketLogic\.unknownSessionsData\(data\)/);
+  assert.match(loadBody, /TicketboxTicketLogic\.unknownSessionsErrorMessage\(err\)/);
+  assert.equal(loadBody.includes('postJson'), false, 'discovery must not write');
+
+  const closeStart = index.indexOf('function closeDiscoverDialog() {');
+  const closeEnd = index.indexOf('\n  function ', closeStart + 1);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing closeDiscoverDialog');
+  const closeBody = index.slice(closeStart, closeEnd);
+  assert.match(closeBody, /closeDialogElement\(byId\('discover-dialog'\)\);/);
+  assert.equal(closeBody.includes('requestData'), false);
+  assert.equal(closeBody.includes('postJson'), false);
+
+  assert.match(index, /byId\('agents-discover'\)\.addEventListener\('click', openDiscoverDialog\);/);
+  assert.match(index, /byId\('discover-close'\)\.addEventListener\('click', closeDiscoverDialog\);/);
+  assert.match(index, /byId\('discover-retry'\)\.addEventListener\('click', loadUnknownSessions\);/);
+  assert.match(index, /bindBackdropClose\('discover-dialog', closeDiscoverDialog\);/);
+});
+
+test('unknownSessionAttachUrl, state and error message cover pending state and fallback', () => {
+  assert.equal(logic.unknownSessionAttachUrl(), '/ticket/agent-chats/unknown/attach');
+  assert.deepEqual(logic.unknownSessionAttachState({ sessionId: 'ses_a' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.unknownSessionAttachState({ sessionId: 'ses_a' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.unknownSessionAttachState(null, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.unknownSessionAttachState({ sessionId: '   ' }, false), { visible: false, disabled: true });
+  assert.equal(logic.unknownSessionAttachErrorMessage({ message: '  Agent Chat ses_a already exists  ' }), 'Agent Chat ses_a already exists');
+  assert.equal(logic.unknownSessionAttachErrorMessage({ message: '   ' }), 'Attach failed');
+  assert.equal(logic.unknownSessionAttachErrorMessage(null), 'Attach failed');
+});
+
+test('unknownSessionsDialogView shows attach errors with refreshed rows and keeps attach errors over load errors', () => {
+  const rows = [{ sessionId: 'ses_a', title: 'A' }, { sessionId: 'ses_b', title: 'B' }];
+  const view = logic.unknownSessionsDialogView({ loading: false, error: '', attachError: '  Agent Chat ses_a already exists  ', sessions: rows });
+  assert.equal(view.loading, false);
+  assert.equal(view.error, 'Agent Chat ses_a already exists');
+  assert.equal(view.errorVisible, true);
+  assert.equal(view.retryVisible, false);
+  assert.equal(view.emptyVisible, false);
+  assert.deepEqual(view.rows.map((row) => row.sessionId), ['ses_a', 'ses_b']);
+  const loadError = logic.unknownSessionsDialogView({ loading: false, error: 'OpenCode service is offline.', attachError: 'attach failed', sessions: rows });
+  assert.equal(loadError.error, 'attach failed');
+  assert.equal(loadError.errorVisible, true);
+  assert.equal(loadError.retryVisible, true);
+  assert.deepEqual(loadError.rows, []);
+});
+
+test('embedded Discover dialog rows render Attach buttons and wire attachUnknownSession', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const renderStart = index.indexOf('function renderDiscoverDialog() {');
+  const renderEnd = index.indexOf('\n  function ', renderStart + 1);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderDiscoverDialog');
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.match(renderBody, /TicketboxTicketLogic\.unknownSessionAttachState\(row, /);
+  assert.match(renderBody, /button\.textContent = 'Attach';/);
+  assert.match(renderBody, /button\.disabled = attachState\.disabled;/);
+  assert.match(renderBody, /attachUnknownSession\(row\.sessionId\)/);
+  const attachStart = index.indexOf('async function attachUnknownSession(sessionId) {');
+  const attachEnd = index.indexOf('\n  function ', attachStart + 1);
+  assert.ok(attachStart !== -1 && attachEnd !== -1, 'missing attachUnknownSession');
+  const attachBody = index.slice(attachStart, attachEnd);
+  assert.match(attachBody, /postJson\(TicketboxTicketLogic\.unknownSessionAttachUrl\(\), \{ sessionId: id \}\)/);
+  assert.match(attachBody, /discoverState\.pendingSessionId = id;/);
+  assert.match(attachBody, /closeDiscoverDialog\(\);/);
+  assert.match(attachBody, /refreshAgentChats\(false\)/);
+  assert.match(attachBody, /loadUnknownSessions\(\)/);
+  assert.match(attachBody, /discoverState\.attachError = TicketboxTicketLogic\.unknownSessionAttachErrorMessage\(err\)/);
+});
+
+test('attachUnknownSession disables pending row, closes and refreshes on success, and shows error with reload on failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(index, 'async function attachUnknownSession(sessionId) {');
+  let resolvePost;
+  const posts = [];
+  const events = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    discoverState: { loading: false, error: '', attachError: '', pendingSessionId: '', sessions: [] },
+    console: { warn() { events.push('warn'); } },
+    postJson(url, body) {
+      posts.push({ url, body });
+      events.push('post:' + body.sessionId);
+      return new Promise((resolve) => { resolvePost = resolve; });
+    },
+    renderDiscoverDialog() {
+      events.push('render:' + sandbox.discoverState.pendingSessionId + ':' + sandbox.discoverState.attachError);
+    },
+    loadUnknownSessions() {
+      events.push('reload');
+      return Promise.resolve();
+    },
+    closeDiscoverDialog() { events.push('close'); },
+    refreshAgentChats(quiet) { events.push('refresh:' + quiet); return Promise.resolve(); }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#discover-attach' });
+
+  const pending = sandbox.attachUnknownSession(' ses_a ');
+  assert.equal(sandbox.discoverState.pendingSessionId, 'ses_a');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/unknown/attach');
+  assert.equal(posts[0].body.sessionId, 'ses_a');
+  await sandbox.attachUnknownSession('ses_a');
+  assert.equal(posts.length, 1, 'repeated clicks while pending must not post twice');
+  resolvePost({ sessionId: 'ses_a' });
+  await pending;
+  assert.equal(sandbox.discoverState.pendingSessionId, '');
+  assert.equal(events.includes('close'), true);
+  assert.equal(events.includes('refresh:false'), true);
+
+  events.length = 0;
+  posts.length = 0;
+  let rejectPost;
+  sandbox.postJson = (url, body) => {
+    posts.push({ url, body });
+    return new Promise((resolve, reject) => { rejectPost = reject; });
+  };
+  sandbox.loadUnknownSessions = () => {
+    events.push('reload');
+    return Promise.resolve();
+  };
+  const failing = sandbox.attachUnknownSession('ses_b');
+  assert.equal(sandbox.discoverState.pendingSessionId, 'ses_b');
+  rejectPost(new Error('  Agent Chat ses_b already exists  '));
+  await failing;
+  assert.equal(sandbox.discoverState.pendingSessionId, '');
+  assert.equal(sandbox.discoverState.attachError, 'Agent Chat ses_b already exists');
+  assert.equal(events.includes('reload'), true);
+  assert.equal(events.includes('close'), false, 'failure keeps the dialog open');
+  assert.equal(events.includes('warn'), true);
 });
 
 test('embedded Agent Chat error row shows an Attach failure before a load error', () => {

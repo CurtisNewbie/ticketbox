@@ -27,6 +27,14 @@ type ListAgentChatsRes struct {
 	Chats []ticket.AgentChatEntry `json:"chats"`
 }
 
+type ListUnknownAgentChatsRes struct {
+	Sessions []spawn.UnknownAgentSession `json:"sessions"`
+}
+
+type AttachUnknownAgentChatReq struct {
+	SessionId string `json:"sessionId"`
+}
+
 type GetAgentChatEntryReq struct {
 	SessionId string `json:"sessionId" form:"sessionId"`
 }
@@ -114,6 +122,25 @@ func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes
 		return ListAgentChatsRes{}, err
 	}
 	return ListAgentChatsRes{Page: res.Page, Size: res.Size, Total: res.Total, Chats: res.Chats}, nil
+}
+
+// misoapi-http: GET /ticket/agent-chats/unknown
+// misoapi-desc: List root opencode sessions with no Agent Chat and not referenced by ticketbox, with best-effort session status
+func ListUnknownAgentChats(inb *miso.Inbound) (ListUnknownAgentChatsRes, error) {
+	sessions, err := spawn.ListUnknownAgentSessions(inb.Rail(), sqlite.GetDB())
+	if err != nil {
+		return ListUnknownAgentChatsRes{}, err
+	}
+	if sessions == nil {
+		sessions = make([]spawn.UnknownAgentSession, 0)
+	}
+	return ListUnknownAgentChatsRes{Sessions: sessions}, nil
+}
+
+// misoapi-http: POST /ticket/agent-chats/unknown/attach
+// misoapi-desc: Attach an Unknown Session as a new Agent Chat by binding its live tmux window, attaching chat-only, or spawning one tmux window
+func AttachUnknownAgentChat(inb *miso.Inbound, req AttachUnknownAgentChatReq) (spawn.AttachUnknownAgentSessionResult, error) {
+	return spawn.AttachUnknownAgentSession(inb.Rail(), sqlite.GetDB(), req.SessionId, spawnLauncher)
 }
 
 // misoapi-http: GET /ticket/agent-chats/entry

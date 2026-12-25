@@ -35,6 +35,7 @@ type fakeOpenCodeSession struct {
 }
 
 type fakeOpenCodeRequest struct {
+	Method   string
 	Path     string
 	Query    string
 	Username string
@@ -98,7 +99,7 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	username, password, ok := r.BasicAuth()
 	authOK := ok && username == f.username && password == f.password
 	f.requests = append(f.requests, fakeOpenCodeRequest{
-		Path: r.URL.Path, Query: r.URL.RawQuery,
+		Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery,
 		Username: username, Password: password, AuthOK: authOK,
 	})
 	hanging := f.hang

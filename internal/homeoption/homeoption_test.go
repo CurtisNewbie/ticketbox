@@ -554,6 +554,58 @@ func TestFindActiveByNameMatchesActiveOptionIgnoringCaseAndWhitespace(t *testing
 	}
 }
 
+func TestFindActiveByAbsolutePathMatchesCleanedStoredPaths(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	created, err := Create(rail, db, CreateParam{Name: "Trailing", AbsolutePath: "/work/app/"})
+	if err != nil {
+		t.Fatalf("Create trailing: %v", err)
+	}
+	clean, err := Create(rail, db, CreateParam{Name: "Clean", AbsolutePath: "/work/clean"})
+	if err != nil {
+		t.Fatalf("Create clean: %v", err)
+	}
+
+	for _, c := range []struct {
+		name string
+		path string
+		want Entry
+	}{
+		{"stored trailing slash", "/work/app", created},
+		{"query trailing slash", "/work/clean/", clean},
+		{"query redundant segments", "/work/./clean", clean},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, found, err := FindActiveByAbsolutePath(rail, db, c.path)
+			if err != nil {
+				t.Fatalf("FindActiveByAbsolutePath(%q): %v", c.path, err)
+			}
+			if !found || got.RecordId != c.want.RecordId {
+				t.Fatalf("FindActiveByAbsolutePath(%q) = %+v found %v, want %q", c.path, got, found, c.want.RecordId)
+			}
+		})
+	}
+	for _, path := range []string{"", "   ", "/work/missing"} {
+		got, found, err := FindActiveByAbsolutePath(rail, db, path)
+		if err != nil {
+			t.Fatalf("FindActiveByAbsolutePath(%q): %v", path, err)
+		}
+		if found || got.RecordId != "" {
+			t.Fatalf("FindActiveByAbsolutePath(%q) = %+v found %v, want not found", path, got, found)
+		}
+	}
+	if _, err := Delete(rail, db, created.RecordId); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	got, found, err := FindActiveByAbsolutePath(rail, db, "/work/app")
+	if err != nil {
+		t.Fatalf("FindActiveByAbsolutePath deleted: %v", err)
+	}
+	if found || got.RecordId != "" {
+		t.Fatalf("FindActiveByAbsolutePath deleted = %+v found %v, want not found", got, found)
+	}
+}
+
 func TestDeleteRejectsUnknownId(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()

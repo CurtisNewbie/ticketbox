@@ -25,6 +25,7 @@ type openCodeSessionSummary struct {
 	ID       string `json:"id"`
 	ParentID string `json:"parentID"`
 	Title    string `json:"title"`
+	Outcome  string `json:"outcome"`
 	Location struct {
 		Directory string `json:"directory"`
 	} `json:"location"`

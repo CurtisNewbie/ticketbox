@@ -4,6 +4,8 @@
 
 - [POST /ticket/agent-chats/new](#post-ticketagent-chatsnew)
 - [GET /ticket/agent-chats](#get-ticketagent-chats)
+- [GET /ticket/agent-chats/unknown](#get-ticketagent-chatsunknown)
+- [POST /ticket/agent-chats/unknown/attach](#post-ticketagent-chatsunknownattach)
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
@@ -323,6 +325,192 @@
             return;
           }
           let dat: ListAgentChatsRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/unknown
+
+- Description: List root opencode sessions with no Agent Chat and not referenced by ticketbox, with best-effort session status
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ListUnknownAgentChatsRes) response data
+      - "sessions": ([]spawn.UnknownAgentSession) 
+        - "sessionId": (string) 
+        - "title": (string) 
+        - "directory": (string) 
+        - "status": (string) 
+        - "statusLabel": (string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/unknown'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ListUnknownAgentChatsRes struct {
+  	Sessions []UnknownAgentSession `json:"sessions"`
+  }
+
+  type UnknownAgentSession struct {
+  	SessionId string `json:"sessionId"`
+  	Title string `json:"title"`
+  	Directory string `json:"directory"`
+  	Status string `json:"status"`
+  	StatusLabel string `json:"statusLabel"`
+  }
+
+  // List root opencode sessions with no Agent Chat and not referenced by ticketbox, with best-effort session status
+  func ListUnknownAgentChats(rail miso.Rail) (ListUnknownAgentChatsRes, error) {
+  	var res miso.GnResp[ListUnknownAgentChatsRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/unknown", "ticketbox").
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat ListUnknownAgentChatsRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ListUnknownAgentChatsRes;
+  }
+
+  export interface ListUnknownAgentChatsRes {
+    sessions?: UnknownAgentSession[];
+  }
+
+  export interface UnknownAgentSession {
+    sessionId?: string;
+    title?: string;
+    directory?: string;
+    status?: string;
+    statusLabel?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  listUnknownAgentChats() {
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/unknown`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ListUnknownAgentChatsRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/unknown/attach
+
+- Description: Attach an Unknown Session as a new Agent Chat by binding its live tmux window, attaching chat-only, or spawning one tmux window
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AttachUnknownAgentSessionResult) response data
+      - "sessionId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/unknown/attach' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type AttachUnknownAgentChatReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type AttachUnknownAgentSessionResult struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  // Attach an Unknown Session as a new Agent Chat by binding its live tmux window, attaching chat-only, or spawning one tmux window
+  func AttachUnknownAgentChat(rail miso.Rail, req AttachUnknownAgentChatReq) (AttachUnknownAgentSessionResult, error) {
+  	var res miso.GnResp[AttachUnknownAgentSessionResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/unknown/attach", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AttachUnknownAgentSessionResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface AttachUnknownAgentChatReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AttachUnknownAgentSessionResult;
+  }
+
+  export interface AttachUnknownAgentSessionResult {
+    sessionId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  attachUnknownAgentChat() {
+    let req: AttachUnknownAgentChatReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/unknown/attach`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AttachUnknownAgentSessionResult = resp.data;
         },
         error: (err) => {
           console.log(err)

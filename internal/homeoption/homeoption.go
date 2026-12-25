@@ -1,6 +1,7 @@
 package homeoption
 
 import (
+	"path/filepath"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -211,6 +212,36 @@ func FindActiveByName(rail miso.Rail, db *gorm.DB, name string) (HomeOption, boo
 		return HomeOption{}, false, nil
 	}
 	return row, true, nil
+}
+
+func FindActiveByAbsolutePath(rail miso.Rail, db *gorm.DB, absolutePath string) (HomeOption, bool, error) {
+	target := cleanAbsolutePath(absolutePath)
+	if target == "" {
+		return HomeOption{}, false, nil
+	}
+	rows := make([]HomeOption, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableHomeOption).
+		Eq("deleted", false).
+		Order("created_at").
+		Order("record_id").
+		Scan(&rows); err != nil {
+		return HomeOption{}, false, errs.Wrapf(err, "failed to find Home Option by absolute path")
+	}
+	for _, row := range rows {
+		if cleanAbsolutePath(row.AbsolutePath) == target {
+			return row, true, nil
+		}
+	}
+	return HomeOption{}, false, nil
+}
+
+func cleanAbsolutePath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	return filepath.Clean(path)
 }
 
 func activeNameExists(rail miso.Rail, db *gorm.DB, name string, excludeId *string) (bool, error) {

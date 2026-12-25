@@ -246,6 +246,23 @@
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   .agent-chat-attached { white-space: nowrap; }
+  .agents-toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+  #discover-dialog { width: min(48rem, 94vw); }
+  .discover-sessions { display: flex; flex-direction: column; gap: 8px; }
+  .discover-session-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+  .discover-session-title { font-weight: 600; overflow-wrap: anywhere; }
+  .discover-session-id, .discover-session-directory { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+  .discover-session-row .session-pill { align-self: flex-start; }
+  .discover-session-row .discover-session-attach { align-self: flex-start; }
   .agent-chat-ticket-titles { color: var(--text-muted); font-size: 12px; }
   .agent-chat-row {
     cursor: pointer;
@@ -1678,6 +1695,9 @@
   </section>
 
   <section id="agents-view" hidden>
+    <div class="agents-toolbar">
+      <button id="agents-discover" type="button">Discover</button>
+    </div>
     <div class="filters agents-filters">
       <select id="agents-filter-home" aria-label="Home"></select>
       <button id="agents-filter-reset" class="copy-icon-button" type="button" aria-label="Reset Home filter" title="Reset Home filter" hidden>
@@ -1965,6 +1985,22 @@
   </footer>
 </dialog>
 
+<dialog id="discover-dialog">
+  <header class="dialog-header"><h2>Discover Sessions</h2></header>
+  <div class="dialog-body">
+    <p id="discover-loading" class="hint" hidden>Loading unknown sessions...</p>
+    <p id="discover-empty" class="hint" hidden>No unknown sessions found.</p>
+    <div id="discover-error-row" class="agent-chat-error-row" hidden>
+      <p id="discover-error" class="error"></p>
+      <button id="discover-retry" type="button" hidden>Retry</button>
+    </div>
+    <div id="discover-sessions" class="discover-sessions" hidden></div>
+  </div>
+  <footer class="dialog-footer">
+    <button id="discover-close" type="button">Close</button>
+  </footer>
+</dialog>
+
 <dialog id="edit-dialog" tabindex="-1">
   <header class="dialog-header">
     <h2 id="t-dialog-title"></h2>
@@ -2193,6 +2229,8 @@
   var agentChatSeq = 0;
   var agentChatCommandsSeq = 0;
   var agentChatState = newAgentChatState();
+  var discoverState = { loading: false, error: '', sessions: [] };
+  var discoverSeq = 0;
 
   function newAgentChatState() {
     return {
@@ -3555,6 +3593,124 @@
     node.setAttribute('aria-label', 'Unread agent activity');
     node.title = 'Unread agent activity';
     return node;
+  }
+
+  async function loadUnknownSessions() {
+    var seq = ++discoverSeq;
+    discoverState.loading = true;
+    discoverState.error = '';
+    discoverState.attachError = '';
+    discoverState.pendingSessionId = '';
+    renderDiscoverDialog();
+    try {
+      var data = await requestData(TicketboxTicketLogic.unknownSessionsUrl());
+      if (seq !== discoverSeq) {
+        return;
+      }
+      discoverState = {
+        loading: false,
+        error: '',
+        attachError: '',
+        pendingSessionId: '',
+        sessions: TicketboxTicketLogic.unknownSessionsData(data)
+      };
+    } catch (err) {
+      if (seq !== discoverSeq) {
+        return;
+      }
+      discoverState = {
+        loading: false,
+        error: TicketboxTicketLogic.unknownSessionsErrorMessage(err),
+        attachError: '',
+        pendingSessionId: '',
+        sessions: []
+      };
+    }
+    renderDiscoverDialog();
+  }
+
+  function renderDiscoverDialog() {
+    var view = TicketboxTicketLogic.unknownSessionsDialogView(discoverState);
+    byId('discover-loading').hidden = !view.loading;
+    byId('discover-empty').hidden = !view.emptyVisible;
+    byId('discover-error-row').hidden = !view.errorVisible;
+    byId('discover-retry').hidden = !view.retryVisible;
+    showError('discover-error', view.error);
+    var host = byId('discover-sessions');
+    host.hidden = view.rows.length === 0;
+    host.textContent = '';
+    view.rows.forEach(function (row) {
+      var item = document.createElement('div');
+      item.className = 'discover-session-row';
+      item.setAttribute('data-session-id', row.sessionId);
+      var title = document.createElement('div');
+      title.className = 'discover-session-title';
+      title.textContent = row.title;
+      title.title = row.title;
+      item.appendChild(title);
+      var id = document.createElement('div');
+      id.className = 'discover-session-id';
+      id.textContent = row.sessionId;
+      item.appendChild(id);
+      var directory = document.createElement('div');
+      directory.className = 'discover-session-directory';
+      directory.textContent = row.directory;
+      directory.title = row.directory;
+      item.appendChild(directory);
+      if (row.statusView) {
+        item.appendChild(agentSessionPillNode(row.statusView));
+      }
+      var attachState = TicketboxTicketLogic.unknownSessionAttachState(row, discoverState.pendingSessionId !== '');
+      if (attachState.visible) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'discover-session-attach';
+        button.textContent = 'Attach';
+        button.disabled = attachState.disabled;
+        button.setAttribute('aria-label', 'Attach ' + row.title);
+        button.addEventListener('click', function () {
+          attachUnknownSession(row.sessionId);
+        });
+        item.appendChild(button);
+      }
+      host.appendChild(item);
+    });
+  }
+
+  async function attachUnknownSession(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (discoverState.pendingSessionId || id === '') {
+      return;
+    }
+    discoverState.pendingSessionId = id;
+    discoverState.attachError = '';
+    renderDiscoverDialog();
+    try {
+      await postJson(TicketboxTicketLogic.unknownSessionAttachUrl(), { sessionId: id });
+    } catch (err) {
+      console.warn('Failed to attach unknown session ' + id, err);
+      discoverState.pendingSessionId = '';
+      discoverState.attachError = '';
+      renderDiscoverDialog();
+      await loadUnknownSessions();
+      discoverState.attachError = TicketboxTicketLogic.unknownSessionAttachErrorMessage(err);
+      renderDiscoverDialog();
+      return;
+    }
+    discoverState.pendingSessionId = '';
+    closeDiscoverDialog();
+    await refreshAgentChats(false);
+  }
+
+  function openDiscoverDialog() {
+    discoverState = { loading: true, error: '', attachError: '', pendingSessionId: '', sessions: [] };
+    renderDiscoverDialog();
+    showDialog(byId('discover-dialog'));
+    loadUnknownSessions();
+  }
+
+  function closeDiscoverDialog() {
+    closeDialogElement(byId('discover-dialog'));
   }
 
   function renderAgentChatPager() {
@@ -10204,6 +10360,7 @@
     bindBackdropClose('create-dialog', closeDialog);
     bindBackdropClose('view-dialog', closeView);
     bindBackdropClose('agent-chat-dialog', closeAgentChat);
+    bindBackdropClose('discover-dialog', closeDiscoverDialog);
     bindBackdropClose('edit-dialog', closeEdit);
     bindBackdropClose('home-option-dialog', closeHomeOptionDialog, function () {
       return !dialogBlocksCancel(byId('home-option-dialog'));
@@ -10394,6 +10551,14 @@
         renderAgentChats();
       }
     });
+    byId('discover-dialog').addEventListener('close', function () {
+      discoverSeq++;
+      discoverState = { loading: false, error: '', attachError: '', pendingSessionId: '', sessions: [] };
+      showError('discover-error', '');
+    });
+    byId('agents-discover').addEventListener('click', openDiscoverDialog);
+    byId('discover-close').addEventListener('click', closeDiscoverDialog);
+    byId('discover-retry').addEventListener('click', loadUnknownSessions);
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
     byId('agent-chat-attach').addEventListener('click', function () { attachAgentChat(openedAgentChatSessionId); });
     byId('agent-chat-retry').addEventListener('click', function () {

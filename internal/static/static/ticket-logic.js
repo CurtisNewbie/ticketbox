@@ -703,6 +703,117 @@
       : 'Attach failed';
   }
 
+  function unknownSessionsUrl() {
+    return '/ticket/agent-chats/unknown';
+  }
+
+  function unknownSessionsData(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.sessions)) {
+      return [];
+    }
+    return data.sessions.filter(function (session) {
+      return !!session && typeof session === 'object' && !Array.isArray(session);
+    });
+  }
+
+  function unknownSessionView(raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.sessionId !== 'string') {
+      return null;
+    }
+    var sessionId = raw.sessionId.trim();
+    if (sessionId === '') {
+      return null;
+    }
+    var title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (title === '') {
+      title = sessionId;
+    }
+    var directory = typeof raw.directory === 'string' ? raw.directory.trim() : '';
+    var status = typeof raw.status === 'string' ? raw.status.trim() : '';
+    var presentation = sessionStatusPresentation(status);
+    var statusLabel = '';
+    var statusView = null;
+    if (presentation) {
+      var serverLabel = typeof raw.statusLabel === 'string' ? raw.statusLabel.trim() : '';
+      statusLabel = serverLabel !== '' ? serverLabel : status;
+      statusView = {
+        kind: 'pill',
+        value: status,
+        label: statusLabel,
+        tone: presentation.tone,
+        icon: presentation.icon,
+        glyph: presentation.glyph,
+        accessibleLabel: statusLabel,
+        tooltip: statusLabel
+      };
+    } else {
+      status = '';
+    }
+    return {
+      sessionId: sessionId,
+      title: title,
+      directory: directory,
+      status: status,
+      statusLabel: statusLabel,
+      statusView: statusView
+    };
+  }
+
+  function unknownSessionListView(data) {
+    var views = [];
+    unknownSessionsData(data).forEach(function (raw) {
+      var view = unknownSessionView(raw);
+      if (view) {
+        views.push(view);
+      }
+    });
+    return views;
+  }
+
+  function unknownSessionsDialogView(state) {
+    var source = state && typeof state === 'object' ? state : {};
+    var loading = source.loading === true;
+    var loadError = !loading && typeof source.error === 'string' ? source.error.trim() : '';
+    var attachError = !loading && typeof source.attachError === 'string' ? source.attachError.trim() : '';
+    var error = attachError !== '' ? attachError : loadError;
+    var errorVisible = error !== '';
+    var rows = loading || loadError !== '' ? [] : unknownSessionListView({ sessions: source.sessions });
+    return {
+      loading: loading,
+      error: error,
+      errorVisible: errorVisible,
+      retryVisible: loadError !== '',
+      emptyVisible: !loading && !errorVisible && rows.length === 0,
+      rows: rows
+    };
+  }
+
+  function unknownSessionAttachUrl() {
+    return '/ticket/agent-chats/unknown/attach';
+  }
+
+  function unknownSessionAttachState(row, pending) {
+    var view = unknownSessionView(row);
+    return {
+      visible: !!view,
+      disabled: !!pending || !view
+    };
+  }
+
+  function unknownSessionAttachErrorMessage(err) {
+    var message = err && typeof err === 'object' && typeof err.message === 'string' ? err.message.trim() : '';
+    return message !== '' ? message : 'Attach failed';
+  }
+
+  function unknownSessionsErrorMessage(err) {
+    var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
+    if (code === 'AGENT_SERVICE_UNAVAILABLE') {
+      return 'OpenCode service is offline. Retry when the service is running.';
+    }
+    var message = err && typeof err === 'object' && typeof err.message === 'string' ? err.message.trim() : '';
+    return message !== '' ? message : 'Failed to load unknown sessions.';
+  }
+
   function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible) {
     if (documentVisible !== true) {
       return '';
@@ -3956,6 +4067,15 @@
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
     agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
     agentChatAttachErrorMessage: agentChatAttachErrorMessage,
+    unknownSessionsUrl: unknownSessionsUrl,
+    unknownSessionsData: unknownSessionsData,
+    unknownSessionView: unknownSessionView,
+    unknownSessionListView: unknownSessionListView,
+    unknownSessionsDialogView: unknownSessionsDialogView,
+    unknownSessionsErrorMessage: unknownSessionsErrorMessage,
+    unknownSessionAttachUrl: unknownSessionAttachUrl,
+    unknownSessionAttachState: unknownSessionAttachState,
+    unknownSessionAttachErrorMessage: unknownSessionAttachErrorMessage,
     formatTokenCount: formatTokenCount,
     agentChatContextUsageView: agentChatContextUsageView,
     agentChatContextUsageUpdate: agentChatContextUsageUpdate,

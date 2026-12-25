@@ -18,6 +18,7 @@ const TableAgentChat = "agent_chat"
 const (
 	ErrCodeAgentChatNotFound = "AGENT_CHAT_NOT_FOUND"
 	ErrCodeAgentChatAttached = "AGENT_CHAT_ATTACHED"
+	ErrCodeAgentChatExists   = "AGENT_CHAT_EXISTS"
 )
 
 const defaultAgentChatAgent = "opencode"
@@ -168,6 +169,32 @@ func loadAgentChatUnread(rail miso.Rail, db *gorm.DB, sessionId string) (bool, b
 	return row.Unread, n > 0, nil
 }
 
+func ListKnownAgentSessionIds(rail miso.Rail, db *gorm.DB) (map[string]bool, error) {
+	known := make(map[string]bool)
+	attachments, err := currentAgentChatAttachments(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	for sessionId := range attachments {
+		known[sessionId] = true
+	}
+	rows := make([]struct {
+		SessionId string `gorm:"column:session_id"`
+	}, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Select("session_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list Agent Chat session ids")
+	}
+	for _, row := range rows {
+		if id := strings.TrimSpace(row.SessionId); id != "" {
+			known[id] = true
+		}
+	}
+	return known, nil
+}
+
 type CreateHomeAgentChatParam struct {
 	SessionId      string
 	Agent          string
@@ -312,38 +339,67 @@ func ClearHomeAgentChatTarget(rail miso.Rail, db *gorm.DB, sessionId string) err
 }
 
 func CreateHomeAgentChat(rail miso.Rail, db *gorm.DB, p CreateHomeAgentChatParam) error {
-	sessionId := strings.TrimSpace(p.SessionId)
-	if sessionId == "" {
+	if strings.TrimSpace(p.SessionId) == "" {
 		return validationErr("Session id is required")
 	}
 	home := strings.TrimSpace(p.Home)
 	if home == "" {
 		return validationErr("Home is required")
 	}
+	p.Home = home
+	return insertAgentChatRow(rail, db, p, false)
+}
+
+func CreateAttachedAgentChat(rail miso.Rail, db *gorm.DB, p CreateHomeAgentChatParam) error {
+	return insertAgentChatRow(rail, db, p, true)
+}
+
+func insertAgentChatRow(rail miso.Rail, db *gorm.DB, p CreateHomeAgentChatParam, rejectExisting bool) error {
+	sessionId := strings.TrimSpace(p.SessionId)
+	if sessionId == "" {
+		return validationErr("Session id is required")
+	}
 	agent := strings.TrimSpace(p.Agent)
 	if agent == "" {
 		agent = defaultAgentChatAgent
 	}
 	unlock := agentChatLocks.Lock(sessionId)
+	if rejectExisting {
+		exists, err := agentChatRowExists(rail, db, sessionId)
+		if err != nil {
+			unlock()
+			return err
+		}
+		if exists {
+			unlock()
+			return errs.NewErrfCode(ErrCodeAgentChatExists, "Agent Chat %s already exists", sessionId)
+		}
+	}
 	row := AgentChat{
 		RecordId:       idutil.New(),
 		SessionId:      sessionId,
 		Agent:          agent,
-		Home:           home,
+		Home:           strings.TrimSpace(p.Home),
 		TmuxSession:    strings.TrimSpace(p.TmuxSession),
 		TmuxWindowId:   strings.TrimSpace(p.TmuxWindowId),
 		TmuxWindowName: strings.TrimSpace(p.TmuxWindowName),
 		CreatedAt:      atom.Now(),
 	}
-	_, err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Create(&row)
-	unlock()
-	if err != nil {
+	if _, err := dbquery.NewQuery(rail, db).Table(TableAgentChat).Create(&row); err != nil {
+		unlock()
+		if isAgentChatUniqueViolation(err) {
+			return errs.NewErrfCode(ErrCodeAgentChatExists, "Agent Chat %s already exists", sessionId)
+		}
 		return errs.Wrapf(err, "failed to create Agent Chat %s", sessionId)
 	}
+	unlock()
 	NotifyAgentChatsChanged([]string{sessionId})
 	return nil
 }
 
+func isAgentChatUniqueViolation(err error) bool {
+	return strings.Contains(strings.ToLower(err.Error()), "unique constraint")
+}
 func createAgentChatRow(rail miso.Rail, db *gorm.DB, sessionId, agent string, unread bool) error {
 	if agent == "" {
 		agent = defaultAgentChatAgent
