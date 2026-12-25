@@ -317,11 +317,20 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 			s.markAgentChatUnread(data.SessionID)
 		}
 		ticket.NotifyAgentChatRefresh(data.SessionID)
+	case openCodeEventSessionToolCalled, openCodeEventSessionToolDurable, openCodeEventSessionToolFailed,
+		openCodeEventSessionToolSuccess:
+		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session", envelope)
+		if !ok {
+			return
+		}
+		if !s.observeAgentChat(data.SessionID) {
+			return
+		}
+		ticket.NotifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextStarted,
 		openCodeEventSessionReasoningStarted, openCodeEventSessionReasoningDelta, openCodeEventSessionReasoningEnded,
-		openCodeEventSessionToolCalled, openCodeEventSessionToolDurable, openCodeEventSessionToolFailed,
 		openCodeEventSessionToolInputDelta, openCodeEventSessionToolInputEnded, openCodeEventSessionToolInputStarted,
-		openCodeEventSessionToolProgress, openCodeEventSessionToolSuccess:
+		openCodeEventSessionToolProgress:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session", envelope)
 		if !ok {
 			return

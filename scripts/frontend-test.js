@@ -14666,6 +14666,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     'function agentChatQueuedDisplayMessages() {',
     'function renderAgentChatMessages() {',
     'function agentChatMessageNode(message) {',
+    'function agentChatToolPartNode(messageId, part) {',
     'function agentChatSettledFormNode(form) {',
     'function agentChatCompactionNode(message) {'
   ];
@@ -14679,7 +14680,9 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
       'function showError(id, message) {'
     );
   }
-  const source = signatures.map((signature) => extractEmbeddedFunction(index, signature)).join('\n\n');
+  const source = ['var expandedAgentChatTools = {};'].concat(
+    signatures.map((signature) => extractEmbeddedFunction(index, signature))
+  ).join('\n\n');
   const container = makeQuestionFormNode('div');
   container.id = 'agent-chat-messages';
   const input = makeQuestionFormNode('textarea');
@@ -14701,6 +14704,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
       }
       return null;
     },
+    openedAgentChatSessionId: options.sessionId || 'ses_a',
     captureAgentChatScrollAnchor() { return null; },
     renderAgentChatForms() {},
     renderAgentChatCompletions() {},
@@ -18706,4 +18710,670 @@ test('embedded Agent Chat draft Exit clears the draft composer without starting 
   assert.deepEqual(harness.closed, []);
   assert.equal(harness.input.disabled, false);
   assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+});
+
+test('agentChatMessagesData preserves ordered assistant text and tool parts and drops malformed parts', () => {
+  const tool = (overrides) => Object.assign({
+    type: 'tool',
+    id: 'prt_1',
+    name: 'shell',
+    status: 'completed',
+    input: { command: 'ls' },
+    output: 'file.txt',
+    error: '',
+    truncated: false,
+    createdAt: 123
+  }, overrides);
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [
+      {
+        id: 'm_user',
+        role: 'user',
+        text: 'hello',
+        createdAt: 1,
+        parts: [{ type: 'text', text: 'ignored on user' }]
+      },
+      {
+        id: 'm_asst',
+        role: 'assistant',
+        text: 'first\n\nsecond',
+        createdAt: 10,
+        parts: [
+          { type: 'text', text: 'first' },
+          tool({ statusLabel: ' Completed ' }),
+          { type: 'text', text: '   ' },
+          { type: 'reasoning', text: 'hidden' },
+          tool({ id: '   ' }),
+          tool({ id: 'prt_noname', name: '  ' }),
+          tool({
+            id: 'prt_2',
+            name: 'read',
+            status: 'weird',
+            statusLabel: 42,
+            input: ['not', 'object'],
+            output: 42,
+            error: null,
+            truncated: 'yes',
+            createdAt: 'bad'
+          }),
+          tool({ id: 'prt_1', name: 'duplicate id' }),
+          { type: 'text', text: 'second' }
+        ]
+      },
+      {
+        id: 'm_empty_parts',
+        role: 'assistant',
+        text: 'fallback text',
+        createdAt: 20,
+        parts: []
+      },
+      {
+        id: 'm_absent_parts',
+        role: 'assistant',
+        text: 'no parts field',
+        createdAt: 30
+      }
+    ]
+  });
+  assert.equal(page.messages[0].parts, undefined);
+  assert.deepEqual(page.messages[1].parts, [
+    { type: 'text', text: 'first' },
+    {
+      type: 'tool',
+      id: 'prt_1',
+      name: 'shell',
+      status: 'completed',
+      statusLabel: 'Completed',
+      input: { command: 'ls' },
+      output: 'file.txt',
+      error: '',
+      truncated: false,
+      createdAt: 123
+    },
+    {
+      type: 'tool',
+      id: 'prt_2',
+      name: 'read',
+      status: 'running',
+      statusLabel: '',
+      input: {},
+      output: '',
+      error: '',
+      truncated: false,
+      createdAt: 0
+    },
+    { type: 'text', text: 'second' }
+  ]);
+  assert.equal(page.messages[2].parts, undefined);
+  assert.equal(page.messages[3].parts, undefined);
+
+  const older = [
+    {
+      id: 'm_old',
+      role: 'assistant',
+      text: 'old',
+      createdAt: 5,
+      parts: [{ type: 'tool', id: 'prt_old', name: 'glob', status: 'failed', input: { pattern: '*.js' }, output: '', error: 'boom', truncated: true, createdAt: 6 }]
+    }
+  ];
+  const merged = logic.agentChatMergeMessages(page.messages, older);
+  assert.deepEqual(merged[0].parts, [{ type: 'tool', id: 'prt_old', name: 'glob', status: 'failed', statusLabel: '', input: { pattern: '*.js' }, output: '', error: 'boom', truncated: true, createdAt: 6 }]);
+  assert.equal(merged.find((message) => message.id === 'm_asst').parts.length, 4);
+
+  let live = logic.agentChatEmptyLive();
+  live = logic.agentChatApplyDelta(live, {
+    sessionId: 'ses_a',
+    type: 'delta',
+    assistantMessageId: 'm_asst',
+    ordinal: 0,
+    delta: ' more'
+  });
+  const liveMerged = logic.agentChatMergeLiveMessages(page.messages, live);
+  assert.equal(liveMerged.find((message) => message.id === 'm_asst').text, 'first\n\nsecond more');
+  assert.deepEqual(
+    liveMerged.find((message) => message.id === 'm_asst').parts,
+    page.messages[1].parts.map((part, index) => (
+      index === page.messages[1].parts.length - 1 ? Object.assign({}, part, { text: 'second more' }) : part
+    ))
+  );
+  assert.equal(page.messages[1].parts[page.messages[1].parts.length - 1].text, 'second');
+});
+
+test('agentChatMergeLiveMessages keeps assistant parts consistent with streamed text', () => {
+  const liveDelta = (messageId, ordinal, delta) => logic.agentChatApplyDelta(logic.agentChatEmptyLive(), {
+    sessionId: 'ses_a',
+    type: 'delta',
+    assistantMessageId: messageId,
+    ordinal: ordinal,
+    delta: delta
+  });
+  const tool = (overrides) => Object.assign({
+    type: 'tool',
+    id: 'p1',
+    name: 'shell',
+    status: 'running',
+    input: {},
+    output: '',
+    error: '',
+    truncated: false,
+    createdAt: 0,
+    statusLabel: ''
+  }, overrides);
+
+  const plainBase = [
+    { id: 'm_plain', role: 'assistant', text: 'Hi', createdAt: 1, parts: [{ type: 'text', text: 'Hi' }] }
+  ];
+  const plainMerged = logic.agentChatMergeLiveMessages(plainBase, liveDelta('m_plain', 0, ' there'));
+  assert.equal(plainMerged[0].text, 'Hi there');
+  assert.deepEqual(plainMerged[0].parts, [{ type: 'text', text: 'Hi there' }]);
+  assert.deepEqual(plainBase[0].parts, [{ type: 'text', text: 'Hi' }], 'must not mutate input parts');
+  assert.notEqual(plainMerged[0].parts[0], plainBase[0].parts[0]);
+
+  const textToolTextBase = [
+    {
+      id: 'm_text_tool_text',
+      role: 'assistant',
+      text: 'First\n\nSecond',
+      createdAt: 2,
+      parts: [{ type: 'text', text: 'First' }, tool({}), { type: 'text', text: 'Second' }]
+    }
+  ];
+  const textToolTextMerged = logic.agentChatMergeLiveMessages(textToolTextBase, liveDelta('m_text_tool_text', 0, ' more'));
+  assert.equal(textToolTextMerged[0].text, 'First\n\nSecond more');
+  assert.deepEqual(textToolTextMerged[0].parts, [
+    { type: 'text', text: 'First' },
+    tool({}),
+    { type: 'text', text: 'Second more' }
+  ]);
+  assert.equal(textToolTextBase[0].parts[2].text, 'Second', 'must not mutate the last text part');
+
+  const textToolBase = [
+    {
+      id: 'm_text_tool',
+      role: 'assistant',
+      text: 'First',
+      createdAt: 3,
+      parts: [{ type: 'text', text: 'First' }, tool({})]
+    }
+  ];
+  const textToolMerged = logic.agentChatMergeLiveMessages(textToolBase, liveDelta('m_text_tool', 1, 'Second'));
+  assert.equal(textToolMerged[0].text, 'First\n\nSecond');
+  assert.deepEqual(textToolMerged[0].parts, [
+    { type: 'text', text: 'First' },
+    tool({}),
+    { type: 'text', text: 'Second' }
+  ]);
+  assert.equal(textToolBase[0].parts.length, 2, 'must not append to input parts');
+
+  const toolOnlyBase = [
+    { id: 'm_tool_only', role: 'assistant', text: '', createdAt: 4, parts: [tool({})] }
+  ];
+  const toolOnlyMerged = logic.agentChatMergeLiveMessages(toolOnlyBase, liveDelta('m_tool_only', 0, 'Working'));
+  assert.equal(toolOnlyMerged[0].text, 'Working');
+  assert.deepEqual(toolOnlyMerged[0].parts, [tool({}), { type: 'text', text: 'Working' }]);
+  assert.equal(toolOnlyBase[0].parts.length, 1, 'must not append to input parts for a tool-only message');
+
+  const fence = '```go\npackage main\n\nfunc main() {}\n```';
+  const fenceBase = [
+    { id: 'm_fence', role: 'assistant', text: 'Intro', createdAt: 5, parts: [{ type: 'text', text: 'Intro' }] }
+  ];
+  const fenceMerged = logic.agentChatMergeLiveMessages(fenceBase, liveDelta('m_fence', 0, '\n\n' + fence));
+  assert.equal(fenceMerged[0].text, 'Intro\n\n' + fence);
+  assert.deepEqual(fenceMerged[0].parts, [
+    { type: 'text', text: 'Intro\n\n' + fence }
+  ]);
+
+  const fenceInlineBase = [
+    { id: 'm_fence_inline', role: 'assistant', text: 'Intro', createdAt: 6, parts: [{ type: 'text', text: 'Intro' }] }
+  ];
+  const fenceInlineMerged = logic.agentChatMergeLiveMessages(fenceInlineBase, liveDelta('m_fence_inline', 0, '\n' + fence));
+  assert.deepEqual(fenceInlineMerged[0].parts, [{ type: 'text', text: 'Intro\n' + fence }]);
+
+  const fenceMidBase = [
+    { id: 'm_fence_mid', role: 'assistant', text: 'Intro\n\n```go\nfunc a() {', createdAt: 7, parts: [{ type: 'text', text: 'Intro\n\n```go\nfunc a() {' }] }
+  ];
+  const fenceMidMerged = logic.agentChatMergeLiveMessages(fenceMidBase, liveDelta('m_fence_mid', 0, '\n\nfunc b() {}\n```'));
+  assert.equal(fenceMidMerged[0].parts.length, 1);
+  assert.equal(fenceMidMerged[0].parts[0].text, 'Intro\n\n```go\nfunc a() {\n\nfunc b() {}\n```');
+});
+
+test('agentChatToolSummary formats key input per tool name with fallbacks and shortens long summaries', () => {
+  assert.equal(logic.agentChatToolSummary('shell', { command: '  echo hi  \nsecond line' }), 'echo hi');
+  assert.equal(logic.agentChatToolSummary('shell', { command: '   \nnext' }), '');
+  assert.equal(logic.agentChatToolSummary('shell', { path: '/tmp/file' }), '');
+  assert.equal(logic.agentChatToolSummary('read', { path: ' /src/a.js ' }), '/src/a.js');
+  assert.equal(logic.agentChatToolSummary('write', { path: 'out.txt' }), 'out.txt');
+  assert.equal(logic.agentChatToolSummary('edit', { path: 'src/b.js' }), 'src/b.js');
+  assert.equal(logic.agentChatToolSummary('glob', { pattern: '**/*.go' }), '**/*.go');
+  assert.equal(logic.agentChatToolSummary('glob', { pattern: '**/*.go', path: 'internal' }), '**/*.go in internal');
+  assert.equal(logic.agentChatToolSummary('glob', { path: 'internal' }), 'internal');
+  assert.equal(logic.agentChatToolSummary('glob', { pattern: '  ', path: ' internal ' }), 'internal');
+  assert.equal(logic.agentChatToolSummary('grep', { pattern: 'func main' }), 'func main');
+  assert.equal(logic.agentChatToolSummary('grep', { pattern: 'func main', path: 'cmd' }), 'func main in cmd');
+  assert.equal(logic.agentChatToolSummary('grep', { path: 'cmd' }), 'cmd');
+  assert.equal(logic.agentChatToolSummary('grep', { pattern: '', path: '  ' }), '');
+  assert.equal(logic.agentChatToolSummary('webfetch', { url: 'https://example.test/a' }), 'https://example.test/a');
+  assert.equal(logic.agentChatToolSummary('subagent', { description: 'Inspect repo', agent: 'explorer' }), 'Inspect repo');
+  assert.equal(logic.agentChatToolSummary('subagent', { description: '  ', agent: 'explorer' }), 'explorer');
+  assert.equal(logic.agentChatToolSummary('skill', { id: 'tdd' }), 'tdd');
+  assert.equal(logic.agentChatToolSummary('custom', { first: 42, second: '  ', third: ' value ', fourth: 'later' }), 'value');
+  assert.equal(logic.agentChatToolSummary('custom', { first: true, second: null, third: [] }), '');
+  assert.equal(logic.agentChatToolSummary('custom', null), '');
+  assert.equal(logic.agentChatToolSummary(null, { value: 'x' }), 'x');
+
+  const long = 'a'.repeat(200);
+  const shortened = logic.agentChatToolSummary('shell', { command: long });
+  assert.equal(shortened.length, 120);
+  assert.equal(shortened.endsWith('\u2026'), true);
+  assert.equal(shortened.slice(0, 119), 'a'.repeat(119));
+  assert.equal(logic.agentChatToolSummaryFull('shell', { command: long }), long);
+  assert.equal(logic.agentChatToolSummaryFull('glob', { path: 'internal' }), 'internal');
+  assert.equal(logic.agentChatToolSummaryFull('glob', { pattern: '**/*.go', path: 'internal' }), '**/*.go in internal');
+});
+
+test('agentChatToolKey and expanded toggle state key rows per session message and part and stay pure', () => {
+  const key = logic.agentChatToolKey('ses_a', 'm1', 'p1');
+  assert.notEqual(key, '');
+  assert.equal(key, logic.agentChatToolKey(' ses_a ', ' m1 ', ' p1 '));
+  assert.notEqual(key, logic.agentChatToolKey('ses_b', 'm1', 'p1'));
+  assert.notEqual(key, logic.agentChatToolKey('ses_a', 'm2', 'p1'));
+  assert.notEqual(key, logic.agentChatToolKey('ses_a', 'm1', 'p2'));
+  assert.equal(logic.agentChatToolKey('', 'm1', 'p1'), '');
+  assert.equal(logic.agentChatToolKey('ses_a', '  ', 'p1'), '');
+  assert.equal(logic.agentChatToolKey('ses_a', 'm1', null), '');
+
+  const empty = {};
+  assert.equal(logic.agentChatToolExpanded(empty, key), false);
+  assert.equal(logic.agentChatToolExpanded(null, key), false);
+  assert.equal(logic.agentChatToolExpanded({}, ''), false);
+
+  const opened = logic.agentChatToolToggle(empty, key);
+  assert.equal(logic.agentChatToolExpanded(opened, key), true);
+  assert.equal(logic.agentChatToolExpanded(empty, key), false, 'toggle must not mutate the previous map');
+  assert.equal(logic.agentChatToolExpanded(opened, logic.agentChatToolKey('ses_b', 'm1', 'p1')), false);
+  assert.equal(logic.agentChatToolExpanded(logic.agentChatToolToggle(opened, ''), key), true);
+
+  const closed = logic.agentChatToolToggle(opened, key);
+  assert.equal(logic.agentChatToolExpanded(closed, key), false);
+  assert.equal(logic.agentChatToolExpanded(opened, key), true, 'collapsing must not mutate the previous map');
+  assert.deepEqual(logic.agentChatToolToggle(null, ''), {});
+});
+
+function makeAgentChatToolRowsHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    'var expandedAgentChatTools = {};',
+    'var openedAgentChatSessionId = ' + JSON.stringify(config.sessionId || 'ses_a') + ';',
+    extractEmbeddedFunction(indexSource, 'function agentChatSettledFormNode(form) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatToolPartNode(messageId, part) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatMessageNode(message) {')
+  ].join('\n\n');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: makeQuestionFormNode },
+    window: {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-tool-rows' });
+  return {
+    sandbox,
+    render(message) {
+      return sandbox.agentChatMessageNode(message);
+    },
+    expanded() {
+      return sandbox.expandedAgentChatTools;
+    }
+  };
+}
+
+function toolPart(overrides) {
+  return Object.assign({
+    type: 'tool',
+    id: 'p1',
+    name: 'shell',
+    status: 'running',
+    input: { command: 'ls -la' },
+    output: '',
+    error: '',
+    truncated: false,
+    createdAt: 100
+  }, overrides);
+}
+
+test('embedded Agent Chat renders assistant text and tool rows interleaved with collapsed headers and expandable details', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatToolRowsHarness(index, { sessionId: 'ses_a' });
+  const wrap = harness.render({
+    id: 'm1',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'Let me check\n\nDone',
+    createdAt: 0,
+    settledForms: [],
+    parts: [
+      { type: 'text', text: 'Let me check' },
+      toolPart({ id: 'p1', statusLabel: 'Running' }),
+      toolPart({
+        id: 'p2',
+        name: 'read',
+        status: 'failed',
+        statusLabel: 'Failed',
+        input: { path: '/tmp/a <b>' },
+        output: 'partial <img src=x onerror=alert(1)>',
+        error: 'EACCES <bad>',
+        truncated: true
+      }),
+      { type: 'text', text: 'Done' }
+    ]
+  });
+  assert.deepEqual(
+    wrap.children.map((node) => node.className),
+    ['agent-chat-role', 'agent-chat-bubble', 'agent-chat-tool-row', 'agent-chat-tool-row', 'agent-chat-bubble']
+  );
+  const bubbles = wrap.children.filter((node) => node.className === 'agent-chat-bubble');
+  assert.equal(bubbles.length, 2);
+  assert.equal(bubbles[0].children[0].className, 'agent-chat-markdown');
+  assert.equal(bubbles[0].children[0].innerHTML, 'Let me check');
+  assert.equal(bubbles[1].children[0].innerHTML, 'Done');
+
+  const rows = wrap.children.filter((node) => node.className === 'agent-chat-tool-row');
+  const firstHeader = rows[0].children[0];
+  assert.equal(firstHeader.tagName, 'BUTTON');
+  assert.equal(firstHeader.type, 'button');
+  assert.equal(firstHeader.getAttribute('aria-expanded'), 'false');
+  const firstDetails = rows[0].children[1];
+  assert.equal(firstDetails.className, 'agent-chat-tool-details');
+  assert.equal(firstDetails.hidden, true);
+  assert.equal(firstHeader.getAttribute('aria-controls'), firstDetails.id);
+  assert.equal(firstDetails.id !== '', true);
+  const firstHeaderNodes = flattenFakeDom(firstHeader);
+  assert.equal(firstHeaderNodes.find((node) => node.className === 'agent-chat-tool-chevron') !== undefined, true);
+  assert.equal(firstHeaderNodes.find((node) => node.className === 'agent-chat-tool-name').textContent, 'shell');
+  assert.equal(firstHeaderNodes.find((node) => node.className === 'agent-chat-tool-summary').textContent, 'ls -la');
+  const firstStatus = firstHeaderNodes.find((node) => node.className === 'agent-chat-tool-status');
+  assert.equal(firstStatus.textContent, 'Running');
+  assert.equal(firstStatus.getAttribute('data-status'), 'running');
+  const firstPre = flattenFakeDom(firstDetails).filter((node) => node.tagName === 'PRE');
+  assert.equal(firstPre.length, 1);
+  assert.equal(firstPre[0].className, 'agent-chat-tool-input');
+  assert.equal(firstPre[0].textContent, JSON.stringify({ command: 'ls -la' }, null, 2));
+  assert.equal(flattenFakeDom(firstDetails).some((node) => node.className === 'agent-chat-tool-truncated'), false);
+
+  const secondHeader = rows[1].children[0];
+  const secondDetails = rows[1].children[1];
+  const secondHeaderNodes = flattenFakeDom(secondHeader);
+  assert.equal(secondHeader.getAttribute('aria-expanded'), 'false');
+  assert.equal(secondDetails.hidden, true);
+  assert.equal(secondHeaderNodes.find((node) => node.className === 'agent-chat-tool-name').textContent, 'read');
+  assert.equal(secondHeaderNodes.find((node) => node.className === 'agent-chat-tool-summary').textContent, '/tmp/a <b>');
+  const secondStatus = secondHeaderNodes.find((node) => node.className === 'agent-chat-tool-status');
+  assert.equal(secondStatus.textContent, 'Failed');
+  assert.equal(secondStatus.getAttribute('data-status'), 'failed');
+  const secondDetailsNodes = flattenFakeDom(secondDetails);
+  const inputPre = secondDetailsNodes.find((node) => node.className === 'agent-chat-tool-input');
+  const outputPre = secondDetailsNodes.find((node) => node.className === 'agent-chat-tool-output');
+  const errorPre = secondDetailsNodes.find((node) => node.className === 'agent-chat-tool-error');
+  assert.equal(inputPre.textContent, JSON.stringify({ path: '/tmp/a <b>' }, null, 2));
+  assert.equal(outputPre.textContent, 'partial <img src=x onerror=alert(1)>');
+  assert.equal(errorPre.textContent, 'EACCES <bad>');
+  assert.equal(outputPre.innerHTML, undefined);
+  assert.equal(errorPre.innerHTML, undefined);
+  assert.equal(secondHeaderNodes.find((node) => node.className === 'agent-chat-tool-summary').innerHTML, undefined);
+  assert.equal(secondDetailsNodes.find((node) => node.className === 'agent-chat-tool-truncated').textContent, 'Output truncated');
+});
+
+test('embedded Agent Chat tool summary title carries the full summary while the label stays shortened', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatToolRowsHarness(index, { sessionId: 'ses_a' });
+  const long = 'echo ' + 'a'.repeat(180);
+  const wrap = harness.render({
+    id: 'm1',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: '',
+    createdAt: 0,
+    settledForms: [],
+    parts: [toolPart({ id: 'p_long', input: { command: long }, statusLabel: 'Running' })]
+  });
+  const row = wrap.children.find((node) => node.className === 'agent-chat-tool-row');
+  const summary = flattenFakeDom(row.children[0]).find((node) => node.className === 'agent-chat-tool-summary');
+  assert.equal(summary.title, long);
+  assert.equal(summary.textContent, logic.agentChatToolSummary('shell', { command: long }));
+  assert.equal(summary.textContent.length, 120);
+  assert.equal(summary.textContent.endsWith('\u2026'), true);
+});
+
+test('embedded Agent Chat tool rows toggle on click, keep expanded state across re-renders and fall back to text without parts', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatToolRowsHarness(index, { sessionId: 'ses_a' });
+  const running = {
+    id: 'm1',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'Working',
+    createdAt: 0,
+    settledForms: [],
+    parts: [{ type: 'text', text: 'Working' }, toolPart({ id: 'p1', status: 'running' })]
+  };
+  const first = harness.render(running);
+  const firstRow = first.children.find((node) => node.className === 'agent-chat-tool-row');
+  const firstHeader = firstRow.children[0];
+  const firstDetails = firstRow.children[1];
+  firstHeader.click();
+  assert.equal(firstHeader.getAttribute('aria-expanded'), 'true');
+  assert.equal(firstDetails.hidden, false);
+  const key = logic.agentChatToolKey('ses_a', 'm1', 'p1');
+  assert.equal(logic.agentChatToolExpanded(harness.expanded(), key), true);
+
+  const refreshed = harness.render({
+    id: 'm1',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'Working',
+    createdAt: 0,
+    settledForms: [],
+    parts: [{
+      type: 'tool',
+      id: 'p1',
+      name: 'shell',
+      status: 'completed',
+      statusLabel: 'Completed',
+      input: { command: 'ls -la' },
+      output: 'done',
+      error: '',
+      truncated: false,
+      createdAt: 100
+    }]
+  });
+  const refreshedRow = refreshed.children.find((node) => node.className === 'agent-chat-tool-row');
+  const refreshedHeader = refreshedRow.children[0];
+  const refreshedDetails = refreshedRow.children[1];
+  assert.equal(refreshedHeader.getAttribute('aria-expanded'), 'true');
+  assert.equal(refreshedDetails.hidden, false);
+  assert.equal(
+    flattenFakeDom(refreshedHeader).find((node) => node.className === 'agent-chat-tool-status').textContent,
+    'Completed'
+  );
+  assert.equal(
+    flattenFakeDom(refreshedDetails).find((node) => node.className === 'agent-chat-tool-output').textContent,
+    'done'
+  );
+
+  const otherMessage = harness.render({
+    id: 'm2',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: '',
+    createdAt: 0,
+    settledForms: [],
+    parts: [toolPart({ id: 'p1' })]
+  });
+  assert.deepEqual(otherMessage.children.map((node) => node.className), ['agent-chat-role', 'agent-chat-tool-row']);
+  const otherRow = otherMessage.children[1];
+  assert.equal(otherRow.children[0].getAttribute('aria-expanded'), 'false');
+  assert.equal(otherRow.children[1].hidden, true);
+  assert.equal(
+    flattenFakeDom(otherRow.children[0]).find((node) => node.className === 'agent-chat-tool-status').textContent,
+    'running'
+  );
+
+  refreshedHeader.click();
+  assert.equal(refreshedHeader.getAttribute('aria-expanded'), 'false');
+  assert.equal(refreshedDetails.hidden, true);
+  assert.equal(logic.agentChatToolExpanded(harness.expanded(), key), false);
+
+  const fallbackAbsent = harness.render({
+    id: 'm3',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: '**fallback**',
+    createdAt: 0,
+    settledForms: []
+  });
+  assert.deepEqual(fallbackAbsent.children.map((node) => node.className), ['agent-chat-role', 'agent-chat-bubble']);
+  assert.equal(fallbackAbsent.children[1].children[0].innerHTML, '**fallback**');
+  assert.equal(flattenFakeDom(fallbackAbsent).some((node) => node.className === 'agent-chat-tool-row'), false);
+
+  const fallbackEmpty = harness.render({
+    id: 'm4',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'plain fallback',
+    createdAt: 0,
+    settledForms: [],
+    parts: []
+  });
+  assert.equal(flattenFakeDom(fallbackEmpty).some((node) => node.className === 'agent-chat-tool-row'), false);
+  assert.equal(fallbackEmpty.children[1].children[0].innerHTML, 'plain fallback');
+});
+
+test('embedded Agent Chat renders tool rows from history and keeps expanded state across refreshes and older-page merges', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [
+      {
+        id: 'm2',
+        role: 'assistant',
+        text: 'working',
+        createdAt: 2,
+        parts: [
+          { type: 'text', text: 'working' },
+          toolPart({ id: 'p2', status: 'running' })
+        ]
+      }
+    ]
+  });
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: page.messages,
+    queuedMessages: [],
+    pendingSends: [],
+    pendingForms: [],
+    settledForms: page.settledForms,
+    live: logic.agentChatEmptyLive()
+  }, { sessionId: 'ses_a' });
+  const findRow = (id) => {
+    const message = harness.container.children.find((node) => node.getAttribute('data-message-id') === id);
+    return message ? message.children.find((node) => node.className === 'agent-chat-tool-row') : null;
+  };
+  const initialRow = findRow('m2');
+  assert.ok(initialRow, 'history must render the tool row');
+  initialRow.children[0].click();
+  assert.equal(initialRow.children[0].getAttribute('aria-expanded'), 'true');
+
+  const refreshed = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [
+      {
+        id: 'm2',
+        role: 'assistant',
+        text: 'working',
+        createdAt: 2,
+        parts: [
+          { type: 'text', text: 'working' },
+          toolPart({ id: 'p2', status: 'completed', statusLabel: 'Completed', output: 'ok' })
+        ]
+      }
+    ]
+  });
+  harness.sandbox.agentChatState.messages = refreshed.messages;
+  harness.sandbox.renderAgentChatMessages();
+  const refreshedRow = findRow('m2');
+  const refreshedHeader = refreshedRow.children[0];
+  assert.equal(refreshedHeader.getAttribute('aria-expanded'), 'true', 'refresh must keep the row expanded');
+  assert.equal(refreshedRow.children[1].hidden, false);
+  assert.equal(
+    flattenFakeDom(refreshedHeader).find((node) => node.className === 'agent-chat-tool-status').textContent,
+    'Completed'
+  );
+  assert.equal(
+    flattenFakeDom(refreshedRow.children[1]).find((node) => node.className === 'agent-chat-tool-output').textContent,
+    'ok'
+  );
+
+  const older = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [
+      {
+        id: 'm1',
+        role: 'assistant',
+        text: '',
+        createdAt: 1,
+        parts: [toolPart({ id: 'p1', name: 'read', input: { path: 'README.md' }, status: 'completed' })]
+      }
+    ]
+  });
+  harness.sandbox.agentChatState.messages = logic.agentChatMergeMessages(
+    harness.sandbox.agentChatState.messages,
+    older.messages
+  );
+  harness.sandbox.renderAgentChatMessages();
+  assert.deepEqual(harness.container.children.map((node) => node.getAttribute('data-message-id')), ['m1', 'm2']);
+  assert.equal(findRow('m2').children[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(findRow('m1').children[0].getAttribute('aria-expanded'), 'false');
+});
+
+test('Agent Chat tool rows style collapsed headers, rotating chevrons, hidden details and scrollable pre blocks', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = desktopCss(index);
+  const row = desktop.match(/\n\s*\.agent-chat-tool-row\s*\{([^}]*)\}/);
+  assert.ok(row, 'missing .agent-chat-tool-row rule');
+  assert.match(row[1], /align-self:\s*flex-start/);
+  assert.match(row[1], /max-width:\s*95%/);
+  assert.match(row[1], /min-width:\s*0/);
+  const header = desktop.match(/\n\s*\.agent-chat-tool-header\s*\{([^}]*)\}/);
+  assert.ok(header, 'missing .agent-chat-tool-header rule');
+  assert.match(header[1], /display:\s*flex/);
+  assert.match(header[1], /align-items:\s*center/);
+  assert.match(header[1], /gap:\s*8px/);
+  assert.match(header[1], /width:\s*100%/);
+  assert.match(header[1], /cursor:\s*pointer/);
+  assert.match(header[1], /text-align:\s*left/);
+  assert.match(header[1], /background:\s*transparent/);
+  assert.match(header[1], /color:\s*var\(--text\)/);
+  assert.match(desktop, /\.agent-chat-tool-header:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  const chevron = desktop.match(/\n\s*\.agent-chat-tool-chevron\s*\{([^}]*)\}/);
+  assert.ok(chevron, 'missing .agent-chat-tool-chevron rule');
+  assert.match(chevron[1], /transition:\s*transform/);
+  const expandedChevron = desktop.match(/\n\s*\.agent-chat-tool-header\[aria-expanded="true"\] \.agent-chat-tool-chevron\s*\{([^}]*)\}/);
+  assert.ok(expandedChevron, 'missing expanded rotating chevron rule');
+  assert.match(expandedChevron[1], /transform:\s*rotate\(90deg\)/);
+  assert.match(desktop, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.agent-chat-tool-chevron\s*\{[^}]*transition:\s*none/);
+  const summary = desktop.match(/\n\s*\.agent-chat-tool-summary\s*\{([^}]*)\}/);
+  assert.ok(summary, 'missing .agent-chat-tool-summary rule');
+  assert.match(summary[1], /min-width:\s*0/);
+  assert.match(summary[1], /overflow:\s*hidden/);
+  assert.match(summary[1], /text-overflow:\s*ellipsis/);
+  assert.match(summary[1], /white-space:\s*nowrap/);
+  const status = desktop.match(/\n\s*\.agent-chat-tool-status\s*\{([^}]*)\}/);
+  assert.ok(status, 'missing .agent-chat-tool-status rule');
+  assert.match(status[1], /margin-left:\s*auto/);
+  assert.match(desktop, /\.agent-chat-tool-status\[data-status="running"\]\s*\{[^}]*color:\s*var\(--warn-text\)/);
+  assert.match(desktop, /\.agent-chat-tool-status\[data-status="completed"\]\s*\{[^}]*color:\s*var\(--accent-text\)/);
+  assert.match(desktop, /\.agent-chat-tool-status\[data-status="failed"\]\s*\{[^}]*color:\s*var\(--danger-text\)/);
+  const details = desktop.match(/\n\s*\.agent-chat-tool-details\s*\{([^}]*)\}/);
+  assert.ok(details, 'missing .agent-chat-tool-details rule');
+  assert.match(details[1], /display:\s*flex/);
+  assert.match(desktop, /\.agent-chat-tool-details\[hidden\]\s*\{[^}]*display:\s*none/);
+  assert.match(desktop, /\.agent-chat-tool-details pre\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(desktop, /\.agent-chat-tool-details pre\s*\{[^}]*overflow-wrap:\s*normal/);
+  const truncated = desktop.match(/\n\s*\.agent-chat-tool-truncated\s*\{([^}]*)\}/);
+  assert.ok(truncated, 'missing .agent-chat-tool-truncated rule');
+  assert.match(truncated[1], /color:\s*var\(--warn-text\)/);
 });

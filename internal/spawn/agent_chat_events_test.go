@@ -266,6 +266,134 @@ func TestAgentChatEventSubscriberRefreshesRootAgentChatOnStepAndUsageEvents(t *t
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 }
 
+func TestAgentChatEventSubscriberRefreshesRootAgentChatOnToolLifecycleEvents(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.sessions["ses_root"] = fakeOpenCodeEventSession{Directory: "/work"}
+		f.sessions["ses_child"] = fakeOpenCodeEventSession{ParentID: "ses_root", Directory: "/work"}
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.tool.called", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "input": map[string]any{}}),
+			openCodeSSEFrame(t, "session.tool.success", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "content": []any{}, "executed": true}),
+			openCodeSSEFrame(t, "session.tool.failed", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_2", "error": map[string]any{}, "content": []any{}, "executed": false}),
+			openCodeSSEFrame(t, "session.tool.durable", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_3"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	for _, name := range []string{"tool called", "tool success", "tool failed", "tool durable"} {
+		event := nextAgentChatEvent(t, events)
+		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
+			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
+		}
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+}
+
+func TestAgentChatEventSubscriberIgnoresProgressInputDeltaAndChildToolEvents(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.sessions["ses_root"] = fakeOpenCodeEventSession{Directory: "/work"}
+		f.sessions["ses_child"] = fakeOpenCodeEventSession{ParentID: "ses_root", Directory: "/work"}
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.tool.input.started", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "name": "shell"}),
+			openCodeSSEFrame(t, "session.tool.input.delta", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "delta": "{"}),
+			openCodeSSEFrame(t, "session.tool.input.ended", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "text": "{}"}),
+			openCodeSSEFrame(t, "session.tool.progress", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "metadata": map[string]any{}}),
+			openCodeSSEFrame(t, "session.tool.called", map[string]any{"sessionID": "ses_child", "assistantMessageID": "msg_child", "id": "call_child_1", "input": map[string]any{}}),
+			openCodeSSEFrame(t, "session.tool.success", map[string]any{"sessionID": "ses_child", "assistantMessageID": "msg_child", "id": "call_child_1", "content": []any{}, "executed": true}),
+			openCodeSSEFrame(t, "session.tool.failed", map[string]any{"sessionID": "ses_child", "assistantMessageID": "msg_child", "id": "call_child_2", "error": map[string]any{}, "content": []any{}, "executed": false}),
+			openCodeSSEFrame(t, "session.tool.durable", map[string]any{"sessionID": "ses_child", "assistantMessageID": "msg_child", "id": "call_child_3"}),
+			openCodeSSEFrame(t, "session.execution.started", map[string]any{"sessionID": "ses_root"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	sentinel := nextAgentChatEvent(t, events)
+	if sentinel.SessionId != "ses_root" || sentinel.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("sentinel event = %+v, want ses_root refresh", sentinel)
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+}
+
+func TestAgentChatEventSubscriberToolLifecycleEventsDoNotMarkAgentChatUnread(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.tool.called", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "input": map[string]any{}}),
+			openCodeSSEFrame(t, "session.tool.success", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "content": []any{}, "executed": true}),
+			openCodeSSEFrame(t, "session.tool.failed", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_2", "error": map[string]any{}, "content": []any{}, "executed": false}),
+			openCodeSSEFrame(t, "session.tool.durable", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_3"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribeEvents := ticket.SubscribeAgentChatEvents()
+	defer unsubscribeEvents()
+	changes, unsubscribeChanges := ticket.SubscribeAgentChatChanges()
+	defer unsubscribeChanges()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	for _, name := range []string{"tool called", "tool success", "tool failed", "tool durable"} {
+		event := nextAgentChatEvent(t, events)
+		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
+			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
+		}
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+	select {
+	case ids := <-changes:
+		t.Fatalf("unexpected agent-chats-changed for tool lifecycle events: %v", ids)
+	case <-time.After(100 * time.Millisecond):
+	}
+	chats, err := ticket.ListAgentChats(rail, db)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	for _, chat := range chats {
+		if chat.Unread {
+			t.Fatalf("chat %s unread = true after tool lifecycle events, want false", chat.SessionId)
+		}
+	}
+}
+
 func TestAgentChatEventSubscriberRefreshesAgentChatOnSessionInboxEvents(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()

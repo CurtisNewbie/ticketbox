@@ -743,6 +743,18 @@
           - "contentType": (string) 
           - "size": (int64) 
           - "url": (string) 
+        - "parts": ([]spawn.AgentChatPart) 
+          - "type": (string) 
+          - "text": (string) 
+          - "id": (string) 
+          - "name": (string) 
+          - "status": (string) 
+          - "statusLabel": (string) 
+          - "input": (map[string]any) 
+          - "output": (string) 
+          - "error": (string) 
+          - "truncated": (bool) 
+          - "createdAt": (int64) 
       - "queuedMessages": ([]spawn.AgentChatMessage) 
       - "nextCursor": (*string) 
       - "pendingForms": ([]spawn.AgentChatPendingForm) 
@@ -784,6 +796,7 @@
   	Text string `json:"text"`
   	CreatedAt int64 `json:"createdAt"`
   	Images []AgentChatImage `json:"images"`
+  	Parts []AgentChatPart `json:"parts,omitempty"`
   }
 
   type AgentChatPendingForm struct {
@@ -809,6 +822,20 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type AgentChatPart struct {
+  	Type string `json:"type"`
+  	Text string `json:"text"`
+  	ID string `json:"id"`
+  	Name string `json:"name"`
+  	Status string `json:"status"`
+  	StatusLabel string `json:"statusLabel"`
+  	Input map[string]any `json:"input"`
+  	Output string `json:"output"`
+  	Error string `json:"error"`
+  	Truncated bool `json:"truncated"`
+  	CreatedAt int64 `json:"createdAt"`
   }
 
   type AgentChatSettledQuestion struct {
@@ -858,6 +885,7 @@
     text?: string;
     createdAt?: number;
     images?: AgentChatImage[];
+    parts?: AgentChatPart[];
   }
 
   export interface AgentChatPendingForm {
@@ -883,6 +911,20 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface AgentChatPart {
+    type?: string;
+    text?: string;
+    id?: string;
+    name?: string;
+    status?: string;
+    statusLabel?: string;
+    input?: Map<string,any>;
+    output?: string;
+    error?: string;
+    truncated?: boolean;
+    createdAt?: number;
   }
 
   export interface AgentChatSettledQuestion {

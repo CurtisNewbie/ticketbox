@@ -4,6 +4,7 @@ package web
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -35,6 +36,7 @@ type agentChatMessagesData struct {
 		Text      string               `json:"text"`
 		CreatedAt int64                `json:"createdAt"`
 		Images    []agentChatImageData `json:"images"`
+		Parts     json.RawMessage      `json:"parts"`
 	} `json:"messages"`
 	QueuedMessages []struct {
 		ID        string               `json:"id"`
@@ -142,6 +144,65 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 		resp.Data.Messages[2].Text != "Newest **answer**" || resp.Data.Messages[2].CreatedAt != 3000 {
 		t.Fatalf("messages[2] = %+v, want chronological assistant message", resp.Data.Messages[2])
 	}
+	if len(resp.Data.Messages[0].Parts) != 0 || len(resp.Data.Messages[1].Parts) != 0 {
+		t.Fatalf("non-assistant parts = %s/%s, want omitted", resp.Data.Messages[0].Parts, resp.Data.Messages[1].Parts)
+	}
+	if len(resp.Data.Messages[2].Parts) == 0 {
+		t.Fatalf("assistant parts field is missing, want parts array")
+	}
+	var parts []map[string]json.RawMessage
+	if err := json.Unmarshal(resp.Data.Messages[2].Parts, &parts); err != nil {
+		t.Fatalf("assistant parts %s: %v", resp.Data.Messages[2].Parts, err)
+	}
+	if len(parts) != 2 {
+		t.Fatalf("assistant parts = %+v, want text and tool parts", parts)
+	}
+	if len(parts[0]) != 2 {
+		t.Fatalf("text part = %+v, want only type and text fields", parts[0])
+	}
+	var partType, partText string
+	if err := json.Unmarshal(parts[0]["type"], &partType); err != nil || partType != "text" {
+		t.Fatalf("text part type = %s, want text", parts[0]["type"])
+	}
+	if err := json.Unmarshal(parts[0]["text"], &partText); err != nil || partText != "Newest **answer**" {
+		t.Fatalf("text part text = %s, want Newest **answer**", parts[0]["text"])
+	}
+	for _, key := range []string{"type", "id", "name", "status", "statusLabel", "input", "output", "error", "truncated", "createdAt"} {
+		if _, ok := parts[1][key]; !ok {
+			t.Fatalf("tool part = %+v, missing %q", parts[1], key)
+		}
+	}
+	var toolID, toolName, toolStatus, toolStatusLabel, toolOutput, toolError string
+	var toolTruncated bool
+	var toolCreatedAt int64
+	var toolInput map[string]any
+	if err := json.Unmarshal(parts[1]["id"], &toolID); err != nil || toolID != "call_1" {
+		t.Fatalf("tool id = %s, want call_1", parts[1]["id"])
+	}
+	if err := json.Unmarshal(parts[1]["name"], &toolName); err != nil || toolName != "shell" {
+		t.Fatalf("tool name = %s, want shell", parts[1]["name"])
+	}
+	if err := json.Unmarshal(parts[1]["status"], &toolStatus); err != nil || toolStatus != "completed" {
+		t.Fatalf("tool status = %s, want completed", parts[1]["status"])
+	}
+	if err := json.Unmarshal(parts[1]["statusLabel"], &toolStatusLabel); err != nil || toolStatusLabel != "Completed" {
+		t.Fatalf("tool statusLabel = %s, want Completed", parts[1]["statusLabel"])
+	}
+	if err := json.Unmarshal(parts[1]["input"], &toolInput); err != nil || len(toolInput) != 1 || toolInput["command"] != "secret tool" {
+		t.Fatalf("tool input = %s, want command secret tool", parts[1]["input"])
+	}
+	if err := json.Unmarshal(parts[1]["output"], &toolOutput); err != nil || toolOutput != "" {
+		t.Fatalf("tool output = %s, want empty string", parts[1]["output"])
+	}
+	if err := json.Unmarshal(parts[1]["error"], &toolError); err != nil || toolError != "" {
+		t.Fatalf("tool error = %s, want empty string", parts[1]["error"])
+	}
+	if err := json.Unmarshal(parts[1]["truncated"], &toolTruncated); err != nil || toolTruncated {
+		t.Fatalf("tool truncated = %s, want false", parts[1]["truncated"])
+	}
+	if err := json.Unmarshal(parts[1]["createdAt"], &toolCreatedAt); err != nil || toolCreatedAt != 0 {
+		t.Fatalf("tool createdAt = %s, want 0", parts[1]["createdAt"])
+	}
 	if resp.Data.NextCursor == nil || *resp.Data.NextCursor != "older_page" {
 		t.Fatalf("nextCursor = %v, want older_page", resp.Data.NextCursor)
 	}
@@ -149,7 +210,7 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 		t.Fatalf("pendingForms = %#v, want empty array", resp.Data.PendingForms)
 	}
 	body := raw.Body.String()
-	for _, excluded := range []string{"hidden reasoning", "thinking only", "secret tool", "call_1", "providerID", `"cost"`, `"tokens"`} {
+	for _, excluded := range []string{"hidden reasoning", "thinking only", "providerID", `"cost"`, `"tokens"`} {
 		if strings.Contains(body, excluded) {
 			t.Fatalf("response body = %s, must omit %q", body, excluded)
 		}

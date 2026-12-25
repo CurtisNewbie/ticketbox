@@ -30,6 +30,21 @@
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
+  var AGENT_CHAT_PART_TYPE_TEXT = 'text';
+  var AGENT_CHAT_PART_TYPE_TOOL = 'tool';
+  var AGENT_CHAT_TOOL_STATUS_RUNNING = 'running';
+  var AGENT_CHAT_TOOL_STATUS_COMPLETED = 'completed';
+  var AGENT_CHAT_TOOL_STATUS_FAILED = 'failed';
+  var AGENT_CHAT_TOOL_SHELL = 'shell';
+  var AGENT_CHAT_TOOL_READ = 'read';
+  var AGENT_CHAT_TOOL_WRITE = 'write';
+  var AGENT_CHAT_TOOL_EDIT = 'edit';
+  var AGENT_CHAT_TOOL_GLOB = 'glob';
+  var AGENT_CHAT_TOOL_GREP = 'grep';
+  var AGENT_CHAT_TOOL_WEBFETCH = 'webfetch';
+  var AGENT_CHAT_TOOL_SUBAGENT = 'subagent';
+  var AGENT_CHAT_TOOL_SKILL = 'skill';
+  var AGENT_CHAT_TOOL_SUMMARY_MAX_LENGTH = 120;
   var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
@@ -1250,6 +1265,164 @@
     return result;
   }
 
+  function agentChatTextPartView(raw) {
+    if (!isPlainObject(raw) || raw.type !== AGENT_CHAT_PART_TYPE_TEXT) {
+      return null;
+    }
+    if (typeof raw.text !== 'string' || raw.text.trim() === '') {
+      return null;
+    }
+    return { type: AGENT_CHAT_PART_TYPE_TEXT, text: raw.text };
+  }
+
+  function agentChatToolPartView(raw) {
+    if (!isPlainObject(raw) || raw.type !== AGENT_CHAT_PART_TYPE_TOOL) {
+      return null;
+    }
+    var id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    var name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (id === '' || name === '') {
+      return null;
+    }
+    var status = typeof raw.status === 'string' ? raw.status.trim() : '';
+    if (status !== AGENT_CHAT_TOOL_STATUS_RUNNING &&
+      status !== AGENT_CHAT_TOOL_STATUS_COMPLETED &&
+      status !== AGENT_CHAT_TOOL_STATUS_FAILED) {
+      status = AGENT_CHAT_TOOL_STATUS_RUNNING;
+    }
+    var statusLabel = typeof raw.statusLabel === 'string' ? raw.statusLabel.trim() : '';
+    return {
+      type: AGENT_CHAT_PART_TYPE_TOOL,
+      id: id,
+      name: name,
+      status: status,
+      statusLabel: statusLabel,
+      input: isPlainObject(raw.input) ? raw.input : {},
+      output: typeof raw.output === 'string' ? raw.output : '',
+      error: typeof raw.error === 'string' ? raw.error : '',
+      truncated: raw.truncated === true,
+      createdAt: typeof raw.createdAt === 'number' && isFinite(raw.createdAt) ? raw.createdAt : 0
+    };
+  }
+
+  function agentChatPartsView(parts) {
+    if (!Array.isArray(parts)) {
+      return [];
+    }
+    var result = [];
+    var seenTools = Object.create(null);
+    parts.forEach(function (raw) {
+      if (!isPlainObject(raw)) {
+        return;
+      }
+      if (raw.type === AGENT_CHAT_PART_TYPE_TEXT) {
+        var textPart = agentChatTextPartView(raw);
+        if (textPart) {
+          result.push(textPart);
+        }
+        return;
+      }
+      if (raw.type === AGENT_CHAT_PART_TYPE_TOOL) {
+        var toolPart = agentChatToolPartView(raw);
+        if (!toolPart || seenTools[toolPart.id]) {
+          return;
+        }
+        seenTools[toolPart.id] = true;
+        result.push(toolPart);
+      }
+    });
+    return result;
+  }
+
+  function agentChatToolString(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  function agentChatToolFirstNonEmptyString(input) {
+    var keys = Object.keys(input);
+    for (var i = 0; i < keys.length; i++) {
+      var value = agentChatToolString(input[keys[i]]);
+      if (value !== '') {
+        return value;
+      }
+    }
+    return '';
+  }
+
+  function agentChatToolSummaryFull(name, input) {
+    var tool = typeof name === 'string' ? name.trim() : '';
+    var fields = isPlainObject(input) ? input : {};
+    var summary = '';
+    if (tool === AGENT_CHAT_TOOL_SHELL) {
+      var command = typeof fields.command === 'string' ? fields.command : '';
+      summary = command.split('\n')[0].trim();
+    } else if (tool === AGENT_CHAT_TOOL_READ || tool === AGENT_CHAT_TOOL_WRITE || tool === AGENT_CHAT_TOOL_EDIT) {
+      summary = agentChatToolString(fields.path);
+    } else if (tool === AGENT_CHAT_TOOL_GLOB || tool === AGENT_CHAT_TOOL_GREP) {
+      var pattern = agentChatToolString(fields.pattern);
+      var path = agentChatToolString(fields.path);
+      if (pattern !== '') {
+        summary = path !== '' ? pattern + ' in ' + path : pattern;
+      } else {
+        summary = path;
+      }
+    } else if (tool === AGENT_CHAT_TOOL_WEBFETCH) {
+      summary = agentChatToolString(fields.url);
+    } else if (tool === AGENT_CHAT_TOOL_SUBAGENT) {
+      summary = agentChatToolString(fields.description);
+      if (summary === '') {
+        summary = agentChatToolString(fields.agent);
+      }
+    } else if (tool === AGENT_CHAT_TOOL_SKILL) {
+      summary = agentChatToolString(fields.id);
+    } else {
+      summary = agentChatToolFirstNonEmptyString(fields);
+    }
+    return summary;
+  }
+
+  function agentChatToolSummary(name, input) {
+    var summary = agentChatToolSummaryFull(name, input);
+    if (summary.length > AGENT_CHAT_TOOL_SUMMARY_MAX_LENGTH) {
+      summary = summary.slice(0, AGENT_CHAT_TOOL_SUMMARY_MAX_LENGTH - 1) + '\u2026';
+    }
+    return summary;
+  }
+
+  function agentChatToolKey(sessionId, messageId, partId) {
+    var session = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var message = typeof messageId === 'string' ? messageId.trim() : '';
+    var part = typeof partId === 'string' ? partId.trim() : '';
+    if (session === '' || message === '' || part === '') {
+      return '';
+    }
+    return session + '\u001f' + message + '\u001f' + part;
+  }
+
+  function agentChatToolExpanded(expanded, key) {
+    return !!key && !!expanded && typeof expanded === 'object' && expanded[key] === true;
+  }
+
+  function agentChatToolToggle(expanded, key) {
+    var next = {};
+    if (expanded && typeof expanded === 'object') {
+      Object.keys(expanded).forEach(function (existing) {
+        if (expanded[existing] === true) {
+          next[existing] = true;
+        }
+      });
+    }
+    if (!key) {
+      return next;
+    }
+    if (next[key] === true) {
+      delete next[key];
+    } else {
+      next[key] = true;
+    }
+    return next;
+  }
+
   function agentChatMessageView(message) {
     if (!message || typeof message !== 'object') {
       return null;
@@ -1277,6 +1450,12 @@
       var images = agentChatImages(message.images);
       if (images.length > 0) {
         view.images = images;
+      }
+    }
+    if (message.role === AGENT_CHAT_ROLE_ASSISTANT) {
+      var parts = agentChatPartsView(message.parts);
+      if (parts.length > 0) {
+        view.parts = parts;
       }
     }
     return view;
@@ -2149,10 +2328,60 @@
     return 0;
   }
 
+  function agentChatClonePart(part) {
+    if (!part || typeof part !== 'object') {
+      return part;
+    }
+    var copy = {};
+    Object.keys(part).forEach(function (key) {
+      copy[key] = part[key];
+    });
+    if (isPlainObject(part.input)) {
+      var input = {};
+      Object.keys(part.input).forEach(function (key) {
+        input[key] = part.input[key];
+      });
+      copy.input = input;
+    }
+    return copy;
+  }
+
+  function agentChatAppendTextPart(parts, text) {
+    if (typeof text !== 'string' || text.trim() === '') {
+      return;
+    }
+    parts.push({ type: AGENT_CHAT_PART_TYPE_TEXT, text: text });
+  }
+
+  function agentChatPartsWithText(parts, previousText, nextText) {
+    var result = parts.map(agentChatClonePart);
+    if (typeof nextText !== 'string' || typeof previousText !== 'string' || nextText.indexOf(previousText) !== 0) {
+      return result;
+    }
+    var suffix = nextText.slice(previousText.length);
+    if (suffix === '') {
+      return result;
+    }
+    var last = result[result.length - 1];
+    if (last && last.type === AGENT_CHAT_PART_TYPE_TEXT) {
+      last.text = (typeof last.text === 'string' ? last.text : '') + suffix;
+      return result;
+    }
+    agentChatAppendTextPart(result, suffix.indexOf('\n\n') === 0 ? suffix.slice(2) : suffix);
+    return result;
+  }
+
   function agentChatMessageWithText(message, text) {
     var copy = { id: message.id, role: message.role, text: text, createdAt: message.createdAt };
     if (Array.isArray(message.images) && message.images.length > 0) {
       copy.images = message.images.slice();
+    }
+    if (Array.isArray(message.parts) && message.parts.length > 0) {
+      copy.parts = agentChatPartsWithText(
+        message.parts,
+        typeof message.text === 'string' ? message.text : '',
+        text
+      );
     }
     return copy;
   }
@@ -4230,6 +4459,11 @@
     AGENT_CHAT_ROLE_USER: AGENT_CHAT_ROLE_USER,
     AGENT_CHAT_ROLE_ASSISTANT: AGENT_CHAT_ROLE_ASSISTANT,
     AGENT_CHAT_ROLE_COMPACTION: AGENT_CHAT_ROLE_COMPACTION,
+    AGENT_CHAT_PART_TYPE_TEXT: AGENT_CHAT_PART_TYPE_TEXT,
+    AGENT_CHAT_PART_TYPE_TOOL: AGENT_CHAT_PART_TYPE_TOOL,
+    AGENT_CHAT_TOOL_STATUS_RUNNING: AGENT_CHAT_TOOL_STATUS_RUNNING,
+    AGENT_CHAT_TOOL_STATUS_COMPLETED: AGENT_CHAT_TOOL_STATUS_COMPLETED,
+    AGENT_CHAT_TOOL_STATUS_FAILED: AGENT_CHAT_TOOL_STATUS_FAILED,
     FORM_FIELD_TYPE_STRING: FORM_FIELD_TYPE_STRING,
     FORM_FIELD_TYPE_NUMBER: FORM_FIELD_TYPE_NUMBER,
     FORM_FIELD_TYPE_INTEGER: FORM_FIELD_TYPE_INTEGER,
@@ -4310,6 +4544,11 @@
     agentChatMessagesUrl: agentChatMessagesUrl,
     agentChatMessageTime: agentChatMessageTime,
     agentChatMessagesData: agentChatMessagesData,
+    agentChatToolSummary: agentChatToolSummary,
+    agentChatToolSummaryFull: agentChatToolSummaryFull,
+    agentChatToolKey: agentChatToolKey,
+    agentChatToolExpanded: agentChatToolExpanded,
+    agentChatToolToggle: agentChatToolToggle,
     agentChatMergeMessages: agentChatMergeMessages,
     agentChatPruneQueuedMessages: agentChatPruneQueuedMessages,
     agentChatPrunePendingSends: agentChatPrunePendingSends,

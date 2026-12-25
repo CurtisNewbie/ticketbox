@@ -32,6 +32,10 @@ const (
 	openCodeContentPartTypeText      = "text"
 	openCodeContentPartTypeTool      = "tool"
 	openCodeQuestionToolName         = "question"
+	openCodeToolStatusPending        = "pending"
+	openCodeToolStatusRunning        = "running"
+	openCodeToolStatusCompleted      = "completed"
+	openCodeToolStatusError          = "error"
 	openCodeQuestionStatusComplete   = "completed"
 	openCodeQuestionStatusError      = "error"
 	openCodeQuestionErrorAborted     = "aborted"
@@ -43,6 +47,14 @@ const (
 	agentChatRoleAssistant           = "assistant"
 	agentChatRoleCompaction          = "compaction"
 	agentChatImagesSentPlaceholder   = "Images sent"
+	agentChatPartTypeText            = "text"
+	agentChatPartTypeTool            = "tool"
+	agentChatToolStatusRunning       = "running"
+	agentChatToolStatusCompleted     = "completed"
+	agentChatToolStatusFailed        = "failed"
+	agentChatToolLabelRunning        = "Running"
+	agentChatToolLabelCompleted      = "Completed"
+	agentChatToolLabelFailed         = "Failed"
 )
 
 type AgentChatImage struct {
@@ -53,19 +65,91 @@ type AgentChatImage struct {
 	Url         string `json:"url"`
 }
 
+type AgentChatPart struct {
+	Type        string         `json:"type"`
+	Text        string         `json:"text"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Status      string         `json:"status"`
+	StatusLabel string         `json:"statusLabel"`
+	Input       map[string]any `json:"input"`
+	Output      string         `json:"output"`
+	Error       string         `json:"error"`
+	Truncated   bool           `json:"truncated"`
+	CreatedAt   int64          `json:"createdAt"`
+}
+
+func (p AgentChatPart) MarshalJSON() ([]byte, error) {
+	if p.Type == agentChatPartTypeText {
+		return json.Marshal(struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}{Type: p.Type, Text: p.Text})
+	}
+	input := p.Input
+	if input == nil {
+		input = map[string]any{}
+	}
+	return json.Marshal(struct {
+		Type        string         `json:"type"`
+		ID          string         `json:"id"`
+		Name        string         `json:"name"`
+		Status      string         `json:"status"`
+		StatusLabel string         `json:"statusLabel"`
+		Input       map[string]any `json:"input"`
+		Output      string         `json:"output"`
+		Error       string         `json:"error"`
+		Truncated   bool           `json:"truncated"`
+		CreatedAt   int64          `json:"createdAt"`
+	}{
+		Type:        p.Type,
+		ID:          p.ID,
+		Name:        p.Name,
+		Status:      p.Status,
+		StatusLabel: p.StatusLabel,
+		Input:       input,
+		Output:      p.Output,
+		Error:       p.Error,
+		Truncated:   p.Truncated,
+		CreatedAt:   p.CreatedAt,
+	})
+}
+
 type AgentChatMessage struct {
 	ID        string           `json:"id"`
 	Role      string           `json:"role"`
 	Text      string           `json:"text"`
 	CreatedAt int64            `json:"createdAt"`
 	Images    []AgentChatImage `json:"images"`
+	Parts     []AgentChatPart  `json:"parts,omitempty"`
 }
 
 func (m AgentChatMessage) MarshalJSON() ([]byte, error) {
-	type agentChatMessageAlias AgentChatMessage
-	out := agentChatMessageAlias(m)
-	if out.Images == nil {
-		out.Images = []AgentChatImage{}
+	type agentChatMessageAlias struct {
+		ID        string           `json:"id"`
+		Role      string           `json:"role"`
+		Text      string           `json:"text"`
+		CreatedAt int64            `json:"createdAt"`
+		Images    []AgentChatImage `json:"images"`
+		Parts     *[]AgentChatPart `json:"parts,omitempty"`
+	}
+	images := m.Images
+	if images == nil {
+		images = []AgentChatImage{}
+	}
+	out := agentChatMessageAlias{
+		ID:        m.ID,
+		Role:      m.Role,
+		Text:      m.Text,
+		CreatedAt: m.CreatedAt,
+		Images:    images,
+	}
+	if m.Role == agentChatRoleAssistant {
+		parts := m.Parts
+		if parts == nil {
+			parts = []AgentChatPart{}
+		}
+		out.Parts = &parts
 	}
 	return json.Marshal(out)
 }
@@ -151,6 +235,10 @@ type openCodeQuestionToolState struct {
 	Input    json.RawMessage `json:"input"`
 	Metadata json.RawMessage `json:"metadata"`
 	Error    json.RawMessage `json:"error"`
+}
+
+type openCodeToolError struct {
+	Message string `json:"message"`
 }
 
 type openCodeQuestionToolError struct {
@@ -493,21 +581,37 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			Images:    openCodeMessageImages(rail, sessionId, message.ID, cursor, false, message.Files),
 		}, nil, true
 	case openCodeMessageTypeAssistant:
-		parts := make([]string, 0, len(message.Content))
+		textParts := make([]string, 0, len(message.Content))
+		chatParts := make([]AgentChatPart, 0)
 		settledForms := make([]AgentChatSettledForm, 0)
+		seenToolIDs := make(map[string]bool)
+		hasToolPart := false
 		for _, part := range message.Content {
 			if part.Type == openCodeContentPartTypeText && strings.TrimSpace(part.Text) != "" {
-				parts = append(parts, part.Text)
+				textParts = append(textParts, part.Text)
+				chatParts = append(chatParts, AgentChatPart{Type: agentChatPartTypeText, Text: part.Text})
 				continue
 			}
 			if form, ok := openCodeQuestionSettledForm(message.ID, part); ok {
 				settledForms = append(settledForms, form)
 			}
+			if toolPart, ok := openCodeToolPart(part); ok {
+				if seenToolIDs[toolPart.ID] {
+					continue
+				}
+				seenToolIDs[toolPart.ID] = true
+				chatParts = append(chatParts, toolPart)
+				hasToolPart = true
+			}
 		}
-		if len(parts) == 0 && len(settledForms) == 0 {
+		if len(textParts) == 0 && len(settledForms) == 0 && !hasToolPart {
 			return AgentChatMessage{}, nil, false
 		}
-		return AgentChatMessage{ID: message.ID, Role: agentChatRoleAssistant, Text: strings.Join(parts, "\n\n"), CreatedAt: message.Time.Created}, settledForms, true
+		var parts []AgentChatPart
+		if len(chatParts) > 0 {
+			parts = chatParts
+		}
+		return AgentChatMessage{ID: message.ID, Role: agentChatRoleAssistant, Text: strings.Join(textParts, "\n\n"), CreatedAt: message.Time.Created, Parts: parts}, settledForms, true
 	case openCodeMessageTypeCompaction:
 		summary := openCodeCompactionSummaryText(message.Summary)
 		if message.Status != openCodeCompactionStatusComplete || summary == "" {
@@ -516,6 +620,129 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 		return AgentChatMessage{ID: message.ID, Role: agentChatRoleCompaction, Text: summary, CreatedAt: message.Time.Created}, nil, true
 	default:
 		return AgentChatMessage{}, nil, false
+	}
+}
+
+func openCodeToolPart(part openCodeContentPart) (AgentChatPart, bool) {
+	if part.Type != openCodeContentPartTypeTool || part.Name == openCodeQuestionToolName {
+		return AgentChatPart{}, false
+	}
+	id := part.ID
+	name := part.Name
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(name) == "" {
+		return AgentChatPart{}, false
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(part.State, &fields); err != nil {
+		fields = map[string]json.RawMessage{}
+	}
+	status := normalizeOpenCodeToolStatus(openCodeToolStatusText(fields["status"]))
+	return AgentChatPart{
+		Type:        agentChatPartTypeTool,
+		ID:          id,
+		Name:        name,
+		Status:      status,
+		StatusLabel: agentChatToolStatusLabel(status),
+		Input:       openCodeToolInput(fields["input"]),
+		Output:      openCodeToolOutput(fields["content"]),
+		Error:       openCodeToolErrorText(fields["error"]),
+		Truncated:   openCodeToolTruncated(fields["metadata"]),
+		CreatedAt:   part.Time.Created,
+	}, true
+}
+
+func agentChatToolStatusLabel(status string) string {
+	switch status {
+	case agentChatToolStatusRunning:
+		return agentChatToolLabelRunning
+	case agentChatToolStatusCompleted:
+		return agentChatToolLabelCompleted
+	case agentChatToolStatusFailed:
+		return agentChatToolLabelFailed
+	default:
+		return agentChatToolLabelRunning
+	}
+}
+
+func openCodeToolStatusText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var status string
+	if err := json.Unmarshal(raw, &status); err != nil {
+		return ""
+	}
+	return status
+}
+
+func openCodeToolTruncated(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var metadata map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return false
+	}
+	var flag bool
+	if err := json.Unmarshal(metadata["truncated"], &flag); err != nil {
+		return false
+	}
+	return flag
+}
+
+func openCodeToolErrorText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var toolErr openCodeToolError
+	if err := json.Unmarshal(raw, &toolErr); err != nil {
+		return ""
+	}
+	return toolErr.Message
+}
+
+func openCodeToolOutput(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var content []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &content); err != nil {
+		return ""
+	}
+	texts := make([]string, 0, len(content))
+	for _, entry := range content {
+		if entry.Type == openCodeContentPartTypeText {
+			texts = append(texts, entry.Text)
+		}
+	}
+	return strings.Join(texts, "\n\n")
+}
+
+func openCodeToolInput(raw json.RawMessage) map[string]any {
+	input := map[string]any{}
+	if len(raw) == 0 {
+		return input
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil || parsed == nil {
+		return input
+	}
+	return parsed
+}
+
+func normalizeOpenCodeToolStatus(status string) string {
+	switch status {
+	case openCodeToolStatusPending, openCodeToolStatusRunning:
+		return agentChatToolStatusRunning
+	case openCodeToolStatusCompleted:
+		return agentChatToolStatusCompleted
+	case openCodeToolStatusError:
+		return agentChatToolStatusFailed
+	default:
+		return agentChatToolStatusRunning
 	}
 }
 

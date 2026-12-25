@@ -210,9 +210,13 @@ func TestAgentChatMessagesFollowsOpencodeDiscoveryAuthPaginationAndTextFiltering
 		t.Fatalf("sessionId = %q, want ses_chat", first.SessionId)
 	}
 	wantMessages := []AgentChatMessage{
-		{ID: "msg_1", Role: "assistant", Text: "Older answer", CreatedAt: 1000},
+		{ID: "msg_1", Role: "assistant", Text: "Older answer", CreatedAt: 1000, Parts: []AgentChatPart{{Type: "text", Text: "Older answer"}}},
 		{ID: "msg_2", Role: "user", Text: "Hello\nworld", CreatedAt: 2000},
-		{ID: "msg_4", Role: "assistant", Text: "Latest answer\n\nPart two", CreatedAt: 4000},
+		{ID: "msg_4", Role: "assistant", Text: "Latest answer\n\nPart two", CreatedAt: 4000, Parts: []AgentChatPart{
+			{Type: "text", Text: "Latest answer"},
+			{Type: "tool", ID: "call_1", Name: "shell", Status: "completed", StatusLabel: "Completed", Input: map[string]any{}},
+			{Type: "text", Text: "Part two"},
+		}},
 	}
 	if len(first.Messages) != len(wantMessages) {
 		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
@@ -234,7 +238,7 @@ func TestAgentChatMessagesFollowsOpencodeDiscoveryAuthPaginationAndTextFiltering
 		t.Fatalf("GetAgentChatMessages older page: %v", err)
 	}
 	wantOlder := []AgentChatMessage{
-		{ID: "msg_a0", Role: "assistant", Text: "Earlier answer", CreatedAt: 800},
+		{ID: "msg_a0", Role: "assistant", Text: "Earlier answer", CreatedAt: 800, Parts: []AgentChatPart{{Type: "text", Text: "Earlier answer"}}},
 		{ID: "msg_u0", Role: "user", Text: "Earlier question", CreatedAt: 900},
 	}
 	if len(second.Messages) != len(wantOlder) {
@@ -417,7 +421,10 @@ func TestAgentChatMessagesDerivesDismissedQuestionFormAndIgnoresOtherQuestionPar
 	}
 	wantMessages := []AgentChatMessage{
 		{ID: "msg_dismissed", Role: "assistant", Text: "", CreatedAt: 2000},
-		{ID: "msg_mixed", Role: "assistant", Text: "Some answer", CreatedAt: 3000},
+		{ID: "msg_mixed", Role: "assistant", Text: "Some answer", CreatedAt: 3000, Parts: []AgentChatPart{
+			{Type: "text", Text: "Some answer"},
+			{Type: "tool", ID: "call_non_question", Name: "shell", Status: "failed", StatusLabel: "Failed", Input: map[string]any{}, Error: "nope", CreatedAt: 2450},
+		}},
 	}
 	if len(got.Messages) != len(wantMessages) {
 		t.Fatalf("messages = %+v, want dismissed anchor and mixed assistant only", got.Messages)
@@ -435,8 +442,7 @@ func TestAgentChatMessagesDerivesDismissedQuestionFormAndIgnoresOtherQuestionPar
 		t.Fatalf("snapshot JSON = %s, want settledForms array with dismissed form", raw)
 	}
 	if strings.Contains(string(raw), "call_error_other") || strings.Contains(string(raw), "call_running") ||
-		strings.Contains(string(raw), "call_pending") || strings.Contains(string(raw), "call_malformed") ||
-		strings.Contains(string(raw), "call_non_question") {
+		strings.Contains(string(raw), "call_pending") || strings.Contains(string(raw), "call_malformed") {
 		t.Fatalf("snapshot JSON = %s, must omit ignored question parts", raw)
 	}
 	settled := decodeSettledFormsJSON(t, got)
@@ -498,7 +504,7 @@ func TestAgentChatMessagesMapsCompactionMessagesAndDropsBlankSummaries(t *testin
 	wantMessages := []AgentChatMessage{
 		{ID: "msg_user", Role: "user", Text: "Before compaction", CreatedAt: 2000},
 		{ID: "msg_comp", Role: "compaction", Text: "## Summary\n\nKept **details**", CreatedAt: 3500},
-		{ID: "msg_after", Role: "assistant", Text: "After compaction", CreatedAt: 4000},
+		{ID: "msg_after", Role: "assistant", Text: "After compaction", CreatedAt: 4000, Parts: []AgentChatPart{{Type: "text", Text: "After compaction"}}},
 	}
 	if len(first.Messages) != len(wantMessages) {
 		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
@@ -987,6 +993,57 @@ type agentChatMessageJSON struct {
 	Images    json.RawMessage `json:"images"`
 }
 
+type agentChatPartJSON struct {
+	Type        string          `json:"type"`
+	Text        string          `json:"text"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Status      string          `json:"status"`
+	StatusLabel string          `json:"statusLabel"`
+	Input       json.RawMessage `json:"input"`
+	Output      string          `json:"output"`
+	Error       string          `json:"error"`
+	Truncated   bool            `json:"truncated"`
+	CreatedAt   int64           `json:"createdAt"`
+}
+
+func decodeAgentChatMessagePartsJSON(t *testing.T, snapshot AgentChatMessages) map[string]json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	var payload struct {
+		Messages []struct {
+			ID    string          `json:"id"`
+			Parts json.RawMessage `json:"parts"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal snapshot %s: %v", raw, err)
+	}
+	parts := make(map[string]json.RawMessage, len(payload.Messages))
+	for _, message := range payload.Messages {
+		parts[message.ID] = message.Parts
+	}
+	return parts
+}
+
+func decodeAgentChatPartsJSON(t *testing.T, raw json.RawMessage) []agentChatPartJSON {
+	t.Helper()
+	if len(raw) == 0 {
+		t.Fatalf("parts field is missing, want JSON array")
+	}
+	var parts []agentChatPartJSON
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		t.Fatalf("parts %s: %v, want JSON array", raw, err)
+	}
+	if parts == nil {
+		t.Fatalf("parts = %s, want JSON array", raw)
+	}
+	return parts
+}
+
 type agentChatMessagesJSON struct {
 	Messages       []agentChatMessageJSON `json:"messages"`
 	QueuedMessages []agentChatMessageJSON `json:"queuedMessages"`
@@ -1114,8 +1171,10 @@ func TestAgentChatMessagesDerivesAnsweredSettledFormsFromRootHistoryAndKeepsTool
 	wantMessages := []AgentChatMessage{
 		{ID: "msg_q1", Role: "assistant", Text: "", CreatedAt: 1000},
 		{ID: "msg_3", Role: "user", Text: "Question prompt", CreatedAt: 2000},
-		{ID: "msg_q3", Role: "assistant", Text: "", CreatedAt: 3000},
-		{ID: "msg_4", Role: "assistant", Text: "After answer", CreatedAt: 4000},
+		{ID: "msg_q3", Role: "assistant", Text: "", CreatedAt: 3000, Parts: []AgentChatPart{
+			{Type: "tool", ID: "call_tool", Name: "shell", Status: "completed", StatusLabel: "Completed", Input: map[string]any{"command": "ls"}, CreatedAt: 2600},
+		}},
+		{ID: "msg_4", Role: "assistant", Text: "After answer", CreatedAt: 4000, Parts: []AgentChatPart{{Type: "text", Text: "After answer"}}},
 	}
 	if len(first.Messages) != len(wantMessages) {
 		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
@@ -1161,6 +1220,496 @@ func TestAgentChatMessagesDerivesAnsweredSettledFormsFromRootHistoryAndKeepsTool
 	if len(olderSettled) != 1 || olderSettled[0].ID != "call_q_old" || olderSettled[0].MessageId != "msg_old" ||
 		olderSettled[0].CreatedAt != 450 || olderSettled[0].Status != "answered" || olderSettled[0].StatusLabel != "Answered" {
 		t.Fatalf("older settledForms = %+v, want call_q_old on msg_old", olderSettled)
+	}
+}
+
+func TestAgentChatMessagesMapsAssistantPartsInContentOrderAndIncludesToolOnlyMessages(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_interleaved","time":{"created":3000},"type":"assistant","content":[
+					{"type":"reasoning","text":"hidden thinking"},
+					{"type":"text","text":"First text"},
+					{"type":"tool","id":"call_1","name":"shell","state":{"status":"completed","input":{"command":"ls"}}},
+					{"type":"tool","id":"call_q","name":"question","state":{"status":"completed","input":{"questions":[{"header":"H","question":"Q?"}]},"metadata":{"answers":[["A"]]}}},
+					{"type":"text","text":"Second text"}
+				]},
+				{"id":"msg_tool_only","time":{"created":2000},"type":"assistant","content":[
+					{"type":"tool","id":"call_2","name":"read","state":{"status":"running"}}
+				]},
+				{"id":"msg_reasoning_only","time":{"created":1000},"type":"assistant","content":[
+					{"type":"reasoning","text":"only reasoning"}
+				]},
+				{"id":"msg_question_only","time":{"created":500},"type":"assistant","content":[
+					{"type":"tool","id":"call_q_only","name":"question","state":{"status":"completed","input":{"questions":[{"header":"Only","question":"Only?"}]},"metadata":{"answers":[["Yes"]]}}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	messages := decodeAgentChatMessagesJSON(t, got).Messages
+	if len(messages) != 3 {
+		t.Fatalf("messages = %+v, want question-only, tool-only and interleaved assistant messages", messages)
+	}
+	want := []struct {
+		id        string
+		text      string
+		createdAt int64
+	}{
+		{id: "msg_question_only", text: "", createdAt: 500},
+		{id: "msg_tool_only", text: "", createdAt: 2000},
+		{id: "msg_interleaved", text: "First text\n\nSecond text", createdAt: 3000},
+	}
+	for i, expected := range want {
+		gotMessage := messages[i]
+		if gotMessage.ID != expected.id || gotMessage.Role != "assistant" || gotMessage.Text != expected.text || gotMessage.CreatedAt != expected.createdAt {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, gotMessage, expected)
+		}
+	}
+
+	allParts := decodeAgentChatMessagePartsJSON(t, got)
+	interleaved := decodeAgentChatPartsJSON(t, allParts["msg_interleaved"])
+	if len(interleaved) != 3 {
+		t.Fatalf("msg_interleaved parts = %+v, want text, tool and text", interleaved)
+	}
+	if interleaved[0].Type != "text" || interleaved[0].Text != "First text" {
+		t.Fatalf("msg_interleaved parts[0] = %+v, want first text part", interleaved[0])
+	}
+	if interleaved[1].Type != "tool" || interleaved[1].ID != "call_1" || interleaved[1].Name != "shell" || interleaved[1].Status != "completed" {
+		t.Fatalf("msg_interleaved parts[1] = %+v, want shell tool call_1", interleaved[1])
+	}
+	if interleaved[2].Type != "text" || interleaved[2].Text != "Second text" {
+		t.Fatalf("msg_interleaved parts[2] = %+v, want second text part", interleaved[2])
+	}
+
+	toolOnly := decodeAgentChatPartsJSON(t, allParts["msg_tool_only"])
+	if len(toolOnly) != 1 || toolOnly[0].Type != "tool" || toolOnly[0].ID != "call_2" || toolOnly[0].Name != "read" || toolOnly[0].Status != "running" {
+		t.Fatalf("msg_tool_only parts = %+v, want read tool call_2", toolOnly)
+	}
+	if questionOnly := decodeAgentChatPartsJSON(t, allParts["msg_question_only"]); len(questionOnly) != 0 {
+		t.Fatalf("msg_question_only parts = %+v, want empty array", questionOnly)
+	}
+	if serialized, err := json.Marshal(got); err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	} else if strings.Contains(string(serialized), "hidden thinking") {
+		t.Fatalf("snapshot JSON = %s, must omit reasoning", serialized)
+	}
+	for id, rawParts := range allParts {
+		if strings.Contains(string(rawParts), "call_q") {
+			t.Fatalf("%s parts = %s, must omit question tool", id, rawParts)
+		}
+	}
+	settled := decodeSettledFormsJSON(t, got)
+	if len(settled) != 2 || settled[0].ID != "call_q_only" || settled[1].ID != "call_q" {
+		t.Fatalf("settledForms = %+v, want question forms from both messages", settled)
+	}
+}
+
+func TestAgentChatMessagesSkipsDuplicateToolPartIdsWithinMessage(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_dupes","time":{"created":2000},"type":"assistant","content":[
+					{"type":"tool","id":"call_dup","name":"shell","state":{"status":"completed","input":{"command":"first"}}},
+					{"type":"tool","id":"call_dup","name":"read","state":{"status":"running","input":{"path":"second"}}},
+					{"type":"tool","id":"call_other","name":"glob","state":{"status":"error","error":{"message":"boom"}}}
+				]},
+				{"id":"msg_other","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_dup","name":"read","state":{"status":"running","input":{"path":"other message"}}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	allParts := decodeAgentChatMessagePartsJSON(t, got)
+	dupes := decodeAgentChatPartsJSON(t, allParts["msg_dupes"])
+	if len(dupes) != 2 {
+		t.Fatalf("msg_dupes parts = %+v, want first call_dup and call_other", dupes)
+	}
+	if dupes[0].ID != "call_dup" || dupes[0].Name != "shell" || dupes[0].Status != "completed" {
+		t.Fatalf("msg_dupes parts[0] = %+v, want first call_dup shell completed", dupes[0])
+	}
+	var firstInput map[string]any
+	if err := json.Unmarshal(dupes[0].Input, &firstInput); err != nil || firstInput["command"] != "first" {
+		t.Fatalf("msg_dupes parts[0] input = %s, want command first", dupes[0].Input)
+	}
+	if dupes[1].ID != "call_other" || dupes[1].Name != "glob" || dupes[1].Status != "failed" {
+		t.Fatalf("msg_dupes parts[1] = %+v, want call_other glob failed", dupes[1])
+	}
+	other := decodeAgentChatPartsJSON(t, allParts["msg_other"])
+	if len(other) != 1 || other[0].ID != "call_dup" || other[0].Name != "read" {
+		t.Fatalf("msg_other parts = %+v, want its own call_dup read", other)
+	}
+}
+
+func TestAgentChatMessagesNormalizesToolPartStatuses(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_statuses","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_pending","name":"shell","state":{"status":"pending"}},
+					{"type":"tool","id":"call_running","name":"shell","state":{"status":"running"}},
+					{"type":"tool","id":"call_completed","name":"shell","state":{"status":"completed"}},
+					{"type":"tool","id":"call_error","name":"shell","state":{"status":"error"}},
+					{"type":"tool","id":"call_unknown","name":"shell","state":{"status":"weird"}},
+					{"type":"tool","id":"call_absent","name":"shell","state":{}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_statuses"])
+	want := []struct {
+		id          string
+		status      string
+		statusLabel string
+	}{
+		{id: "call_pending", status: "running", statusLabel: "Running"},
+		{id: "call_running", status: "running", statusLabel: "Running"},
+		{id: "call_completed", status: "completed", statusLabel: "Completed"},
+		{id: "call_error", status: "failed", statusLabel: "Failed"},
+		{id: "call_unknown", status: "running", statusLabel: "Running"},
+		{id: "call_absent", status: "running", statusLabel: "Running"},
+	}
+	if len(parts) != len(want) {
+		t.Fatalf("parts = %+v, want %d tool parts", parts, len(want))
+	}
+	for i, expected := range want {
+		if parts[i].ID != expected.id || parts[i].Status != expected.status || parts[i].StatusLabel != expected.statusLabel {
+			t.Fatalf("parts[%d] = %+v, want %s status %s label %s", i, parts[i], expected.id, expected.status, expected.statusLabel)
+		}
+	}
+}
+
+func TestAgentChatMessagesMapsToolPartCreatedAt(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_created","time":{"created":5000},"type":"assistant","content":[
+					{"type":"tool","id":"call_timed","name":"shell","time":{"created":1234},"state":{"status":"completed"}},
+					{"type":"tool","id":"call_untimed","name":"read","state":{"status":"completed"}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_created"])
+	if len(parts) != 2 {
+		t.Fatalf("parts = %+v, want two tool parts", parts)
+	}
+	if parts[0].ID != "call_timed" || parts[0].CreatedAt != 1234 {
+		t.Fatalf("parts[0] = %+v, want call_timed createdAt 1234", parts[0])
+	}
+	if parts[1].ID != "call_untimed" || parts[1].CreatedAt != 0 {
+		t.Fatalf("parts[1] = %+v, want call_untimed createdAt 0", parts[1])
+	}
+}
+
+func TestAgentChatMessagesNormalizesToolPartInput(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_inputs","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_object","name":"shell","state":{"status":"completed","input":{"command":"ls","timeout":3}}},
+					{"type":"tool","id":"call_absent","name":"shell","state":{"status":"completed"}},
+					{"type":"tool","id":"call_null","name":"shell","state":{"status":"completed","input":null}},
+					{"type":"tool","id":"call_string","name":"shell","state":{"status":"completed","input":"ls"}},
+					{"type":"tool","id":"call_array","name":"shell","state":{"status":"completed","input":[1,2]}},
+					{"type":"tool","id":"call_bool","name":"shell","state":{"status":"completed","input":true}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_inputs"])
+	if len(parts) != 6 {
+		t.Fatalf("parts = %+v, want six tool parts", parts)
+	}
+	wantObject := map[string]any{"command": "ls", "timeout": float64(3)}
+	for i, id := range []string{"call_object", "call_absent", "call_null", "call_string", "call_array", "call_bool"} {
+		if parts[i].ID != id {
+			t.Fatalf("parts[%d] = %+v, want id %s", i, parts[i], id)
+		}
+		var input map[string]any
+		if err := json.Unmarshal(parts[i].Input, &input); err != nil {
+			t.Fatalf("parts[%d] input = %s: %v", i, parts[i].Input, err)
+		}
+		if id == "call_object" {
+			if !reflect.DeepEqual(input, wantObject) {
+				t.Fatalf("parts[%d] input = %+v, want %+v", i, input, wantObject)
+			}
+			continue
+		}
+		if input == nil || len(input) != 0 {
+			t.Fatalf("parts[%d] input = %s, want empty object", i, parts[i].Input)
+		}
+	}
+}
+
+func TestAgentChatMessagesMapsToolPartOutputTextContent(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_outputs","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_content","name":"shell","state":{"status":"completed","content":[
+						{"type":"text","text":"line one"},
+						{"type":"file","text":"ignored file"},
+						{"type":"text","text":"line two"},
+						{"type":"image","text":"ignored image"}
+					]}},
+					{"type":"tool","id":"call_no_content","name":"shell","state":{"status":"completed"}},
+					{"type":"tool","id":"call_non_text","name":"shell","state":{"status":"completed","content":[{"type":"file","text":"ignored"}]}},
+					{"type":"tool","id":"call_bad_content","name":"shell","state":{"status":"completed","content":"not an array"}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_outputs"])
+	want := []struct {
+		id     string
+		output string
+	}{
+		{id: "call_content", output: "line one\n\nline two"},
+		{id: "call_no_content", output: ""},
+		{id: "call_non_text", output: ""},
+		{id: "call_bad_content", output: ""},
+	}
+	if len(parts) != len(want) {
+		t.Fatalf("parts = %+v, want %d tool parts", parts, len(want))
+	}
+	for i, expected := range want {
+		if parts[i].ID != expected.id || parts[i].Output != expected.output {
+			t.Fatalf("parts[%d] = %+v, want %s output %q", i, parts[i], expected.id, expected.output)
+		}
+	}
+}
+
+func TestAgentChatMessagesMapsToolPartError(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_errors","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_error_obj","name":"shell","state":{"status":"error","error":{"type":"unknown","message":"boom"}}},
+					{"type":"tool","id":"call_error_absent","name":"shell","state":{"status":"error"}},
+					{"type":"tool","id":"call_error_empty","name":"shell","state":{"status":"error","error":{"type":"aborted"}}},
+					{"type":"tool","id":"call_error_bad","name":"shell","state":{"status":"error","error":"not an object"}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_errors"])
+	want := []struct {
+		id    string
+		err   string
+		state string
+	}{
+		{id: "call_error_obj", err: "boom", state: "failed"},
+		{id: "call_error_absent", err: "", state: "failed"},
+		{id: "call_error_empty", err: "", state: "failed"},
+		{id: "call_error_bad", err: "", state: "failed"},
+	}
+	if len(parts) != len(want) {
+		t.Fatalf("parts = %+v, want %d tool parts", parts, len(want))
+	}
+	for i, expected := range want {
+		if parts[i].ID != expected.id || parts[i].Error != expected.err || parts[i].Status != expected.state {
+			t.Fatalf("parts[%d] = %+v, want %s error %q status %s", i, parts[i], expected.id, expected.err, expected.state)
+		}
+	}
+}
+
+func TestAgentChatMessagesMapsToolPartTruncatedMetadata(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_truncated","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"call_truncated","name":"shell","state":{"status":"completed","metadata":{"truncated":true,"other":"x"}}},
+					{"type":"tool","id":"call_false","name":"shell","state":{"status":"completed","metadata":{"truncated":false}}},
+					{"type":"tool","id":"call_absent","name":"shell","state":{"status":"completed"}},
+					{"type":"tool","id":"call_string","name":"shell","state":{"status":"completed","metadata":{"truncated":"true"}}},
+					{"type":"tool","id":"call_bad_metadata","name":"shell","state":{"status":"completed","metadata":"not an object"}},
+					{"type":"tool","id":"call_null_metadata","name":"shell","state":{"status":"completed","metadata":null}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_truncated"])
+	want := []struct {
+		id        string
+		truncated bool
+	}{
+		{id: "call_truncated", truncated: true},
+		{id: "call_false", truncated: false},
+		{id: "call_absent", truncated: false},
+		{id: "call_string", truncated: false},
+		{id: "call_bad_metadata", truncated: false},
+		{id: "call_null_metadata", truncated: false},
+	}
+	if len(parts) != len(want) {
+		t.Fatalf("parts = %+v, want %d tool parts", parts, len(want))
+	}
+	for i, expected := range want {
+		if parts[i].ID != expected.id || parts[i].Truncated != expected.truncated {
+			t.Fatalf("parts[%d] = %+v, want %s truncated %v", i, parts[i], expected.id, expected.truncated)
+		}
+	}
+}
+
+func TestAgentChatMessagesIgnoresBlankToolPartsAndDegradesMalformedState(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_malformed","time":{"created":2000},"type":"assistant","content":[
+					{"type":"tool","id":"call_bad_state","name":"shell","time":{"created":777},"state":"garbage"},
+					{"type":"tool","id":"call_missing_state","name":"read"},
+					{"type":"tool","id":"call_wrong_types","name":"grep","state":{"status":123,"input":"ls","content":"bad","metadata":"bad","error":"bad"}}
+				]},
+				{"id":"msg_ignored","time":{"created":1000},"type":"assistant","content":[
+					{"type":"tool","id":"","name":"shell","state":{"status":"completed"}},
+					{"type":"tool","id":"  ","name":"shell","state":{"status":"completed"}},
+					{"type":"tool","id":"call_blank_name","name":"","state":{"status":"completed"}},
+					{"type":"tool","id":"call_space_name","name":"  ","state":{"status":"completed"}}
+				]}
+			],
+			"cursor":{"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	messages := decodeAgentChatMessagesJSON(t, got).Messages
+	if len(messages) != 1 || messages[0].ID != "msg_malformed" || messages[0].Text != "" {
+		t.Fatalf("messages = %+v, want only msg_malformed", messages)
+	}
+	parts := decodeAgentChatPartsJSON(t, decodeAgentChatMessagePartsJSON(t, got)["msg_malformed"])
+	want := []struct {
+		id        string
+		createdAt int64
+	}{
+		{id: "call_bad_state", createdAt: 777},
+		{id: "call_missing_state", createdAt: 0},
+		{id: "call_wrong_types", createdAt: 0},
+	}
+	if len(parts) != len(want) {
+		t.Fatalf("parts = %+v, want %d degraded tool parts", parts, len(want))
+	}
+	for i, expected := range want {
+		part := parts[i]
+		if part.Type != "tool" || part.ID != expected.id || part.Status != "running" || part.Output != "" || part.Error != "" || part.Truncated || part.CreatedAt != expected.createdAt {
+			t.Fatalf("parts[%d] = %+v, want %s degraded to safe defaults", i, part, expected.id)
+		}
+		var input map[string]any
+		if err := json.Unmarshal(part.Input, &input); err != nil || input == nil || len(input) != 0 {
+			t.Fatalf("parts[%d] input = %s, want empty object", i, part.Input)
+		}
 	}
 }
 
