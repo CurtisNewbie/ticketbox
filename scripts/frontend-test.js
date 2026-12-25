@@ -6760,8 +6760,9 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   const closeFn = extractEmbeddedFunction(index, 'function closeAgentChat() {');
   assert.match(closeFn, /agentChatImageFlow\.reset\(\[\]\)/);
   const sendFn = extractEmbeddedFunction(index, 'async function sendAgentChatMessage() {');
+  const sendSingleFn = extractEmbeddedFunction(index, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {');
   assert.match(sendFn, /agentChatComposerCheck\(\s*typed,\s*agentChatImages,\s*state\.maxImages,\s*agentChatImageState\.pending\s*\)/);
-  assert.match(sendFn, /agentChatSendPayload\(id, typed, agentChatImages, sendId\)/);
+  assert.match(sendSingleFn, /agentChatSendPayload\(id, typed, images, sendId\)/);
   assert.match(sendFn, /agentChatSendState\(/);
   assert.match(sendFn, /agentChatImageFlow\.reset\(outcome\.images\)/);
   assert.match(sendFn, /agentChatImageFlow\.reset\(failed\.images\)/);
@@ -6858,6 +6859,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function onAgentChatInputBlur() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatInputKeydown(event) {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {')
@@ -7617,6 +7619,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function renderAgentChatError(err) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSendError(message) {'),
     extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
@@ -9224,6 +9227,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatHome(sessionId) {'),
@@ -16128,14 +16132,14 @@ test('embedded Agents Home filter resets to page 1 on selection, keeps the filte
 // Seam: shared frontend logic for curated Agent Chat message completion suggestions.
 
 test('agentChatMessageCompletions returns compact request completions in order', () => {
-  assert.deepEqual(logic.agentChatMessageCompletions('Run `/compact` before implementation.'), ['/compact', 'impl without compact']);
-  assert.deepEqual(logic.agentChatMessageCompletions('Run `/compact` now, then reply for implementation go-ahead.'), ['/compact', 'impl without compact']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Run `/compact` before implementation.'), ['/compact', 'compact and impl', 'impl without compact']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Run `/compact` now, then reply for implementation go-ahead.'), ['/compact', 'compact and impl', 'impl without compact']);
 });
 
 test('agentChatMessageCompletions accepts /compact only as a command token', () => {
-  assert.deepEqual(logic.agentChatMessageCompletions('Run /compact before implementation.'), ['/compact', 'impl without compact']);
-  assert.deepEqual(logic.agentChatMessageCompletions('Run ` /compact ` before implementation.'), ['/compact', 'impl without compact']);
-  assert.deepEqual(logic.agentChatMessageCompletions('Run (/compact) before implementation.'), ['/compact', 'impl without compact']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Run /compact before implementation.'), ['/compact', 'compact and impl', 'impl without compact']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Run ` /compact ` before implementation.'), ['/compact', 'compact and impl', 'impl without compact']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Run (/compact) before implementation.'), ['/compact', 'compact and impl', 'impl without compact']);
   assert.deepEqual(logic.agentChatMessageCompletions('Run https://compact before implementation.'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('Run foo/compact before implementation.'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('Run `https://compact` before implementation.'), []);
@@ -16162,7 +16166,7 @@ test('agentChatMessageCompletions requires confirm and spec on the same line', (
   ].join('\n');
   assert.deepEqual(
     logic.agentChatMessageCompletions(message),
-    ['/compact', 'impl without compact']
+    ['/compact', 'compact and impl', 'impl without compact']
   );
   assert.deepEqual(logic.agentChatMessageCompletions('Confirm the seams with spec.md\nlater'), ['confirm spec']);
 });
@@ -16175,22 +16179,26 @@ test('agentChatMessageCompletions matches handover and merge or squash approval 
   assert.deepEqual(logic.agentChatMessageCompletions('Approve the squash'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('APPROVE the merge into main'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Awaiting your approval to squash into main.'), ['merge']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Reply to approve merging into `main`.'), ['merge']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Approve squashing into main'), ['merge']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Approve the merged changes'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Approve this handover?'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Approve this change?'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('Squash-merge into main'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('Approved to merge'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('Merge main'), []);
+  assert.deepEqual(logic.agentChatMessageCompletions('Merging into main'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('unhandover'), []);
 });
 
 test('agentChatMessageCompletions combines matching categories in order without duplicates', () => {
   assert.deepEqual(
     logic.agentChatMessageCompletions('Run `/compact` to confirm spec before handover'),
-    ['/compact', 'impl without compact', 'confirm spec', 'merge']
+    ['/compact', 'compact and impl', 'impl without compact', 'confirm spec', 'merge']
   );
   assert.deepEqual(
     logic.agentChatMessageCompletions('Run `/compact`, confirm spec, confirm spec, approve merge, run /compact'),
-    ['/compact', 'impl without compact', 'confirm spec', 'merge']
+    ['/compact', 'compact and impl', 'impl without compact', 'confirm spec', 'merge']
   );
   assert.deepEqual(logic.agentChatMessageCompletions(''), []);
   assert.deepEqual(logic.agentChatMessageCompletions(null), []);
@@ -16211,12 +16219,12 @@ test('agentChatCompletionView shows completions only for an idle eligible assist
   };
   assert.deepEqual(logic.agentChatCompletionView(base), {
     visible: true,
-    completions: ['/compact', 'impl without compact']
+    completions: ['/compact', 'compact and impl', 'impl without compact']
   });
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { pendingForms: null })).visible, true);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, {
     messages: [{ id: 'm1', role: 'assistant', text: 'Run `/compact`', settledForms: [] }]
-  })), { visible: true, completions: ['/compact', 'impl without compact'] });
+  })), { visible: true, completions: ['/compact', 'compact and impl', 'impl without compact'] });
 
   assert.deepEqual(logic.agentChatCompletionView(null), hidden);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { messages: [] })), hidden);
@@ -16267,7 +16275,7 @@ test('agentChatCompletionView shows completions for detached chats with empty se
     composerAvailable: true,
     composerEmpty: true
   };
-  const shown = { visible: true, completions: ['/compact', 'impl without compact'] };
+  const shown = { visible: true, completions: ['/compact', 'compact and impl', 'impl without compact'] };
   assert.deepEqual(logic.agentChatCompletionView(base), shown);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { sessionStatus: 'idle' })), shown);
   assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, {
@@ -16560,7 +16568,7 @@ test('embedded Agent Chat renders exact completion chips in order without a dism
   harness.setMessages(assistant('Run `/compact` before implementation.'));
   harness.render();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
   harness.host.children.forEach((chip) => {
     assert.equal(chip.tagName, 'BUTTON');
     assert.equal(chip.type, 'button');
@@ -16591,7 +16599,7 @@ test('embedded Agent Chat renders suggestions for an opened detached chat with e
   harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
   harness.render();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 });
 
 test('embedded Agent Chat hides suggestion chips when gating fails or the command listbox is open', () => {
@@ -16678,10 +16686,10 @@ test('embedded Agent Chat hides suggestion chips while the composer has text and
   harness.input.value = '';
   harness.sandbox.onAgentChatInput();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 });
 
-test('embedded Agent Chat chip click sends the exact completion immediately and clears the composer and images on success', async () => {
+test('embedded Agent Chat /compact chip sends text-only immediately with an empty composer and clears staged images only on success', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const initialPage = agentChatCompletionPage([
     { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
@@ -16716,14 +16724,13 @@ test('embedded Agent Chat chip click sends the exact completion immediately and 
   harness.host.children[0].dispatchEvent({ type: 'click' });
   assert.equal(harness.posts.length, 1);
   assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
-  assert.match(harness.posts[0].body.messageId, /^msg_/);
-  const { messageId: suggestionSendId, ...suggestionBody } = harness.posts[0].body;
-  assert.deepEqual(suggestionBody, {
+  assert.deepEqual(harness.posts[0].body, {
     sessionId: 'ses_a',
     text: '/compact',
-    imageIds: ['img-1']
+    imageIds: []
   });
-  assert.equal(harness.input.value, '/compact');
+  assert.equal(harness.input.value, '', 'suggestion text must stay out of the composer while in flight');
+  assert.equal(harness.input.disabled, true);
   assert.equal(harness.host.hidden, true, 'clicking a suggestion hides the row');
   assert.deepEqual(harness.host.children, []);
   assert.equal(harness.list.hidden, true, 'clicking a suggestion clears the command listbox');
@@ -16743,7 +16750,279 @@ test('embedded Agent Chat chip click sends the exact completion immediately and 
   await harness.settle();
 });
 
-test('embedded Agent Chat chip click during an in-flight send does not send again or replace the text, and a failed send leaves the completion for retry', async () => {
+test('embedded Agent Chat /compact chip keeps staged images and restores /compact on failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
+  const post = deferredPromise();
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return post.promise;
+    },
+    requestData() {
+      return Promise.resolve(initialPage);
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.agentChatImages = staged.slice();
+  harness.host.children[0].dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1);
+  assert.deepEqual(harness.posts[0].body, {
+    sessionId: 'ses_a',
+    text: '/compact',
+    imageIds: []
+  });
+  assert.equal(harness.input.value, '');
+
+  post.reject(new Error('OpenCode service is offline'));
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.input.value, '/compact');
+  assert.deepEqual(harness.sandbox.agentChatImages, staged);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode service is offline');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+});
+
+test('embedded Agent Chat suggestion sends validate pending uploads and image limits before marking sending or posting', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const staged = [
+    { id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' },
+    { id: 'img-2', filename: 'b.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-2' }
+  ];
+
+  const pendingHarness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return Promise.resolve({});
+    },
+    requestData() {
+      return Promise.resolve(initialPage);
+    }
+  });
+  pendingHarness.sandbox.openAgentChat('ses_a');
+  await pendingHarness.settle();
+  pendingHarness.sandbox.agentChatImageState.pending = 1;
+  pendingHarness.host.children[1].dispatchEvent({ type: 'click' });
+  assert.equal(pendingHarness.posts.length, 0, 'pending image upload blocks compact and impl before POST');
+  assert.equal(pendingHarness.sandbox.agentChatState.sending, false);
+  assert.equal(pendingHarness.sandbox.agentChatState.sendErrorMessage, 'Wait for image uploads to finish.');
+  assert.equal(pendingHarness.input.value, '');
+
+  const maxHarness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return Promise.resolve({});
+    },
+    requestData() {
+      return Promise.resolve(initialPage);
+    }
+  });
+  maxHarness.sandbox.openAgentChat('ses_a');
+  await maxHarness.settle();
+  maxHarness.sandbox.agentChatState.maxImages = 1;
+  maxHarness.sandbox.agentChatImages = staged.slice();
+  maxHarness.host.children[2].dispatchEvent({ type: 'click' });
+  assert.equal(maxHarness.posts.length, 0, 'image limit blocks staged-image chip sends before POST');
+  assert.equal(maxHarness.sandbox.agentChatState.sending, false);
+  assert.equal(maxHarness.sandbox.agentChatState.sendErrorMessage, 'At most 1 images are allowed');
+  assert.equal(maxHarness.input.value, '');
+  assert.deepEqual(maxHarness.sandbox.agentChatImages, staged);
+
+  const compactPost = deferredPromise();
+  const compactHarness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return compactPost.promise;
+    },
+    requestData() {
+      return Promise.resolve(initialPage);
+    }
+  });
+  compactHarness.sandbox.openAgentChat('ses_a');
+  await compactHarness.settle();
+  compactHarness.sandbox.agentChatState.maxImages = 1;
+  compactHarness.sandbox.agentChatImages = staged.slice();
+  compactHarness.host.children[0].dispatchEvent({ type: 'click' });
+  assert.equal(compactHarness.posts.length, 1, '/compact validates only its empty step images');
+  assert.deepEqual(compactHarness.posts[0].body, {
+    sessionId: 'ses_a',
+    text: '/compact',
+    imageIds: []
+  });
+  compactPost.resolve({});
+  await compactHarness.settle();
+});
+
+test('embedded Agent Chat compact and impl chip sends /compact then impl text-only with a queued message id and leaves staged images', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const afterPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 },
+    { id: 'm2', role: 'user', text: '/compact', createdAt: 2 },
+    { id: 'm3', role: 'user', text: 'impl', createdAt: 3 }
+  ]);
+  const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
+  const first = deferredPromise();
+  const second = deferredPromise();
+  let postCalls = 0;
+  let loadCalls = 0;
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      postCalls += 1;
+      return postCalls === 1 ? first.promise : second.promise;
+    },
+    requestData() {
+      loadCalls += 1;
+      return Promise.resolve(loadCalls === 1 ? initialPage : afterPage);
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.agentChatImages = staged.slice();
+  const chips = harness.host.children.slice();
+  assert.deepEqual(chips.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
+  const chip = chips[1];
+
+  chip.dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.deepEqual(harness.posts[0].body, {
+    sessionId: 'ses_a',
+    text: '/compact',
+    imageIds: []
+  });
+  assert.equal(harness.input.value, '', 'composer stays empty while /compact is in flight');
+  assert.equal(harness.sandbox.agentChatState.sending, true);
+  chip.dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1, 'a duplicate click during /compact must not send again');
+  assert.equal(harness.input.value, '');
+
+  first.resolve({});
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.posts[1].url, '/ticket/agent-chats/messages');
+  const secondBody = harness.posts[1].body;
+  assert.equal(secondBody.sessionId, 'ses_a');
+  assert.equal(secondBody.text, 'impl');
+  assert.deepEqual(secondBody.imageIds, []);
+  assert.match(secondBody.messageId, /^msg_/);
+  assert.equal(harness.input.value, '', 'composer stays empty while impl is in flight');
+  assert.equal(harness.sandbox.agentChatState.sending, true);
+  assert.deepEqual(
+    harness.sandbox.agentChatState.pendingSends.map((entry) => ({
+      id: entry.id,
+      role: entry.role,
+      text: entry.text,
+      queued: entry.queued
+    })),
+    [{ id: secondBody.messageId, role: 'user', text: 'impl', queued: true }]
+  );
+  chip.dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 2, 'a duplicate click during impl must not send again');
+
+  second.resolve({});
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.input.value, '');
+  assert.deepEqual(harness.sandbox.agentChatImages, staged, 'compact and impl leaves staged images untouched');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+});
+
+test('embedded Agent Chat compact and impl stops and restores /compact when the first send fails', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
+  const post = deferredPromise();
+  let loadCalls = 0;
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      return post.promise;
+    },
+    requestData() {
+      loadCalls += 1;
+      return Promise.resolve(initialPage);
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.agentChatImages = staged.slice();
+  const chip = harness.host.children[1];
+  assert.equal(chip.textContent, 'compact and impl');
+
+  chip.dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 1);
+  assert.deepEqual(harness.posts[0].body, {
+    sessionId: 'ses_a',
+    text: '/compact',
+    imageIds: []
+  });
+  post.reject(new Error('OpenCode service is offline'));
+  await harness.settle();
+  assert.equal(harness.posts.length, 1, 'impl must not be sent after /compact fails');
+  assert.equal(loadCalls, 1, 'a first-step failure must not refresh the transcript');
+  assert.equal(harness.input.value, '/compact');
+  assert.deepEqual(harness.sandbox.agentChatImages, staged);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode service is offline');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+});
+
+test('embedded Agent Chat compact and impl restores impl when only the second send fails', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initialPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const refreshedPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 },
+    { id: 'm2', role: 'user', text: '/compact', createdAt: 2 }
+  ]);
+  const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
+  const first = deferredPromise();
+  const second = deferredPromise();
+  let postCalls = 0;
+  let loadCalls = 0;
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    postJson() {
+      postCalls += 1;
+      return postCalls === 1 ? first.promise : second.promise;
+    },
+    requestData() {
+      loadCalls += 1;
+      return Promise.resolve(loadCalls === 1 ? initialPage : refreshedPage);
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.agentChatImages = staged.slice();
+  harness.host.children[1].dispatchEvent({ type: 'click' });
+
+  first.resolve({});
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.posts[0].body.text, '/compact');
+  assert.equal(harness.posts[1].body.text, 'impl');
+  assert.match(harness.posts[1].body.messageId, /^msg_/);
+
+  second.reject(new Error('OpenCode service is offline'));
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(loadCalls, 2, 'an impl failure after accepted /compact must refresh the transcript');
+  assert.deepEqual(harness.sandbox.agentChatState.messages.map((message) => message.id), ['m1', 'm2']);
+  assert.equal(harness.input.value, 'impl');
+  assert.deepEqual(harness.sandbox.agentChatImages, staged);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode service is offline');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+});
+
+test('embedded Agent Chat chip click during an in-flight send does not send again or replace the text, and a failed send restores the completion for retry', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const initialPage = agentChatCompletionPage([
     { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
@@ -16761,24 +17040,74 @@ test('embedded Agent Chat chip click during an in-flight send does not send agai
   await harness.settle();
   assert.equal(harness.host.hidden, false);
   const chips = harness.host.children.slice();
-  assert.deepEqual(chips.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(chips.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
-  chips[1].dispatchEvent({ type: 'click' });
+  chips[2].dispatchEvent({ type: 'click' });
   assert.equal(harness.posts.length, 1);
   assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
   assert.equal(harness.posts[0].body.sessionId, 'ses_a');
   assert.equal(harness.posts[0].body.text, 'impl without compact');
+  assert.equal(harness.input.value, '', 'the composer stays visually empty while a chip send is in flight');
   chips[0].dispatchEvent({ type: 'click' });
   assert.equal(harness.posts.length, 1, 'a second chip click while sending must not post again');
-  assert.equal(harness.input.value, 'impl without compact', 'a second chip click while sending must not replace the in-flight text');
+  assert.equal(harness.input.value, '', 'a second chip click while sending must not fill the composer');
   assert.equal(harness.sandbox.agentChatState.sending, true);
 
   post.reject(new Error('OpenCode service is offline'));
   await harness.settle();
   assert.equal(harness.posts.length, 1);
-  assert.equal(harness.input.value, 'impl without compact', 'a failed chip send leaves the completion text for retry');
+  assert.equal(harness.input.value, 'impl without compact', 'a failed chip send restores the completion text for retry');
   assert.equal(harness.sandbox.agentChatState.sending, false);
   assert.equal(harness.host.hidden, true);
+});
+
+test('embedded Agent Chat other suggestion chips keep staged image payloads, send with an empty composer and restore text on failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const staged = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
+  const scenarios = [
+    { message: 'Run `/compact` before implementation.', chipIndex: 2, text: 'impl without compact' },
+    { message: 'Confirm spec and these seams?', chipIndex: 0, text: 'confirm spec' },
+    { message: '**User Handover**', chipIndex: 0, text: 'merge' }
+  ];
+  for (const scenario of scenarios) {
+    const initialPage = agentChatCompletionPage([
+      { id: 'm1', role: 'assistant', text: scenario.message, createdAt: 1 }
+    ]);
+    const post = deferredPromise();
+    const harness = makeAgentChatCompletionLifecycleHarness(index, {
+      postJson() {
+        return post.promise;
+      },
+      requestData() {
+        return Promise.resolve(initialPage);
+      }
+    });
+    harness.sandbox.openAgentChat('ses_a');
+    await harness.settle();
+    harness.sandbox.agentChatImages = staged.slice();
+    const chips = harness.host.children.slice();
+    assert.equal(chips[scenario.chipIndex].textContent, scenario.text);
+
+    chips[scenario.chipIndex].dispatchEvent({ type: 'click' });
+    assert.equal(harness.posts.length, 1);
+    assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+    assert.equal(harness.posts[0].body.sessionId, 'ses_a');
+    assert.equal(harness.posts[0].body.text, scenario.text);
+    assert.deepEqual(harness.posts[0].body.imageIds, ['img-1']);
+    assert.match(harness.posts[0].body.messageId, /^msg_/);
+    assert.equal(harness.input.value, '', scenario.text + ': composer stays empty while in flight');
+    assert.equal(harness.sandbox.agentChatState.sending, true);
+    chips[scenario.chipIndex].dispatchEvent({ type: 'click' });
+    assert.equal(harness.posts.length, 1, scenario.text + ': duplicate click blocked');
+
+    post.reject(new Error('OpenCode service is offline'));
+    await harness.settle();
+    assert.equal(harness.posts.length, 1);
+    assert.equal(harness.input.value, scenario.text);
+    assert.deepEqual(harness.sandbox.agentChatImages, staged);
+    assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode service is offline');
+    assert.equal(harness.sandbox.agentChatState.sending, false);
+  }
 });
 
 test('embedded Agent Chat composer typing hides suggestions, clearing restores them, and slash commands keep precedence', () => {
@@ -16788,7 +17117,7 @@ test('embedded Agent Chat composer typing hides suggestions, clearing restores t
   harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
   harness.render();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
   harness.input.value = 'draft';
   harness.sandbox.onAgentChatInput();
@@ -16799,7 +17128,7 @@ test('embedded Agent Chat composer typing hides suggestions, clearing restores t
   harness.input.value = '';
   harness.sandbox.onAgentChatInput();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
   harness.input.value = '/';
   harness.sandbox.onAgentChatInput();
@@ -16815,7 +17144,7 @@ test('embedded Agent Chat composer typing hides suggestions, clearing restores t
   harness.input.value = '';
   harness.sandbox.onAgentChatInput();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 });
 
 function agentChatCompletionPage(messages, extra) {
@@ -16845,6 +17174,8 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function acceptAgentChatSuggestion(text) {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSuggestion(name) {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
@@ -16872,7 +17203,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
       agentChatCommandsSeq: 0,
       agentChatImageFlow: {
         reset(images) {
-          harness.sandbox.agentChatImages = Array.isArray(images) ? images.slice() : [];
+          harness.sandbox.agentChatImages = Array.isArray(images) ? Array.prototype.slice.call(images) : [];
         }
       }
     }
@@ -16934,6 +17265,9 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     },
     refreshAgentChats() {
       return Promise.resolve();
+    },
+    renderAgentChatSendError(message) {
+      sandbox.agentChatState.sendErrorMessage = message || '';
     }
   });
   return {
@@ -16964,7 +17298,7 @@ test('embedded Agent Chat close clears suggestions and reopening recomputes them
   harness.sandbox.openAgentChat('ses_a');
   await harness.settle();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
   harness.sandbox.closeAgentChat();
   assert.equal(harness.host.hidden, true);
@@ -17014,7 +17348,7 @@ test('embedded Agent Chat recomputes suggestions when a live assistant message c
     })
   });
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
   harness.sandbox.onAgentChatEvent({
     data: JSON.stringify({ sessionId: 'ses_a', type: 'refresh' })
@@ -17043,7 +17377,7 @@ test('embedded Agent Chat recomputes suggestions across refresh, older history a
   await harness.sandbox.loadOlderAgentChat();
   await harness.settle();
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
   harness.sandbox.agentChatState.pendingForms = [{ id: 'frm_1', sessionId: 'ses_a' }];
   harness.sandbox.updateAgentChatControls();
@@ -17146,7 +17480,7 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   await harness.settle();
   assert.equal(harness.input.disabled, false);
   assert.equal(harness.host.hidden, false);
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 
   harness.pasteFile({ name: 'a.png', type: 'image/png' });
   assert.equal(harness.input.disabled, true);
@@ -17162,7 +17496,7 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   harness.input.value = '';
   harness.sandbox.updateAgentChatControls();
   assert.equal(harness.host.hidden, false, 'suggestions must return after the composer is cleared');
-  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 });
 
 test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed absolute path and disables only while Home Option edits are pending', () => {
@@ -17320,6 +17654,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'async function loadOlderAgentChat() {')
@@ -17996,7 +18331,9 @@ test('embedded Agent Chat draft opens with Home title, empty body, enabled focus
   const openFn = extractEmbeddedFunction(index, 'function openAgentChat(sessionId) {');
   assert.match(openFn, /agentChatDraftHome = '';/);
   const sendFn = extractEmbeddedFunction(index, 'async function sendAgentChatMessage() {');
-  assert.match(sendFn, /sendAgentChatDraftMessage/);
+  assert.match(sendFn, /sendAgentChatSingle/);
+  const sendSingleFn = extractEmbeddedFunction(index, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {');
+  assert.match(sendSingleFn, /sendAgentChatDraftMessage/);
   const draftSendFn = extractEmbeddedFunction(index, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {');
   assert.match(draftSendFn, /postJson\('\/ticket\/agent-chats\/new'/);
   assert.match(draftSendFn, /TicketboxTicketLogic\.agentChatFirstMessagePayload\(/);
@@ -18013,6 +18350,7 @@ function makeAgentChatDraftHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),

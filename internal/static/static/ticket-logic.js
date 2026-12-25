@@ -33,6 +33,38 @@
   var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
+  var AGENT_CHAT_COMPLETION_COMPACT = '/compact';
+  var AGENT_CHAT_COMPLETION_COMPACT_AND_IMPL = 'compact and impl';
+  var AGENT_CHAT_COMPLETION_IMPL_WITHOUT_COMPACT = 'impl without compact';
+  var AGENT_CHAT_COMPLETION_CONFIRM_SPEC = 'confirm spec';
+  var AGENT_CHAT_COMPLETION_MERGE = 'merge';
+  var AGENT_CHAT_COMPLETION_IMPL = 'impl';
+  var AGENT_CHAT_SUGGESTION_ACTIONS = {};
+  AGENT_CHAT_SUGGESTION_ACTIONS[AGENT_CHAT_COMPLETION_COMPACT] = {
+    steps: [AGENT_CHAT_COMPLETION_COMPACT],
+    textOnly: true,
+    clearImagesOnSuccess: true
+  };
+  AGENT_CHAT_SUGGESTION_ACTIONS[AGENT_CHAT_COMPLETION_COMPACT_AND_IMPL] = {
+    steps: [AGENT_CHAT_COMPLETION_COMPACT, AGENT_CHAT_COMPLETION_IMPL],
+    textOnly: true,
+    clearImagesOnSuccess: false
+  };
+  AGENT_CHAT_SUGGESTION_ACTIONS[AGENT_CHAT_COMPLETION_IMPL_WITHOUT_COMPACT] = {
+    steps: [AGENT_CHAT_COMPLETION_IMPL_WITHOUT_COMPACT],
+    textOnly: false,
+    clearImagesOnSuccess: true
+  };
+  AGENT_CHAT_SUGGESTION_ACTIONS[AGENT_CHAT_COMPLETION_CONFIRM_SPEC] = {
+    steps: [AGENT_CHAT_COMPLETION_CONFIRM_SPEC],
+    textOnly: false,
+    clearImagesOnSuccess: true
+  };
+  AGENT_CHAT_SUGGESTION_ACTIONS[AGENT_CHAT_COMPLETION_MERGE] = {
+    steps: [AGENT_CHAT_COMPLETION_MERGE],
+    textOnly: false,
+    clearImagesOnSuccess: true
+  };
   var AGENT_CHAT_EXIT_TEXT = 'exit';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
@@ -1838,16 +1870,23 @@
       });
     }
     if (/\brun\b/.test(normalized) && /(?:^|[^\w/])\/compact\b/.test(normalized)) {
-      add(['/compact', 'impl without compact']);
+      add([AGENT_CHAT_COMPLETION_COMPACT, AGENT_CHAT_COMPLETION_COMPACT_AND_IMPL, AGENT_CHAT_COMPLETION_IMPL_WITHOUT_COMPACT]);
     }
     if (/\bconfirm\b[^\n]*\bspec\b/.test(normalized)) {
-      add(['confirm spec']);
+      add([AGENT_CHAT_COMPLETION_CONFIRM_SPEC]);
     }
     if (/\bhandover\b/.test(normalized) ||
-      (/\b(?:approve|approval)\b/.test(normalized) && /\b(?:squash|merge)\b/.test(normalized))) {
-      add(['merge']);
+      (/\b(?:approve|approval)\b/.test(normalized) && /\b(?:squash(?:es|ed|ing)?|merg(?:e|es|ed|ing))\b/.test(normalized))) {
+      add([AGENT_CHAT_COMPLETION_MERGE]);
     }
     return completions;
+  }
+
+  function agentChatSuggestionAction(label) {
+    if (typeof label === 'string' && Object.prototype.hasOwnProperty.call(AGENT_CHAT_SUGGESTION_ACTIONS, label)) {
+      return AGENT_CHAT_SUGGESTION_ACTIONS[label];
+    }
+    return { steps: [label], textOnly: false, clearImagesOnSuccess: true };
   }
 
   function agentChatCompletionView(input) {
@@ -4303,6 +4342,7 @@
     agentChatCommandSelected: agentChatCommandSelected,
     agentChatCommandSelectionText: agentChatCommandSelectionText,
     agentChatMessageCompletions: agentChatMessageCompletions,
+    agentChatSuggestionAction: agentChatSuggestionAction,
     agentChatCompletionView: agentChatCompletionView,
     agentChatEventPayload: agentChatEventPayload,
     agentChatEventMatches: agentChatEventMatches,
