@@ -1,4 +1,4 @@
-Status: exploring
+Status: decided-yes
 
 ## Destination
 
@@ -22,6 +22,7 @@ built-in session diff for Agent Chat sessions.
 
 - [Research opencode built-in diff support](tickets/01-research-opencode-diff.md): OpenCode V2 `GET /api/session/{sessionID}/diff` returns per-file unified patches (`FileDiff.Info[]`; newest turn default, `from`/`to` turn ranges, 10 MB cap, session-directory snapshots) over the same local Basic-auth service ticketbox already uses.
 - [Decide diff source and session targeting](tickets/02-decide-diff-source.md): Backend calls opencode session diff with `from` = first user message since last location move and `to` = newest user message (whole session, one call); Diff page lists Agent Chats and lazily fetches one diff per selected chat; fetch on open/select + manual refresh; distinct unavailable/session-not-found errors, neutral empty state.
+- [Decide Diff page UX and access boundary](tickets/03-decide-diff-page-ux.md): Stacked per-file cards rendered with existing diff styles + unified-patch parser, `context=12`; opened by Agent Chat button with chat picker; remote sessions allowed per ADR 0002; distinct loading/error/empty states.
 
 ## Not yet specified
 
