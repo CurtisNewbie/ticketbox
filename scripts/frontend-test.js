@@ -4620,6 +4620,27 @@ test('Agents tab refresh helpers preserve existing tab behavior while adding liv
   assert.equal(logic.agentAttachmentsRefreshEligible(logic.TAB_DELETED, logic.TRIGGER_EVENT, true), true);
 });
 
+test('agentSummaryRefreshEligible refreshes the Tickets tab summary on agent chat change events only', () => {
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_TICKETS, logic.TRIGGER_EVENT), true);
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_TICKETS, logic.TRIGGER_OPEN), false);
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_DELETED, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_HOMES, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_AGENTS, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_REMOTE, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.agentSummaryRefreshEligible(logic.TAB_TICKETS, 'unknown'), false);
+});
+
+test('embedded agent-chats-changed handler refreshes Tickets summary without reloading ticket list or breaking Agents refresh', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const start = index.indexOf("ticketEvents.addEventListener('agent-chats-changed'");
+  const end = index.indexOf("ticketEvents.addEventListener('agent-chat', onAgentChatEvent)", start);
+  assert.ok(start !== -1 && end !== -1, 'missing agent-chats-changed handler');
+  const handler = index.slice(start, end);
+  assert.match(handler, /if \(TicketboxTicketLogic\.agentSummaryRefreshEligible\(state\.tab, TicketboxTicketLogic\.TRIGGER_EVENT\)\) \{\s*loadAgentSummary\(\);\s*\}/);
+  assert.match(handler, /if \(TicketboxTicketLogic\.agentChatsRefreshEligible\(state\.tab, TicketboxTicketLogic\.TRIGGER_EVENT\)\) \{\s*refreshAgentChats\(true\);\s*\}/);
+  assert.equal(handler.includes('refresh(state.page'), false);
+});
+
 test('embedded Agents tab renders agent chats, refreshes live and removes detached entries with confirmation', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /id="tab-agents"[^>]*>Agents</);

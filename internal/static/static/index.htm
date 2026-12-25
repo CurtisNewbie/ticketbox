@@ -10300,6 +10300,9 @@
       if (TicketboxTicketLogic.agentChatsRefreshEligible(state.tab, TicketboxTicketLogic.TRIGGER_EVENT)) {
         refreshAgentChats(true);
       }
+      if (TicketboxTicketLogic.agentSummaryRefreshEligible(state.tab, TicketboxTicketLogic.TRIGGER_EVENT)) {
+        loadAgentSummary();
+      }
       if (openedAgentChatSessionId !== '' && ids.indexOf(openedAgentChatSessionId) !== -1) {
         loadOpenedAgentChatEntry(openedAgentChatSessionId);
       }

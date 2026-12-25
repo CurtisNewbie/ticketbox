@@ -629,6 +629,66 @@ func TestAttachmentResponsesCarrySessionStatusFieldsAdditively(t *testing.T) {
 	}
 }
 
+func TestAgentSummaryEndpointCountsRunningLinkedClearedChatAndKeepsTicketAttachmentCleared(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
+	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
+	launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-t"}}
+	tk, sessionId := spawnOneForSession(t, engine, launcher, "@7")
+	launcher.processes = []spawn.AgentProcess{{
+		Pid: 900, Ppid: 1, Tty: "ttys101",
+		Args: "/fake/bin/opencode --session " + sessionId + " --prompt work",
+	}}
+	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusFollowed); resp.Error {
+		t.Fatalf("followed: %+v", resp)
+	}
+	if resp := postStatus(t, engine, tk.RecordId, ticket.StatusDone); resp.Error {
+		t.Fatalf("done: %+v", resp)
+	}
+	if err := spawnChecker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/dir-linked"}}
+		f.active = []string{sessionId}
+	})
+	if err := spawnChecker.CheckSessionStatus(miso.EmptyRail(), testDB); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+
+	summary := decodeResp[spawn.AgentSummary](t, serve(t, engine, http.MethodGet, "/ticket/agent-summary", ""))
+	if summary.Error {
+		t.Fatalf("GET /ticket/agent-summary: %+v", summary)
+	}
+	if summary.Data.Attached != 1 {
+		t.Fatalf("attached = %d, want 1 for running linked cleared chat", summary.Data.Attached)
+	}
+	wantStates := []spawn.AgentSummaryState{
+		{Value: "waiting", Label: "Waiting", Count: 0},
+		{Value: "working", Label: "Working", Count: 1},
+		{Value: "idle", Label: "Idle", Count: 0},
+		{Value: "error", Label: "Error", Count: 0},
+	}
+	if !reflect.DeepEqual(summary.Data.States, wantStates) {
+		t.Fatalf("states = %+v, want %+v", summary.Data.States, wantStates)
+	}
+
+	entry := findListEntryWeb(t, engine, "/ticket/list", tk.RecordId)
+	if entry.AgentAttachment != nil {
+		t.Fatalf("ticket list entry = %+v, want cleared agent attachment", entry)
+	}
+	attachment := decodeResp[ticketAttachmentData](t, serve(t, engine, http.MethodGet, "/ticket/attachment?id="+tk.RecordId, ""))
+	if attachment.Error || attachment.Data.AgentAttachment != nil {
+		t.Fatalf("ticket attachment = %+v, want nil", attachment)
+	}
+}
+
 func TestAgentSummaryEndpointCountsWholeBoxDistinctRunningKnownAgents(t *testing.T) {
 	prepare(t)
 	engine := newRouter()

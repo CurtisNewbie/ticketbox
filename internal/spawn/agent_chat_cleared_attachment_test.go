@@ -6,6 +6,7 @@ package spawn
 import (
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -833,7 +834,7 @@ func TestCloseAgentChatTmuxRejectsLinkedClearedTtyOnlyProcess(t *testing.T) {
 	}
 }
 
-func TestGetAgentChatAndSummaryKeepLinkedClearedChatRunningWithoutAttachmentCount(t *testing.T) {
+func TestGetAgentChatAndSummaryCountLinkedClearedChatRunningWithoutAttachment(t *testing.T) {
 	rail, db, launcher, checker, oc, tk, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
 	launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
 	if err := checker.Check(rail, db, launcher); err != nil {
@@ -857,13 +858,17 @@ func TestGetAgentChatAndSummaryKeepLinkedClearedChatRunningWithoutAttachmentCoun
 	if err != nil {
 		t.Fatalf("Summarize: %v", err)
 	}
-	if summary.Attached != 0 {
-		t.Fatalf("summary attached = %d, want 0 for cleared attachment", summary.Attached)
+	if summary.Attached != 1 {
+		t.Fatalf("summary attached = %d, want 1 for linked cleared chat", summary.Attached)
 	}
-	for _, state := range summary.States {
-		if state.Count != 0 {
-			t.Fatalf("summary state = %+v, want zero count", state)
-		}
+	wantStates := []AgentSummaryState{
+		{Value: "waiting", Label: "Waiting", Count: 0},
+		{Value: "working", Label: "Working", Count: 1},
+		{Value: "idle", Label: "Idle", Count: 0},
+		{Value: "error", Label: "Error", Count: 0},
+	}
+	if !reflect.DeepEqual(summary.States, wantStates) {
+		t.Fatalf("summary states = %+v, want %+v", summary.States, wantStates)
 	}
 	list, err := ListTickets(rail, db, ticket.ListParam{Size: ticket.MaxSize}, false, checker)
 	if err != nil {
@@ -880,6 +885,283 @@ func TestGetAgentChatAndSummaryKeepLinkedClearedChatRunningWithoutAttachmentCoun
 	if view.AgentAttachment != nil {
 		t.Fatalf("ticket view attachment = %+v, want nil", view.AgentAttachment)
 	}
+}
+
+func createLinkedClearedChatInBox(t *testing.T, rail miso.Rail, db *gorm.DB, launcher *fakeTmuxLauncher, target string) (ticket.Entry, Result) {
+	t.Helper()
+	tk := createSpawnFixtureTicket(t, rail, db, "Linked "+target)
+	res := spawnFixture(t, rail, db, launcher, tk.RecordId)
+	switch target {
+	case ticket.StatusDone, ticket.StatusReady:
+		if _, err := ticket.Transition(rail, db, tk.RecordId, ticket.StatusFollowed, ""); err != nil {
+			t.Fatalf("transition followed: %v", err)
+		}
+		if _, err := ticket.Transition(rail, db, tk.RecordId, target, ""); err != nil {
+			t.Fatalf("transition %s: %v", target, err)
+		}
+	case ticket.StatusClosed:
+		if _, err := ticket.Transition(rail, db, tk.RecordId, ticket.StatusClosed, ""); err != nil {
+			t.Fatalf("transition closed: %v", err)
+		}
+	default:
+		t.Fatalf("unsupported target status %q", target)
+	}
+	return tk, res
+}
+
+func TestSummaryCountsLinkedClearedChatsByAgentRunningRule(t *testing.T) {
+	allZero := []AgentSummaryState{
+		{Value: SessionStatusWaiting, Label: "Waiting", Count: 0},
+		{Value: SessionStatusWorking, Label: "Working", Count: 0},
+		{Value: SessionStatusIdle, Label: "Idle", Count: 0},
+		{Value: SessionStatusError, Label: "Error", Count: 0},
+	}
+	cases := []struct {
+		name       string
+		target     string
+		process    bool
+		window     bool
+		openCode   func(*fakeOpenCode, string)
+		wantCount  int
+		wantStatus string
+	}{
+		{
+			name:    "working done",
+			target:  ticket.StatusDone,
+			process: true,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+				f.active = []string{sessionId}
+			},
+			wantCount:  1,
+			wantStatus: SessionStatusWorking,
+		},
+		{
+			name:    "waiting ready",
+			target:  ticket.StatusReady,
+			process: true,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+				f.formItems["/work-linked"] = []string{sessionId}
+			},
+			wantCount:  1,
+			wantStatus: SessionStatusWaiting,
+		},
+		{
+			name:    "error closed",
+			target:  ticket.StatusClosed,
+			process: true,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Outcome: "failed", Directory: "/work-linked"}}
+			},
+			wantCount:  1,
+			wantStatus: SessionStatusError,
+		},
+		{
+			name:    "idle with live tmux window",
+			target:  ticket.StatusDone,
+			process: true,
+			window:  true,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+			},
+			wantCount:  1,
+			wantStatus: SessionStatusIdle,
+		},
+		{
+			name:    "idle without tmux window",
+			target:  ticket.StatusDone,
+			process: true,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+			},
+		},
+		{
+			name:   "not running",
+			target: ticket.StatusDone,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{{ID: sessionId, Directory: "/work-linked"}}
+			},
+		},
+		{
+			name:    "unknown status",
+			target:  ticket.StatusDone,
+			process: true,
+			openCode: func(f *fakeOpenCode, sessionId string) {
+				f.sessions = []fakeOpenCodeSession{}
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rail, db, launcher, checker, oc := newSessionStatusFixture(t)
+			if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+				t.Fatalf("create home option: %v", err)
+			}
+			_, res := createLinkedClearedChatInBox(t, rail, db, launcher, c.target)
+			process := liveOpencodeProcess(res.SessionId)
+			if c.process {
+				launcher.processes = []AgentProcess{process}
+			}
+			if c.window {
+				launcher.agentWindows = []AgentWindow{{
+					Session: "dev", WindowId: "@linked", WindowName: "linked-win",
+					Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+				}}
+			}
+			if err := checker.Check(rail, db, launcher); err != nil {
+				t.Fatalf("checker check: %v", err)
+			}
+			oc.set(func(f *fakeOpenCode) { c.openCode(f, res.SessionId) })
+			if err := checker.CheckSessionStatus(rail, db); err != nil {
+				t.Fatalf("CheckSessionStatus: %v", err)
+			}
+			summary, err := checker.Summarize(rail, db)
+			if err != nil {
+				t.Fatalf("Summarize: %v", err)
+			}
+			if summary.Attached != c.wantCount {
+				t.Fatalf("summary attached = %d, want %d", summary.Attached, c.wantCount)
+			}
+			wantStates := append([]AgentSummaryState(nil), allZero...)
+			if c.wantStatus != "" {
+				for i := range wantStates {
+					if wantStates[i].Value == c.wantStatus {
+						wantStates[i].Count = c.wantCount
+					}
+				}
+			}
+			if !reflect.DeepEqual(summary.States, wantStates) {
+				t.Fatalf("summary states = %+v, want %+v", summary.States, wantStates)
+			}
+			sum := 0
+			for _, state := range summary.States {
+				sum += state.Count
+			}
+			if sum != summary.Attached {
+				t.Fatalf("state count sum = %d, attached = %d", sum, summary.Attached)
+			}
+		})
+	}
+}
+
+func TestSummaryDedupesLinkedClearedChatsAndExcludesDeletedTickets(t *testing.T) {
+	t.Run("one session linked by two done tickets counts once", func(t *testing.T) {
+		rail, db, launcher, checker, oc := newSessionStatusFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		first := createSpawnFixtureTicket(t, rail, db, "First")
+		second := createSpawnFixtureTicket(t, rail, db, "Second")
+		res := spawnFixture(t, rail, db, launcher, first.RecordId, second.RecordId)
+		for _, id := range []string{first.RecordId, second.RecordId} {
+			if _, err := ticket.Transition(rail, db, id, ticket.StatusFollowed, ""); err != nil {
+				t.Fatalf("followed %s: %v", id, err)
+			}
+			if _, err := ticket.Transition(rail, db, id, ticket.StatusDone, ""); err != nil {
+				t.Fatalf("done %s: %v", id, err)
+			}
+		}
+		launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
+		if err := checker.Check(rail, db, launcher); err != nil {
+			t.Fatalf("checker check: %v", err)
+		}
+		oc.set(func(f *fakeOpenCode) {
+			f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+			f.active = []string{res.SessionId}
+		})
+		if err := checker.CheckSessionStatus(rail, db); err != nil {
+			t.Fatalf("CheckSessionStatus: %v", err)
+		}
+		summary, err := checker.Summarize(rail, db)
+		if err != nil {
+			t.Fatalf("Summarize: %v", err)
+		}
+		if summary.Attached != 1 {
+			t.Fatalf("summary attached = %d, want 1 for one session linked twice", summary.Attached)
+		}
+		if summary.States[1].Value != SessionStatusWorking || summary.States[1].Count != 1 {
+			t.Fatalf("summary states = %+v, want working count 1", summary.States)
+		}
+	})
+
+	t.Run("active attachment wins over linked cleared link", func(t *testing.T) {
+		rail, db, launcher, checker, oc := newSessionStatusFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		first := createSpawnFixtureTicket(t, rail, db, "First")
+		second := createSpawnFixtureTicket(t, rail, db, "Second")
+		res := spawnFixture(t, rail, db, launcher, first.RecordId, second.RecordId)
+		if _, err := ticket.Transition(rail, db, first.RecordId, ticket.StatusFollowed, ""); err != nil {
+			t.Fatalf("first followed: %v", err)
+		}
+		if _, err := ticket.Transition(rail, db, first.RecordId, ticket.StatusDone, ""); err != nil {
+			t.Fatalf("first done: %v", err)
+		}
+		if _, err := ticket.Transition(rail, db, second.RecordId, ticket.StatusFollowed, ""); err != nil {
+			t.Fatalf("second followed: %v", err)
+		}
+		process := liveOpencodeProcess(res.SessionId)
+		launcher.processes = []AgentProcess{process}
+		launcher.agentWindows = []AgentWindow{{
+			Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+			Panes: []AgentPane{{Pid: 901, Tty: process.Tty}},
+		}}
+		if err := checker.Check(rail, db, launcher); err != nil {
+			t.Fatalf("checker check: %v", err)
+		}
+		oc.set(func(f *fakeOpenCode) {
+			f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+		})
+		if err := checker.CheckSessionStatus(rail, db); err != nil {
+			t.Fatalf("CheckSessionStatus: %v", err)
+		}
+		summary, err := checker.Summarize(rail, db)
+		if err != nil {
+			t.Fatalf("Summarize: %v", err)
+		}
+		if summary.Attached != 1 {
+			t.Fatalf("summary attached = %d, want 1 (active attachment and link count once)", summary.Attached)
+		}
+		if summary.States[2].Value != SessionStatusIdle || summary.States[2].Count != 1 {
+			t.Fatalf("summary states = %+v, want idle count 1", summary.States)
+		}
+	})
+
+	t.Run("linked deleted ticket does not count", func(t *testing.T) {
+		rail, db, launcher, checker, oc := newSessionStatusFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		tk, res := createLinkedClearedChatInBox(t, rail, db, launcher, ticket.StatusDone)
+		if err := db.Exec("UPDATE ticket SET deleted = ? WHERE record_id = ?", true, tk.RecordId).Error; err != nil {
+			t.Fatalf("mark ticket deleted: %v", err)
+		}
+		launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
+		if err := checker.Check(rail, db, launcher); err != nil {
+			t.Fatalf("checker check: %v", err)
+		}
+		oc.set(func(f *fakeOpenCode) {
+			f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+			f.active = []string{res.SessionId}
+		})
+		if err := checker.CheckSessionStatus(rail, db); err != nil {
+			t.Fatalf("CheckSessionStatus: %v", err)
+		}
+		summary, err := checker.Summarize(rail, db)
+		if err != nil {
+			t.Fatalf("Summarize: %v", err)
+		}
+		if summary.Attached != 0 {
+			t.Fatalf("summary attached = %d, want 0 for deleted linked ticket", summary.Attached)
+		}
+		for _, state := range summary.States {
+			if state.Count != 0 {
+				t.Fatalf("summary state = %+v, want zero count", state)
+			}
+		}
+	})
 }
 
 func TestLinkedClearedChatDefersToActiveRemarkAttachment(t *testing.T) {
@@ -911,6 +1193,44 @@ func TestLinkedClearedChatDefersToActiveRemarkAttachment(t *testing.T) {
 	attachment := listAttachment(t, rail, db, checker, remarkTk.RecordId)
 	if attachment == nil || !attachment.Running || attachment.SessionStatus != SessionStatusIdle {
 		t.Fatalf("remark attachment = %+v, want running idle", attachment)
+	}
+}
+
+func TestSummaryCountsActiveRemarkAndLinkedClearedChatOnce(t *testing.T) {
+	rail, db, launcher, checker, oc, _, res := newLinkedClearedChatFixture(t, ticket.StatusDone)
+	createRemarkAgentTicket(t, rail, db, "Active remark", "session="+res.SessionId)
+	launcher.processes = []AgentProcess{liveOpencodeProcess(res.SessionId)}
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
+	oc.set(func(f *fakeOpenCode) {
+		f.sessions = []fakeOpenCodeSession{{ID: res.SessionId, Directory: "/work-linked"}}
+	})
+	if err := checker.CheckSessionStatus(rail, db); err != nil {
+		t.Fatalf("CheckSessionStatus: %v", err)
+	}
+	summary, err := checker.Summarize(rail, db)
+	if err != nil {
+		t.Fatalf("Summarize: %v", err)
+	}
+	if summary.Attached != 1 {
+		t.Fatalf("summary attached = %d, want 1 for remark and linked cleared session counted once", summary.Attached)
+	}
+	wantStates := []AgentSummaryState{
+		{Value: SessionStatusWaiting, Label: "Waiting", Count: 0},
+		{Value: SessionStatusWorking, Label: "Working", Count: 0},
+		{Value: SessionStatusIdle, Label: "Idle", Count: 1},
+		{Value: SessionStatusError, Label: "Error", Count: 0},
+	}
+	if !reflect.DeepEqual(summary.States, wantStates) {
+		t.Fatalf("summary states = %+v, want %+v", summary.States, wantStates)
+	}
+	sum := 0
+	for _, state := range summary.States {
+		sum += state.Count
+	}
+	if sum != summary.Attached {
+		t.Fatalf("state count sum = %d, attached = %d", sum, summary.Attached)
 	}
 }
 

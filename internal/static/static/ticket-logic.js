@@ -1003,6 +1003,13 @@
     return trigger === TRIGGER_EVENT || trigger === TRIGGER_OPEN;
   }
 
+  function agentSummaryRefreshEligible(tab, trigger) {
+    if (tab !== TAB_TICKETS) {
+      return false;
+    }
+    return trigger === TRIGGER_EVENT;
+  }
+
   function agentAttachmentsRefreshEligible(tab, trigger, viewAffected) {
     if (autoRefreshEligible(tab, trigger)) {
       return true;
@@ -3881,6 +3888,7 @@
     agentChatSubagentBadgeView: agentChatSubagentBadgeView,
     agentChatsChangedSessionIds: agentChatsChangedSessionIds,
     agentChatsRefreshEligible: agentChatsRefreshEligible,
+    agentSummaryRefreshEligible: agentSummaryRefreshEligible,
     agentAttachmentsRefreshEligible: agentAttachmentsRefreshEligible,
     agentChatMessagesUrl: agentChatMessagesUrl,
     agentChatMessageTime: agentChatMessageTime,

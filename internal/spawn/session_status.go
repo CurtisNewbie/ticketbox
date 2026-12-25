@@ -92,7 +92,7 @@ func (c *Checker) checkSessionStatus(ctx context.Context, rail miso.Rail, db *go
 	if ctx.Err() != nil {
 		return nil
 	}
-	running, err := c.runningAttachedAgents(rail, db, false)
+	running, err := c.runningAttachedAgents(rail, db, runningAgentsForSessionStatus)
 	if err != nil {
 		return err
 	}
@@ -156,10 +156,17 @@ func listLinkedClearedGroups(rail miso.Rail, db *gorm.DB, attached []ticket.Atta
 	return linkedGroups, nil
 }
 
-func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedOnly bool) (map[string]*runningAttachmentSession, error) {
+type runningAgentsMode int
+
+const (
+	runningAgentsForSessionStatus runningAgentsMode = iota
+	runningAgentsForSummary
+)
+
+func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, mode runningAgentsMode) (map[string]*runningAttachmentSession, error) {
 	var attached []ticket.AttachedAgent
 	var err error
-	if nonDeletedOnly {
+	if mode == runningAgentsForSummary {
 		attached, err = ticket.ListAttachedAgentsNonDeleted(rail, db)
 	} else {
 		attached, err = ticket.ListAttachedAgents(rail, db)
@@ -220,23 +227,28 @@ func (c *Checker) runningAttachedAgents(rail miso.Rail, db *gorm.DB, nonDeletedO
 		}
 		add(chat.SessionId, nil, "")
 	}
-	if !nonDeletedOnly {
-		linkedGroups, err := listLinkedClearedGroups(rail, db, attached, remarkGroups)
-		if err != nil {
-			return nil, errs.Wrapf(err, "failed to list linked cleared Agent Chats for session status")
+	linkedGroups, err := listLinkedClearedGroups(rail, db, attached, remarkGroups)
+	if err != nil {
+		return nil, errs.Wrapf(err, "failed to list linked cleared Agent Chats for session status")
+	}
+	linkedSessionIds := make([]string, 0, len(linkedGroups))
+	for sessionId := range linkedGroups {
+		linkedSessionIds = append(linkedSessionIds, sessionId)
+	}
+	sort.Strings(linkedSessionIds)
+	for _, sessionId := range linkedSessionIds {
+		state, ok := c.trackedSession(sessionId)
+		if !ok {
+			continue
 		}
-		linkedSessionIds := make([]string, 0, len(linkedGroups))
-		for sessionId := range linkedGroups {
-			linkedSessionIds = append(linkedSessionIds, sessionId)
-		}
-		sort.Strings(linkedSessionIds)
-		for _, sessionId := range linkedSessionIds {
-			state, ok := c.trackedSession(sessionId)
-			if !ok || !state.LinkedCleared || !state.Running {
+		if mode == runningAgentsForSummary {
+			if !linkedClearedSessionRunning(state, c.sessionStatus(sessionId)) {
 				continue
 			}
-			add(sessionId, nil, "")
+		} else if !state.LinkedCleared || !state.Running {
+			continue
 		}
+		add(sessionId, nil, "")
 	}
 	return running, nil
 }
@@ -600,7 +612,7 @@ func (c *Checker) Summarize(rail miso.Rail, db *gorm.DB) (AgentSummary, error) {
 	if c == nil {
 		return AgentSummary{Attached: 0, States: sessionSummaryStates(nil)}, nil
 	}
-	running, err := c.runningAttachedAgents(rail, db, true)
+	running, err := c.runningAttachedAgents(rail, db, runningAgentsForSummary)
 	if err != nil {
 		return AgentSummary{}, err
 	}
