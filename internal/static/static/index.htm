@@ -2177,6 +2177,7 @@
     return {
       messages: [],
       queuedMessages: [],
+      pendingSends: [],
       nextCursor: null,
       pendingForms: [],
       settledForms: [],
@@ -4849,12 +4850,52 @@
     return TicketboxTicketLogic.agentChatAttachSettledForms(messages, agentChatState.settledForms);
   }
 
+  function agentChatQueuedDisplayMessages() {
+    var rendered = agentChatMergedMessages();
+    var renderedIds = Object.create(null);
+    rendered.forEach(function (message) {
+      if (message && typeof message.id === 'string' && message.id !== '') {
+        renderedIds[message.id] = true;
+      }
+    });
+    var source = [];
+    var queuedMessages = Array.isArray(agentChatState.queuedMessages) ? agentChatState.queuedMessages : [];
+    var pendingSends = Array.isArray(agentChatState.pendingSends) ? agentChatState.pendingSends : [];
+    queuedMessages.forEach(function (message) {
+      source.push(message);
+    });
+    pendingSends.forEach(function (message) {
+      source.push(message);
+    });
+    var seen = Object.create(null);
+    var result = [];
+    source.forEach(function (message) {
+      if (!message || typeof message !== 'object' || typeof message.id !== 'string' || message.id === '') {
+        return;
+      }
+      if (message.role !== TicketboxTicketLogic.AGENT_CHAT_ROLE_USER || typeof message.text !== 'string') {
+        return;
+      }
+      if (renderedIds[message.id] || seen[message.id]) {
+        return;
+      }
+      seen[message.id] = true;
+      var display = {};
+      Object.keys(message).forEach(function (key) {
+        display[key] = message[key];
+      });
+      display.queued = true;
+      result.push(display);
+    });
+    return result;
+  }
+
   function renderAgentChatMessages() {
     var container = byId('agent-chat-messages');
     var anchor = captureAgentChatScrollAnchor(container);
     container.textContent = '';
     var messages = agentChatMergedMessages();
-    var queuedMessages = Array.isArray(agentChatState.queuedMessages) ? agentChatState.queuedMessages : [];
+    var queuedMessages = agentChatQueuedDisplayMessages();
     var hasForms = TicketboxTicketLogic.agentChatHasPendingQuestions(agentChatState.pendingForms);
     if (messages.length === 0 && queuedMessages.length === 0) {
       if (agentChatState.historyAvailable && !hasForms) {
@@ -4868,12 +4909,7 @@
         container.appendChild(agentChatMessageNode(message));
       });
       queuedMessages.forEach(function (message) {
-        var queued = {};
-        Object.keys(message).forEach(function (key) {
-          queued[key] = message[key];
-        });
-        queued.queued = true;
-        container.appendChild(agentChatMessageNode(queued));
+        container.appendChild(agentChatMessageNode(message));
       });
     }
     renderAgentChatForms();
@@ -4917,7 +4953,7 @@
       }
     }
     if (!nextNode) {
-      var queuedMessages = Array.isArray(agentChatState.queuedMessages) ? agentChatState.queuedMessages : [];
+      var queuedMessages = agentChatQueuedDisplayMessages();
       for (var q = 0; q < queuedMessages.length; q++) {
         nextNode = findAgentChatMessageNode(container, queuedMessages[q].id);
         if (nextNode) {
@@ -5215,10 +5251,35 @@
     clearAgentChatCommandMenu();
     agentChatState.sending = true;
     renderAgentChatSendError('');
+    var sendId = '';
+    if (TicketboxTicketLogic.agentChatSendIsPrompt(typed, agentChatImages)) {
+      sendId = TicketboxTicketLogic.agentChatNewSendId();
+      if (!Array.isArray(agentChatState.pendingSends)) {
+        agentChatState.pendingSends = [];
+      }
+      agentChatState.pendingSends.push({
+        id: sendId,
+        role: TicketboxTicketLogic.AGENT_CHAT_ROLE_USER,
+        text: TicketboxTicketLogic.agentChatSendDisplayText(typed, agentChatImages),
+        createdAt: Date.now(),
+        queued: true
+      });
+      renderAgentChatMessages();
+    }
     try {
-      await postJson('/ticket/agent-chats/messages', TicketboxTicketLogic.agentChatSendPayload(id, typed, agentChatImages));
+      var result = await postJson('/ticket/agent-chats/messages', TicketboxTicketLogic.agentChatSendPayload(id, typed, agentChatImages, sendId));
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return;
+      }
+      if (sendId !== '' && result && typeof result.messageId === 'string') {
+        var serverMessageId = result.messageId.trim();
+        if (serverMessageId !== '' && serverMessageId !== sendId) {
+          state.pendingSends.forEach(function (pending) {
+            if (pending && pending.id === sendId) {
+              pending.id = serverMessageId;
+            }
+          });
+        }
       }
       var outcome = TicketboxTicketLogic.agentChatSendState(textarea.value, agentChatImages, null);
       textarea.value = outcome.text;
@@ -5230,6 +5291,12 @@
     } catch (err) {
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return;
+      }
+      if (sendId !== '') {
+        state.pendingSends = (Array.isArray(state.pendingSends) ? state.pendingSends : []).filter(function (pending) {
+          return !pending || pending.id !== sendId;
+        });
+        renderAgentChatMessages();
       }
       var failed = TicketboxTicketLogic.agentChatSendState(textarea.value, agentChatImages, err);
       textarea.value = failed.text;
@@ -5368,6 +5435,7 @@
     if (reset) {
       agentChatState.messages = [];
       agentChatState.queuedMessages = [];
+      agentChatState.pendingSends = [];
       agentChatState.nextCursor = null;
       agentChatState.pendingForms = [];
       agentChatState.settledForms = [];
@@ -5387,6 +5455,11 @@
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
       agentChatState.messages = page.messages;
       agentChatState.queuedMessages = page.queuedMessages;
+      agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(
+        agentChatState.pendingSends,
+        page.messages,
+        page.queuedMessages
+      );
       agentChatState.live = TicketboxTicketLogic.agentChatPruneLive(agentChatState.live, page.messages);
       agentChatState.nextCursor = page.nextCursor;
       agentChatState.pendingForms = page.pendingForms;
@@ -5456,6 +5529,7 @@
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
       agentChatState.messages = TicketboxTicketLogic.agentChatMergeMessages(agentChatState.messages, page.messages);
       agentChatState.queuedMessages = TicketboxTicketLogic.agentChatPruneQueuedMessages(agentChatState.queuedMessages, page.messages);
+      agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(agentChatState.pendingSends, page.messages);
       agentChatState.settledForms = TicketboxTicketLogic.agentChatMergeSettledForms(agentChatState.settledForms, page.settledForms);
       agentChatState.nextCursor = page.nextCursor;
       agentChatState.pendingForms = page.pendingForms;

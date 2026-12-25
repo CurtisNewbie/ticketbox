@@ -674,10 +674,11 @@
 
 ## POST /ticket/agent-chats/messages
 
-- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior
+- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
 - JSON Request:
     - "sessionId": (string) 
     - "text": (string) 
+    - "messageId": (string) 
     - "imageIds": ([]string) 
 - JSON Response:
     - "errorCode": (string) error code
@@ -690,7 +691,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/agent-chats/messages' \
     -H 'Content-Type: application/json' \
-    -d '{"imageIds":[],"sessionId":"","text":""}'
+    -d '{"imageIds":[],"messageId":"","sessionId":"","text":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -698,6 +699,7 @@
   type SendAgentChatMessageReq struct {
   	SessionId string `json:"sessionId"`
   	Text string `json:"text"`
+  	MessageId string `json:"messageId"`
   	ImageIds []string `json:"imageIds"`
   }
 
@@ -706,7 +708,7 @@
   	MessageId string `json:"messageId"`
   }
 
-  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior
+  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
   func SendAgentChatMessage(rail miso.Rail, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
   	var res miso.GnResp[SendAgentChatMessageRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -725,6 +727,7 @@
   export interface SendAgentChatMessageReq {
     sessionId?: string;
     text?: string;
+    messageId?: string;
     imageIds?: string[];
   }
 

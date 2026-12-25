@@ -5046,6 +5046,73 @@ test('agentChatPruneQueuedMessages drops ids delivered into older pages and pres
   assert.deepEqual(logic.agentChatPruneQueuedMessages([{ id: '', role: 'user', text: 'bad' }], older), []);
 });
 
+test('agentChatNewSendId returns unique ids with the opencode msg_ prefix', () => {
+  const ids = new Set();
+  for (let i = 0; i < 50; i++) {
+    const id = logic.agentChatNewSendId();
+    assert.match(id, /^msg_[A-Za-z0-9_-]+$/);
+    assert.equal(ids.has(id), false, 'duplicate id ' + id);
+    ids.add(id);
+  }
+});
+
+test('agentChatNewSendId falls back to Math.random without crypto', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/ticket-logic.js'), 'utf8');
+  const sandbox = { crypto: undefined };
+  vm.runInNewContext(source, sandbox);
+  const id = sandbox.TicketboxTicketLogic.agentChatNewSendId();
+  assert.match(id, /^msg_[A-Za-z0-9_-]+$/);
+  assert.equal(id.length > 4, true);
+});
+
+test('agentChatSendIsPrompt treats image sends and non-slash text as normal prompts', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  assert.equal(logic.agentChatSendIsPrompt('hello', []), true);
+  assert.equal(logic.agentChatSendIsPrompt('  hello  ', null), true);
+  assert.equal(logic.agentChatSendIsPrompt('  /review main  ', []), false);
+  assert.equal(logic.agentChatSendIsPrompt('/compact', []), false);
+  assert.equal(logic.agentChatSendIsPrompt('/', []), false);
+  assert.equal(logic.agentChatSendIsPrompt('  /compact  ', [image('img-a')]), true);
+  assert.equal(logic.agentChatSendIsPrompt('', [image('img-a')]), true);
+  assert.equal(logic.agentChatSendIsPrompt('', []), true);
+  assert.equal(logic.agentChatSendIsPrompt(null, null), true);
+});
+
+test('agentChatPrunePendingSends drops matched ids from messages and queuedMessages and keeps unmatched order', () => {
+  const pending = [
+    { id: 'msg_1', role: 'user', text: 'one', createdAt: 1, queued: true },
+    { id: 'msg_2', role: 'user', text: 'two', createdAt: 2, queued: true },
+    { id: 'msg_3', role: 'user', text: 'three', createdAt: 3, queued: true }
+  ];
+  const snapshot = JSON.parse(JSON.stringify(pending));
+  const messages = [{ id: 'msg_2', role: 'assistant', text: 'delivered' }];
+  const queued = [{ id: 'msg_3', role: 'user', text: 'queued' }];
+  const result = logic.agentChatPrunePendingSends(pending, messages, queued);
+  assert.deepEqual(result.map((entry) => entry.id), ['msg_1']);
+  assert.deepEqual(result, [pending[0]]);
+  assert.deepEqual(pending, snapshot);
+  assert.deepEqual(
+    logic.agentChatPrunePendingSends(pending, null, null).map((entry) => entry.id),
+    ['msg_1', 'msg_2', 'msg_3']
+  );
+  assert.deepEqual(logic.agentChatPrunePendingSends(null, messages, queued), []);
+  assert.deepEqual(logic.agentChatPrunePendingSends('bad', messages, queued), []);
+  assert.deepEqual(
+    logic.agentChatPrunePendingSends([{ id: '' }, null, 'bad', { id: 'msg_9' }], [{ id: 'msg_9' }], []),
+    []
+  );
+});
+
+test('agentChatSendDisplayText trims text and falls back to Images sent for image-only sends', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  assert.equal(logic.agentChatSendDisplayText('  hello  ', []), 'hello');
+  assert.equal(logic.agentChatSendDisplayText('  hello  ', [image('img-a')]), 'hello');
+  assert.equal(logic.agentChatSendDisplayText('   ', [image('img-a')]), 'Images sent');
+  assert.equal(logic.agentChatSendDisplayText('', [image('img-a')]), 'Images sent');
+  assert.equal(logic.agentChatSendDisplayText('', []), '');
+  assert.equal(logic.agentChatSendDisplayText(null, null), '');
+});
+
 test('agentChatMessagesData normalizes queuedMessages separately from message history', () => {
   const page = logic.agentChatMessagesData({
     sessionId: 'ses_a',
@@ -5422,6 +5489,30 @@ test('agentChatSendPayload builds text-only, text-plus-images, images-only and s
   });
 });
 
+test('agentChatSendPayload includes a client messageId only when non-empty', () => {
+  assert.deepEqual(logic.agentChatSendPayload(' ses_a ', '  hello  ', [], '  msg_abc  '), {
+    sessionId: 'ses_a',
+    text: 'hello',
+    imageIds: [],
+    messageId: 'msg_abc'
+  });
+  assert.deepEqual(logic.agentChatSendPayload('ses_a', 'hello', [], ''), {
+    sessionId: 'ses_a',
+    text: 'hello',
+    imageIds: []
+  });
+  assert.deepEqual(logic.agentChatSendPayload('ses_a', 'hello', [], '   '), {
+    sessionId: 'ses_a',
+    text: 'hello',
+    imageIds: []
+  });
+  assert.deepEqual(logic.agentChatSendPayload('ses_a', 'hello', [], undefined), {
+    sessionId: 'ses_a',
+    text: 'hello',
+    imageIds: []
+  });
+});
+
 test('agentChatSendState keeps text and clears images on failure, clears both on success', () => {
   const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
   const images = [image('img-a'), image('img-b')];
@@ -5580,7 +5671,7 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   assert.match(closeFn, /agentChatImageFlow\.reset\(\[\]\)/);
   const sendFn = extractEmbeddedFunction(index, 'async function sendAgentChatMessage() {');
   assert.match(sendFn, /agentChatComposerCheck\(\s*typed,\s*agentChatImages,\s*state\.maxImages,\s*agentChatImageState\.pending\s*\)/);
-  assert.match(sendFn, /agentChatSendPayload\(id, typed, agentChatImages\)/);
+  assert.match(sendFn, /agentChatSendPayload\(id, typed, agentChatImages, sendId\)/);
   assert.match(sendFn, /agentChatSendState\(/);
   assert.match(sendFn, /agentChatImageFlow\.reset\(outcome\.images\)/);
   assert.match(sendFn, /agentChatImageFlow\.reset\(failed\.images\)/);
@@ -6980,10 +7071,10 @@ test('embedded Agent Chat composer blocks sending, clearing, image actions and p
   harness.sandbox.onAgentChatInputKeydown(enterAgain);
   await harness.settle();
   assert.equal(harness.posts.length, 2);
-  assert.deepEqual(harness.posts[1], {
-    url: '/ticket/agent-chats/messages',
-    body: { sessionId: 'ses_a', text: 'my draft [image1]', imageIds: ['img-a'] }
-  });
+  assert.equal(harness.posts[1].url, '/ticket/agent-chats/messages');
+  assert.match(harness.posts[1].body.messageId, /^msg_/);
+  const { messageId: draftSendId, ...draftBody } = harness.posts[1].body;
+  assert.deepEqual(draftBody, { sessionId: 'ses_a', text: 'my draft [image1]', imageIds: ['img-a'] });
 });
 
 test('embedded Agent Chat hides the composer and Add Images only while a pending Question Form exists and preserves the draft and staged images', async () => {
@@ -7122,10 +7213,10 @@ test('embedded Agent Chat composer sends ordered imageIds with placeholder text,
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
   assert.equal(harness.posts.length, 1);
-  assert.deepEqual(harness.posts[0], {
-    url: '/ticket/agent-chats/messages',
-    body: { sessionId: 'ses_a', text: 'hello [image1] [image2]', imageIds: ['img-a', 'img-b'] }
-  });
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.match(harness.posts[0].body.messageId, /^msg_/);
+  const { messageId: firstSendId, ...firstSendBody } = harness.posts[0].body;
+  assert.deepEqual(firstSendBody, { sessionId: 'ses_a', text: 'hello [image1] [image2]', imageIds: ['img-a', 'img-b'] });
   assert.equal(harness.input.value, '');
   assert.deepEqual(harness.sandbox.agentChatImages, []);
   assert.equal(harness.images.hidden, true);
@@ -7134,13 +7225,17 @@ test('embedded Agent Chat composer sends ordered imageIds with placeholder text,
   assert.equal(harness.input.value, '[image1]');
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
-  assert.deepEqual(harness.posts[1].body, { sessionId: 'ses_a', text: '[image1]', imageIds: ['img-a'] });
+  assert.match(harness.posts[1].body.messageId, /^msg_/);
+  const { messageId: secondSendId, ...secondSendBody } = harness.posts[1].body;
+  assert.deepEqual(secondSendBody, { sessionId: 'ses_a', text: '[image1]', imageIds: ['img-a'] });
 
   await stage('img-a');
   harness.input.value = '/compact';
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
-  assert.deepEqual(harness.posts[2].body, { sessionId: 'ses_a', text: '/compact', imageIds: ['img-a'] });
+  assert.match(harness.posts[2].body.messageId, /^msg_/);
+  const { messageId: thirdSendId, ...thirdSendBody } = harness.posts[2].body;
+  assert.deepEqual(thirdSendBody, { sessionId: 'ses_a', text: '/compact', imageIds: ['img-a'] });
 
   await stage('img-a');
   const deferredPost = deferredPromise();
@@ -11408,6 +11503,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       'function agentChatInputBlocked() {',
       'function syncAgentChatFollowBottom() {',
       'function agentChatMergedMessages() {',
+      'function agentChatQueuedDisplayMessages() {',
       'function renderAgentChatMessages() {',
       'function renderAgentChatForms() {',
       'function updateAgentChatControls() {',
@@ -12672,6 +12768,7 @@ function makeAgentChatMessagesRenderHarness(index, state) {
   const source = [
     extractEmbeddedFunction(index, 'function newAgentChatState() {'),
     extractEmbeddedFunction(index, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(index, 'function agentChatQueuedDisplayMessages() {'),
     extractEmbeddedFunction(index, 'function renderAgentChatMessages() {'),
     extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {'),
     extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
@@ -12738,6 +12835,38 @@ test('embedded Agent Chat renders queued user bubbles with a bold uppercase QUEU
   const rule = index.match(/\n  \.agent-chat-role-queued\s*\{([^}]*)\}/);
   assert.ok(rule, 'missing .agent-chat-role-queued rule');
   assert.match(rule[1], /font-weight:\s*(?:700|bold)/);
+});
+
+test('embedded Agent Chat renders server queued messages then pending sends once without ids already rendered', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const timestamp = new Date(2026, 4, 3, 9, 5).getTime();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [{ id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'history user', createdAt: timestamp }],
+    queuedMessages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'duplicate history', createdAt: timestamp },
+      { id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first queued', createdAt: timestamp },
+      { id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'duplicate queued', createdAt: timestamp }
+    ],
+    pendingSends: [
+      { id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'duplicate pending', createdAt: timestamp, queued: true },
+      { id: 'msg_pending', role: logic.AGENT_CHAT_ROLE_USER, text: 'pending prompt', createdAt: timestamp, queued: true }
+    ],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  });
+  assert.deepEqual(
+    harness.container.children.map((node) => node.getAttribute('data-message-id')),
+    ['u1', 'q1', 'msg_pending']
+  );
+  assert.deepEqual(
+    harness.container.children.map((node) => node.children.find((child) => child.className === 'agent-chat-bubble').textContent),
+    ['history user', 'first queued', 'pending prompt']
+  );
+  const pendingNode = harness.container.children[2];
+  const pendingRole = pendingNode.children.find((node) => node.className === 'agent-chat-role');
+  assert.deepEqual(pendingRole.children.map((node) => node.className), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  assert.equal(pendingRole.children[0].textContent, 'QUEUED');
 });
 
 test('embedded Agent Chat pending Question Form action row is right-aligned at all widths and keeps Submit before Dismiss', () => {
@@ -14146,7 +14275,9 @@ test('embedded Agent Chat chip click sends the exact completion immediately and 
   harness.host.children[0].dispatchEvent({ type: 'click' });
   assert.equal(harness.posts.length, 1);
   assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
-  assert.deepEqual(harness.posts[0].body, {
+  assert.match(harness.posts[0].body.messageId, /^msg_/);
+  const { messageId: suggestionSendId, ...suggestionBody } = harness.posts[0].body;
+  assert.deepEqual(suggestionBody, {
     sessionId: 'ses_a',
     text: '/compact',
     imageIds: ['img-1']
@@ -14266,6 +14397,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCompletionInput() {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
@@ -14733,4 +14865,395 @@ test('agentChatView hides Remove while home-attached, shows Close Tmux for home-
   });
   assert.equal(combined.attachedLabel, '1 ticket, Home');
   assert.equal(combined.removeVisible, false);
+});
+
+function makeAgentChatPendingSendHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatMessageNode(message) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadOlderAgentChat() {')
+  ].join('\n\n');
+  const container = makeQuestionFormNode('div');
+  container.id = 'agent-chat-messages';
+  const elements = {};
+  const makeElement = (tagName, id) => {
+    const element = makeQuestionFormNode(tagName);
+    element.id = id || '';
+    return element;
+  };
+  const byId = (id) => {
+    if (id === 'agent-chat-messages') {
+      return container;
+    }
+    if (!elements[id]) {
+      const tag = id === 'agent-chat-input' ? 'textarea' : id === 'agent-chat-command-list' ? 'div' : 'div';
+      elements[id] = makeElement(tag, id);
+    }
+    return elements[id];
+  };
+  const input = byId('agent-chat-input');
+  byId('agent-chat-command-list').hidden = true;
+  const emptyPage = {
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [],
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  };
+  let latestResponse = config.latestResponse || emptyPage;
+  let olderResponse = config.olderResponse || emptyPage;
+  const posts = [];
+  const requests = [];
+  const postJson = config.postJson || function () {
+    return Promise.resolve({ sessionId: 'ses_a', messageId: '' });
+  };
+  const requestData = config.requestData || function (url) {
+    if (url.indexOf('cursor=') !== -1) {
+      return Promise.resolve(olderResponse);
+    }
+    return Promise.resolve(latestResponse);
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: makeQuestionFormNode },
+    window: {},
+    console: { warn() {}, log() {} },
+    byId,
+    postJson(url, body) {
+      posts.push({ url, body });
+      return postJson(url, body, posts.length);
+    },
+    requestData(url) {
+      requests.push(url);
+      return requestData(url, requests.length);
+    },
+    agentChatState: null,
+    agentChatImages: config.images || [],
+    agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
+    agentChatImageFlow: {
+      reset(images) {
+        sandbox.agentChatImages = Array.isArray(images) ? images.slice() : [];
+      }
+    },
+    openedAgentChatSessionId: 'ses_a',
+    openedAgentChatEntry: null,
+    agentChatSeq: 0,
+    agentChatCommandsSeq: 0,
+    clearAgentChatCommands() {},
+    clearAgentChatCommandMenu() {},
+    renderAgentChatSendError(message) {
+      sandbox.agentChatState.sendErrorMessage = message || '';
+    },
+    renderAgentChatError() {},
+    renderAgentChatForms() {},
+    renderAgentChatCompletions() {},
+    resetAgentChatCompletions() {},
+    syncAgentChatForms() {},
+    updateAgentChatControls() {},
+    agentChatKeepAtBottom() {},
+    captureAgentChatScrollAnchor() { return null; },
+    syncAgentChatScroll() {},
+    renderAgentChatImages() {},
+    syncAgentChatImageControls() {},
+    syncAgentChatAttachButton() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-pending-send' });
+  sandbox.agentChatState = sandbox.newAgentChatState();
+  sandbox.agentChatState.historyAvailable = true;
+  sandbox.agentChatState.maxImages = 20;
+  const settle = async () => {
+    for (let i = 0; i < 8; i++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  return {
+    sandbox,
+    container,
+    input,
+    posts,
+    requests,
+    settle,
+    setLatestResponse(response) {
+      latestResponse = response;
+    },
+    setOlderResponse(response) {
+      olderResponse = response;
+    }
+  };
+}
+
+function pendingSendMessageIds(container) {
+  return container.children
+    .filter((node) => typeof node.getAttribute === 'function' && node.getAttribute('data-message-id'))
+    .map((node) => node.getAttribute('data-message-id'));
+}
+
+function pendingSendRoleClasses(node) {
+  const role = node.children.find((child) => child.className === 'agent-chat-role');
+  return role ? role.children.map((child) => child.className) : [];
+}
+
+function pendingSendBubbleText(node) {
+  const bubble = node.children.find((child) => child.className === 'agent-chat-bubble');
+  return bubble ? bubble.textContent : '';
+}
+
+test('embedded Agent Chat shows a pending QUEUED bubble immediately before POST resolves and reconciles it into a latest page message', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      return post.promise;
+    }
+  });
+  const timestamp = new Date(2026, 4, 3, 9, 5).getTime();
+  harness.input.value = '  hello  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.match(harness.posts[0].body.messageId, /^msg_/);
+  const pendingId = harness.posts[0].body.messageId;
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'hello');
+  assert.equal(
+    flattenFakeDom(harness.container.children[0]).some((node) => node.className === 'agent-chat-role-time'),
+    false,
+    'pending bubble must not show a timestamp'
+  );
+
+  harness.setLatestResponse({
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [{ id: pendingId, role: 'user', text: 'hello', createdAt: timestamp }],
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  });
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
+  await send;
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-time', 'agent-chat-role-label']);
+  assert.equal(harness.container.children[0].children[0].children[0].textContent, '09:05');
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'hello');
+});
+
+test('embedded Agent Chat adopts a different server message id on POST success before reconciling', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      return post.promise;
+    }
+  });
+  harness.input.value = 'adopt id';
+  const send = harness.sandbox.sendAgentChatMessage();
+  const pendingId = harness.posts[0].body.messageId;
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  const serverId = 'msg_server_1';
+  harness.setLatestResponse({
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [{ id: serverId, role: 'user', text: 'adopt id', createdAt: 10 }],
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  });
+  post.resolve({ sessionId: 'ses_a', messageId: serverId });
+  await send;
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [serverId]);
+});
+
+test('embedded Agent Chat prunes a pending send when the latest page returns it in queuedMessages', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      return post.promise;
+    }
+  });
+  harness.input.value = 'queued prompt';
+  const send = harness.sandbox.sendAgentChatMessage();
+  const pendingId = harness.posts[0].body.messageId;
+  harness.setLatestResponse({
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [],
+    queuedMessages: [{ id: pendingId, role: 'user', text: 'queued prompt', createdAt: 20 }],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  });
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
+  await send;
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'queued prompt');
+});
+
+test('embedded Agent Chat removes a pending send and restores the composer when POST fails', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      return post.promise;
+    }
+  });
+  harness.input.value = '  retry me  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  const pendingId = harness.posts[0].body.messageId;
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  post.reject(new Error('OpenCode service is offline'));
+  await send;
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
+  assert.equal(harness.input.value, '  retry me  ');
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode service is offline');
+});
+
+test('embedded Agent Chat shows Images sent for a pending image-only send', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const image = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const harness = makeAgentChatPendingSendHarness(index, {
+    images: [image],
+    postJson() {
+      return post.promise;
+    }
+  });
+  harness.input.value = '';
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.match(harness.posts[0].body.messageId, /^msg_/);
+  assert.deepEqual(harness.posts[0].body.imageIds, ['img-a']);
+  assert.equal(harness.container.children.length, 1);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'Images sent');
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  post.resolve({ sessionId: 'ses_a', messageId: harness.posts[0].body.messageId });
+  await send;
+  await harness.settle();
+});
+
+test('embedded Agent Chat creates no pending bubble for slash command and compact sends', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  for (const text of ['/compact', '/review main']) {
+    const post = deferredPromise();
+    const harness = makeAgentChatPendingSendHarness(index, {
+      postJson() {
+        return post.promise;
+      }
+    });
+    harness.input.value = text;
+    const send = harness.sandbox.sendAgentChatMessage();
+    assert.equal(harness.posts.length, 1, text + ': one POST');
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(harness.posts[0].body, 'messageId'),
+      false,
+      text + ': command sends must not include a client messageId'
+    );
+    assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0, text + ': no pending send');
+    assert.deepEqual(pendingSendMessageIds(harness.container), [], text + ': no pending bubble');
+    post.resolve({ sessionId: 'ses_a', messageId: 'msg_command_result' });
+    await send;
+    await harness.settle();
+  }
+});
+
+test('embedded Agent Chat keeps pending sends in send order across sequential sends', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const secondPost = deferredPromise();
+  let postCount = 0;
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      postCount += 1;
+      if (postCount === 1) {
+        return Promise.resolve({ sessionId: 'ses_a', messageId: '' });
+      }
+      return secondPost.promise;
+    }
+  });
+  harness.input.value = 'first';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  const firstId = harness.posts[0].body.messageId;
+  assert.match(firstId, /^msg_/);
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends.map((entry) => entry.id), [firstId]);
+
+  harness.input.value = 'second';
+  const secondSend = harness.sandbox.sendAgentChatMessage();
+  const secondId = harness.posts[1].body.messageId;
+  assert.match(secondId, /^msg_/);
+  assert.notEqual(secondId, firstId);
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends.map((entry) => entry.id), [firstId, secondId]);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [firstId, secondId]);
+  assert.deepEqual(
+    harness.container.children.map((node) => pendingSendBubbleText(node)),
+    ['first', 'second']
+  );
+  secondPost.resolve({ sessionId: 'ses_a', messageId: secondId });
+  await secondSend;
+  await harness.settle();
+});
+
+test('embedded Agent Chat older-page load prunes matched pending sends and keeps unmatched ones in order', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatPendingSendHarness(index);
+  harness.sandbox.agentChatState.messages = [
+    { id: 'm1', role: 'user', text: 'latest', createdAt: 100 }
+  ];
+  harness.sandbox.agentChatState.live = logic.agentChatEmptyLive();
+  harness.sandbox.agentChatState.nextCursor = 'older-token';
+  harness.sandbox.agentChatState.pendingSends = [
+    { id: 'msg_match', role: 'user', text: 'matched pending', createdAt: 200, queued: true },
+    { id: 'msg_keep', role: 'user', text: 'kept pending', createdAt: 300, queued: true }
+  ];
+  harness.sandbox.renderAgentChatMessages();
+  assert.deepEqual(pendingSendMessageIds(harness.container), ['m1', 'msg_match', 'msg_keep']);
+
+  harness.setOlderResponse({
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [
+      { id: 'm0', role: 'user', text: 'older', createdAt: 50 },
+      { id: 'msg_match', role: 'user', text: 'matched pending', createdAt: 200 }
+    ],
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  });
+  await harness.sandbox.loadOlderAgentChat();
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends.map((entry) => entry.id), ['msg_keep']);
+  assert.deepEqual(
+    pendingSendMessageIds(harness.container),
+    ['m0', 'msg_match', 'm1', 'msg_keep']
+  );
+  assert.equal(
+    harness.container.children.filter((node) => node.getAttribute('data-message-id') === 'msg_match').length,
+    1,
+    'matched pending id must render once'
+  );
 });

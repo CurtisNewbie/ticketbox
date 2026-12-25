@@ -97,7 +97,7 @@ func TestSendAgentChatMessagePostsSteerResumePromptAndReturnsAdmittedId(t *testi
 	t.Setenv("HOME", home)
 	writeServiceFile(t, home, oc.server.URL, oc.password)
 
-	res, err := SendAgentChatMessage(rail, db, "ses_chat", "  Hello\nworld  ", nil)
+	res, err := SendAgentChatMessage(rail, db, "ses_chat", "  Hello\nworld  ", "", nil)
 	if err != nil {
 		t.Fatalf("SendAgentChatMessage: %v", err)
 	}
@@ -135,6 +135,60 @@ func TestSendAgentChatMessagePostsSteerResumePromptAndReturnsAdmittedId(t *testi
 	}
 }
 
+func TestSendAgentChatMessageForwardsClientMessageIdToPromptPayloads(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatSendOpenCode(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	res, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", "  msg_client_1  ", nil)
+	if err != nil {
+		t.Fatalf("SendAgentChatMessage plain: %v", err)
+	}
+	if res.SessionId != "ses_chat" || res.MessageId != "msg_admitted" {
+		t.Fatalf("plain result = %+v, want sessionId ses_chat messageId msg_admitted", res)
+	}
+	oc.mu.Lock()
+	requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
+	oc.requests = nil
+	oc.mu.Unlock()
+	if len(requests) != 1 {
+		t.Fatalf("plain requests = %+v, want one prompt request", requests)
+	}
+	var plainPayload map[string]any
+	if err := json.Unmarshal(requests[0].Body, &plainPayload); err != nil {
+		t.Fatalf("decode plain payload %q: %v", string(requests[0].Body), err)
+	}
+	if plainPayload["id"] != "msg_client_1" || len(plainPayload) != 4 {
+		t.Fatalf("plain payload = %#v, want trimmed id msg_client_1 with text, delivery and resume", plainPayload)
+	}
+
+	img := uploadAgentChatSendImage(t, rail, db, "client.png", append([]byte("\x89PNG\r\n\x1a\n"), []byte("client")...))
+	res, err = SendAgentChatMessage(rail, db, "ses_chat", "with image", "msg_client_img", []string{img.RecordId})
+	if err != nil {
+		t.Fatalf("SendAgentChatMessage with image: %v", err)
+	}
+	if res.MessageId != "msg_admitted" {
+		t.Fatalf("image result = %+v, want messageId msg_admitted", res)
+	}
+	oc.mu.Lock()
+	requests = append([]fakeAgentChatSendRequest(nil), oc.requests...)
+	oc.mu.Unlock()
+	if len(requests) != 1 {
+		t.Fatalf("image requests = %+v, want one prompt request", requests)
+	}
+	var imagePayload map[string]any
+	if err := json.Unmarshal(requests[0].Body, &imagePayload); err != nil {
+		t.Fatalf("decode image payload %q: %v", string(requests[0].Body), err)
+	}
+	if imagePayload["id"] != "msg_client_img" || len(imagePayload) != 5 {
+		t.Fatalf("image payload = %#v, want id msg_client_img with text, delivery, resume and files", imagePayload)
+	}
+}
+
 func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
@@ -144,7 +198,7 @@ func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 	t.Setenv("HOME", home)
 	writeServiceFile(t, home, oc.server.URL, oc.password)
 
-	res, err := SendAgentChatMessage(rail, db, "ses_chat", "  /compact  ", nil)
+	res, err := SendAgentChatMessage(rail, db, "ses_chat", "  /compact  ", "msg_ignored", nil)
 	if err != nil {
 		t.Fatalf("SendAgentChatMessage /compact: %v", err)
 	}
@@ -172,12 +226,12 @@ func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 	if err := json.Unmarshal(req.Body, &compactPayload); err != nil {
 		t.Fatalf("decode compact payload %q: %v", string(req.Body), err)
 	}
-	if compactPayload["delivery"] != "steer" {
-		t.Fatalf("compact payload = %#v, want delivery steer", compactPayload)
+	if compactPayload["delivery"] != "steer" || len(compactPayload) != 1 {
+		t.Fatalf("compact payload = %#v, want only delivery steer and no client message id", compactPayload)
 	}
 
 	oc.set(func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusNoContent })
-	res, err = SendAgentChatMessage(rail, db, "ses_chat", "/review main...dev", nil)
+	res, err = SendAgentChatMessage(rail, db, "ses_chat", "/review main...dev", "msg_ignored", nil)
 	if err != nil {
 		t.Fatalf("SendAgentChatMessage /review: %v", err)
 	}
@@ -222,7 +276,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 		}
 	}
 
-	res, err := SendAgentChatMessage(rail, db, "ses_chat", "/", nil)
+	res, err := SendAgentChatMessage(rail, db, "ses_chat", "/", "", nil)
 	if err != nil || res.MessageId != "msg_admitted" {
 		t.Fatalf("bare slash = %+v, err %v; want normal prompt success", res, err)
 	}
@@ -232,7 +286,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 		f.body = `{"_tag":"CommandNotFoundError","command":"missing","message":"Command not found"}`
 		f.requests = nil
 	})
-	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/missing", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/missing", "", nil)
 	assertCode("missing command", err, ErrCodeAgentCommandNotFound)
 
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
@@ -240,7 +294,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 		f.body = `{"_tag":"SessionNotFoundError","sessionID":"ses_chat","message":"Session not found"}`
 		f.requests = nil
 	})
-	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/review", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/review", "", nil)
 	assertCode("missing command session", err, ErrCodeAgentSessionNotFound)
 
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
@@ -248,7 +302,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 		f.body = `{"_tag":"ConflictError","message":"conflict"}`
 		f.requests = nil
 	})
-	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/compact", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/compact", "", nil)
 	assertCode("compact conflict", err, ErrCodeAgentSendFailed)
 }
 
@@ -267,11 +321,15 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 			t.Fatalf("%s err = %v (code %q), want %q", name, err, got, want)
 		}
 	}
-	_, err := SendAgentChatMessage(rail, db, "  ", "hello", nil)
+	_, err := SendAgentChatMessage(rail, db, "  ", "hello", "", nil)
 	assertCode("blank session", err, ErrCodeValidationFailed)
-	_, err = SendAgentChatMessage(rail, db, "ses_chat", "  \n ", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "  \n ", "", nil)
 	assertCode("blank text", err, ErrCodeValidationFailed)
-	_, err = SendAgentChatMessage(rail, db, "ses_unknown", "hello", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "hello", "client_1", nil)
+	assertCode("invalid message id prefix", err, ErrCodeValidationFailed)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "hello", "msg", nil)
+	assertCode("message id without underscore prefix", err, ErrCodeValidationFailed)
+	_, err = SendAgentChatMessage(rail, db, "ses_unknown", "hello", "", nil)
 	assertCode("missing chat row", err, ticket.ErrCodeAgentChatNotFound)
 	if len(oc.requests) != 0 {
 		t.Fatalf("requests before any valid send = %d, want 0", len(oc.requests))
@@ -316,7 +374,7 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 				f.requests = nil
 				c.setup(f)
 			})
-			_, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", nil)
+			_, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", "", nil)
 			if got := spawnErrorCode(err); got != c.code {
 				t.Fatalf("err = %v (code %q), want %q", err, got, c.code)
 			}
@@ -332,13 +390,13 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 	if err := removeServiceFile(home); err != nil {
 		t.Fatalf("remove service file: %v", err)
 	}
-	_, err = SendAgentChatMessage(rail, db, "ses_chat", "hello", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "hello", "", nil)
 	assertCode("missing service file", err, ErrCodeAgentServiceUnavailable)
 
 	closed := newFakeAgentChatSendOpenCode(t)
 	closed.server.Close()
 	writeServiceFile(t, home, closed.server.URL, closed.password)
-	_, err = SendAgentChatMessage(rail, db, "ses_chat", "hello", nil)
+	_, err = SendAgentChatMessage(rail, db, "ses_chat", "hello", "", nil)
 	assertCode("connection refused", err, ErrCodeAgentServiceUnavailable)
 }
 
@@ -382,7 +440,7 @@ func TestSendAgentChatMessageWithImagesPostsOrderedFilesDeletesStagedImagesAndRe
 		}
 	})
 
-	res, err := SendAgentChatMessage(rail, db, "ses_chat", "  Look here  ", []string{b.RecordId, a.RecordId})
+	res, err := SendAgentChatMessage(rail, db, "ses_chat", "  Look here  ", "", []string{b.RecordId, a.RecordId})
 	if err != nil {
 		t.Fatalf("SendAgentChatMessage: %v", err)
 	}
@@ -464,7 +522,7 @@ func TestSendAgentChatMessageImageOnlyAndSlashTextWithImagesSendNormalPrompt(t *
 			oc.mu.Lock()
 			oc.requests = nil
 			oc.mu.Unlock()
-			res, err := SendAgentChatMessage(rail, db, "ses_chat", c.text, []string{img.RecordId})
+			res, err := SendAgentChatMessage(rail, db, "ses_chat", c.text, "", []string{img.RecordId})
 			if err != nil {
 				t.Fatalf("SendAgentChatMessage %s: %v", c.name, err)
 			}
@@ -548,7 +606,7 @@ func TestSendAgentChatMessageImageValidationFailuresDoNotCallOpencode(t *testing
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := SendAgentChatMessage(rail, db, "ses_chat", c.text, c.ids)
+			_, err := SendAgentChatMessage(rail, db, "ses_chat", c.text, "", c.ids)
 			if got := spawnErrorCode(err); got != c.code {
 				t.Fatalf("SendAgentChatMessage %s err = %v (code %q), want %q", c.name, err, got, c.code)
 			}
@@ -575,7 +633,7 @@ func TestSendAgentChatMessagePromptFailureLeavesStagedImagesUnbound(t *testing.T
 	data := append([]byte("\x89PNG\r\n\x1a\n"), []byte("failed-send")...)
 	img := uploadAgentChatSendImage(t, rail, db, "failed.png", data)
 
-	_, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", []string{img.RecordId})
+	_, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", "", []string{img.RecordId})
 	if got := spawnErrorCode(err); got != ErrCodeAgentSendFailed {
 		t.Fatalf("SendAgentChatMessage err = %v (code %q), want %q", err, got, ErrCodeAgentSendFailed)
 	}
@@ -599,7 +657,7 @@ func TestSendAgentChatMessageDeletionFailureKeepsAcceptedSendSuccessful(t *testi
 	data := append([]byte("\x89PNG\r\n\x1a\n"), []byte("keep-on-delete-failure")...)
 	img := uploadAgentChatSendImage(t, rail, db, "keep.png", data)
 
-	res, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", []string{img.RecordId})
+	res, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", "", []string{img.RecordId})
 	if err != nil {
 		t.Fatalf("SendAgentChatMessage with deletion failure: %v", err)
 	}

@@ -1255,6 +1255,56 @@
     return result;
   }
 
+  function agentChatPrunePendingSends(pendingSends, messages, queuedMessages) {
+    var settled = Object.create(null);
+    function collect(list) {
+      if (!Array.isArray(list)) {
+        return;
+      }
+      list.forEach(function (item) {
+        if (item && typeof item === 'object' && typeof item.id === 'string' && item.id !== '') {
+          settled[item.id] = true;
+        }
+      });
+    }
+    collect(messages);
+    collect(queuedMessages);
+    var result = [];
+    if (Array.isArray(pendingSends)) {
+      pendingSends.forEach(function (pending) {
+        if (!pending || typeof pending !== 'object' || typeof pending.id !== 'string' || pending.id === '') {
+          return;
+        }
+        if (settled[pending.id]) {
+          return;
+        }
+        result.push(pending);
+      });
+    }
+    return result;
+  }
+
+  function agentChatNewSendId() {
+    var bytes = [];
+    var cryptoObj = typeof crypto !== 'undefined' ? crypto : null;
+    if (cryptoObj && typeof cryptoObj.getRandomValues === 'function' && typeof Uint8Array !== 'undefined') {
+      var buffer = new Uint8Array(12);
+      cryptoObj.getRandomValues(buffer);
+      for (var i = 0; i < buffer.length; i++) {
+        bytes.push(buffer[i]);
+      }
+    } else {
+      for (var j = 0; j < 12; j++) {
+        bytes.push(Math.floor(Math.random() * 256));
+      }
+    }
+    var suffix = '';
+    bytes.forEach(function (value) {
+      suffix += (value < 16 ? '0' : '') + value.toString(16);
+    });
+    return 'msg_' + suffix;
+  }
+
   function agentChatHasPendingQuestions(pendingForms) {
     return Array.isArray(pendingForms) && pendingForms.length > 0;
   }
@@ -1267,13 +1317,33 @@
     return typeof text === 'string' ? text.trim() : '';
   }
 
-  function agentChatSendPayload(sessionId, text, images) {
+  function agentChatSendIsPrompt(text, images) {
+    if (ticketImages(images).length > 0) {
+      return true;
+    }
+    return agentChatSendText(text).charAt(0) !== '/';
+  }
+
+  function agentChatSendDisplayText(text, images) {
+    var content = agentChatSendText(text);
+    if (content === '' && ticketImages(images).length > 0) {
+      return 'Images sent';
+    }
+    return content;
+  }
+
+  function agentChatSendPayload(sessionId, text, images, messageId) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
-    return {
+    var payload = {
       sessionId: id,
       text: agentChatSendText(text),
       imageIds: stagedImageIds(images)
     };
+    var clientMessageId = typeof messageId === 'string' ? messageId.trim() : '';
+    if (clientMessageId !== '') {
+      payload.messageId = clientMessageId;
+    }
+    return payload;
   }
 
   function agentChatComposerCheck(text, images, maxImages, pending) {
@@ -3895,11 +3965,15 @@
     agentChatMessagesData: agentChatMessagesData,
     agentChatMergeMessages: agentChatMergeMessages,
     agentChatPruneQueuedMessages: agentChatPruneQueuedMessages,
+    agentChatPrunePendingSends: agentChatPrunePendingSends,
+    agentChatNewSendId: agentChatNewSendId,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
     agentChatAttachSettledForms: agentChatAttachSettledForms,
     agentChatHasPendingQuestions: agentChatHasPendingQuestions,
     agentChatInputDisabled: agentChatInputDisabled,
     agentChatSendText: agentChatSendText,
+    agentChatSendIsPrompt: agentChatSendIsPrompt,
+    agentChatSendDisplayText: agentChatSendDisplayText,
     agentChatSendPayload: agentChatSendPayload,
     agentChatComposerCheck: agentChatComposerCheck,
     agentChatSendErrorMessage: agentChatSendErrorMessage,

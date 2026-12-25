@@ -32,7 +32,7 @@ type openCodePromptResponse struct {
 	} `json:"data"`
 }
 
-func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string, imageIds []string) (AgentChatSendResult, error) {
+func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text, messageId string, imageIds []string) (AgentChatSendResult, error) {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
 		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Session id is required")
@@ -40,6 +40,10 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string, i
 	content := strings.TrimSpace(text)
 	if content == "" && len(imageIds) == 0 {
 		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Message text is required")
+	}
+	clientMessageId := strings.TrimSpace(messageId)
+	if clientMessageId != "" && !strings.HasPrefix(clientMessageId, "msg_") {
+		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Message id must start with msg_")
 	}
 	observed, err := ticket.ObserveAgentChatSession(rail, db, id)
 	if err != nil {
@@ -63,7 +67,7 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string, i
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
 	if len(images) > 0 {
-		result, err := promptOpenCodeSession(endpoint, id, content, openCodePromptFiles(images))
+		result, err := promptOpenCodeSession(endpoint, id, content, clientMessageId, openCodePromptFiles(images))
 		if err != nil {
 			return AgentChatSendResult{}, err
 		}
@@ -78,7 +82,7 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text string, i
 		}
 		return runOpenCodeCommand(endpoint, id, name, args)
 	}
-	return promptOpenCodeSession(endpoint, id, content, nil)
+	return promptOpenCodeSession(endpoint, id, content, clientMessageId, nil)
 }
 
 type openCodePromptFile struct {
@@ -234,15 +238,16 @@ func runOpenCodeCommand(endpoint openCodeEndpoint, sessionId, name, args string)
 	return AgentChatSendResult{SessionId: sessionId}, nil
 }
 
-func promptOpenCodeSession(endpoint openCodeEndpoint, sessionId, text string, files []openCodePromptFile) (AgentChatSendResult, error) {
+func promptOpenCodeSession(endpoint openCodeEndpoint, sessionId, text, messageId string, files []openCodePromptFile) (AgentChatSendResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
 	payload, err := json.Marshal(struct {
+		ID       string               `json:"id,omitempty"`
 		Text     string               `json:"text"`
 		Delivery string               `json:"delivery"`
 		Resume   bool                 `json:"resume"`
 		Files    []openCodePromptFile `json:"files,omitempty"`
-	}{Text: text, Delivery: "steer", Resume: true, Files: files})
+	}{ID: messageId, Text: text, Delivery: "steer", Resume: true, Files: files})
 	if err != nil {
 		return AgentChatSendResult{}, codedWrapErr(ErrCodeAgentSendFailed, err, "Failed to build OpenCode prompt request")
 	}

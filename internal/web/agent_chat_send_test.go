@@ -57,6 +57,49 @@ func TestAgentChatSendEndpointPostsSteerPromptAndReturnsAdmittedId(t *testing.T)
 	}
 }
 
+func TestAgentChatSendEndpointForwardsClientMessageIdForPromptSends(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_send_id")
+
+	raw := serve(t, engine, http.MethodPost, "/ticket/agent-chats/messages",
+		`{"sessionId":"ses_web_send_id","text":"hi","messageId":"  msg_client_1  "}`)
+	resp := decodeResp[agentChatSendData](t, raw)
+	if resp.Error {
+		t.Fatalf("POST /ticket/agent-chats/messages with messageId: %+v", resp)
+	}
+	if resp.Data.SessionId != "ses_web_send_id" || resp.Data.MessageId != "msg_web_admitted" {
+		t.Fatalf("send result = %+v, want sessionId ses_web_send_id messageId msg_web_admitted", resp.Data)
+	}
+	oc.mu.Lock()
+	requests := append([]webFakeOpenCodePromptRequest(nil), oc.promptRequests...)
+	oc.mu.Unlock()
+	if len(requests) != 1 {
+		t.Fatalf("prompt requests = %+v, want one", requests)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(requests[0].Body, &payload); err != nil {
+		t.Fatalf("decode prompt payload %q: %v", string(requests[0].Body), err)
+	}
+	if payload["id"] != "msg_client_1" || len(payload) != 4 {
+		t.Fatalf("prompt payload = %#v, want id msg_client_1 with text, delivery and resume", payload)
+	}
+
+	bad := decodeResp[any](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/messages",
+		`{"sessionId":"ses_web_send_id","text":"hi","messageId":"client_1"}`))
+	if !bad.Error || bad.ErrorCode != spawn.ErrCodeValidationFailed {
+		t.Fatalf("invalid messageId response = %+v, want %s", bad, spawn.ErrCodeValidationFailed)
+	}
+	oc.mu.Lock()
+	prompts := len(oc.promptRequests)
+	oc.mu.Unlock()
+	if prompts != 1 {
+		t.Fatalf("prompt requests after invalid messageId = %d, want 1", prompts)
+	}
+}
+
 func TestAgentChatSendEndpointFailureCodes(t *testing.T) {
 	prepare(t)
 	engine := newRouter()

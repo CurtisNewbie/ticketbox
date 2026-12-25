@@ -68,6 +68,7 @@ type MarkAgentChatReadRes struct {
 type SendAgentChatMessageReq struct {
 	SessionId string   `json:"sessionId"`
 	Text      string   `json:"text"`
+	MessageId string   `json:"messageId"`
 	ImageIds  []string `json:"imageIds"`
 }
 
@@ -135,9 +136,9 @@ func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages
-// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior
+// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
 func SendAgentChatMessage(inb *miso.Inbound, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
-	res, err := spawn.SendAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Text, req.ImageIds)
+	res, err := spawn.SendAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Text, req.MessageId, req.ImageIds)
 	if err != nil {
 		return SendAgentChatMessageRes{}, err
 	}
