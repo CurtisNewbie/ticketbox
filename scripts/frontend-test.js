@@ -14174,7 +14174,7 @@ test('embedded Agent Chat footer places context usage left and groups Add Images
   assert.equal(pick[1].replace(/<[^>]*>/g, '').trim(), '', 'Add Images must be icon-only');
   const pickSvg = pick[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
   assert.ok(pickSvg, 'Add Images must use an inline SVG icon');
-  ['width="14"', 'height="14"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="2"',
+  ['width="16"', 'height="16"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="2"',
     'stroke-linecap="round"', 'stroke-linejoin="round"', 'aria-hidden="true"', 'focusable="false"'
   ].forEach((attr) => assert.match(pickSvg[1], new RegExp('\\b' + attr)));
   assert.match(pickSvg[2], /<rect\b/, 'picture icon must show a frame');
@@ -14191,7 +14191,7 @@ test('embedded Agent Chat footer places context usage left and groups Add Images
   assert.equal(close[1].replace(/<[^>]*>/g, '').trim(), '', 'Close must be icon-only');
   const closeSvg = close[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
   assert.ok(closeSvg, 'Close must use an inline SVG icon');
-  ['width="14"', 'height="14"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="2"',
+  ['width="16"', 'height="16"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="2"',
     'stroke-linecap="round"', 'stroke-linejoin="round"', 'aria-hidden="true"', 'focusable="false"'
   ].forEach((attr) => assert.match(closeSvg[1], new RegExp('\\b' + attr)));
   const closeLines = [...closeSvg[2].matchAll(/<line\b([^>]*)>/g)].map((match) =>
