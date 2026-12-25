@@ -125,6 +125,9 @@ type webFakeOpenCode struct {
 	contextUsageStatus   int
 	contextUsageBody     string
 	contextUsageRequests []webFakeOpenCodeReadRequest
+	diffStatus           int
+	diffBody             string
+	diffRequests         []webFakeOpenCodeReadRequest
 	requests             int
 }
 
@@ -210,6 +213,20 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
 	messageStatus := f.messageStatus
 	messagePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
+	diffPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/diff")
+	diffStatus := f.diffStatus
+	diffBody := f.diffBody
+	if diffPath {
+		f.diffRequests = append(f.diffRequests, webFakeOpenCodeReadRequest{
+			Method:    r.Method,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Directory: dir,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
 	inboxPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/inbox")
 	inboxStatus := f.inboxStatus
 	inboxBody := `{"data":[]}`
@@ -450,6 +467,19 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(messagePage))
+		return
+	}
+
+	if diffPath {
+		if diffStatus != 0 && diffStatus != http.StatusOK {
+			w.WriteHeader(diffStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if diffBody == "" {
+			diffBody = `{"data":[]}`
+		}
+		_, _ = w.Write([]byte(diffBody))
 		return
 	}
 

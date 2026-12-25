@@ -16,6 +16,7 @@
   var TAB_HOMES = 'homes';
   var TAB_AGENTS = 'agents';
   var TAB_REMOTE = 'remote';
+  var TAB_DIFF = 'diff';
   var REMOTE_REFRESH_LEAD_MS = 5000;
   var REMOTE_RETRY_MS = 5000;
   var REMOTE_DISABLED_HINT = 'Remote access is disabled while server.host is loopback. Set server.host to 0.0.0.0 and restart.';
@@ -304,6 +305,154 @@
       }
     });
     return rows;
+  }
+
+  function agentChatDiffPatchRows(patch) {
+    var source = typeof patch === 'string' ? patch : '';
+    if (source === '') {
+      return [];
+    }
+    var lines = source.split(/\r?\n/);
+    if (lines.length > 0 && lines[lines.length - 1] === '') {
+      lines.pop();
+    }
+    var rows = [];
+    var inHunk = false;
+    var oldNo = 0;
+    var newNo = 0;
+    var oldRemaining = 0;
+    var newRemaining = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (line.indexOf('@@') === 0) {
+        var parsed = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+        if (!parsed) {
+          continue;
+        }
+        oldNo = parseInt(parsed[1], 10);
+        newNo = parseInt(parsed[3], 10);
+        oldRemaining = parsed[2] === undefined ? 1 : parseInt(parsed[2], 10);
+        newRemaining = parsed[4] === undefined ? 1 : parseInt(parsed[4], 10);
+        inHunk = true;
+        rows.push({ hunk: true, text: line });
+        continue;
+      }
+      if (!inHunk) {
+        continue;
+      }
+      if (line.charAt(0) === '\\') {
+        continue;
+      }
+      if (line.charAt(0) === '+') {
+        rows.push({ type: OP_INS, text: line.slice(1), newNo: newNo });
+        newNo++;
+        newRemaining--;
+      } else if (line.charAt(0) === '-') {
+        rows.push({ type: OP_DEL, text: line.slice(1), oldNo: oldNo });
+        oldNo++;
+        oldRemaining--;
+      } else if (line.charAt(0) === ' ') {
+        rows.push({ type: OP_EQ, text: line.slice(1), oldNo: oldNo, newNo: newNo });
+        oldNo++;
+        newNo++;
+        oldRemaining--;
+        newRemaining--;
+      }
+      if (oldRemaining <= 0 && newRemaining <= 0) {
+        inHunk = false;
+      }
+    }
+    return rows;
+  }
+
+  function agentChatDiffUrl(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return '';
+    }
+    return '/ticket/agent-chats/diff?sessionId=' + encodeURIComponent(id);
+  }
+
+  function agentChatDiffButtonVisible(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    return id !== '';
+  }
+
+  function agentChatDiffErrorMessage(err) {
+    return agentChatErrorView(err, 'Failed to load diff.').message;
+  }
+
+  function agentChatDiffViewLabel(view) {
+    if (!view) {
+      return '';
+    }
+    var parts = [];
+    if (typeof view.home === 'string' && view.home !== '') {
+      parts.push(view.home);
+    }
+    var identity = view.sessionName !== view.sessionId
+      ? view.sessionName + ' (' + view.sessionId + ')'
+      : view.sessionId;
+    parts.push(identity);
+    return parts.join(' \u00b7 ');
+  }
+
+  function agentChatDiffOptionLabel(chat) {
+    return agentChatDiffViewLabel(agentChatView(chat));
+  }
+
+  function agentChatDiffOptions(data, selectedId) {
+    var options = [];
+    var seen = Object.create(null);
+    agentChatListView(data).forEach(function (view) {
+      seen[view.sessionId] = true;
+      options.push({ sessionId: view.sessionId, label: agentChatDiffViewLabel(view) });
+    });
+    var id = typeof selectedId === 'string' ? selectedId.trim() : '';
+    if (id !== '' && !seen[id]) {
+      options.push({ sessionId: id, label: agentChatDiffViewLabel(agentChatView({ sessionId: id })) });
+    }
+    return options;
+  }
+
+  function agentChatDiffFileCounts(file) {
+    var source = file && typeof file === 'object' ? file : {};
+    var additions = nonNegativeCount(source.additions);
+    var deletions = nonNegativeCount(source.deletions);
+    return {
+      additions: additions,
+      deletions: deletions,
+      additionLabel: '+' + additions,
+      deletionLabel: '\u2212' + deletions
+    };
+  }
+
+  function agentChatDiffFiles(data) {
+    var rawFiles = data && typeof data === 'object' && Array.isArray(data.files) ? data.files : [];
+    var files = [];
+    rawFiles.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') {
+        return;
+      }
+      var patch = typeof raw.patch === 'string' ? raw.patch : '';
+      var rows = agentChatDiffPatchRows(patch);
+      var counts = agentChatDiffFileCounts(raw);
+      var status = typeof raw.status === 'string' ? raw.status.trim() : '';
+      var statusLabel = typeof raw.statusLabel === 'string' ? raw.statusLabel.trim() : '';
+      files.push({
+        file: typeof raw.file === 'string' ? raw.file : '',
+        status: status,
+        statusLabel: statusLabel !== '' ? statusLabel : status,
+        additions: counts.additions,
+        deletions: counts.deletions,
+        additionLabel: counts.additionLabel,
+        deletionLabel: counts.deletionLabel,
+        patch: patch,
+        rows: rows,
+        hasPatch: rows.length > 0
+      });
+    });
+    return files;
   }
 
   function saveAction(reviewOn, hasChanges, pending) {
@@ -635,7 +784,7 @@
   }
 
   function headerRefreshVisible(tab) {
-    return tab !== TAB_REMOTE;
+    return tab !== TAB_REMOTE && tab !== TAB_DIFF;
   }
 
   function agentChatCloseTmuxConfirm(sessionName) {
@@ -2505,7 +2654,7 @@
     };
   }
 
-  function agentChatErrorView(err) {
+  function agentChatErrorView(err, fallbackMessage) {
     var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
     if (code === 'AGENT_SERVICE_UNAVAILABLE') {
       return {
@@ -2528,10 +2677,14 @@
         message: 'This Agent Chat is no longer available.'
       };
     }
-    var message = err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
-      ? err.message
+    var message = err && typeof err === 'object' && typeof err.message === 'string' ? err.message : '';
+    if (message.trim() !== '') {
+      return { unavailable: true, retryVisible: true, message: message };
+    }
+    var fallback = typeof fallbackMessage === 'string' && fallbackMessage.trim() !== ''
+      ? fallbackMessage
       : 'Failed to load Agent Chat.';
-    return { unavailable: true, retryVisible: true, message: message };
+    return { unavailable: true, retryVisible: true, message: fallback };
   }
 
   function escapeAgentChatHtml(text) {
@@ -4470,6 +4623,7 @@
     TAB_HOMES: TAB_HOMES,
     TAB_AGENTS: TAB_AGENTS,
     TAB_REMOTE: TAB_REMOTE,
+    TAB_DIFF: TAB_DIFF,
     REMOTE_REFRESH_LEAD_MS: REMOTE_REFRESH_LEAD_MS,
     REMOTE_RETRY_MS: REMOTE_RETRY_MS,
     TRIGGER_EVENT: TRIGGER_EVENT,
@@ -4510,6 +4664,14 @@
     lineOps: lineOps,
     hunks: hunks,
     fieldRows: fieldRows,
+    agentChatDiffPatchRows: agentChatDiffPatchRows,
+    agentChatDiffUrl: agentChatDiffUrl,
+    agentChatDiffButtonVisible: agentChatDiffButtonVisible,
+    agentChatDiffErrorMessage: agentChatDiffErrorMessage,
+    agentChatDiffOptionLabel: agentChatDiffOptionLabel,
+    agentChatDiffOptions: agentChatDiffOptions,
+    agentChatDiffFileCounts: agentChatDiffFileCounts,
+    agentChatDiffFiles: agentChatDiffFiles,
     saveAction: saveAction,
     terminalEditError: terminalEditError,
     editResponseApplies: editResponseApplies,

@@ -6167,6 +6167,16 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     retryVisible: true,
     message: 'Failed to load Agent Chat.'
   });
+  assert.deepEqual(logic.agentChatErrorView(null, 'Failed to load diff.'), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'Failed to load diff.'
+  });
+  assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_CHAT_FAILED', message: '   ' }, 'Failed to load diff.'), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'Failed to load diff.'
+  });
 });
 
 test('agentChatMessagesData preserves user and queued image metadata while dropping malformed or assistant images', () => {
@@ -11375,7 +11385,8 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
     homeState: { page: 2 },
     refresh(page) { calls.push(['tickets', page]); },
     refreshHomeOptions(page) { calls.push(['homes', page]); },
-    refreshAgentChats(quiet) { calls.push(['agents', quiet]); }
+    refreshAgentChats(quiet) { calls.push(['agents', quiet]); },
+    refreshAgentChatDiff() { calls.push(['diff']); }
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#header-refresh' });
@@ -11389,11 +11400,14 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
   sandbox.refreshActiveTab();
   sandbox.state.tab = logic.TAB_REMOTE;
   sandbox.refreshActiveTab();
+  sandbox.state.tab = logic.TAB_DIFF;
+  sandbox.refreshActiveTab();
   assert.deepEqual(calls, [
     ['tickets', 3],
     ['tickets', 4],
     ['homes', 2],
-    ['agents', false]
+    ['agents', false],
+    ['diff']
   ]);
 });
 
@@ -19632,4 +19646,809 @@ test('Agent Chat tool rows style collapsed headers, rotating chevrons, hidden de
   const truncated = desktop.match(/\n\s*\.agent-chat-tool-truncated\s*\{([^}]*)\}/);
   assert.ok(truncated, 'missing .agent-chat-tool-truncated rule');
   assert.match(truncated[1], /color:\s*var\(--warn-text\)/);
+});
+
+// Seam: pure Diff page patch parsing, labels and page state helpers in ticket-logic.js.
+
+test('agentChatDiffPatchRows parses git unified patch hunks with headers skipped and line numbers tracked', () => {
+  const patch = [
+    'diff --git a/src/app.js b/src/app.js',
+    'index 1111111..2222222 100644',
+    '--- a/src/app.js',
+    '+++ b/src/app.js',
+    '@@ -10,3 +10,4 @@ function run() {',
+    ' context one',
+    '-old line',
+    '+new line',
+    '+added line',
+    ' context two',
+    ''
+  ].join('\n');
+  assert.deepEqual(logic.agentChatDiffPatchRows(patch), [
+    { hunk: true, text: '@@ -10,3 +10,4 @@ function run() {' },
+    { type: logic.OP_EQ, text: 'context one', oldNo: 10, newNo: 10 },
+    { type: logic.OP_DEL, text: 'old line', oldNo: 11 },
+    { type: logic.OP_INS, text: 'new line', newNo: 11 },
+    { type: logic.OP_INS, text: 'added line', newNo: 12 },
+    { type: logic.OP_EQ, text: 'context two', oldNo: 12, newNo: 13 }
+  ]);
+});
+
+test('agentChatDiffPatchRows handles empty patches, marks no-newline lines and stops hunks before later headers', () => {
+  assert.deepEqual(logic.agentChatDiffPatchRows(''), []);
+  assert.deepEqual(logic.agentChatDiffPatchRows(null), []);
+  const patch = [
+    'diff --git a/a.txt b/a.txt',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -1,1 +1,1 @@',
+    '-old',
+    '\\ No newline at end of file',
+    '+new',
+    '\\ No newline at end of file',
+    'diff --git a/b.txt b/b.txt',
+    '--- a/b.txt',
+    '+++ b/b.txt',
+    '@@ -3,1 +3,2 @@',
+    ' keep',
+    '+more'
+  ].join('\n');
+  assert.deepEqual(logic.agentChatDiffPatchRows(patch), [
+    { hunk: true, text: '@@ -1,1 +1,1 @@' },
+    { type: logic.OP_DEL, text: 'old', oldNo: 1 },
+    { type: logic.OP_INS, text: 'new', newNo: 1 },
+    { hunk: true, text: '@@ -3,1 +3,2 @@' },
+    { type: logic.OP_EQ, text: 'keep', oldNo: 3, newNo: 3 },
+    { type: logic.OP_INS, text: 'more', newNo: 4 }
+  ]);
+});
+
+test('agentChatDiffFiles uses server status labels, counts and parsed patch rows and falls back to raw status', () => {
+  assert.deepEqual(logic.agentChatDiffFileCounts({ additions: 3, deletions: 1 }), {
+    additions: 3,
+    deletions: 1,
+    additionLabel: '+3',
+    deletionLabel: '\u22121'
+  });
+  assert.deepEqual(logic.agentChatDiffFileCounts({ additions: -2, deletions: '4' }), {
+    additions: 0,
+    deletions: 0,
+    additionLabel: '+0',
+    deletionLabel: '\u22120'
+  });
+  const files = logic.agentChatDiffFiles({
+    files: [
+      {
+        file: 'src/app.js',
+        status: 'modified',
+        statusLabel: '  Updated  ',
+        additions: 2,
+        deletions: 1,
+        patch: [
+          'diff --git a/src/app.js b/src/app.js',
+          '--- a/src/app.js',
+          '+++ b/src/app.js',
+          '@@ -1,1 +1,2 @@',
+          '-old',
+          '+new',
+          '+more'
+        ].join('\n')
+      },
+      { file: 'logo.png', status: 'added', additions: 0, deletions: 0, patch: '' },
+      { file: 'gone.txt', status: 'deleted', statusLabel: '   ', additions: 0, deletions: 2, patch: '' }
+    ]
+  });
+  assert.equal(files.length, 3);
+  assert.deepEqual({
+    file: files[0].file,
+    status: files[0].status,
+    statusLabel: files[0].statusLabel,
+    additions: files[0].additions,
+    deletions: files[0].deletions,
+    additionLabel: files[0].additionLabel,
+    deletionLabel: files[0].deletionLabel,
+    hasPatch: files[0].hasPatch
+  }, {
+    file: 'src/app.js',
+    status: 'modified',
+    statusLabel: 'Updated',
+    additions: 2,
+    deletions: 1,
+    additionLabel: '+2',
+    deletionLabel: '\u22121',
+    hasPatch: true
+  });
+  assert.deepEqual(files[0].rows, [
+    { hunk: true, text: '@@ -1,1 +1,2 @@' },
+    { type: logic.OP_DEL, text: 'old', oldNo: 1 },
+    { type: logic.OP_INS, text: 'new', newNo: 1 },
+    { type: logic.OP_INS, text: 'more', newNo: 2 }
+  ]);
+  assert.deepEqual({
+    file: files[1].file,
+    statusLabel: files[1].statusLabel,
+    additionLabel: files[1].additionLabel,
+    deletionLabel: files[1].deletionLabel,
+    rows: files[1].rows,
+    hasPatch: files[1].hasPatch
+  }, {
+    file: 'logo.png',
+    statusLabel: 'added',
+    additionLabel: '+0',
+    deletionLabel: '\u22120',
+    rows: [],
+    hasPatch: false
+  });
+  assert.equal(files[2].status, 'deleted');
+  assert.equal(files[2].statusLabel, 'deleted');
+  assert.deepEqual(logic.agentChatDiffFiles(null), []);
+  assert.deepEqual(logic.agentChatDiffFiles({ files: [null, { file: 'x', status: 'modified', patch: '' }] }).length, 1);
+});
+
+test('agentChatDiffUrl and agentChatDiffButtonVisible handle trimming, encoding and draft chats', () => {
+  assert.equal(logic.agentChatDiffUrl(' ses_a '), '/ticket/agent-chats/diff?sessionId=ses_a');
+  assert.equal(logic.agentChatDiffUrl('ses a/b'), '/ticket/agent-chats/diff?sessionId=ses%20a%2Fb');
+  assert.equal(logic.agentChatDiffUrl('   '), '');
+  assert.equal(logic.agentChatDiffUrl(null), '');
+  assert.equal(logic.agentChatDiffButtonVisible('ses_a'), true);
+  assert.equal(logic.agentChatDiffButtonVisible(' ses_a '), true);
+  assert.equal(logic.agentChatDiffButtonVisible(''), false);
+  assert.equal(logic.agentChatDiffButtonVisible('   '), false);
+  assert.equal(logic.agentChatDiffButtonVisible(null), false);
+});
+
+test('agentChatDiffErrorMessage maps Agent Chat error codes to distinct messages with a generic fallback', () => {
+  const service = logic.agentChatDiffErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'ignored' });
+  const chat = logic.agentChatDiffErrorMessage({ code: 'AGENT_CHAT_NOT_FOUND', message: 'ignored' });
+  const session = logic.agentChatDiffErrorMessage({ code: 'AGENT_SESSION_NOT_FOUND', message: 'ignored' });
+  const generic = logic.agentChatDiffErrorMessage({ code: 'AGENT_CHAT_FAILED', message: 'opencode rejected the range' });
+  const fallback = logic.agentChatDiffErrorMessage(null);
+  assert.equal(service, 'OpenCode service is offline. Retry when the service is running.');
+  assert.equal(chat, 'This Agent Chat is no longer available.');
+  assert.equal(session, 'The opencode session is no longer available.');
+  assert.equal(generic, 'opencode rejected the range');
+  assert.equal(fallback, 'Failed to load diff.');
+  assert.equal(new Set([service, chat, session, generic, fallback]).size, 5);
+  assert.equal(logic.agentChatDiffErrorMessage({ code: 'AGENT_CHAT_FAILED', message: '   ' }), 'Failed to load diff.');
+});
+
+test('agentChatDiffOptions labels each Agent Chat with its Home and session identity and appends an off-list selection', () => {
+  const data = {
+    chats: [
+      { sessionId: 'ses_a', sessionName: 'Fix login', home: 'ticketbox', running: true },
+      { sessionId: 'ses_b', sessionName: '', home: 'home-b', running: false },
+      { sessionId: 'ses_same', sessionName: 'ses_same', attachedTicketIds: ['t1'], attachedTickets: [{ id: 't1', title: 'One', home: 'home-a' }] }
+    ]
+  };
+  assert.deepEqual(logic.agentChatDiffOptions(data, 'ses_a'), [
+    { sessionId: 'ses_a', label: 'ticketbox \u00b7 Fix login (ses_a)' },
+    { sessionId: 'ses_b', label: 'home-b \u00b7 ses_b' },
+    { sessionId: 'ses_same', label: 'home-a \u00b7 ses_same' }
+  ]);
+  assert.deepEqual(logic.agentChatDiffOptions(data, 'ses_off'), [
+    { sessionId: 'ses_a', label: 'ticketbox \u00b7 Fix login (ses_a)' },
+    { sessionId: 'ses_b', label: 'home-b \u00b7 ses_b' },
+    { sessionId: 'ses_same', label: 'home-a \u00b7 ses_same' },
+    { sessionId: 'ses_off', label: 'ses_off' }
+  ]);
+  assert.deepEqual(logic.agentChatDiffOptions(null, '   '), []);
+  assert.equal(logic.agentChatDiffOptionLabel({ sessionId: 'ses_c', sessionName: 'Named', home: 'home-c' }), 'home-c \u00b7 Named (ses_c)');
+  assert.equal(logic.agentChatDiffOptionLabel({ sessionId: 'ses_c' }), 'ses_c');
+  assert.equal(logic.agentChatDiffOptionLabel(null), '');
+});
+
+test('embedded Agent Chat Diff button is hidden for a draft chat, shown for a session and wired to open the Diff page', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const actions = dialog[1].match(/<div class="agent-chat-footer-actions">([\s\S]*?)<\/div>/);
+  assert.ok(actions, 'missing Agent Chat footer actions');
+  assert.match(actions[1], /<button id="agent-chat-diff" type="button" hidden>Diff<\/button>/);
+  assert.match(actions[1], /id="agent-chat-image-file"[\s\S]*id="agent-chat-diff"[\s\S]*id="agent-chat-close"/);
+  assert.match(index, /byId\('agent-chat-diff'\)\.addEventListener\('click', function \(\) \{\s*openAgentChatDiff\(openedAgentChatSessionId\);\s*\}\);/);
+
+  const harness = makeAgentChatDraftHarness(index);
+  harness.sandbox.openAgentChatDraft('home-a');
+  assert.equal(harness.elements['agent-chat-diff'].hidden, true);
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.elements['agent-chat-diff'].hidden, false);
+});
+
+test('embedded Diff view markup provides Back, the Agent Chat selector, Refresh and distinct state areas without a header tab', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.equal(index.includes('id="tab-diff"'), false, 'Diff must not be a header tab');
+  const start = index.indexOf('<section id="diff-view"');
+  assert.ok(start !== -1, 'missing diff-view section');
+  const end = index.indexOf('</section>', start);
+  const view = index.slice(start, end + '</section>'.length);
+  assert.match(view, /^<section id="diff-view" hidden>/);
+  assert.match(view, /<div class="filters diff-toolbar">\s*<button id="diff-back" type="button">Back<\/button>\s*<select id="diff-chat-select" aria-label="Agent Chat"><\/select>\s*<button id="diff-refresh" type="button">Refresh<\/button>\s*<\/div>/);
+  assert.match(view, /<div id="diff-state" class="diff-state">/);
+  assert.match(view, /<p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff\.<\/p>/);
+  assert.match(view, /<p id="diff-loading" class="hint" hidden>Loading diff\.\.\.<\/p>/);
+  assert.match(view, /<p id="diff-empty" class="hint" hidden>No diff available<\/p>/);
+  assert.match(view, /<div id="diff-error-row" class="agent-chat-error-row" hidden>\s*<p id="diff-error" class="error"><\/p>\s*<button id="diff-retry" type="button" hidden>Retry<\/button>\s*<\/div>/);
+  assert.match(view, /<div id="diff-files" class="diff-files"><\/div>/);
+});
+
+// Seam: embedded Diff page navigation, lazy fetch, states and file cards executed in a VM with fake DOM and stubbed network calls.
+
+function makeAgentChatDiffHarness(indexSource, options) {
+  const config = options || {};
+  const elements = {};
+  function makeElement(id, tagName) {
+    const listeners = {};
+    const classes = new Set();
+    let text = '';
+    const element = {
+      id: id || '',
+      tagName: String(tagName || 'div').toUpperCase(),
+      children: [],
+      attributes: {},
+      className: '',
+      title: '',
+      hidden: false,
+      disabled: false,
+      value: '',
+      colSpan: undefined,
+      style: {},
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        toggle(name, force) {
+          if (force === undefined) {
+            if (classes.has(name)) {
+              classes.delete(name);
+            } else {
+              classes.add(name);
+            }
+            return classes.has(name);
+          }
+          if (force) {
+            classes.add(name);
+          } else {
+            classes.delete(name);
+          }
+          return classes.has(name);
+        },
+        contains(name) { return classes.has(name); }
+      },
+      appendChild(child) {
+        element.children.push(child);
+        return child;
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      removeAttribute(name) {
+        delete element.attributes[name];
+      },
+      addEventListener(type, handler) {
+        if (!listeners[type]) {
+          listeners[type] = [];
+        }
+        listeners[type].push(handler);
+      },
+      dispatchEvent(type, event) {
+        (listeners[type] || []).forEach((handler) => handler(event || { target: element }));
+      },
+      click() {
+        element.dispatchEvent('click', { target: element });
+      },
+      focus() {},
+      querySelectorAll() { return []; }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() {
+        return element.children.length > 0
+          ? element.children.map((child) => child.textContent).join('')
+          : text;
+      },
+      set(value) {
+        text = String(value);
+        element.children = [];
+      }
+    });
+    return element;
+  }
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeElement(id, id === 'diff-chat-select' ? 'select' : 'div');
+    }
+    return elements[id];
+  };
+  const requests = [];
+  const warnings = [];
+  const errors = [];
+  const closedChat = [];
+  const listLoads = [];
+  const state = Object.assign({
+    tab: logic.TAB_TICKETS,
+    page: 1,
+    size: logic.DEFAULT_LIST_PAGE_SIZE,
+    total: 0,
+    statuses: [],
+    statusesLoaded: false,
+    maxTitleLen: 0,
+    maxHomeLen: 0
+  }, config.state || {});
+  const source = [
+    'var diffState = newAgentChatDiffState();',
+    'var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;',
+    'var agentChatDiffSeq = 0;',
+    'var agentChatDiffChatsSeq = 0;',
+    'var keywordTimer = null;',
+    'var homeKeywordTimer = null;',
+    'var agentSummary = null;',
+    'var agentSummarySeq = 0;',
+    'var agentPage = { page: 1, size: 10, total: 0 };',
+    'var homeState = { page: 1, size: 10, total: 0, maxNameLen: 0 };',
+    extractEmbeddedFunction(indexSource, 'function newAgentChatDiffState() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffSelector() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffContent() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffPage() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffCardNode(file) {'),
+    extractEmbeddedFunction(indexSource, 'function ticketDiffRow(op) {'),
+    extractEmbeddedFunction(indexSource, 'function ticketDiffTable(rows) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatDiffChats() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatDiff(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function startAgentChatDiffLoads() {'),
+    extractEmbeddedFunction(indexSource, 'async function selectAgentChatDiffSession(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function refreshAgentChatDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChatDiff(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function backFromAgentChatDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {')
+  ];
+  const wiringPatterns = [
+    /byId\('diff-back'\)\.addEventListener\('click', function \(\) \{\s*backFromAgentChatDiff\(\);\s*\}\);/,
+    /byId\('diff-refresh'\)\.addEventListener\('click', function \(\) \{\s*refreshAgentChatDiff\(\);\s*\}\);/,
+    /byId\('diff-retry'\)\.addEventListener\('click', function \(\) \{\s*refreshAgentChatDiff\(\);\s*\}\);/,
+    /byId\('diff-chat-select'\)\.addEventListener\('change', function \(\) \{\s*selectAgentChatDiffSession\(byId\('diff-chat-select'\)\.value\);\s*\}\);/
+  ];
+  wiringPatterns.forEach((pattern) => {
+    const match = indexSource.match(pattern);
+    assert.ok(match, 'missing Diff page event wiring ' + pattern);
+    source.push(match[0]);
+  });
+  const joinedSource = source.join('\n\n');
+  const requestData = function (url) {
+    requests.push(url);
+    if (config.requestData) {
+      return config.requestData(url, requests.length, sandbox);
+    }
+    if (url.indexOf('/ticket/agent-chats/diff?') === 0) {
+      return Promise.resolve({ files: [] });
+    }
+    if (url.indexOf('/ticket/agent-chats?') === 0) {
+      return Promise.resolve({ page: 1, size: 200, total: 0, chats: [] });
+    }
+    return Promise.resolve({});
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: {
+      hidden: false,
+      createElement(tagName) {
+        return makeElement('', tagName);
+      }
+    },
+    window: {
+      clearTimeout() {},
+      setTimeout() { return 0; }
+    },
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+      }
+    },
+    state,
+    agentPage: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
+    homeState: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, maxNameLen: 0 },
+    TICKET_DIFF_OP_EQ: logic.OP_EQ,
+    TICKET_DIFF_OP_DEL: logic.OP_DEL,
+    TICKET_DIFF_OP_INS: logic.OP_INS,
+    closeAgentRowMenu() {},
+    closeHomeOptionMenu() {},
+    stopRemoteTab() {},
+    renderCreateAction() {},
+    applyNarrowLayout() {},
+    renderAgentSummary() {},
+    loadRemoteTab() { return Promise.resolve(); },
+    loadHomeOptions() { return Promise.resolve(); },
+    refreshAgentChats() { return Promise.resolve(); },
+    loadList(page) {
+      listLoads.push(page);
+      return Promise.resolve();
+    },
+    showError(id, message) {
+      const node = byId(id);
+      node.textContent = message;
+      node.hidden = !message;
+      errors.push({ id, message });
+    },
+    closeAgentChat() {
+      closedChat.push(true);
+    },
+    requestData,
+    console
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(joinedSource, sandbox, { filename: 'index.htm#agent-chat-diff' });
+  return {
+    sandbox,
+    elements,
+    byId,
+    requests,
+    warnings,
+    errors,
+    closedChat,
+    listLoads,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+test('embedded Diff page opens from Agent Chat with the selected chat, loads its diff once and Back returns to the previous tab', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({
+          page: 1,
+          size: 200,
+          total: 2,
+          chats: [
+            { sessionId: 'ses_a', sessionName: 'Fix login', home: 'ticketbox', running: true },
+            { sessionId: 'ses_b', sessionName: 'Other', home: 'home-b', running: false }
+          ]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff(' ses_a ');
+  assert.equal(harness.closedChat.length, 1);
+  assert.equal(harness.sandbox.state.tab, logic.TAB_DIFF);
+  assert.equal(harness.elements['diff-view'].hidden, false);
+  assert.equal(harness.elements['agents-view'].hidden, true);
+  assert.equal(harness.elements['refresh'].hidden, true);
+  assert.deepEqual(harness.requests, [
+    '/ticket/agent-chats?page=1&size=200',
+    '/ticket/agent-chats/diff?sessionId=ses_a'
+  ]);
+  const select = harness.elements['diff-chat-select'];
+  assert.equal(select.disabled, false);
+  assert.equal(select.value, 'ses_a');
+  assert.deepEqual(select.children.map((option) => ({ value: option.value, text: option.textContent })), [
+    { value: 'ses_a', text: 'ticketbox \u00b7 Fix login (ses_a)' },
+    { value: 'ses_b', text: 'home-b \u00b7 Other (ses_b)' }
+  ]);
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+  assert.equal(harness.elements['diff-empty'].hidden, false);
+  assert.equal(harness.elements['diff-files'].hidden, true);
+
+  harness.elements['diff-back'].click();
+  await harness.settle();
+  assert.equal(harness.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(harness.elements['diff-view'].hidden, true);
+  assert.equal(harness.elements['agents-view'].hidden, false);
+  assert.equal(harness.elements['refresh'].hidden, false);
+});
+
+test('embedded Diff page selector changes the selected chat lazily and the Refresh button refetches only the selected chat', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({
+          page: 1,
+          size: 200,
+          total: 2,
+          chats: [
+            { sessionId: 'ses_a', sessionName: 'A', home: 'home-a', running: true },
+            { sessionId: 'ses_b', sessionName: 'B', home: 'home-b', running: false }
+          ]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.requests.length = 0;
+  const select = harness.elements['diff-chat-select'];
+  select.value = 'ses_b';
+  select.dispatchEvent('change');
+  assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_b']);
+  await harness.settle();
+  assert.equal(harness.requests.length, 1, 'selection must fetch only the selected chat once');
+  select.value = 'ses_b';
+  select.dispatchEvent('change');
+  assert.equal(harness.requests.length, 1, 'selecting the already selected chat must not refetch');
+
+  harness.requests.length = 0;
+  harness.elements['diff-refresh'].click();
+  assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_b']);
+  await harness.settle();
+  assert.equal(harness.requests.length, 1, 'Refresh must refetch only the selected chat once');
+});
+
+test('embedded Diff page renders stacked file cards with path, status, counts, parsed patch table and the empty-patch note', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({
+          page: 1,
+          size: 200,
+          total: 1,
+          chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', home: 'home-a', running: true }]
+        });
+      }
+      return Promise.resolve({
+        files: [
+          {
+            file: 'src/app.js',
+            status: 'modified',
+            statusLabel: 'Modified',
+            additions: 2,
+            deletions: 1,
+            patch: [
+              'diff --git a/src/app.js b/src/app.js',
+              '--- a/src/app.js',
+              '+++ b/src/app.js',
+              '@@ -1,1 +1,2 @@',
+              '-old',
+              '+new',
+              '+more'
+            ].join('\n')
+          },
+          {
+            file: 'logo.png',
+            status: 'added',
+            statusLabel: 'Added',
+            additions: 0,
+            deletions: 0,
+            patch: ''
+          }
+        ]
+      });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  const root = harness.elements['diff-files'];
+  assert.equal(root.hidden, false);
+  assert.equal(root.children.length, 2);
+  const firstCard = root.children[0];
+  assert.equal(firstCard.className, 'diff-card');
+  assert.equal(firstCard.tagName, 'ARTICLE');
+  const firstNodes = flattenFakeDom(firstCard);
+  const byClass = (nodes, className) => nodes.find((node) => node.className === className);
+  assert.equal(byClass(firstNodes, 'diff-card-path').textContent, 'src/app.js');
+  assert.equal(byClass(firstNodes, 'diff-card-path').title, 'src/app.js');
+  assert.equal(byClass(firstNodes, 'diff-card-status').textContent, 'Modified');
+  assert.equal(byClass(firstNodes, 'diff-card-add').textContent, '+2');
+  assert.equal(byClass(firstNodes, 'diff-card-del').textContent, '\u22121');
+  const wrap = byClass(firstNodes, 'diff-wrap');
+  assert.ok(wrap, 'missing existing diff-wrap table container');
+  const table = byClass(flattenFakeDom(wrap), 'diff-table');
+  assert.ok(table, 'missing existing diff-table class');
+  const tbody = table.children.find((node) => node.tagName === 'TBODY');
+  assert.equal(tbody.children.length, 4);
+  assert.equal(tbody.children[0].className, 'hunk');
+  assert.equal(tbody.children[0].children[0].colSpan, 3);
+  assert.equal(tbody.children[0].children[0].textContent, '@@ -1,1 +1,2 @@');
+  assert.equal(tbody.children[1].className, 'del');
+  assert.deepEqual(tbody.children[1].children.map((cell) => cell.textContent), ['1', '', '-old']);
+  assert.equal(tbody.children[2].className, 'ins');
+  assert.deepEqual(tbody.children[2].children.map((cell) => cell.textContent), ['', '1', '+new']);
+  assert.equal(tbody.children[3].className, 'ins');
+  assert.deepEqual(tbody.children[3].children.map((cell) => cell.textContent), ['', '2', '+more']);
+
+  const secondCard = root.children[1];
+  assert.equal(secondCard.className, 'diff-card');
+  const secondNodes = flattenFakeDom(secondCard);
+  assert.equal(byClass(secondNodes, 'diff-card-path').textContent, 'logo.png');
+  assert.equal(byClass(secondNodes, 'diff-card-status').textContent, 'Added');
+  assert.equal(byClass(secondNodes, 'diff-card-add').textContent, '+0');
+  assert.equal(byClass(secondNodes, 'diff-card-del').textContent, '\u22120');
+  assert.equal(byClass(secondNodes, 'diff-wrap'), undefined);
+  assert.equal(byClass(secondNodes, 'diff-card-note').textContent, 'No patch available for this file.');
+});
+
+test('embedded Diff page styles stacked file cards and the toolbar with existing diff classes and theme tokens', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = desktopCss(index);
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = desktop.match(new RegExp('\\n\\s*' + escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, 'missing CSS rule ' + selector);
+    return match[1];
+  };
+  assert.match(rule('.diff-state'), /display:\s*flex/);
+  assert.match(rule('.diff-state'), /flex-direction:\s*column/);
+  assert.match(rule('.diff-state'), /gap:\s*8px/);
+  assert.match(rule('.diff-files'), /display:\s*flex/);
+  assert.match(rule('.diff-files'), /flex-direction:\s*column/);
+  assert.match(rule('.diff-files'), /gap:\s*12px/);
+  assert.match(rule('.diff-files'), /min-width:\s*0/);
+  const card = rule('.diff-card');
+  assert.match(card, /min-width:\s*0/);
+  assert.match(card, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(card, /border-radius:\s*8px/);
+  assert.match(card, /background:\s*var\(--surface\)/);
+  assert.match(card, /overflow:\s*hidden/);
+  const header = rule('.diff-card-header');
+  assert.match(header, /display:\s*flex/);
+  assert.match(header, /flex-wrap:\s*wrap/);
+  assert.match(header, /align-items:\s*center/);
+  assert.match(header, /gap:\s*8px/);
+  assert.match(header, /min-width:\s*0/);
+  const pathRule = rule('.diff-card-path');
+  assert.match(pathRule, /flex:\s*1 1 auto/);
+  assert.match(pathRule, /min-width:\s*0/);
+  assert.match(pathRule, /font-family:[^;]*monospace/);
+  assert.match(pathRule, /overflow-wrap:\s*anywhere/);
+  assert.match(rule('.diff-card-status'), /white-space:\s*nowrap/);
+  assert.match(rule('.diff-card-counts'), /display:\s*inline-flex/);
+  assert.match(rule('.diff-card-counts'), /gap:\s*6px/);
+  assert.match(rule('.diff-card-add'), /color:\s*var\(--diff-ins-num-text\)/);
+  assert.match(rule('.diff-card-del'), /color:\s*var\(--diff-del-num-text\)/);
+  const note = rule('.diff-card-note');
+  assert.match(note, /margin:\s*0/);
+  assert.match(note, /color:\s*var\(--text-muted\)/);
+  assert.match(rule('.diff-card .diff-wrap'), /border:\s*none/);
+  assert.match(rule('#diff-refresh'), /margin-left:\s*auto/);
+  assert.match(rule('#diff-chat-select'), /min-width:\s*12rem/);
+  assert.match(rule('#diff-chat-select'), /max-width:\s*100%/);
+  assert.equal(/\.diff-card\s+table\.diff-table\s*\{/.test(desktop), false, 'cards must reuse the existing diff-table styling');
+  assert.match(rule('.diff-wrap table.diff-table'), /font-family:[^;]*monospace/);
+});
+
+test('embedded Diff page ignores stale diff responses from an earlier selection and shows the latest selection cards', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = {};
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({
+          page: 1,
+          size: 200,
+          total: 2,
+          chats: [
+            { sessionId: 'ses_a', sessionName: 'A', home: 'home-a', running: true },
+            { sessionId: 'ses_b', sessionName: 'B', home: 'home-b', running: true }
+          ]
+        });
+      }
+      const sessionId = new URL('http://ticketbox.test' + url).searchParams.get('sessionId');
+      pending[sessionId] = deferredPromise();
+      return pending[sessionId].promise;
+    }
+  });
+  const opening = harness.sandbox.openAgentChatDiff('ses_a');
+  assert.ok(pending.ses_a, 'opening the Diff page must fetch the preselected chat');
+  assert.equal(harness.elements['diff-loading'].hidden, false);
+  const select = harness.elements['diff-chat-select'];
+  select.value = 'ses_b';
+  select.dispatchEvent('change');
+  assert.ok(pending.ses_b, 'selecting another chat must fetch it');
+  assert.equal(harness.sandbox.diffState.sessionId, 'ses_b');
+  pending.ses_b.resolve({
+    files: [{ file: 'b.txt', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+b' }]
+  });
+  await harness.settle();
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-files'].hidden, false);
+  assert.deepEqual(flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-card-path').map((node) => node.textContent), ['b.txt']);
+  pending.ses_a.resolve({
+    files: [{ file: 'a.txt', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+a' }]
+  });
+  await opening;
+  await harness.settle();
+  assert.deepEqual(flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-card-path').map((node) => node.textContent), ['b.txt']);
+  assert.equal(harness.sandbox.diffState.sessionId, 'ses_b');
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+});
+
+test('embedded Diff page shows idle, loading, neutral empty and distinct error states with retry', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const idle = makeAgentChatDiffHarness(index);
+  idle.sandbox.renderAgentChatDiffPage();
+  assert.equal(idle.elements['diff-idle'].hidden, false);
+  assert.equal(idle.elements['diff-loading'].hidden, true);
+  assert.equal(idle.elements['diff-empty'].hidden, true);
+  assert.equal(idle.elements['diff-error-row'].hidden, true);
+  assert.equal(idle.elements['diff-files'].hidden, true);
+  assert.equal(idle.elements['diff-refresh'].disabled, true);
+
+  const pending = deferredPromise();
+  const loading = makeAgentChatDiffHarness(index, {
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve({ page: 1, size: 200, total: 1, chats: [{ sessionId: 'ses_a', running: true }] });
+      }
+      return pending.promise;
+    }
+  });
+  const opening = loading.sandbox.openAgentChatDiff('ses_a');
+  assert.equal(loading.elements['diff-loading'].hidden, false);
+  assert.equal(loading.elements['diff-idle'].hidden, true);
+  assert.equal(loading.elements['diff-empty'].hidden, true);
+  assert.equal(loading.elements['diff-error-row'].hidden, true);
+  assert.equal(loading.elements['diff-files'].hidden, true);
+  assert.equal(loading.elements['diff-refresh'].disabled, true);
+  pending.resolve({ files: [] });
+  await opening;
+  assert.equal(loading.elements['diff-loading'].hidden, true);
+  assert.equal(loading.elements['diff-empty'].hidden, false);
+  assert.equal(loading.elements['diff-refresh'].disabled, false);
+
+  const cases = [
+    { code: 'AGENT_SERVICE_UNAVAILABLE', message: 'ignored', expected: 'OpenCode service is offline. Retry when the service is running.' },
+    { code: 'AGENT_CHAT_NOT_FOUND', message: 'ignored', expected: 'This Agent Chat is no longer available.' },
+    { code: 'AGENT_SESSION_NOT_FOUND', message: 'ignored', expected: 'The opencode session is no longer available.' },
+    { code: 'AGENT_CHAT_FAILED', message: 'OpenCode rejected the diff range', expected: 'OpenCode rejected the diff range' },
+    { code: '', message: '', expected: 'Failed to load diff.' }
+  ];
+  for (const item of cases) {
+    let diffCalls = 0;
+    const harness = makeAgentChatDiffHarness(index, {
+      requestData(url) {
+        if (url.indexOf('/ticket/agent-chats?') === 0) {
+          return Promise.resolve({ page: 1, size: 200, total: 1, chats: [{ sessionId: 'ses_a', running: true }] });
+        }
+        diffCalls += 1;
+        if (diffCalls === 1) {
+          const err = new Error(item.message);
+          err.code = item.code;
+          return Promise.reject(err);
+        }
+        return Promise.resolve({ files: [] });
+      }
+    });
+    await harness.sandbox.openAgentChatDiff('ses_a');
+    assert.equal(harness.elements['diff-error-row'].hidden, false, item.expected);
+    assert.equal(harness.elements['diff-error'].textContent, item.expected);
+    assert.equal(harness.elements['diff-error'].hidden, false);
+    assert.equal(harness.elements['diff-retry'].hidden, false);
+    assert.equal(harness.elements['diff-loading'].hidden, true);
+    assert.equal(harness.elements['diff-empty'].hidden, true);
+    assert.equal(harness.elements['diff-files'].hidden, true);
+    assert.equal(harness.elements['diff-refresh'].disabled, false);
+    harness.elements['diff-retry'].click();
+    assert.equal(diffCalls, 2, 'Retry must refetch the selected chat');
+    await harness.settle();
+    assert.equal(harness.elements['diff-error-row'].hidden, true);
+    assert.equal(harness.elements['diff-empty'].hidden, false);
+  }
+});
+
+test('embedded Diff page adds no polling or SSE auto-refresh and hides the header Refresh on the Diff view', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.equal(logic.headerRefreshVisible(logic.TAB_DIFF), false);
+  const start = index.indexOf('function renderAgentChatDiffSelector() {');
+  const end = index.indexOf('function onAgentChatEvent(event) {', start);
+  assert.ok(start !== -1 && end !== -1, 'missing Diff page functions');
+  const diffCode = index.slice(start, end);
+  assert.equal(diffCode.includes('setInterval'), false, 'Diff page must not poll');
+  assert.equal(diffCode.includes('setTimeout'), false, 'Diff page must not schedule timers');
+  assert.equal(diffCode.includes('EventSource'), false, 'Diff page must not open its own event stream');
+  assert.equal(diffCode.includes('ticketEvents'), false, 'Diff page must not subscribe to SSE');
+  const eventsStart = index.indexOf("ticketEvents.addEventListener('agent-attachments-changed'");
+  const eventsEnd = index.indexOf("ticketEvents.addEventListener('error'", eventsStart);
+  assert.ok(eventsStart !== -1 && eventsEnd !== -1, 'missing ticket event handlers');
+  const handlers = index.slice(eventsStart, eventsEnd);
+  assert.equal(handlers.includes('loadAgentChatDiff'), false, 'SSE events must not refetch the Diff page');
+  assert.equal(handlers.includes('refreshAgentChatDiff'), false, 'SSE events must not refresh the Diff page');
 });

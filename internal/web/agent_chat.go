@@ -52,6 +52,10 @@ type GetAgentChatMessagesReq struct {
 	Cursor    string `json:"cursor" form:"cursor"`
 }
 
+type GetAgentChatDiffReq struct {
+	SessionId string `json:"sessionId" form:"sessionId"`
+}
+
 type RemoveAgentChatReq struct {
 	SessionId string `json:"sessionId"`
 }
@@ -174,6 +178,12 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 // misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user and queued messages with relative url to GET /ticket/agent-chats/image; assistant and compaction messages carry empty images[], and message files and image bytes are never returned
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
 	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
+}
+
+// misoapi-http: GET /ticket/agent-chats/diff
+// misoapi-desc: Get the whole-session opencode diff for an Agent Chat since its newest location switch, with bounded context and a non-null files array; validates the session id, requires a known Agent Chat and the OpenCode service, maps failures to existing Agent Chat error codes, and never returns the OpenCode password
+func GetAgentChatDiff(inb *miso.Inbound, req GetAgentChatDiffReq) (spawn.AgentChatDiff, error) {
+	return spawn.GetAgentChatDiff(inb.Rail(), sqlite.GetDB(), req.SessionId)
 }
 
 // misoapi-http: GET /ticket/agent-chats/image

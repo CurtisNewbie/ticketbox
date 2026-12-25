@@ -1386,6 +1386,66 @@
   .diff-table tr.ins td.code { background: var(--diff-ins-bg); }
   .diff-table tr.ins td.num { background: var(--diff-ins-num-bg); color: var(--diff-ins-num-text); }
   .diff-table tr.hunk td { background: var(--diff-hunk-bg); color: var(--text-muted); padding: 2px 8px; }
+  .diff-toolbar { margin-bottom: 12px; }
+  #diff-chat-select { min-width: 12rem; max-width: 100%; }
+  #diff-refresh { margin-left: auto; }
+  .diff-state { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 12px; }
+  .diff-state .hint { margin: 0; }
+  .diff-files { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .diff-card {
+    min-width: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .diff-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-inner);
+    background: var(--surface-muted);
+  }
+  .diff-card-path {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .diff-card-status {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border: 1px solid var(--border-soft);
+    border-radius: 4px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .diff-card-counts {
+    display: inline-flex;
+    flex: 0 0 auto;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .diff-card-add { color: var(--diff-ins-num-text); }
+  .diff-card-del { color: var(--diff-del-num-text); }
+  .diff-card .diff-wrap { border: none; border-radius: 0; }
+  .diff-card-note {
+    margin: 0;
+    padding: 10px 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
   #edit-dialog.t-review { --dialog-width: min(64rem, 94vw); }
   #edit-dialog.t-review .dialog-body {
     display: flex;
@@ -1873,6 +1933,24 @@
     <div id="agent-row-menu" class="context-menu" role="menu" aria-label="Agent Chat Actions" hidden></div>
   </section>
 
+  <section id="diff-view" hidden>
+    <div class="filters diff-toolbar">
+      <button id="diff-back" type="button">Back</button>
+      <select id="diff-chat-select" aria-label="Agent Chat"></select>
+      <button id="diff-refresh" type="button">Refresh</button>
+    </div>
+    <div id="diff-state" class="diff-state">
+      <p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff.</p>
+      <p id="diff-loading" class="hint" hidden>Loading diff...</p>
+      <p id="diff-empty" class="hint" hidden>No diff available</p>
+      <div id="diff-error-row" class="agent-chat-error-row" hidden>
+        <p id="diff-error" class="error"></p>
+        <button id="diff-retry" type="button" hidden>Retry</button>
+      </div>
+    </div>
+    <div id="diff-files" class="diff-files"></div>
+  </section>
+
   <section id="remote-view" hidden>
     <p id="remote-disabled" class="hint" hidden></p>
     <div id="remote-toggle-row" class="remote-toggle-row" hidden>
@@ -2125,6 +2203,7 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
       </button>
       <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
+      <button id="agent-chat-diff" type="button" hidden>Diff</button>
       <button id="agent-chat-close" class="copy-icon-button" type="button" aria-label="Close" title="Close">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
@@ -2377,6 +2456,10 @@
   var agentChatSeq = 0;
   var agentChatCommandsSeq = 0;
   var agentChatState = newAgentChatState();
+  var diffState = newAgentChatDiffState();
+  var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;
+  var agentChatDiffSeq = 0;
+  var agentChatDiffChatsSeq = 0;
   var expandedAgentChatTools = Object.create(null);
   var discoverState = { loading: false, error: '', sessions: [] };
   var discoverSeq = 0;
@@ -2411,6 +2494,15 @@
       commandSuggestions: [],
       commandActiveIndex: -1,
       completionRefreshPending: false
+    };
+  }
+  function newAgentChatDiffState() {
+    return {
+      sessionId: '',
+      loading: false,
+      errorMessage: '',
+      files: [],
+      chats: null
     };
   }
   var NARROW_MEDIA_QUERY = '(max-width: 48rem)';
@@ -3528,6 +3620,11 @@
     if (state.tab === TicketboxTicketLogic.TAB_REMOTE) {
       stopRemoteTab();
     }
+    if (state.tab === TicketboxTicketLogic.TAB_DIFF && tab !== TicketboxTicketLogic.TAB_DIFF) {
+      agentChatDiffSeq++;
+      agentChatDiffChatsSeq++;
+      diffState = newAgentChatDiffState();
+    }
     state.tab = tab;
     state.page = 1;
     agentSummary = null;
@@ -3557,6 +3654,14 @@
       await refreshAgentChats(false);
       return;
     }
+    if (tab === TicketboxTicketLogic.TAB_DIFF) {
+      window.clearTimeout(keywordTimer);
+      keywordTimer = null;
+      window.clearTimeout(homeKeywordTimer);
+      homeKeywordTimer = null;
+      await startAgentChatDiffLoads();
+      return;
+    }
     window.clearTimeout(homeKeywordTimer);
     homeKeywordTimer = null;
     try {
@@ -3573,6 +3678,10 @@
     }
     if (state.tab === TicketboxTicketLogic.TAB_HOMES) {
       refreshHomeOptions(homeState.page);
+      return;
+    }
+    if (state.tab === TicketboxTicketLogic.TAB_DIFF) {
+      refreshAgentChatDiff();
       return;
     }
     if (state.tab === TicketboxTicketLogic.TAB_REMOTE) {
@@ -5788,6 +5897,10 @@
     var hasPendingForms = TicketboxTicketLogic.agentChatHasPendingQuestions(agentChatState.pendingForms);
     byId('agent-chat-composer').hidden = hasPendingForms;
     byId('agent-chat-image-pick').hidden = hasPendingForms;
+    var diffButton = byId('agent-chat-diff');
+    if (diffButton) {
+      diffButton.hidden = !TicketboxTicketLogic.agentChatDiffButtonVisible(openedAgentChatSessionId);
+    }
     syncAgentChatAttachButton();
     renderAgentChatImages();
     renderAgentChatCompletions();
@@ -6237,6 +6350,189 @@
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
+  function renderAgentChatDiffSelector() {
+    var select = byId('diff-chat-select');
+    var options = TicketboxTicketLogic.agentChatDiffOptions(diffState.chats, diffState.sessionId);
+    select.textContent = '';
+    options.forEach(function (option) {
+      var node = document.createElement('option');
+      node.value = option.sessionId;
+      node.textContent = option.label;
+      select.appendChild(node);
+    });
+    select.value = diffState.sessionId;
+    select.disabled = options.length === 0;
+  }
+
+  function agentChatDiffCardNode(file) {
+    var card = document.createElement('article');
+    card.className = 'diff-card';
+    var header = document.createElement('header');
+    header.className = 'diff-card-header';
+    var path = document.createElement('span');
+    path.className = 'diff-card-path';
+    path.textContent = file.file;
+    path.title = file.file;
+    var status = document.createElement('span');
+    status.className = 'diff-card-status';
+    status.textContent = file.statusLabel;
+    var counts = document.createElement('span');
+    counts.className = 'diff-card-counts';
+    var add = document.createElement('span');
+    add.className = 'diff-card-add';
+    add.textContent = file.additionLabel;
+    var del = document.createElement('span');
+    del.className = 'diff-card-del';
+    del.textContent = file.deletionLabel;
+    counts.appendChild(add);
+    counts.appendChild(del);
+    header.appendChild(path);
+    header.appendChild(status);
+    header.appendChild(counts);
+    card.appendChild(header);
+    if (file.hasPatch) {
+      card.appendChild(ticketDiffTable(file.rows));
+    } else {
+      var note = document.createElement('p');
+      note.className = 'diff-card-note';
+      note.textContent = 'No patch available for this file.';
+      card.appendChild(note);
+    }
+    return card;
+  }
+
+  function renderAgentChatDiffContent() {
+    var id = typeof diffState.sessionId === 'string' ? diffState.sessionId : '';
+    var loading = diffState.loading === true;
+    var errorMessage = typeof diffState.errorMessage === 'string' ? diffState.errorMessage : '';
+    var files = Array.isArray(diffState.files) ? diffState.files : [];
+    var hasError = !loading && errorMessage !== '';
+    var hasIdle = !loading && !hasError && id === '';
+    var hasFiles = !loading && !hasError && id !== '' && files.length > 0;
+    var isEmpty = !loading && !hasError && id !== '' && files.length === 0;
+    byId('diff-idle').hidden = !hasIdle;
+    byId('diff-loading').hidden = !loading;
+    byId('diff-empty').hidden = !isEmpty;
+    showError('diff-error', hasError ? errorMessage : '');
+    byId('diff-error-row').hidden = !hasError;
+    byId('diff-retry').hidden = !hasError;
+    byId('diff-refresh').disabled = loading || id === '';
+    var filesRoot = byId('diff-files');
+    filesRoot.textContent = '';
+    filesRoot.hidden = !hasFiles;
+    if (hasFiles) {
+      files.forEach(function (file) {
+        filesRoot.appendChild(agentChatDiffCardNode(file));
+      });
+    }
+  }
+
+  function renderAgentChatDiffPage() {
+    renderAgentChatDiffSelector();
+    renderAgentChatDiffContent();
+  }
+
+  async function loadAgentChatDiffChats() {
+    var seq = ++agentChatDiffChatsSeq;
+    try {
+      var data = await requestData(TicketboxTicketLogic.agentChatListUrl(1, 200, ''));
+      if (seq !== agentChatDiffChatsSeq) {
+        return;
+      }
+      diffState.chats = data;
+      renderAgentChatDiffSelector();
+    } catch (err) {
+      if (seq !== agentChatDiffChatsSeq) {
+        return;
+      }
+      console.warn('Failed to load Agent Chats for Diff page', err);
+    }
+  }
+
+  async function loadAgentChatDiff(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      diffState.loading = false;
+      diffState.files = [];
+      diffState.errorMessage = '';
+      renderAgentChatDiffContent();
+      return;
+    }
+    var seq = ++agentChatDiffSeq;
+    diffState.sessionId = id;
+    diffState.loading = true;
+    diffState.files = [];
+    diffState.errorMessage = '';
+    renderAgentChatDiffContent();
+    try {
+      var data = await requestData(TicketboxTicketLogic.agentChatDiffUrl(id));
+      if (seq !== agentChatDiffSeq || diffState.sessionId !== id) {
+        return;
+      }
+      diffState.files = TicketboxTicketLogic.agentChatDiffFiles(data);
+      diffState.errorMessage = '';
+      diffState.loading = false;
+      renderAgentChatDiffContent();
+    } catch (err) {
+      if (seq !== agentChatDiffSeq || diffState.sessionId !== id) {
+        return;
+      }
+      diffState.files = [];
+      diffState.errorMessage = TicketboxTicketLogic.agentChatDiffErrorMessage(err);
+      diffState.loading = false;
+      renderAgentChatDiffContent();
+    }
+  }
+
+  function startAgentChatDiffLoads() {
+    renderAgentChatDiffPage();
+    var chats = loadAgentChatDiffChats();
+    var diff = diffState.sessionId === '' ? Promise.resolve() : loadAgentChatDiff(diffState.sessionId);
+    return Promise.all([chats, diff]);
+  }
+
+  async function selectAgentChatDiffSession(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '' || id === diffState.sessionId) {
+      return;
+    }
+    diffState.sessionId = id;
+    renderAgentChatDiffSelector();
+    await loadAgentChatDiff(id);
+  }
+
+  function refreshAgentChatDiff() {
+    if (diffState.loading || diffState.sessionId === '') {
+      return Promise.resolve();
+    }
+    return loadAgentChatDiff(diffState.sessionId);
+  }
+
+  function openAgentChatDiff(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return Promise.resolve();
+    }
+    if (state.tab !== TicketboxTicketLogic.TAB_DIFF) {
+      agentChatDiffReturnTab = state.tab;
+    }
+    closeAgentChat();
+    diffState = newAgentChatDiffState();
+    diffState.sessionId = id;
+    if (state.tab === TicketboxTicketLogic.TAB_DIFF) {
+      return startAgentChatDiffLoads();
+    }
+    return switchTab(TicketboxTicketLogic.TAB_DIFF);
+  }
+
+  function backFromAgentChatDiff() {
+    var tab = agentChatDiffReturnTab;
+    if (tab === '' || tab === TicketboxTicketLogic.TAB_DIFF) {
+      tab = TicketboxTicketLogic.TAB_TICKETS;
+    }
+    return switchTab(tab);
+  }
+
   function onAgentChatEvent(event) {
     var payload = TicketboxTicketLogic.agentChatEventPayload(event.data);
     if (!payload || !TicketboxTicketLogic.agentChatEventMatches(payload, openedAgentChatSessionId)) {
@@ -6411,6 +6707,7 @@
     var homes = state.tab === 'homes';
     var agents = state.tab === TicketboxTicketLogic.TAB_AGENTS;
     var remote = state.tab === TicketboxTicketLogic.TAB_REMOTE;
+    var diff = state.tab === TicketboxTicketLogic.TAB_DIFF;
     byId('tab-tickets').setAttribute('aria-selected', String(state.tab === 'tickets'));
     byId('tab-deleted').setAttribute('aria-selected', String(deleted));
     byId('tab-homes').setAttribute('aria-selected', String(homes));
@@ -6418,14 +6715,18 @@
     byId('tab-remote').setAttribute('aria-selected', String(remote));
     byId('refresh').hidden = !TicketboxTicketLogic.headerRefreshVisible(state.tab);
     byId('agents-discover').hidden = !agents;
-    byId('tickets-view').hidden = homes || agents || remote;
+    byId('tickets-view').hidden = homes || agents || remote || diff;
     byId('homes-view').hidden = !homes;
     byId('agents-view').hidden = !agents;
     byId('remote-view').hidden = !remote;
+    byId('diff-view').hidden = !diff;
     byId('ticket-table').classList.toggle('deleted', deleted);
     renderCreateAction();
     applyNarrowLayout();
     renderAgentSummary();
+    if (diff) {
+      renderAgentChatDiffPage();
+    }
   }
 
   function renderCreateAction() {
@@ -11027,7 +11328,12 @@
     byId('discover-close').addEventListener('click', closeDiscoverDialog);
     byId('discover-retry').addEventListener('click', loadUnknownSessions);
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
+    byId('agent-chat-diff').addEventListener('click', function () { openAgentChatDiff(openedAgentChatSessionId); });
     byId('agent-chat-attach').addEventListener('click', function () { attachAgentChat(openedAgentChatSessionId); });
+    byId('diff-back').addEventListener('click', function () { backFromAgentChatDiff(); });
+    byId('diff-refresh').addEventListener('click', function () { refreshAgentChatDiff(); });
+    byId('diff-retry').addEventListener('click', function () { refreshAgentChatDiff(); });
+    byId('diff-chat-select').addEventListener('change', function () { selectAgentChatDiffSession(byId('diff-chat-select').value); });
     byId('agent-chat-retry').addEventListener('click', function () {
       if (agentChatState.attachErrorMessage) {
         attachAgentChat(openedAgentChatSessionId);

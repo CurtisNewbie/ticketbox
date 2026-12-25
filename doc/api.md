@@ -8,6 +8,7 @@
 - [POST /ticket/agent-chats/unknown/attach](#post-ticketagent-chatsunknownattach)
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
+- [GET /ticket/agent-chats/diff](#get-ticketagent-chatsdiff)
 - [GET /ticket/agent-chats/image](#get-ticketagent-chatsimage)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
@@ -955,6 +956,110 @@
             return;
           }
           let dat: AgentChatMessages = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/diff
+
+- Description: Get the whole-session opencode diff for an Agent Chat since its newest location switch, with bounded context and a non-null files array; validates the session id, requires a known Agent Chat and the OpenCode service, maps failures to existing Agent Chat error codes, and never returns the OpenCode password
+- Query Parameter:
+  - "sessionId": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatDiff) response data
+      - "files": ([]spawn.AgentChatDiffFile) 
+        - "file": (string) 
+        - "patch": (string) 
+        - "additions": (int) 
+        - "deletions": (int) 
+        - "status": (string) 
+        - "statusLabel": (string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/diff?sessionId='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type AgentChatDiff struct {
+  	Files []AgentChatDiffFile `json:"files"`
+  }
+
+  type AgentChatDiffFile struct {
+  	File string `json:"file"`
+  	Patch string `json:"patch"`
+  	Additions int `json:"additions"`
+  	Deletions int `json:"deletions"`
+  	Status string `json:"status"`
+  	StatusLabel string `json:"statusLabel"`
+  }
+
+  // Get the whole-session opencode diff for an Agent Chat since its newest location switch, with bounded context and a non-null files array; validates the session id, requires a known Agent Chat and the OpenCode service, maps failures to existing Agent Chat error codes, and never returns the OpenCode password
+  func GetAgentChatDiff(rail miso.Rail, sessionId string) (AgentChatDiff, error) {
+  	var res miso.GnResp[AgentChatDiff]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/diff", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatDiff
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatDiff;
+  }
+
+  export interface AgentChatDiff {
+    files?: AgentChatDiffFile[];
+  }
+
+  export interface AgentChatDiffFile {
+    file?: string;
+    patch?: string;
+    additions?: number;
+    deletions?: number;
+    status?: string;
+    statusLabel?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  getAgentChatDiff() {
+    let sessionId: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/diff?sessionId=${sessionId}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatDiff = resp.data;
         },
         error: (err) => {
           console.log(err)

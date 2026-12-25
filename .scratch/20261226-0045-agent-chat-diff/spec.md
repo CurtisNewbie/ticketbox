@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
@@ -48,7 +48,7 @@ Add a dedicated, view-only Diff page to ticketbox that shows OpenCode's built-in
 - **OpenCode source.** The backend calls OpenCode's V2 session diff endpoint (`GET /api/session/{sessionID}/diff`) using the existing local service discovery (`service.json`) and Basic auth username `opencode`. The OpenCode password stays in backend configuration and is never returned to the browser.
 - **Whole-session range.** The backend reads the OpenCode session message list to find user messages and location switches. It selects `from` as the first user message at or after the newest location-switch marker, or the first user message when the session never moved, and `to` as the newest user message. If the session has no user message at or after the newest location-switch marker, the endpoint returns an empty file list without calling the diff endpoint. When `from` and `to` are the same user message, only `from` is sent; otherwise both are sent. `context=12` is always sent.
 - **Request timeout.** The session diff request uses a dedicated 30-second HTTP timeout rather than the existing short OpenCode request timeout, and respects request cancellation. Session message paging keeps existing OpenCode message-fetch behavior.
-- **Response normalization.** The backend decodes OpenCode's `{data: FileDiff.Info[]}` response and returns a non-null `files` array with each entry's `file`, `patch`, `additions`, `deletions`, and `status` preserved. A malformed or undecodable diff response or unexpected status becomes the generic Agent Chat failure; HTTP 401, connection failure, or missing service file becomes service unavailable; HTTP 404 becomes session not found; an invalid range (400) becomes the generic Agent Chat failure.
+- **Response normalization.** The backend decodes OpenCode's `{data: FileDiff.Info[]}` response and returns a non-null `files` array with each entry's `file`, `patch`, `additions`, `deletions`, and `status` preserved, plus a server-owned `statusLabel` display label (`Added`, `Deleted`, `Modified`). A malformed or undecodable diff response or unexpected status becomes the generic Agent Chat failure; HTTP 401, connection failure, or missing service file becomes service unavailable; HTTP 404 becomes session not found; an invalid range (400) or a diff request timeout/cancellation becomes the generic Agent Chat failure.
 - **Agent Chat ownership.** The handler validates a non-blank session id, checks the session is a known/observed Agent Chat using the existing Agent Chat observation check, and returns the existing Agent Chat not-found code for an unknown chat before calling OpenCode. Blank session id returns validation failed. Unknown Agent Chat returns Agent Chat not found.
 - **Rendering.** Parse each file's `patch` as a git unified patch: skip file header lines (`diff --git`, `---`, `+++`), start hunks at `@@ -old,start +new,start @@`, track old and new line numbers across context, deletion and addition lines, and render rows into the existing diff table structure (line-number columns, sign column, code column, hunk/insert/delete row classes). Use the existing diff CSS variables and classes; no syntax highlighting, split view, image previews, or client-side truncation/virtualization are added.
 - **File cards.** Each file is a card with a header showing the path, a status label (`Added`, `Deleted`, or `Modified`), and `+additions` / `−deletions` counts. The patch table follows the header. When `patch` is empty (for example a binary file), show `No patch available for this file.` instead of an empty table.
@@ -122,6 +122,7 @@ Agent Chat diff response (`data`):
 | `additions` | integer | always | Non-negative addition count |
 | `deletions` | integer | always | Non-negative deletion count |
 | `status` | string | always | `added`, `deleted`, or `modified` |
+| `statusLabel` | string | always | Display label for `status`: `Added`, `Deleted`, or `Modified`; trimmed raw status for an unknown value |
 
 Cardinality: one Agent Chat has one OpenCode root session id; one OpenCode session has many user messages and turns; one session diff response has many file entries, each keyed only by its position in the returned list (no persistence or uniqueness assumption beyond OpenCode's response). A rename appears as a deleted entry plus an added entry. Each response is a fresh read; no diff row is stored.
 
@@ -137,7 +138,7 @@ Failure codes:
 | `AGENT_CHAT_NOT_FOUND` | The session is not a known/observed Agent Chat |
 | `AGENT_SERVICE_UNAVAILABLE` | OpenCode `service.json` is missing/invalid, connection fails, or OpenCode returns 401 |
 | `AGENT_SESSION_NOT_FOUND` | OpenCode returns 404 for the session |
-| `AGENT_CHAT_FAILED` | OpenCode returns 400 or another non-200 status, the response cannot be decoded, or an unexpected upstream failure occurs |
+| `AGENT_CHAT_FAILED` | OpenCode returns 400 or another non-200 status, the response cannot be decoded, the diff request times out or is canceled, or an unexpected upstream failure occurs |
 
 OpenCode request rules:
 - `from` is the first `user` message at or after the newest `location-switched` message, or the first `user` message if none exists.
