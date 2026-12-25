@@ -46,8 +46,11 @@ type AgentChatAttachedTicket struct {
 }
 
 type AgentChatContextUsage struct {
-	UsedTokens  int64 `json:"usedTokens"`
-	LimitTokens int64 `json:"limitTokens"`
+	UsedTokens       int64  `json:"usedTokens"`
+	LimitTokens      int64  `json:"limitTokens"`
+	InputTokens      *int64 `json:"inputTokens,omitempty"`
+	CacheReadTokens  *int64 `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
 }
 
 type AgentChatEntry struct {

@@ -61,6 +61,78 @@ func TestOpenCodeContextUsageRequestsExperimentalEndpointAndParsesUsage(t *testi
 	var _ ticket.AgentChatContextUsage = *result.Usage
 }
 
+func TestOpenCodeContextUsageParsesLatestCacheStats(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "cache hit",
+			body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"session":{"input":60000,"cacheRead":90000,"cacheWrite":100},"last":{"input":1028,"cacheRead":57344,"cacheWrite":2}}}}`,
+			want: `{"usedTokens":172738,"limitTokens":1000000,"inputTokens":1028,"cacheReadTokens":57344,"cacheWriteTokens":2}`,
+		},
+		{
+			name: "zero cache read",
+			body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"last":{"input":100,"cacheRead":0,"cacheWrite":0}}}}`,
+			want: `{"usedTokens":172738,"limitTokens":1000000,"inputTokens":100,"cacheReadTokens":0,"cacheWriteTokens":0}`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rail, _, _, _, oc := newSessionStatusFixture(t)
+			oc.set(func(f *fakeOpenCode) { f.contextUsageBody = c.body })
+			result := fetchOpenCodeContextUsage(rail, "ses_usage")
+			if result.TransientError || result.Usage == nil {
+				t.Fatalf("result = %+v, want usage", result)
+			}
+			raw, err := json.Marshal(result.Usage)
+			if err != nil {
+				t.Fatalf("marshal usage: %v", err)
+			}
+			if string(raw) != c.want {
+				t.Fatalf("usage JSON = %s, want %s", raw, c.want)
+			}
+		})
+	}
+}
+
+func TestOpenCodeContextUsageOmitsInvalidCacheStatsWhileKeepingUsage(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{name: "missing cache", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000}}}`},
+		{name: "missing last", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{}}}`},
+		{name: "session only", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"session":{"input":10,"cacheRead":20,"cacheWrite":3}}}}`},
+		{name: "zero denominator", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"last":{"input":0,"cacheRead":0,"cacheWrite":0}}}}`},
+		{name: "negative input", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"last":{"input":-1,"cacheRead":100,"cacheWrite":0}}}}`},
+		{name: "negative cache read", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"last":{"input":100,"cacheRead":-1,"cacheWrite":0}}}}`},
+		{name: "negative cache write", body: `{"data":{"estimatedTotal":172738,"window":{"limit":1000000},"cache":{"last":{"input":100,"cacheRead":1,"cacheWrite":-1}}}}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rail, _, _, _, oc := newSessionStatusFixture(t)
+			oc.set(func(f *fakeOpenCode) { f.contextUsageBody = c.body })
+			result := fetchOpenCodeContextUsage(rail, "ses_usage")
+			if result.TransientError || result.Usage == nil {
+				t.Fatalf("result = %+v, want usage without transient error", result)
+			}
+			if result.Usage.UsedTokens != 172738 || result.Usage.LimitTokens != 1000000 {
+				t.Fatalf("usage = %+v, want 172738/1000000", result.Usage)
+			}
+			raw, err := json.Marshal(result.Usage)
+			if err != nil {
+				t.Fatalf("marshal usage: %v", err)
+			}
+			want := `{"usedTokens":172738,"limitTokens":1000000}`
+			if string(raw) != want {
+				t.Fatalf("usage JSON = %s, want %s", raw, want)
+			}
+		})
+	}
+}
+
 func TestOpenCodeContextUsageTreatsUnsupportedAndNonPositiveResponsesAsUnavailable(t *testing.T) {
 	cases := []struct {
 		name   string

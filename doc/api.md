@@ -193,6 +193,9 @@
         - "contextUsage": (*ticket.AgentChatContextUsage) 
           - "usedTokens": (int64) 
           - "limitTokens": (int64) 
+          - "inputTokens": (*int64) 
+          - "cacheReadTokens": (*int64) 
+          - "cacheWriteTokens": (*int64) 
         - "contextUsageError": (bool) 
         - "createdAt": (int64) 
 - cURL:
@@ -237,6 +240,9 @@
   type AgentChatContextUsage struct {
   	UsedTokens int64 `json:"usedTokens"`
   	LimitTokens int64 `json:"limitTokens"`
+  	InputTokens *int64 `json:"inputTokens,omitempty"`
+  	CacheReadTokens *int64 `json:"cacheReadTokens,omitempty"`
+  	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
   }
 
   // List Agent Chats, paged, with current attachments and cached agent status
@@ -300,6 +306,9 @@
   export interface AgentChatContextUsage {
     usedTokens?: number;
     limitTokens?: number;
+    inputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
   }
   ```
 
@@ -550,6 +559,9 @@
         - "contextUsage": (*ticket.AgentChatContextUsage) 
           - "usedTokens": (int64) 
           - "limitTokens": (int64) 
+          - "inputTokens": (*int64) 
+          - "cacheReadTokens": (*int64) 
+          - "cacheWriteTokens": (*int64) 
         - "contextUsageError": (bool) 
         - "createdAt": (int64) 
 - cURL:
@@ -591,6 +603,9 @@
   type AgentChatContextUsage struct {
   	UsedTokens int64 `json:"usedTokens"`
   	LimitTokens int64 `json:"limitTokens"`
+  	InputTokens *int64 `json:"inputTokens,omitempty"`
+  	CacheReadTokens *int64 `json:"cacheReadTokens,omitempty"`
+  	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
   }
 
   // Get one Agent Chat with current attachments and cached agent status
@@ -649,6 +664,9 @@
   export interface AgentChatContextUsage {
     usedTokens?: number;
     limitTokens?: number;
+    inputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
   }
   ```
 

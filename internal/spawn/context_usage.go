@@ -20,6 +20,13 @@ type openCodeContextUsageEnvelope struct {
 		Window         *struct {
 			Limit int64 `json:"limit"`
 		} `json:"window"`
+		Cache *struct {
+			Last *struct {
+				Input      int64 `json:"input"`
+				CacheRead  int64 `json:"cacheRead"`
+				CacheWrite int64 `json:"cacheWrite"`
+			} `json:"last"`
+		} `json:"cache"`
 	} `json:"data"`
 }
 
@@ -46,8 +53,19 @@ func fetchOpenCodeContextUsage(rail miso.Rail, sessionId string) contextUsageRes
 		envelope.Data.EstimatedTotal <= 0 || envelope.Data.Window.Limit <= 0 {
 		return contextUsageResult{}
 	}
-	return contextUsageResult{Usage: &ticket.AgentChatContextUsage{
+	usage := &ticket.AgentChatContextUsage{
 		UsedTokens:  envelope.Data.EstimatedTotal,
 		LimitTokens: envelope.Data.Window.Limit,
-	}}
+	}
+	if envelope.Data.Cache != nil && envelope.Data.Cache.Last != nil {
+		last := envelope.Data.Cache.Last
+		if last.Input >= 0 && last.CacheRead >= 0 && last.CacheWrite >= 0 &&
+			last.Input+last.CacheRead+last.CacheWrite > 0 {
+			input, cacheRead, cacheWrite := last.Input, last.CacheRead, last.CacheWrite
+			usage.InputTokens = &input
+			usage.CacheReadTokens = &cacheRead
+			usage.CacheWriteTokens = &cacheWrite
+		}
+	}
+	return contextUsageResult{Usage: usage}
 }

@@ -654,7 +654,21 @@
     if (!positiveInteger(used) || !positiveInteger(limit)) {
       return null;
     }
-    return { usedTokens: used, limitTokens: limit };
+    var normalized = { usedTokens: used, limitTokens: limit };
+    var input = usage.inputTokens;
+    var cacheRead = usage.cacheReadTokens;
+    var cacheWrite = usage.cacheWriteTokens;
+    if (nonNegativeInteger(input) && nonNegativeInteger(cacheRead) && nonNegativeInteger(cacheWrite) &&
+        input + cacheRead + cacheWrite > 0) {
+      normalized.inputTokens = input;
+      normalized.cacheReadTokens = cacheRead;
+      normalized.cacheWriteTokens = cacheWrite;
+    }
+    return normalized;
+  }
+
+  function nonNegativeInteger(value) {
+    return typeof value === 'number' && isFinite(value) && value >= 0 && Math.floor(value) === value;
   }
 
   function agentChatContextUsageView(usage) {
@@ -669,10 +683,19 @@
     } else if (normalized.usedTokens > CONTEXT_USAGE_WARNING_TOKENS) {
       tone = 'warning';
     }
+    var text = formatTokenCount(normalized.usedTokens) + ' / ' + formatTokenCount(normalized.limitTokens);
+    var tooltip = 'Context usage: ' + formatExactTokenCount(normalized.usedTokens) + ' / ' +
+      formatExactTokenCount(normalized.limitTokens) + ' tokens (' + percent + '%)';
+    if (normalized.inputTokens !== undefined) {
+      var cacheTotal = normalized.inputTokens + normalized.cacheReadTokens + normalized.cacheWriteTokens;
+      var cachePercent = Math.round(normalized.cacheReadTokens / cacheTotal * 100);
+      text += ' · ' + cachePercent + '% Cache';
+      tooltip += ' Cache hit: ' + cachePercent + '% (' + formatExactTokenCount(normalized.cacheReadTokens) +
+        ' read of ' + formatExactTokenCount(cacheTotal) + ' input tokens)';
+    }
     return {
-      text: formatTokenCount(normalized.usedTokens) + ' / ' + formatTokenCount(normalized.limitTokens),
-      tooltip: 'Context usage: ' + formatExactTokenCount(normalized.usedTokens) + ' / ' +
-        formatExactTokenCount(normalized.limitTokens) + ' tokens (' + percent + '%)',
+      text: text,
+      tooltip: tooltip,
       tone: tone
     };
   }

@@ -13126,6 +13126,67 @@ test('agentChatContextUsageView formats compact text, exact tooltip and hides no
   });
 });
 
+test('agentChatContextUsageView appends rounded cache hit percentage and cache tooltip detail', () => {
+  assert.deepEqual(
+    logic.agentChatContextUsageView({
+      usedTokens: 60700,
+      limitTokens: 1000000,
+      inputTokens: 1028,
+      cacheReadTokens: 57344,
+      cacheWriteTokens: 2
+    }),
+    {
+      text: '60.7k / 1.0M · 98% Cache',
+      tooltip: 'Context usage: 60,700 / 1,000,000 tokens (6.1%) Cache hit: 98% (57,344 read of 58,374 input tokens)',
+      tone: 'default'
+    }
+  );
+  const rounded = logic.agentChatContextUsageView({
+    usedTokens: 500,
+    limitTokens: 1000,
+    inputTokens: 1,
+    cacheReadTokens: 2,
+    cacheWriteTokens: 0
+  });
+  assert.equal(rounded.text, '500 / 1.0k · 67% Cache');
+  assert.equal(
+    rounded.tooltip,
+    'Context usage: 500 / 1,000 tokens (50.0%) Cache hit: 67% (2 read of 3 input tokens)'
+  );
+  const zero = logic.agentChatContextUsageView({
+    usedTokens: 500,
+    limitTokens: 1000,
+    inputTokens: 100,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0
+  });
+  assert.equal(zero.text, '500 / 1.0k · 0% Cache');
+  assert.equal(
+    zero.tooltip,
+    'Context usage: 500 / 1,000 tokens (50.0%) Cache hit: 0% (0 read of 100 input tokens)'
+  );
+});
+
+test('agentChatContextUsageView hides cache suffix when cache stats are absent or invalid', () => {
+  const base = {
+    text: '60.7k / 1.0M',
+    tooltip: 'Context usage: 60,700 / 1,000,000 tokens (6.1%)',
+    tone: 'default'
+  };
+  [
+    { usedTokens: 60700, limitTokens: 1000000 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: 1028, cacheReadTokens: 57344 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: -5, cacheReadTokens: 100, cacheWriteTokens: 0 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: 100, cacheReadTokens: -1, cacheWriteTokens: 0 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: 100, cacheReadTokens: 1, cacheWriteTokens: -1 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: 100, cacheReadTokens: 1.5, cacheWriteTokens: 0 },
+    { usedTokens: 60700, limitTokens: 1000000, inputTokens: '100', cacheReadTokens: 1, cacheWriteTokens: 0 }
+  ].forEach((usage) => {
+    assert.deepEqual(logic.agentChatContextUsageView(usage), base, JSON.stringify(usage));
+  });
+});
+
 test('agentChatContextUsageView classifies tone by absolute used tokens with strict thresholds', () => {
   const tone = (usedTokens, limitTokens) => logic.agentChatContextUsageView({ usedTokens, limitTokens }).tone;
   assert.equal(tone(200000, 1000000), 'default');
@@ -13139,6 +13200,13 @@ test('agentChatContextUsageView classifies tone by absolute used tokens with str
     tooltip: 'Context usage: 200,001 / 1,000,000 tokens (20.0%)',
     tone: 'warning'
   });
+  const cache = { inputTokens: 1028, cacheReadTokens: 57344, cacheWriteTokens: 2 };
+  assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 200001, limitTokens: 1000000, ...cache }), {
+    text: '200.0k / 1.0M · 98% Cache',
+    tooltip: 'Context usage: 200,001 / 1,000,000 tokens (20.0%) Cache hit: 98% (57,344 read of 58,374 input tokens)',
+    tone: 'warning'
+  });
+  assert.equal(logic.agentChatContextUsageView({ usedTokens: 300001, limitTokens: 1000000, ...cache }).tone, 'danger');
 });
 
 test('agentChatContextUsageUpdate replaces, retains on transient failures and clears on definitive unavailability', () => {
@@ -13153,6 +13221,20 @@ test('agentChatContextUsageUpdate replaces, retains on transient failures and cl
   assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsage: null }, false), null);
   assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsage: { usedTokens: 0, limitTokens: 0 } }, false), null);
   assert.deepEqual(logic.agentChatContextUsageUpdate(null, { contextUsage: { usedTokens: 0, limitTokens: 1000 } }, false), null);
+});
+
+test('agentChatContextUsageUpdate keeps cache fields and retains them on transient failures', () => {
+  const first = {
+    usedTokens: 100,
+    limitTokens: 1000,
+    inputTokens: 10,
+    cacheReadTokens: 90,
+    cacheWriteTokens: 0
+  };
+  assert.deepEqual(logic.agentChatContextUsageUpdate(null, { contextUsage: first }, false), first);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, { contextUsageError: true }, false), first);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, null, true), first);
+  assert.deepEqual(logic.agentChatContextUsageUpdate(first, {}, false), null);
 });
 
 test('embedded Agent Chat footer places context usage left and groups Add Images and Close right', () => {
@@ -13316,6 +13398,54 @@ test('embedded Agent Chat context usage updates from entry loads, retains transi
   assert.equal(usage.textContent, '');
   assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
   assert.equal(usage.className, 'agent-chat-context-usage', 'closing the Agent Chat must reset the tone class');
+});
+
+test('embedded Agent Chat context usage renders cache suffix and tooltip and retains them on transient failures', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: false, attachedTicketIds: [] }]
+    },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  const usage = harness.contextUsage;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const tooltip = 'Context usage: 60,700 / 1,000,000 tokens (6.1%) Cache hit: 98% (57,344 read of 58,374 input tokens)';
+
+  harness.sandbox.openAgentChat('ses_a');
+  requests[0].resolve({
+    chat: {
+      sessionId: 'ses_a',
+      contextUsage: {
+        usedTokens: 60700,
+        limitTokens: 1000000,
+        inputTokens: 1028,
+        cacheReadTokens: 57344,
+        cacheWriteTokens: 2
+      }
+    }
+  });
+  await settle();
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, '60.7k / 1.0M · 98% Cache');
+  assert.equal(usage.title, tooltip);
+  assert.equal(usage.getAttribute('aria-label'), tooltip);
+  assert.equal(usage.className, 'agent-chat-context-usage');
+
+  const transient = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[1].resolve({ chat: { sessionId: 'ses_a', contextUsageError: true } });
+  await transient;
+  assert.equal(usage.hidden, false, 'transient contextUsageError must retain the last rendered cache usage');
+  assert.equal(usage.textContent, '60.7k / 1.0M · 98% Cache');
+  assert.equal(usage.title, tooltip);
 });
 
 test('embedded Agent Chat context usage CSS maps warning and danger tones to theme text tokens', () => {
