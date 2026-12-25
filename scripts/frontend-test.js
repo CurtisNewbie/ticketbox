@@ -5460,6 +5460,15 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
   assert.equal(menu.children.every((item) => item.disabled === false), true);
 });
 
+test('embedded Homes tab New Chat button uses compact sizing scoped to Home Option entries', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rule = index.match(/#home-option-table \.home-new-chat-button \{([^}]*)\}/);
+  assert.ok(rule, 'missing Home Option New Chat compact sizing rule');
+  assert.match(rule[1], /padding:\s*2px 8px/);
+  assert.match(rule[1], /font-size:\s*12px/);
+  assert.equal(index.match(/\.home-new-chat-button\s*\{/g).length, 1, 'only the scoped Home Option New Chat rule may size the button');
+});
+
 test('embedded Homes tab renders labeled card cells with New Chat and an actions trigger and keeps the empty state', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
@@ -5509,6 +5518,7 @@ test('embedded Homes tab renders labeled card cells with New Chat and an actions
   assert.equal(firstButtons.some((button) => ['Copy', 'Edit', 'Delete'].includes(button.textContent)), false);
   const newChatButton = firstButtons.find((button) => button.textContent === 'New Chat');
   assert.ok(newChatButton, 'missing New Chat button for entry with an absolute path');
+  assert.equal(newChatButton.className, 'home-new-chat-button');
   assert.equal(newChatButton.disabled, false);
   const firstTrigger = firstButtons.find((button) => button.getAttribute('aria-label') === 'Home Option Actions');
   assert.ok(firstTrigger, 'missing Home Option Actions trigger');
