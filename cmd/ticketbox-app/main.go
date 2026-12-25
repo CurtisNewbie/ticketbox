@@ -33,6 +33,7 @@ func main() {
 func newAppWebView() webview.WebView {
 	w := webview.New(enableDevTools)
 	setupWebViewFilePicker(w.Window())
+	setupWebViewCertificateTrust(w.Window())
 	return w
 }
 

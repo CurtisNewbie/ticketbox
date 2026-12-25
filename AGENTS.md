@@ -7,7 +7,7 @@ finished.
 
 Stack:
 
-- Go 1.26.5 + [miso](https://github.com/curtisnewbie/miso) `v0.4.25-0.20261215062930-e49870891249` — web server, config, SQLite.
+- Go 1.26.5 + [miso](https://github.com/curtisnewbie/miso) `v0.4.25-0.20261225164009-372c2252b161` — web server, config, SQLite.
 - JavaScript frontend, embedded in the binary and served by miso at `/static` (`internal/static`), shown by the macOS desktop app.
 - SQLite, file `~/.ticketbox/ticketbox.db`, created on startup.
 
@@ -40,7 +40,7 @@ go build ./...
 go test ./...
 ./scripts/check.sh      # build, test, build-app and install checks, misoapi drift, embedded JS syntax, embedded input attributes, status tone contrast and logic tests; also the pre-commit hook, so run it directly only for the final gate
 go install .            # installs backend ~/go/bin/ticketbox; restart running ticketbox to load embedded frontend
-go run .                # backend only: http://127.0.0.1:7788, frontend at /static
+go run .                # backend only: https://127.0.0.1:7788, frontend at /static
 ./scripts/build-app.sh  # builds bin/ticketbox, bin/ticketbox-app, ad-hoc-signed bin/Ticketbox.app with bundled ticketbox
 open bin/Ticketbox.app  # desktop app; starts bundled ticketbox and stops it on close
 ```
@@ -55,7 +55,7 @@ and pass.
 
 `Ticketbox.app` is the desktop app. On launch it starts its bundled ticketbox backend, which writes output to
 `~/.ticketbox/ticketbox.log` with rotation (10 MiB per file, at most 3 backups, backups older than 30 days
-deleted), and closing the app stops that backend. If `http://127.0.0.1:7788` already responds, the
+deleted), and closing the app stops that backend. If `https://127.0.0.1:7788` already responds, the
 app shows a local error page naming the URL instead of starting a second backend. The app uses
 `MISO_SERVER_PORT` (default `7788`) for the backend URL and passes the environment to the backend.
 
@@ -73,7 +73,7 @@ macOS reopens a still-running instance instead of loading the installed build), 
 To check the embedded frontend in a browser against isolated data, build first (`go build -o <tmp>/ticketbox .`; `go run .`
 with an overridden `HOME` tries to download the Go toolchain there), then run
 `HOME=<tmp> MISO_SERVER_PORT=17788 MISO_TICKETBOX_OPEN_URL=false <tmp>/ticketbox`; its SQLite file is
-`<tmp>/.ticketbox/ticketbox.db`. Seed tickets, comments and Home Options over the HTTP API.
+`<tmp>/.ticketbox/ticketbox.db`. Seed tickets, comments and Home Options over the HTTPS API.
 
 ## Database
 
@@ -105,5 +105,5 @@ Read before writing and when reviewing code. See `doc/agents/code-review.md`.
 
 ### Ticket box
 
-An agent picks up, follows and finishes the app's tickets over the HTTP API. See
+An agent picks up, follows and finishes the app's tickets over the HTTPS API. See
 `skills/ticketbox/SKILL.md`.

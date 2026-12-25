@@ -1,6 +1,6 @@
 ---
 name: ticketbox
-description: Read and move tickets in the local ticketbox over HTTP — list the ready ones, take one into followed, finish it into done, hand a bad one back to ready, create draft tickets when the user asks you to record them, or append comments at key stages. Use this whenever the user mentions ticketbox or the ticket box, talks about ready/draft/followed/done tickets, asks what is ready to pick up, asks you to start, take, follow or finish a ticket, asks you to record or create a ticket, asks you to comment on a ticket, or gives a ticket record id, even when they never name the API. Not for remote trackers such as Jira or GitHub issues.
+description: Read and move tickets in the local ticketbox over HTTPS — list the ready ones, take one into followed, finish it into done, hand a bad one back to ready, create draft tickets when the user asks you to record them, or append comments at key stages. Use this whenever the user mentions ticketbox or the ticket box, talks about ready/draft/followed/done tickets, asks what is ready to pick up, asks you to start, take, follow or finish a ticket, asks you to record or create a ticket, asks you to comment on a ticket, or gives a ticket record id, even when they never name the API. Not for remote trackers such as Jira or GitHub issues.
 ---
 
 # Ticket box
@@ -10,10 +10,11 @@ working on it: `title`, `home` (the repo it belongs to), `description` (the appr
 Agents read tickets here, move them along and append comments; the user creates them, and may ask the
 agent to create draft tickets.
 
-Base URL is `http://127.0.0.1:7788` unless `conf.yml` sets another port. There is no auth. Every
-response is `{errorCode, msg, error, data}`, and `error: true` means the call failed. A refused
-connection means the box is not running — ask the user to start it (`go run .` in the ticketbox repo)
-instead of starting a server yourself.
+Base URL is `https://127.0.0.1:7788` unless `conf.yml` sets another port. The server uses a generated
+self-signed certificate; pass `-k` to curl or `--cacert ~/.ticketbox/remote-cert.pem` to accept it.
+There is no auth. Every response is `{errorCode, msg, error, data}`, and `error: true` means the call
+failed. A refused connection means the box is not running — ask the user to start it (`go run .` in
+the ticketbox repo) instead of starting a server yourself.
 
 Lifecycle:
 
@@ -26,7 +27,7 @@ Lifecycle:
 ## 1. See what is ready
 
 ```sh
-curl -s 'http://127.0.0.1:7788/ticket/list?status=ready&page=1&size=50' \
+curl -sk 'https://127.0.0.1:7788/ticket/list?status=ready&page=1&size=50' \
   | jq '.data.tickets[] | {id, home, title}'
 ```
 
@@ -40,7 +41,7 @@ every status, drafts included — so always pass `status=ready` for this queue.
 stored as `curtisnewbie/miso`:
 
 ```sh
-curl -s 'http://127.0.0.1:7788/ticket/list?status=ready&home=miso&page=1&size=50' \
+curl -sk 'https://127.0.0.1:7788/ticket/list?status=ready&home=miso&page=1&size=50' \
   | jq '.data.tickets[] | {id, title, description}'
 ```
 
@@ -59,7 +60,7 @@ holds the approach already chosen — and read its comments newest first with
 constraints. Then move the ticket to `followed`:
 
 ```sh
-curl -s -X POST 'http://127.0.0.1:7788/ticket/status' \
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/status' \
   -H 'Content-Type: application/json' \
   -d '{"id":"201M9SR9ZX1ACCWSRVHM6RW6PY0","status":"followed","remark":"session=ses_2fQ9xRk1"}'
 ```
@@ -79,7 +80,7 @@ move is legal.
 ## 4. Finish it into done
 
 ```sh
-curl -s -X POST 'http://127.0.0.1:7788/ticket/status' \
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/status' \
   -H 'Content-Type: application/json' \
   -d '{"id":"201M9SR9ZX1ACCWSRVHM6RW6PY0","status":"done","remark":"Dialog closes after save and list refreshes"}'
 ```
@@ -96,7 +97,7 @@ followed. Confirm with the user first — one sentence on why, since they wrote 
 then move it back:
 
 ```sh
-curl -s -X POST 'http://127.0.0.1:7788/ticket/status' \
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/status' \
   -H 'Content-Type: application/json' \
   -d '{"id":"201M9SR9ZX1ACCWSRVHM6RW6PY0","status":"ready","remark":""}'
 ```
@@ -135,7 +136,7 @@ factual.
 Append one in any status except deleted — draft, ready, followed, done and closed all accept it:
 
 ```sh
-curl -s -X POST 'http://127.0.0.1:7788/ticket/comment' \
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/comment' \
   -H 'Content-Type: application/json' \
   -d '{"id":"201M9SR9ZX1ACCWSRVHM6RW6PY0","content":"User clarified: the home filter must stay case-insensitive."}'
 ```
@@ -161,7 +162,7 @@ comments disappear.
 Read a ticket's comments newest first, including for a deleted ticket:
 
 ```sh
-curl -s 'http://127.0.0.1:7788/ticket/comments?id=201M9SR9ZX1ACCWSRVHM6RW6PY0' \
+curl -sk 'https://127.0.0.1:7788/ticket/comments?id=201M9SR9ZX1ACCWSRVHM6RW6PY0' \
   | jq '.data.comments[]'
 ```
 
@@ -180,10 +181,10 @@ endpoint as description images. For example, download every image of a ticket's 
 
 ```sh
 tmp=$(mktemp -d)
-curl -s 'http://127.0.0.1:7788/ticket/comments?id=201M9SR9ZX1ACCWSRVHM6RW6PY0' \
+curl -sk 'https://127.0.0.1:7788/ticket/comments?id=201M9SR9ZX1ACCWSRVHM6RW6PY0' \
   | jq -r '.data.comments[0].images[] | "\(.url)\t\(.filename)"' \
   | while IFS=$'\t' read -r url name; do
-      curl -s "http://127.0.0.1:7788${url}" -o "${tmp}/${name}"
+      curl -sk "https://127.0.0.1:7788${url}" -o "${tmp}/${name}"
     done
 ls "${tmp}"
 ```
@@ -235,10 +236,10 @@ so report which ids were created and which call failed.
 
 ```sh
 # when unsure which home to use
-curl -s 'http://127.0.0.1:7788/home-option/list?page=1&size=50' \
+curl -sk 'https://127.0.0.1:7788/home-option/list?page=1&size=50' \
   | jq '.data.homeOptions[].name'
 
-curl -s -X POST 'http://127.0.0.1:7788/ticket/create' \
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/create' \
   -H 'Content-Type: application/json' \
   -d '{"title":"Split idea into tickets","home":"ticketbox","description":"See .scratch/20261217-1200-example/spec.md for the approach.","status":"draft"}'
 ```
@@ -281,10 +282,10 @@ ticket entry in hand:
 
 ```sh
 tmp=$(mktemp -d)
-curl -s 'http://127.0.0.1:7788/ticket/list?page=1&size=50' \
+curl -sk 'https://127.0.0.1:7788/ticket/list?page=1&size=50' \
   | jq -r '.data.tickets[] | select(.id=="201M9SR9ZX1ACCWSRVHM6RW6PY0") | .images[] | "\(.url)\t\(.filename)"' \
   | while IFS=$'\t' read -r url name; do
-      curl -s "http://127.0.0.1:7788${url}" -o "${tmp}/${name}"
+      curl -sk "https://127.0.0.1:7788${url}" -o "${tmp}/${name}"
     done
 ls "${tmp}"
 ```

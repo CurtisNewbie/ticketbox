@@ -1,12 +1,14 @@
 package main
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"html"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CurtisNewbie/ticketbox/internal/loopback"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/natefinch/lumberjack"
 )
@@ -79,7 +82,7 @@ func defaultSupervisorOptions() (supervisorOptions, error) {
 		return supervisorOptions{}, errs.Wrapf(err, "resolve home directory")
 	}
 	return supervisorOptions{
-		url:             "http://" + backendHost + ":" + backendPort(),
+		url:             "https://" + backendHost + ":" + backendPort(),
 		binaryPath:      filepath.Join(filepath.Dir(exe), "ticketbox"),
 		logPath:         filepath.Join(home, ".ticketbox", "ticketbox.log"),
 		probeTimeout:    probeTimeout,
@@ -198,13 +201,29 @@ func childExitError(err error) error {
 }
 
 func (s *supervisor) probe(timeout time.Duration) bool {
-	client := http.Client{Timeout: timeout}
+	client := probeClient(timeout, s.opts.url)
 	resp, err := client.Get(s.opts.url)
 	if err != nil {
 		return false
 	}
 	resp.Body.Close()
 	return true
+}
+
+func probeClient(timeout time.Duration, target string) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if isLoopbackURLHost(target) {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
+func isLoopbackURLHost(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return loopback.IsLoopbackHost(u.Hostname())
 }
 
 func (s *supervisor) closeLogLocked() {

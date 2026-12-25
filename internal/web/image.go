@@ -79,7 +79,7 @@ func UploadTicketImage(inb *miso.Inbound) {
 }
 
 // misoapi-http: GET /ticket/image
-// misoapi-desc: Download a Ticket Image's raw bytes with its stored Content-Type, Content-Length and inline Content-Disposition; failures use the standard JSON envelope. Every Ticket entry lists description images[] and every comment lists its images[] ordered by position, each with relative url /ticket/image?id=<id>; comment images are excluded from the ticket description images[] but download through the same endpoint. An agent downloads each image by resolving its url against the box base URL and curling it into a temporary folder, e.g. curl -s 'http://127.0.0.1:7788/ticket/image?id=<id>' -o <tmp>/<filename>.
+// misoapi-desc: Download a Ticket Image's raw bytes with its stored Content-Type, Content-Length and inline Content-Disposition; failures use the standard JSON envelope. Every Ticket entry lists description images[] and every comment lists its images[] ordered by position, each with relative url /ticket/image?id=<id>; comment images are excluded from the ticket description images[] but download through the same endpoint. An agent downloads each image by resolving its url against the box base URL and curling it into a temporary folder, e.g. curl -sk 'https://127.0.0.1:7788/ticket/image?id=<id>' -o <tmp>/<filename>.
 // misoapi-query: id: Ticket Image id
 // misoapi-raw
 func DownloadTicketImage(inb *miso.Inbound) {

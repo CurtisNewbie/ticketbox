@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CurtisNewbie/ticketbox/internal/config"
 	"github.com/CurtisNewbie/ticketbox/internal/remote"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
@@ -93,7 +94,7 @@ func RemoteStatus(inb *miso.Inbound) (RemoteStatusRes, error) {
 	if err != nil {
 		return RemoteStatusRes{}, err
 	}
-	candidates := remote.Candidates(inb.Rail())
+	candidates := remote.Candidates(inb.Rail(), miso.GetPropStr(config.PropRemoteBaseUrl))
 	if candidates == nil {
 		candidates = []string{}
 	}
@@ -138,7 +139,7 @@ func RemoteLink(inb *miso.Inbound, req RemoteLinkReq) (RemoteLinkRes, error) {
 	if !enabled {
 		return RemoteLinkRes{}, errs.NewErrfCode(remote.ErrCodeRemoteUnavailable, "Remote access is disabled")
 	}
-	candidates := remote.Candidates(inb.Rail())
+	candidates := remote.Candidates(inb.Rail(), miso.GetPropStr(config.PropRemoteBaseUrl))
 	if len(candidates) == 0 {
 		return RemoteLinkRes{}, errs.NewErrfCode(remote.ErrCodeRemoteUnavailable, "No LAN address is available for a One-time Link")
 	}
@@ -207,6 +208,7 @@ func RemoteConnect(inb *miso.Inbound) {
 		Expires:  time.UnixMilli(now + remote.SessionTTLMillis),
 		MaxAge:   int(remote.SessionTTLMillis / 1000),
 		HttpOnly: true,
+		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
 	inb.Writer().Header().Set("Location", "/static/index.htm")
@@ -277,6 +279,7 @@ func RemoteSignOut(inb *miso.Inbound) (EmptyRes, error) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
 	return EmptyRes{}, nil

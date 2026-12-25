@@ -73,7 +73,7 @@ func TestRemoteGateAllowsLoopbackWithoutSession(t *testing.T) {
 }
 
 const (
-	remoteTestBaseUrl = "http://192.168.1.20:17788"
+	remoteTestBaseUrl = "https://192.168.1.20:17788"
 	remoteTestNow     = int64(2_000_000_000_000)
 )
 
@@ -180,6 +180,32 @@ func TestRemoteStatusReportsLocalAndConfiguredOrigin(t *testing.T) {
 	}
 }
 
+func TestRemoteStatusKeepsConfiguredBaseUrlScheme(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		base string
+	}{
+		{name: "http", base: "http://192.168.1.20:17788"},
+		{name: "https", base: "https://192.168.1.20:17788"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetRemoteTest(t, "0.0.0.0", 17788, tc.base)
+			engine := newRouter()
+			rec := serveRemote(t, engine, http.MethodGet, "/remote/status", "127.0.0.1:50000", "", nil)
+			resp := decodeRemoteResp[RemoteStatusRes](t, rec)
+			if resp.Error {
+				t.Fatalf("status error: code %q msg %q", resp.ErrorCode, resp.Msg)
+			}
+			if len(resp.Data.Candidates) != 1 || resp.Data.Candidates[0] != tc.base {
+				t.Fatalf("candidates = %v, want [%s]", resp.Data.Candidates, tc.base)
+			}
+			if resp.Data.BaseUrl != tc.base {
+				t.Fatalf("baseUrl = %q, want %q", resp.Data.BaseUrl, tc.base)
+			}
+		})
+	}
+}
+
 func TestRemoteStatusIgnoresInvalidConfiguredBaseUrlAndReportsLoopbackDisabled(t *testing.T) {
 	resetRemoteTest(t, "127.0.0.1", 17788, "http://192.168.1.20:17788/path")
 	engine := newRouter()
@@ -200,8 +226,8 @@ func TestRemoteStatusIgnoresInvalidConfiguredBaseUrlAndReportsLoopbackDisabled(t
 		if strings.Contains(candidate, "192.168.1.20") {
 			t.Fatalf("invalid base-url was used: candidates = %v", status.Candidates)
 		}
-		if !strings.HasPrefix(candidate, "http://") || !strings.HasSuffix(candidate, ":17788") {
-			t.Fatalf("auto-detected candidate = %q, want http://<ipv4>:17788", candidate)
+		if !strings.HasPrefix(candidate, "https://") || !strings.HasSuffix(candidate, ":17788") {
+			t.Fatalf("auto-detected candidate = %q, want https://<ipv4>:17788", candidate)
 		}
 	}
 	if len(status.Candidates) > 0 && status.BaseUrl != status.Candidates[0] {
@@ -210,7 +236,15 @@ func TestRemoteStatusIgnoresInvalidConfiguredBaseUrlAndReportsLoopbackDisabled(t
 }
 
 func TestRemoteStatusAutoDetectsLanIPv4WithActualPort(t *testing.T) {
-	resetRemoteTest(t, "0.0.0.0", 17788, "")
+	resetRemoteTest(t, "0.0.0.0", 0, "")
+	prevPort := miso.GetPropInt(miso.PropServerPort)
+	prevActualPort := miso.GetPropInt(miso.PropServerActualPort)
+	miso.SetProp(miso.PropServerPort, 0)
+	miso.SetProp(miso.PropServerActualPort, 17788)
+	t.Cleanup(func() {
+		miso.SetProp(miso.PropServerPort, prevPort)
+		miso.SetProp(miso.PropServerActualPort, prevActualPort)
+	})
 	engine := newRouter()
 
 	first := decodeRemoteResp[RemoteStatusRes](t, serveRemote(t, engine, http.MethodGet, "/remote/status", "127.0.0.1:50000", "", nil))
@@ -226,13 +260,36 @@ func TestRemoteStatusAutoDetectsLanIPv4WithActualPort(t *testing.T) {
 	}
 	for _, candidate := range first.Data.Candidates {
 		u, err := url.Parse(candidate)
-		if err != nil || u.Scheme != "http" || u.Port() != "17788" {
-			t.Fatalf("candidate %q is not an http IPv4 origin with actual port", candidate)
+		if err != nil || u.Scheme != "https" || u.Port() != "17788" {
+			t.Fatalf("candidate %q is not an https IPv4 origin with actual port", candidate)
 		}
 		ip := net.ParseIP(u.Hostname())
 		if ip == nil || ip.To4() == nil || ip.IsLoopback() {
 			t.Fatalf("candidate %q is not a LAN IPv4 origin", candidate)
 		}
+	}
+}
+
+func TestRemoteLinkAutoDetectsHTTPSOrigin(t *testing.T) {
+	resetRemoteTest(t, "0.0.0.0", 17788, "")
+	engine := newRouter()
+
+	status := decodeRemoteResp[RemoteStatusRes](t, serveRemote(t, engine, http.MethodGet, "/remote/status", "127.0.0.1:50000", "", nil))
+	if status.Error || len(status.Data.Candidates) == 0 {
+		t.Skip("no LAN IPv4 candidates available")
+	}
+	link, _ := issueRemoteLink(t, engine, "")
+	u, err := url.Parse(link.URL)
+	if err != nil || u.Scheme != "https" || u.Port() != "17788" {
+		t.Fatalf("auto link url = %q, want https://<LAN-IPv4>:17788/remote/connect", link.URL)
+	}
+	ip := net.ParseIP(u.Hostname())
+	if ip == nil || ip.To4() == nil || ip.IsLoopback() {
+		t.Fatalf("auto link host = %q, want LAN IPv4", u.Hostname())
+	}
+	qr := serveRemote(t, engine, http.MethodGet, "/remote/link/qr", "127.0.0.1:50000", "", nil)
+	if qr.Code != http.StatusOK {
+		t.Fatalf("GET /remote/link/qr status = %d body %q, want 200", qr.Code, qr.Body.String())
 	}
 }
 
@@ -364,8 +421,8 @@ func TestRemoteConnectCreatesSessionCookieAndRow(t *testing.T) {
 	if cookie.Name != remote.SessionCookieName {
 		t.Fatalf("cookie name = %q, want %q", cookie.Name, remote.SessionCookieName)
 	}
-	if cookie.Path != "/" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Secure {
-		t.Fatalf("cookie attrs = path %q httpOnly %v sameSite %v secure %v", cookie.Path, cookie.HttpOnly, cookie.SameSite, cookie.Secure)
+	if cookie.Path != "/" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || !cookie.Secure {
+		t.Fatalf("cookie attrs = path %q httpOnly %v sameSite %v secure %v, want Secure true", cookie.Path, cookie.HttpOnly, cookie.SameSite, cookie.Secure)
 	}
 	if cookie.MaxAge != 24*60*60 {
 		t.Fatalf("cookie MaxAge = %d, want 86400", cookie.MaxAge)
@@ -1061,8 +1118,8 @@ func TestRemoteSignOutRevokesOwnSessionAndClearsCookie(t *testing.T) {
 	if cleared.MaxAge >= 0 && (cleared.Expires.IsZero() || cleared.Expires.After(time.UnixMilli(remoteTestNow))) {
 		t.Fatalf("sign-out cookie = %+v, want cleared MaxAge/Expires", cleared)
 	}
-	if cleared.Path != "/" || !cleared.HttpOnly || cleared.SameSite != http.SameSiteLaxMode {
-		t.Fatalf("cleared cookie attrs = path %q httpOnly %v sameSite %v", cleared.Path, cleared.HttpOnly, cleared.SameSite)
+	if cleared.Path != "/" || !cleared.HttpOnly || !cleared.Secure || cleared.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("cleared cookie attrs = path %q httpOnly %v secure %v sameSite %v, want Secure true", cleared.Path, cleared.HttpOnly, cleared.Secure, cleared.SameSite)
 	}
 
 	next := serveRemote(t, engine, http.MethodGet, "/ticket/list", "192.168.1.50:5555", "", map[string]string{"Cookie": cookieA})

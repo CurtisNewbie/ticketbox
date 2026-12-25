@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/CurtisNewbie/ticketbox/internal/config"
+	"github.com/CurtisNewbie/ticketbox/internal/loopback"
 	"github.com/curtisnewbie/miso/miso"
 )
 
@@ -38,8 +38,8 @@ func NormalizeBaseUrl(raw string) (string, bool) {
 	return u.Scheme + "://" + u.Host, true
 }
 
-func ConfiguredBaseUrl() string {
-	raw := strings.TrimSpace(miso.GetPropStr(config.PropRemoteBaseUrl))
+func ConfiguredBaseUrl(raw string) string {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
@@ -50,17 +50,8 @@ func ConfiguredBaseUrl() string {
 	return normalized
 }
 
-func IsLoopbackHost(host string) bool {
-	host = strings.TrimSpace(host)
-	host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsLoopback()
-	}
-	return strings.EqualFold(host, "localhost")
-}
-
 func RemoteListening() bool {
-	return !IsLoopbackHost(miso.GetPropStr(miso.PropServerHost))
+	return !loopback.IsLoopbackHost(miso.GetPropStr(miso.PropServerHost))
 }
 
 func ActualPort() int {
@@ -70,14 +61,14 @@ func ActualPort() int {
 	return miso.GetPropInt(miso.PropServerPort)
 }
 
-func LanOrigins(rail miso.Rail, port int) []string {
+func LanIPv4Addresses(rail miso.Rail) []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		rail.Warnf("Failed to list network interfaces for Remote link origins: %v", err)
+		rail.Warnf("Failed to list network interfaces for LAN IPv4 addresses: %v", err)
 		return []string{}
 	}
 	sort.Slice(ifaces, func(i, j int) bool { return ifaces[i].Index < ifaces[j].Index })
-	origins := make([]string, 0)
+	ips := make([]string, 0)
 	seen := map[string]bool{}
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 {
@@ -105,18 +96,27 @@ func LanOrigins(rail miso.Rail, port int) []string {
 				continue
 			}
 			seen[text] = true
-			if port > 0 {
-				origins = append(origins, "http://"+net.JoinHostPort(text, strconv.Itoa(port)))
-			} else {
-				origins = append(origins, "http://"+text)
-			}
+			ips = append(ips, text)
+		}
+	}
+	return ips
+}
+
+func LanOrigins(rail miso.Rail, port int) []string {
+	ips := LanIPv4Addresses(rail)
+	origins := make([]string, 0, len(ips))
+	for _, text := range ips {
+		if port > 0 {
+			origins = append(origins, "https://"+net.JoinHostPort(text, strconv.Itoa(port)))
+		} else {
+			origins = append(origins, "https://"+text)
 		}
 	}
 	return origins
 }
 
-func Candidates(rail miso.Rail) []string {
-	if base := ConfiguredBaseUrl(); base != "" {
+func Candidates(rail miso.Rail, rawBase string) []string {
+	if base := ConfiguredBaseUrl(rawBase); base != "" {
 		return []string{base}
 	}
 	return LanOrigins(rail, ActualPort())

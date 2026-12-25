@@ -41,7 +41,7 @@ void ticketboxDrainAutoreleasePool(void *pool) {
 	[(NSAutoreleasePool *)pool drain];
 }
 
-static WKWebView *ticketboxWebViewForWindow(void *window) {
+WKWebView *ticketboxWebViewForWindow(void *window) {
 	if (!window) {
 		return nil;
 	}

@@ -3104,7 +3104,7 @@ test('embedded frontend renders state pills and plain Agent Attached indicators 
 
 test('remoteViewState hides the Remote tab for remote sessions and for missing status', () => {
   assert.equal(logic.TAB_REMOTE, 'remote');
-  const hidden = logic.remoteViewState({ local: false, remoteListening: true, baseUrl: 'http://192.168.1.20:7788', candidates: ['http://192.168.1.20:7788'] });
+  const hidden = logic.remoteViewState({ local: false, remoteListening: true, baseUrl: 'https://192.168.1.20:7788', candidates: ['https://192.168.1.20:7788'] });
   assert.equal(hidden.visible, false);
   assert.equal(hidden.disabled, true);
   assert.deepEqual(logic.remoteViewState(null).visible, false);
@@ -3115,14 +3115,14 @@ test('remoteViewState disables the Remote tab with a server.host hint when the s
   const state = logic.remoteViewState({
     local: true,
     remoteListening: false,
-    baseUrl: 'http://192.168.1.20:7788',
-    candidates: ['http://192.168.1.20:7788']
+    baseUrl: 'https://192.168.1.20:7788',
+    candidates: ['https://192.168.1.20:7788']
   });
   assert.equal(state.visible, true);
   assert.equal(state.listening, false);
   assert.equal(state.disabled, true);
   assert.ok(state.hint.includes('server.host'));
-  assert.deepEqual(state.candidates, ['http://192.168.1.20:7788']);
+  assert.deepEqual(state.candidates, ['https://192.168.1.20:7788']);
 });
 
 test('remoteViewState is enabled only when listening with at least one candidate', () => {
@@ -3130,22 +3130,22 @@ test('remoteViewState is enabled only when listening with at least one candidate
     local: true,
     remoteListening: true,
     enabled: true,
-    baseUrl: 'http://192.168.1.20:7788',
-    candidates: ['http://192.168.1.20:7788', 'http://10.0.0.2:7788', 'http://192.168.1.20:7788', '', 7]
+    baseUrl: 'https://192.168.1.20:7788',
+    candidates: ['https://192.168.1.20:7788', 'https://10.0.0.2:7788', 'https://192.168.1.20:7788', '', 7]
   });
   assert.equal(enabled.visible, true);
   assert.equal(enabled.listening, true);
   assert.equal(enabled.enabled, true);
   assert.equal(enabled.disabled, false);
   assert.equal(enabled.hint, '');
-  assert.deepEqual(enabled.candidates, ['http://192.168.1.20:7788', 'http://10.0.0.2:7788']);
+  assert.deepEqual(enabled.candidates, ['https://192.168.1.20:7788', 'https://10.0.0.2:7788']);
 
   const off = logic.remoteViewState({
     local: true,
     remoteListening: true,
     enabled: false,
-    baseUrl: 'http://192.168.1.20:7788',
-    candidates: ['http://192.168.1.20:7788']
+    baseUrl: 'https://192.168.1.20:7788',
+    candidates: ['https://192.168.1.20:7788']
   });
   assert.equal(off.visible, true);
   assert.equal(off.listening, true);
@@ -3161,23 +3161,23 @@ test('remoteViewState is enabled only when listening with at least one candidate
 });
 
 test('remoteSelectedBaseUrl keeps a valid selection and falls back to the first candidate', () => {
-  const candidates = ['http://192.168.1.20:7788', 'http://10.0.0.2:7788'];
+  const candidates = ['https://192.168.1.20:7788', 'https://10.0.0.2:7788'];
   assert.equal(logic.remoteSelectedBaseUrl(candidates, ''), candidates[0]);
   assert.equal(logic.remoteSelectedBaseUrl(candidates, candidates[1]), candidates[1]);
-  assert.equal(logic.remoteSelectedBaseUrl(candidates, 'http://other:7788'), candidates[0]);
+  assert.equal(logic.remoteSelectedBaseUrl(candidates, 'https://other:7788'), candidates[0]);
   assert.equal(logic.remoteSelectedBaseUrl([], candidates[0]), '');
 });
 
 test('remoteLinkPayload sends baseUrl only when selected', () => {
   assert.deepEqual(logic.remoteLinkPayload(''), {});
-  assert.deepEqual(logic.remoteLinkPayload('http://192.168.1.20:7788'), { baseUrl: 'http://192.168.1.20:7788' });
+  assert.deepEqual(logic.remoteLinkPayload('https://192.168.1.20:7788'), { baseUrl: 'https://192.168.1.20:7788' });
 });
 
 test('remoteReissueNeeded detects address selection changes while a link issue is pending', () => {
-  assert.equal(logic.remoteReissueNeeded('http://192.168.1.20:7788', 'http://192.168.1.20:7788'), false);
-  assert.equal(logic.remoteReissueNeeded('http://192.168.1.20:7788', 'http://10.0.0.2:7788'), true);
-  assert.equal(logic.remoteReissueNeeded('', 'http://10.0.0.2:7788'), true);
-  assert.equal(logic.remoteReissueNeeded('http://192.168.1.20:7788', ''), true);
+  assert.equal(logic.remoteReissueNeeded('https://192.168.1.20:7788', 'https://192.168.1.20:7788'), false);
+  assert.equal(logic.remoteReissueNeeded('https://192.168.1.20:7788', 'https://10.0.0.2:7788'), true);
+  assert.equal(logic.remoteReissueNeeded('', 'https://10.0.0.2:7788'), true);
+  assert.equal(logic.remoteReissueNeeded('https://192.168.1.20:7788', ''), true);
 });
 
 test('remote retry delay is bounded and positive after a failed link issue', () => {
@@ -3211,7 +3211,7 @@ test('remoteLinkValidationFailed matches the server VALIDATION_FAILED error code
 });
 
 test('remoteLinkRecoveryEligible retries only for an active enabled Remote tab with refreshed candidates', () => {
-  const enabled = { visible: true, disabled: false, enabled: true, candidates: ['http://10.0.0.2:7788'] };
+  const enabled = { visible: true, disabled: false, enabled: true, candidates: ['https://10.0.0.2:7788'] };
   assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, enabled, false), true);
   assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_REMOTE, enabled, true), false);
   assert.equal(logic.remoteLinkRecoveryEligible(logic.TAB_TICKETS, enabled, false), false);
@@ -3414,7 +3414,7 @@ test('embedded Remote QR keeps link errors across QR fetches and clears only pri
         return Promise.reject(new Error('Failed to create One-time Link'));
       }
       return Promise.resolve({
-        url: 'http://192.168.1.20:7788/remote/connect?token=t',
+        url: 'https://192.168.1.20:7788/remote/connect?token=t',
         expiresAt: Date.now() + 60000
       });
     },
@@ -3493,8 +3493,8 @@ test('embedded Remote link recovers from a stale candidate validation failure', 
           local: true,
           remoteListening: true,
           enabled: true,
-          baseUrl: 'http://10.0.0.2:7788',
-          candidates: ['http://10.0.0.2:7788', 'http://10.0.0.3:7788']
+          baseUrl: 'https://10.0.0.2:7788',
+          candidates: ['https://10.0.0.2:7788', 'https://10.0.0.3:7788']
         });
       }
       linkAttempt += 1;
@@ -3512,21 +3512,21 @@ test('embedded Remote link recovers from a stale candidate validation failure', 
   });
   const { sandbox, elements, linkRequests, retryCalls } = harness;
 
-  assert.equal(sandbox.remoteState.selectedBaseUrl, 'http://192.168.1.20:7788');
+  assert.equal(sandbox.remoteState.selectedBaseUrl, 'https://192.168.1.20:7788');
   await sandbox.issueRemoteLink(1);
 
   const links = linkRequests.filter((call) => call.url === '/remote/link');
   assert.equal(links.length, 2);
-  assert.deepEqual(JSON.parse(links[0].options.body), { baseUrl: 'http://192.168.1.20:7788' });
+  assert.deepEqual(JSON.parse(links[0].options.body), { baseUrl: 'https://192.168.1.20:7788' });
   assert.equal(linkRequests.filter((call) => call.url === '/remote/status').length, 1);
-  assert.deepEqual(JSON.parse(links[1].options.body), { baseUrl: 'http://10.0.0.2:7788' });
-  assert.equal(sandbox.remoteState.selectedBaseUrl, 'http://10.0.0.2:7788');
-  assert.equal(elements['remote-address'].value, 'http://10.0.0.2:7788');
+  assert.deepEqual(JSON.parse(links[1].options.body), { baseUrl: 'https://10.0.0.2:7788' });
+  assert.equal(sandbox.remoteState.selectedBaseUrl, 'https://10.0.0.2:7788');
+  assert.equal(elements['remote-address'].value, 'https://10.0.0.2:7788');
   assert.deepEqual(
     elements['remote-address'].children.map((option) => option.value),
-    ['http://10.0.0.2:7788', 'http://10.0.0.3:7788']
+    ['https://10.0.0.2:7788', 'https://10.0.0.3:7788']
   );
-  assert.equal(elements['remote-link-url'].value, 'http://10.0.0.2:7788/remote/connect?token=new');
+  assert.equal(elements['remote-link-url'].value, 'https://10.0.0.2:7788/remote/connect?token=new');
   assert.equal(elements['remote-error'].hidden, true);
   assert.equal(elements['remote-error'].textContent, '');
   assert.equal(retryCalls.length, 0);
@@ -3545,8 +3545,8 @@ test('embedded Remote link recovery retries only once when the refreshed candida
             local: true,
             remoteListening: true,
             enabled: true,
-            baseUrl: 'http://10.0.0.2:7788',
-            candidates: ['http://10.0.0.2:7788']
+            baseUrl: 'https://10.0.0.2:7788',
+            candidates: ['https://10.0.0.2:7788']
           });
         }
         return Promise.resolve({ local: true, remoteListening: true, enabled: true, candidates: [] });
@@ -3564,8 +3564,8 @@ test('embedded Remote link recovery retries only once when the refreshed candida
   const links = linkRequests.filter((call) => call.url === '/remote/link');
   assert.equal(links.length, 2);
   assert.equal(linkRequests.filter((call) => call.url === '/remote/status').length, 1, 'automatic recovery must not refresh twice in one attempt');
-  assert.deepEqual(JSON.parse(links[1].options.body), { baseUrl: 'http://10.0.0.2:7788' });
-  assert.equal(sandbox.remoteState.selectedBaseUrl, 'http://10.0.0.2:7788');
+  assert.deepEqual(JSON.parse(links[1].options.body), { baseUrl: 'https://10.0.0.2:7788' });
+  assert.equal(sandbox.remoteState.selectedBaseUrl, 'https://10.0.0.2:7788');
   assert.equal(retryCalls.length, 1);
   assert.equal(elements['remote-error'].hidden, false);
   assert.equal(elements['remote-error'].textContent, 'second validation failure');
@@ -3575,8 +3575,8 @@ test('embedded Remote link recovery keeps the error and retry schedule when refr
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const scenarios = [
     { name: 'no candidates', status: { local: true, remoteListening: true, enabled: true, candidates: [] }, selectedBaseUrl: '' },
-    { name: 'not listening', status: { local: true, remoteListening: false, enabled: true, candidates: ['http://10.0.0.2:7788'] }, selectedBaseUrl: 'http://10.0.0.2:7788' },
-    { name: 'not enabled', status: { local: true, remoteListening: true, enabled: false, candidates: ['http://10.0.0.2:7788'] }, selectedBaseUrl: 'http://10.0.0.2:7788' }
+    { name: 'not listening', status: { local: true, remoteListening: false, enabled: true, candidates: ['https://10.0.0.2:7788'] }, selectedBaseUrl: 'https://10.0.0.2:7788' },
+    { name: 'not enabled', status: { local: true, remoteListening: true, enabled: false, candidates: ['https://10.0.0.2:7788'] }, selectedBaseUrl: 'https://10.0.0.2:7788' }
   ];
   for (const scenario of scenarios) {
     const harness = makeRemoteQrHarness(index, {
@@ -9386,7 +9386,7 @@ function makeRemoteQrHarness(indexSource, options) {
         return config.issueLink(url, requestOptions);
       }
       return Promise.resolve({
-        url: 'http://192.168.1.20:7788/remote/connect?token=t',
+        url: 'https://192.168.1.20:7788/remote/connect?token=t',
         expiresAt: Date.now() + 60000
       });
     },
@@ -9403,7 +9403,7 @@ function makeRemoteQrHarness(indexSource, options) {
       status: null,
       view: { visible: true, disabled: false, enabled: true },
       link: null,
-      selectedBaseUrl: 'http://192.168.1.20:7788',
+      selectedBaseUrl: 'https://192.168.1.20:7788',
       seq: 1,
       pending: false,
       abort: null,

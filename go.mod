@@ -3,7 +3,7 @@ module github.com/CurtisNewbie/ticketbox
 go 1.26.5
 
 require (
-	github.com/curtisnewbie/miso v0.4.25-0.20261215093715-c9b7072d5ca2
+	github.com/curtisnewbie/miso v0.4.25-0.20261225164009-372c2252b161
 	github.com/dsoprea/go-png-image-structure v0.0.0-20210512210324-29b889a6093d
 	github.com/gin-gonic/gin v1.8.1
 	github.com/klauspost/compress v1.18.4

@@ -189,12 +189,13 @@ naming an **Agent Chat Image**, by its 1-based order, written `[image1]`, `[imag
 _Avoid_: Image marker, image reference, image slot
 
 **Local access**:
-A request to the Ticket box HTTP server whose TCP peer is loopback. It needs no credentials.
+A request to the single HTTPS listener of the Ticket box server whose TCP peer is loopback. It needs no
+credentials.
 _Avoid_: Localhost mode, trusted access, local login
 
 **Remote access**:
-A request to the Ticket box HTTP server whose TCP peer is not loopback. It needs a **Remote
-Session**, except for the **One-time Link** exchange that creates one.
+A request to the single HTTPS listener of the Ticket box server whose TCP peer is not loopback. It
+needs a **Remote Session**, except for the **One-time Link** exchange that creates one.
 _Avoid_: Mobile access, external access, public access
 
 **One-time Link**:
@@ -203,7 +204,7 @@ Opening it creates a **Remote Session** and invalidates the link.
 _Avoid_: Invite link, magic link, login URL, token URL
 
 **Remote Session**:
-A 24-hour authenticated session for **Remote access**, carried by an HttpOnly cookie and revocable
+A 24-hour authenticated session for **Remote access**, carried by a Secure, HttpOnly cookie and revocable
 from the local Remote tab or by signing out on the remote device.
 _Avoid_: Login, device login, login token, remote key
 

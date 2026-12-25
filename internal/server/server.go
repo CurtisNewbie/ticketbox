@@ -52,12 +52,16 @@ func init() {
 		Order: miso.BootstrapOrderL1 + 1,
 	})
 
-	// locate the sqlite database before the sqlite component bootstraps
+	// locate the sqlite database and HTTPS certificate before the components bootstrap
 	miso.PreServerBootstrap(func(rail miso.Rail) error {
 		if err := config.PrepareSqlite(); err != nil {
 			return err
 		}
 		rail.Infof("SQLite database: %v", miso.GetPropStr(sqlite.PropSqliteFile))
+		if err := config.PrepareTLS(rail); err != nil {
+			return err
+		}
+		rail.Infof("HTTPS certificate: %v", miso.GetPropStr(miso.PropServerHttpsCertFile))
 		return nil
 	})
 
@@ -75,6 +79,10 @@ func init() {
 		}
 		return nil
 	})
+}
+
+func openURL(host string, port int) string {
+	return fmt.Sprintf("https://%v:%v", host, port)
 }
 
 func registerAbandonedImageSweep(
@@ -151,7 +159,7 @@ func BootstrapServer(embeddedConf string) {
 		if !miso.GetPropBool(config.PropOpenUrl) {
 			return nil
 		}
-		url := fmt.Sprintf("http://%v:%v", miso.GetPropStr(miso.PropServerHost), miso.GetPropInt(miso.PropServerActualPort))
+		url := openURL(miso.GetPropStr(miso.PropServerHost), miso.GetPropInt(miso.PropServerActualPort))
 		time.Sleep(time.Second)
 		rail.Infof("Opening %v", url)
 		if err := cli.TermOpenUrl(url); err != nil {

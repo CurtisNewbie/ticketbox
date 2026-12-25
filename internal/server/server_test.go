@@ -1,5 +1,5 @@
 // Seam: server bootstrap wiring — hourly and startup abandoned Ticket Image sweep registration and
-// invocation against a temporary SQLite database.
+// invocation against a temporary SQLite database, and the HTTPS URL opened on startup.
 package server
 
 import (
@@ -118,5 +118,20 @@ func TestRegisterAbandonedImageSweepReturnsScheduleError(t *testing.T) {
 	}
 	if posts != 0 {
 		t.Fatalf("startup sweep hooks registered = %d after schedule error, want 0", posts)
+	}
+}
+
+func TestOpenURLUsesHTTPS(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		port int
+		want string
+	}{
+		{host: "127.0.0.1", port: 7788, want: "https://127.0.0.1:7788"},
+		{host: "0.0.0.0", port: 17788, want: "https://0.0.0.0:17788"},
+	} {
+		if got := openURL(tc.host, tc.port); got != tc.want {
+			t.Fatalf("openURL(%q, %d) = %q, want %q", tc.host, tc.port, got, tc.want)
+		}
 	}
 }

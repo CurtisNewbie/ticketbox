@@ -1,10 +1,17 @@
-// Seam: backend supervision — app probes URL, spawns/terminates sibling ticketbox child, and writes child output to a rotating log; exercised with fake child processes and a local HTTP test server.
+// Seam: backend supervision — app probes URL, spawns/terminates sibling ticketbox child, and writes child output to a rotating log; exercised with fake child processes and a local TLS test server.
 package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -85,24 +92,63 @@ func waitForFileRemoved(t *testing.T, path string, timeout time.Duration) {
 	}
 }
 
-func serveOK(addr string) {
+func generateTestTLSCert() (tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: "127.0.0.1"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:     []string{"localhost"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
+}
+
+func serveTLSOn(addr string, handler http.Handler) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return err
 	}
-	if err := http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})); err != nil && err != http.ErrServerClosed {
+	cert, err := generateTestTLSCert()
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	srv := &http.Server{Handler: handler, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}}
+	return srv.Serve(tls.NewListener(ln, srv.TLSConfig))
+}
+
+func mustServeTLS(addr string, handler http.Handler) {
+	if err := serveTLSOn(addr, handler); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
+func serveOK(addr string) {
+	mustServeTLS(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+}
+
 func TestDefaultOptionsUseDefaultBackendURLAndSiblingBinary(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("TICKETBOX_URL", "http://127.0.0.1:9999")
+	t.Setenv("TICKETBOX_URL", "https://127.0.0.1:9999")
 	t.Setenv("MISO_SERVER_PORT", "")
 	exe, err := os.Executable()
 	if err != nil {
@@ -112,8 +158,8 @@ func TestDefaultOptionsUseDefaultBackendURLAndSiblingBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.url != "http://127.0.0.1:7788" {
-		t.Fatalf("default url = %q, want http://127.0.0.1:7788", opts.url)
+	if opts.url != "https://127.0.0.1:7788" {
+		t.Fatalf("default url = %q, want https://127.0.0.1:7788", opts.url)
 	}
 	if opts.binaryPath != filepath.Join(filepath.Dir(exe), "ticketbox") {
 		t.Fatalf("default binaryPath = %q, want sibling ticketbox next to %q", opts.binaryPath, exe)
@@ -136,8 +182,38 @@ func TestDefaultOptionsUseServerPortFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.url != "http://127.0.0.1:17788" {
-		t.Fatalf("url = %q, want http://127.0.0.1:17788", opts.url)
+	if opts.url != "https://127.0.0.1:17788" {
+		t.Fatalf("url = %q, want https://127.0.0.1:17788", opts.url)
+	}
+}
+
+func TestProbeClientTrustsCertificateOnlyForLoopbackHosts(t *testing.T) {
+	cases := []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{name: "ipv4 loopback", url: "https://127.0.0.1:7788", want: true},
+		{name: "localhost", url: "https://localhost:7788", want: true},
+		{name: "ipv6 loopback", url: "https://[::1]:7788", want: true},
+		{name: "lan ipv4", url: "https://192.168.1.20:7788", want: false},
+		{name: "hostname", url: "https://example.test:7788", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := probeClient(time.Second, tc.url)
+			transport, ok := client.Transport.(*http.Transport)
+			if !ok || transport == nil {
+				t.Fatalf("probeClient transport = %T, want *http.Transport", client.Transport)
+			}
+			got := false
+			if transport.TLSClientConfig != nil {
+				got = transport.TLSClientConfig.InsecureSkipVerify
+			}
+			if got != tc.want {
+				t.Fatalf("InsecureSkipVerify for %s = %v, want %v", tc.url, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -176,7 +252,7 @@ func TestLaunchStartFailureNamesLogPath(t *testing.T) {
 			addr := freeAddr(t)
 			logPath := filepath.Join(dir, ".ticketbox", "ticketbox.log")
 			sup := newSupervisor(supervisorOptions{
-				url:             "http://" + addr,
+				url:             "https://" + addr,
 				binaryPath:      tc.setup(t, dir),
 				logPath:         logPath,
 				probeTimeout:    time.Second,
@@ -229,7 +305,7 @@ func TestLaunchFailsWhenChildExitsBeforeReady(t *testing.T) {
 	})
 	logPath := filepath.Join(dir, ".ticketbox", "ticketbox.log")
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         logPath,
 		probeTimeout:    time.Second,
@@ -269,7 +345,7 @@ func TestLaunchTimesOutWhenBackendNeverBecomesReady(t *testing.T) {
 	}
 	logPath := filepath.Join(dir, ".ticketbox", "ticketbox.log")
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         logPath,
 		probeTimeout:    time.Second,
@@ -319,7 +395,7 @@ func TestLaunchTimeoutReturnsBeforeShutdownCleanup(t *testing.T) {
 	})
 	const shutdownTimeout = 2 * time.Second
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + supAddr,
+		url:             "https://" + supAddr,
 		binaryPath:      binary,
 		logPath:         filepath.Join(dir, ".ticketbox", "ticketbox.log"),
 		probeTimeout:    100 * time.Millisecond,
@@ -373,7 +449,7 @@ func TestStopEscalatesToSIGKILLWhenChildIgnoresSIGTERM(t *testing.T) {
 		"TICKETBOX_FAKE_SIGNAL_FILE": signalFile,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         filepath.Join(dir, ".ticketbox", "ticketbox.log"),
 		probeTimeout:    time.Second,
@@ -427,7 +503,7 @@ func TestStopSendsSIGTERMGracefully(t *testing.T) {
 		"TICKETBOX_FAKE_SIGNAL_FILE": signalFile,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         filepath.Join(dir, ".ticketbox", "ticketbox.log"),
 		probeTimeout:    time.Second,
@@ -470,7 +546,7 @@ func TestStopIsIdempotentAndThreadSafe(t *testing.T) {
 		"TICKETBOX_FAKE_SIGNAL_FILE": signalFile,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         filepath.Join(dir, ".ticketbox", "ticketbox.log"),
 		probeTimeout:    time.Second,
@@ -538,7 +614,7 @@ func TestLogWriterRotatesAndBoundsFiles(t *testing.T) {
 		"TICKETBOX_FAKE_ADDR":  addr,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         logPath,
 		probeTimeout:    time.Second,
@@ -602,7 +678,7 @@ func TestStaleBackupDeletedOnLaunchWithoutChildOutput(t *testing.T) {
 		"TICKETBOX_FAKE_ADDR":  addr,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         logPath,
 		probeTimeout:    time.Second,
@@ -635,7 +711,7 @@ func TestStaleBackupDeletedOnFirstLogUseWithoutRotation(t *testing.T) {
 		"TICKETBOX_FAKE_ADDR":  addr,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         logPath,
 		probeTimeout:    time.Second,
@@ -662,7 +738,7 @@ func TestExitedChildIsReaped(t *testing.T) {
 		"TICKETBOX_FAKE_PID_FILE": pidFile,
 	})
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         filepath.Join(dir, ".ticketbox", "ticketbox.log"),
 		probeTimeout:    time.Second,
@@ -723,13 +799,8 @@ func TestHelperProcess(t *testing.T) {
 		if ms, err := strconv.Atoi(os.Getenv("TICKETBOX_FAKE_DELAY_MS")); err == nil && ms > 0 {
 			time.Sleep(time.Duration(ms) * time.Millisecond)
 		}
-		ln, err := net.Listen("tcp", os.Getenv("TICKETBOX_FAKE_ADDR"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
 		requests := os.Getenv("TICKETBOX_FAKE_REQUESTS")
-		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mustServeTLS(os.Getenv("TICKETBOX_FAKE_ADDR"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if requests != "" {
 				f, err := os.OpenFile(requests, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 				if err == nil {
@@ -738,11 +809,7 @@ func TestHelperProcess(t *testing.T) {
 				}
 			}
 			w.WriteHeader(http.StatusOK)
-		})}
-		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+		}))
 	case "exit-early":
 		fmt.Fprintln(os.Stderr, "fake ticketbox boom")
 		os.Exit(3)
@@ -757,27 +824,13 @@ func TestHelperProcess(t *testing.T) {
 				time.Sleep(time.Millisecond)
 			}
 		}
-		ln, err := net.Listen("tcp", os.Getenv("TICKETBOX_FAKE_ADDR"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		if err := http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mustServeTLS(os.Getenv("TICKETBOX_FAKE_ADDR"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-		})); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+		}))
 	case "graceful":
-		ln, err := net.Listen("tcp", os.Getenv("TICKETBOX_FAKE_ADDR"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		go mustServeTLS(os.Getenv("TICKETBOX_FAKE_ADDR"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-		})}
-		go srv.Serve(ln)
+		}))
 		sigs := make(chan os.Signal, 1)
 		signal.Notify(sigs, syscall.SIGTERM)
 		<-sigs
@@ -796,13 +849,8 @@ func TestHelperProcess(t *testing.T) {
 	case "quiet":
 		serveOK(os.Getenv("TICKETBOX_FAKE_ADDR"))
 	case "serve-once":
-		ln, err := net.Listen("tcp", os.Getenv("TICKETBOX_FAKE_ADDR"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
 		var once sync.Once
-		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mustServeTLS(os.Getenv("TICKETBOX_FAKE_ADDR"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			once.Do(func() {
 				go func() {
@@ -810,11 +858,7 @@ func TestHelperProcess(t *testing.T) {
 					os.Exit(0)
 				}()
 			})
-		})}
-		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+		}))
 	default:
 		fmt.Fprintf(os.Stderr, "unknown fake child mode %q\n", mode)
 		os.Exit(2)
@@ -834,7 +878,7 @@ func TestLaunchSpawnsBackendAndWaitsForReadiness(t *testing.T) {
 	})
 	logPath := filepath.Join(dir, ".ticketbox", "ticketbox.log")
 	sup := newSupervisor(supervisorOptions{
-		url:             "http://" + addr,
+		url:             "https://" + addr,
 		binaryPath:      binary,
 		logPath:         logPath,
 		probeTimeout:    time.Second,
@@ -858,7 +902,7 @@ func TestLaunchSpawnsBackendAndWaitsForReadiness(t *testing.T) {
 }
 
 func TestLaunchRefusesWhenBackendAlreadyResponds(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
@@ -898,7 +942,7 @@ func TestLaunchRefusesWhenBackendAlreadyResponds(t *testing.T) {
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatalf("fake child was signalled despite backend already responding")
 	}
-	resp, err := http.Get(srv.URL)
+	resp, err := srv.Client().Get(srv.URL)
 	if err != nil {
 		t.Fatalf("existing backend was disturbed: %v", err)
 	}
