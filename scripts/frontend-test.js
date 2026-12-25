@@ -6892,10 +6892,12 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   assert.match(dialog[1], /<div id="agent-chat-images" class="image-thumbnails" hidden><\/div>/);
-  const pick = dialog[1].match(/<button[^>]*id="agent-chat-image-pick"[^>]*>([^<]*)<\/button>/);
+  const pick = dialog[1].match(/<button[^>]*id="agent-chat-image-pick"[^>]*>([\s\S]*?)<\/button>/);
   assert.ok(pick, 'missing agent-chat-image-pick button');
   assert.match(pick[0], /type="button"/);
-  assert.equal(pick[1], 'Add Images');
+  assert.match(pick[0], /aria-label="Add Images"/);
+  assert.equal(pick[1].replace(/<[^>]*>/g, '').trim(), '', 'Add Images must be icon-only');
+  assert.match(pick[1], /<svg\b[^>]*aria-hidden="true"/);
   const fileInput = dialog[1].match(/<input[^>]*id="agent-chat-image-file"[^>]*>/);
   assert.ok(fileInput, 'missing agent-chat-image-file input');
   assert.match(fileInput[0], /type="file"/);
@@ -14119,6 +14121,53 @@ test('embedded Agent Chat footer places context usage left and groups Add Images
   assert.ok(actions, 'missing right action group in footer');
   assert.match(actions[1], /id="agent-chat-image-pick"[\s\S]*id="agent-chat-image-file"[\s\S]*id="agent-chat-close"/);
   assert.ok(footer[1].indexOf(usage[0]) < footer[1].indexOf(actions[0]), 'usage must sit before the right action group');
+
+  const pick = actions[1].match(/<button\b[^>]*\bid="agent-chat-image-pick"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(pick, 'missing agent-chat-image-pick button');
+  assert.match(pick[0], /\bclass="[^"]*\bcopy-icon-button\b[^"]*"/);
+  assert.match(pick[0], /\btype="button"/);
+  assert.match(pick[0], /\bdisabled\b/);
+  assert.match(pick[0], /aria-label="Add Images"/);
+  assert.match(pick[0], /title="Add Images"/);
+  assert.equal(pick[1].replace(/<[^>]*>/g, '').trim(), '', 'Add Images must be icon-only');
+  const pickSvg = pick[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
+  assert.ok(pickSvg, 'Add Images must use an inline SVG icon');
+  ['width="14"', 'height="14"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="2"',
+    'stroke-linecap="round"', 'stroke-linejoin="round"', 'aria-hidden="true"', 'focusable="false"'
+  ].forEach((attr) => assert.match(pickSvg[1], new RegExp('\\b' + attr)));
+  assert.match(pickSvg[2], /<rect\b/, 'picture icon must show a frame');
+  assert.match(pickSvg[2], /<circle\b/, 'picture icon must show a sun or dot');
+  assert.match(pickSvg[2], /<(?:path|polyline)\b/, 'picture icon must show a mountain line');
+
+  const close = actions[1].match(/<button\b[^>]*\bid="agent-chat-close"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(close, 'missing agent-chat-close button');
+  assert.match(close[0], /\bclass="[^"]*\bcopy-icon-button\b[^"]*"/);
+  assert.match(close[0], /\btype="button"/);
+  assert.equal(/\bdisabled\b/.test(close[0]), false, 'Close must stay enabled');
+  assert.match(close[0], /aria-label="Close"/);
+  assert.match(close[0], /title="Close"/);
+  assert.equal(close[1].replace(/<[^>]*>/g, '').trim(), '', 'Close must be icon-only');
+  const closeSvg = close[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
+  assert.ok(closeSvg, 'Close must use an inline SVG icon');
+  ['width="14"', 'height="14"', 'fill="none"', 'stroke="currentColor"', 'stroke-width="2"',
+    'stroke-linecap="round"', 'stroke-linejoin="round"', 'aria-hidden="true"', 'focusable="false"'
+  ].forEach((attr) => assert.match(closeSvg[1], new RegExp('\\b' + attr)));
+  const closeLines = [...closeSvg[2].matchAll(/<line\b([^>]*)>/g)].map((match) =>
+    [...match[1].matchAll(/\b(x1|y1|x2|y2)="([^"]+)"/g)].reduce((attrs, attr) => {
+      attrs[attr[1]] = attr[2];
+      return attrs;
+    }, {})
+  ).map((line) => [line.x1 + ',' + line.y1, line.x2 + ',' + line.y2].sort().join(' ')).sort();
+  assert.deepEqual(closeLines, ['18,18 6,6', '18,6 6,18'], 'Close icon must be two crossing diagonal lines');
+
+  const iconButtonRule = index.match(/\.copy-icon-button\s*\{([^}]*)\}/);
+  assert.ok(iconButtonRule, 'missing .copy-icon-button rule');
+  assert.match(iconButtonRule[1], /padding:\s*4px/);
+  assert.match(iconButtonRule[1], /line-height:\s*0/);
+  assert.match(index, /byId\('agent-chat-image-pick'\)\.addEventListener\('click'[\s\S]*?agentChatImageFlow\.canEnqueue\(\)[\s\S]*?byId\('agent-chat-image-file'\)\.click\(\)/);
+  assert.match(index, /byId\('agent-chat-close'\)\.addEventListener\('click', closeAgentChat\);/);
+  assert.match(index, /setImageInputsDisabled\(\s*'agent-chat-input',\s*'agent-chat-image-pick',\s*'agent-chat-image-file',\s*agentChatInputBlocked\(\)\s*\)/);
+  assert.match(index, /byId\('agent-chat-image-pick'\)\.hidden = hasPendingForms;/);
 
   const usageRule = index.match(/\.agent-chat-context-usage\s*\{([^}]*)\}/);
   assert.ok(usageRule, 'missing .agent-chat-context-usage CSS rule');
