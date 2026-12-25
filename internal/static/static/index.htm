@@ -151,7 +151,7 @@
   .bulk-spawn-bar .error { margin: 0; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
   #home-option-q { max-width: 20rem; }
-  #home-option-add, #remote-sessions-refresh { margin-left: auto; }
+  #home-option-add, #remote-sessions-refresh, #agents-discover { margin-left: auto; }
   .status-filter { position: relative; }
   #status-toggle { display: flex; align-items: center; gap: 6px; }
   #status-toggle .chevron { font-size: 10px; color: var(--text-muted); }
@@ -246,23 +246,68 @@
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   .agent-chat-attached { white-space: nowrap; }
-  .agents-toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
   #discover-dialog { width: min(48rem, 94vw); }
   .discover-sessions { display: flex; flex-direction: column; gap: 8px; }
   .discover-session-row {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
     min-width: 0;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border: 1px solid var(--border-soft);
     border-radius: 8px;
     background: var(--surface);
   }
-  .discover-session-title { font-weight: 600; overflow-wrap: anywhere; }
-  .discover-session-id, .discover-session-directory { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
-  .discover-session-row .session-pill { align-self: flex-start; }
-  .discover-session-row .discover-session-attach { align-self: flex-start; }
+  .discover-session-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .discover-session-title-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .discover-session-title {
+    flex: 0 1 auto;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .discover-session-title-line .session-pill { flex: 0 0 auto; }
+  .discover-session-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .discover-session-id {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .discover-session-directory {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .discover-session-attach {
+    flex: none;
+    align-self: center;
+    white-space: nowrap;
+  }
   .agent-chat-ticket-titles { color: var(--text-muted); font-size: 12px; }
   .agent-chat-row {
     cursor: pointer;
@@ -546,7 +591,8 @@
     #agent-chats-table .agent-chat-session-title { flex: 1 1 auto; }
     #agent-chats-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
     #agent-chats-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
-    #agents-view .agents-filters { display: none; }
+    #agents-view .agents-filters #agents-filter-home,
+    #agents-view .agents-filters #agents-filter-reset { display: none; }
   }
   td.cut, td.time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title-cell { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
@@ -1698,13 +1744,13 @@
   </section>
 
   <section id="agents-view" hidden>
-    <div class="agents-toolbar">
-      <button id="agents-discover" type="button">Discover</button>
-    </div>
     <div class="filters agents-filters">
       <select id="agents-filter-home" aria-label="Home"></select>
       <button id="agents-filter-reset" class="copy-icon-button" type="button" aria-label="Reset Home filter" title="Reset Home filter" hidden>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+      <button id="agents-discover" class="copy-icon-button" type="button" aria-label="Discover Sessions" title="Discover Sessions">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="12" x2="17" y2="7"></line></svg>
       </button>
     </div>
     <p id="agents-error" class="error" hidden></p>
@@ -3647,23 +3693,33 @@
       var item = document.createElement('div');
       item.className = 'discover-session-row';
       item.setAttribute('data-session-id', row.sessionId);
-      var title = document.createElement('div');
+      var main = document.createElement('div');
+      main.className = 'discover-session-main';
+      var titleLine = document.createElement('div');
+      titleLine.className = 'discover-session-title-line';
+      var title = document.createElement('span');
       title.className = 'discover-session-title';
       title.textContent = row.title;
       title.title = row.title;
-      item.appendChild(title);
-      var id = document.createElement('div');
+      titleLine.appendChild(title);
+      if (row.statusView) {
+        titleLine.appendChild(agentSessionPillNode(row.statusView));
+      }
+      main.appendChild(titleLine);
+      var meta = document.createElement('div');
+      meta.className = 'discover-session-meta';
+      var id = document.createElement('span');
       id.className = 'discover-session-id';
       id.textContent = row.sessionId;
-      item.appendChild(id);
-      var directory = document.createElement('div');
+      id.title = row.sessionId;
+      meta.appendChild(id);
+      var directory = document.createElement('span');
       directory.className = 'discover-session-directory';
       directory.textContent = row.directory;
       directory.title = row.directory;
-      item.appendChild(directory);
-      if (row.statusView) {
-        item.appendChild(agentSessionPillNode(row.statusView));
-      }
+      meta.appendChild(directory);
+      main.appendChild(meta);
+      item.appendChild(main);
       var attachState = TicketboxTicketLogic.unknownSessionAttachState(row, discoverState.pendingSessionId !== '');
       if (attachState.visible) {
         var button = document.createElement('button');

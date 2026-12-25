@@ -4090,12 +4090,35 @@ test('unknownSessionsErrorMessage maps unavailable service and falls back', () =
   assert.equal(logic.unknownSessionsErrorMessage(null), 'Failed to load unknown sessions.');
 });
 
-test('embedded Agents toolbar Discover button opens Discover Sessions dialog with loading, empty, error and rows', () => {
+test('Agents filter row Discover icon button opens Discover Sessions dialog with loading, empty, error and rows', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
 
-  const toolbar = index.match(/<div class="agents-toolbar">([\s\S]*?)<\/div>/);
-  assert.ok(toolbar, 'missing agents-toolbar');
-  assert.match(toolbar[1], /<button id="agents-discover"[^>]*type="button"[^>]*>Discover<\/button>/);
+  assert.equal(index.includes('agents-toolbar'), false, 'separate Agents toolbar row must not exist');
+
+  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  const row = agentsView.match(/<div class="filters agents-filters">([\s\S]*?)<\/div>/);
+  assert.ok(row, 'missing Agents filter row');
+  const resetIndex = row[1].indexOf('id="agents-filter-reset"');
+  const discoverIndex = row[1].indexOf('id="agents-discover"');
+  assert.ok(discoverIndex !== -1, 'missing Discover button in Agents filter row');
+  assert.ok(resetIndex !== -1 && resetIndex < discoverIndex, 'Discover button must follow the Home reset button in the Agents filter row');
+  const discover = row[1].match(/<button\b[^>]*\bid="agents-discover"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(discover, 'missing Discover button in Agents filter row');
+  assert.match(discover[0], /\btype="button"/);
+  assert.match(discover[0], /aria-label="Discover Sessions"/);
+  assert.match(discover[0], /title="Discover Sessions"/);
+  assert.match(discover[0], /class="[^"]*copy-icon-button[^"]*"/);
+  assert.equal(discover[1].replace(/<[^>]*>/g, '').trim(), '', 'Discover must be icon-only');
+  const svg = discover[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
+  assert.ok(svg, 'Discover must use an inline SVG icon');
+  assert.match(svg[1], /width="14"/);
+  assert.match(svg[1], /height="14"/);
+  assert.match(svg[1], /stroke="currentColor"/);
+  assert.match(svg[1], /aria-hidden="true"/);
+  assert.match(svg[1], /focusable="false"/);
+  assert.ok((svg[2].match(/<circle\b/g) || []).length >= 2, 'radar icon must show concentric circles');
+  assert.match(svg[2], /<line\b/, 'radar icon must show a sweep line');
+  assert.match(desktopCss(index), /#home-option-add,\s*#remote-sessions-refresh,\s*#agents-discover\s*\{\s*margin-left:\s*auto;\s*\}/);
 
   const dialog = index.match(/<dialog id="discover-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing discover-dialog markup');
@@ -4154,6 +4177,96 @@ test('embedded Agents toolbar Discover button opens Discover Sessions dialog wit
   assert.match(index, /byId\('discover-close'\)\.addEventListener\('click', closeDiscoverDialog\);/);
   assert.match(index, /byId\('discover-retry'\)\.addEventListener\('click', loadUnknownSessions\);/);
   assert.match(index, /bindBackdropClose\('discover-dialog', closeDiscoverDialog\);/);
+});
+
+test('Discover Sessions dialog rows render a compact two-line layout with truncated title/directory and right-aligned Attach', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const css = desktopCss(index);
+
+  const rowRule = css.match(/\n  \.discover-session-row\s*\{([^}]*)\}/);
+  assert.ok(rowRule, 'missing .discover-session-row rule');
+  assert.match(rowRule[1], /display:\s*flex/);
+  assert.match(rowRule[1], /flex-direction:\s*row/);
+  assert.match(rowRule[1], /align-items:\s*center/);
+  assert.match(rowRule[1], /padding:\s*8px 12px/);
+  assert.match(rowRule[1], /gap:\s*12px/);
+  assert.match(rowRule[1], /min-width:\s*0/);
+
+  const mainRule = css.match(/\.discover-session-main\s*\{([^}]*)\}/);
+  assert.ok(mainRule, 'missing .discover-session-main rule');
+  assert.match(mainRule[1], /flex:\s*1/);
+  assert.match(mainRule[1], /min-width:\s*0/);
+  assert.match(mainRule[1], /flex-direction:\s*column/);
+
+  const titleLineRule = css.match(/\.discover-session-title-line\s*\{([^}]*)\}/);
+  assert.ok(titleLineRule, 'missing .discover-session-title-line rule');
+  assert.match(titleLineRule[1], /display:\s*flex/);
+  assert.match(titleLineRule[1], /align-items:\s*center/);
+  assert.match(titleLineRule[1], /min-width:\s*0/);
+
+  const titleRule = css.match(/\.discover-session-title\s*\{([^}]*)\}/);
+  assert.ok(titleRule, 'missing .discover-session-title rule');
+  assert.match(titleRule[1], /font-weight:\s*600/);
+  assert.match(titleRule[1], /white-space:\s*nowrap/);
+  assert.match(titleRule[1], /overflow:\s*hidden/);
+  assert.match(titleRule[1], /text-overflow:\s*ellipsis/);
+  assert.match(titleRule[1], /min-width:\s*0/);
+
+  const metaRule = css.match(/\.discover-session-meta\s*\{([^}]*)\}/);
+  assert.ok(metaRule, 'missing .discover-session-meta rule');
+  assert.match(metaRule[1], /display:\s*flex/);
+  assert.match(metaRule[1], /align-items:\s*center/);
+  assert.match(metaRule[1], /min-width:\s*0/);
+
+  const idRule = css.match(/\.discover-session-id\s*\{([^}]*)\}/);
+  assert.ok(idRule, 'missing .discover-session-id rule');
+  assert.match(idRule[1], /font-family:[^;]*monospace/);
+  assert.match(idRule[1], /white-space:\s*nowrap/);
+  assert.match(idRule[1], /color:\s*var\(--text-muted\)/);
+  assert.match(idRule[1], /flex:\s*(?:0\s+0\s+auto|none)/);
+  assert.doesNotMatch(idRule[1], /text-overflow:\s*ellipsis/);
+  assert.doesNotMatch(idRule[1], /overflow:\s*hidden/);
+
+  const dirRule = css.match(/\.discover-session-directory\s*\{([^}]*)\}/);
+  assert.ok(dirRule, 'missing .discover-session-directory rule');
+  assert.match(dirRule[1], /flex:\s*1/);
+  assert.match(dirRule[1], /min-width:\s*0/);
+  assert.match(dirRule[1], /white-space:\s*nowrap/);
+  assert.match(dirRule[1], /overflow:\s*hidden/);
+  assert.match(dirRule[1], /text-overflow:\s*ellipsis/);
+  assert.match(dirRule[1], /color:\s*var\(--text-muted\)/);
+
+  const attachRule = css.match(/\.discover-session-attach\s*\{([^}]*)\}/);
+  assert.ok(attachRule, 'missing .discover-session-attach rule');
+  assert.match(attachRule[1], /flex:\s*none/);
+  assert.match(attachRule[1], /white-space:\s*nowrap/);
+  assert.match(attachRule[1], /align-self:\s*center/);
+
+  const renderStart = index.indexOf('function renderDiscoverDialog() {');
+  const renderEnd = index.indexOf('\n  function ', renderStart + 1);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderDiscoverDialog');
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.match(renderBody, /var main = document\.createElement\('div'\);\s*main\.className = 'discover-session-main';/);
+  assert.match(renderBody, /var titleLine = document\.createElement\('div'\);\s*titleLine\.className = 'discover-session-title-line';/);
+  assert.match(renderBody, /titleLine\.appendChild\(title\);/);
+  assert.match(renderBody, /titleLine\.appendChild\(agentSessionPillNode\(row\.statusView\)\);/);
+  assert.match(renderBody, /var meta = document\.createElement\('div'\);\s*meta\.className = 'discover-session-meta';/);
+  assert.match(renderBody, /meta\.appendChild\(id\);/);
+  assert.match(renderBody, /meta\.appendChild\(directory\);/);
+  assert.match(renderBody, /main\.appendChild\(titleLine\);/);
+  assert.match(renderBody, /main\.appendChild\(meta\);/);
+  assert.match(renderBody, /item\.appendChild\(main\);/);
+  const mainAttachIndex = renderBody.indexOf('item.appendChild(main);');
+  const buttonAttachIndex = renderBody.indexOf('item.appendChild(button);');
+  assert.ok(mainAttachIndex !== -1 && buttonAttachIndex !== -1, 'row must append main and Attach');
+  assert.ok(buttonAttachIndex > mainAttachIndex, 'Attach must be appended to the row after main');
+  assert.match(
+    renderBody.slice(mainAttachIndex),
+    /^item\.appendChild\(main\);[\s\S]*var button = document\.createElement\('button'\);[\s\S]*item\.appendChild\(button\);/
+  );
+  assert.match(renderBody, /title\.title = row\.title;/);
+  assert.match(renderBody, /id\.title = row\.sessionId;/);
+  assert.match(renderBody, /directory\.title = row\.directory;/);
 });
 
 test('unknownSessionAttachUrl, state and error message cover pending state and fallback', () => {
@@ -14692,7 +14805,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
   return { sandbox, elements, requests, ticketRefreshCalls, agentPage };
 }
 
-test('embedded Agents Home filter populates Home Options with All homes first, keeps failure fallback, and hides on narrow layout', async () => {
+test('embedded Agents Home filter populates Home Options with All homes first, keeps failure fallback, and shows only Discover on narrow layout', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
   const row = agentsView.match(/<div class="filters agents-filters">([\s\S]*?)<\/div>/);
@@ -14710,11 +14823,23 @@ test('embedded Agents Home filter populates Home Options with All homes first, k
   assert.match(reset[1], /<svg\b[^>]*aria-hidden="true"/);
   assert.equal(reset[1].replace(/<[^>]*>/g, '').trim(), '', 'Reset must be icon-only');
 
-  const hide = narrowRules(index).find((rule) =>
+  const rules = narrowRules(index);
+  const hiddenRow = rules.find((rule) =>
     /display:\s*none/.test(rule.body) &&
     rule.selectors.some((selector) => selector === '#agents-view .agents-filters' || selector === '.agents-filters')
   );
-  assert.ok(hide, 'narrow layout must hide the Agents Home filter row');
+  assert.equal(hiddenRow, undefined, 'narrow layout must keep the Agents filter row visible');
+  const hiddenFilterControls = rules.find((rule) =>
+    /display:\s*none/.test(rule.body) &&
+    rule.selectors.includes('#agents-view .agents-filters #agents-filter-home') &&
+    rule.selectors.includes('#agents-view .agents-filters #agents-filter-reset')
+  );
+  assert.ok(hiddenFilterControls, 'narrow layout must hide the Agents Home filter and reset');
+  const hiddenDiscover = rules.find((rule) =>
+    /display:\s*none/.test(rule.body) &&
+    rule.selectors.some((selector) => selector.includes('agents-discover'))
+  );
+  assert.equal(hiddenDiscover, undefined, 'narrow layout must keep the Discover icon visible');
 
   const harness = makeAgentsHomeFilterHarness(index, {
     requestData(url) {
