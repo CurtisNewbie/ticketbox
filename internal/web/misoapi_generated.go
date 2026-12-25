@@ -15,7 +15,7 @@ func RegisterApi() {
 			return NewAgentChat(inb, req)
 		})).
 		Extra(miso.ExtraName, "NewAgentChat").
-		Desc(`Start a ticketless Agent Chat for an active Home Option at its absolute path in a new tmux window with no initial prompt`)
+		Desc(`Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or a slash command with existing send semantics; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response`)
 
 	miso.HttpGet("/ticket/agent-chats", miso.AutoHandler(
 		func(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {

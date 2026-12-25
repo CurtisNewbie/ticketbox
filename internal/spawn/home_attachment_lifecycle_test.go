@@ -9,8 +9,40 @@ import (
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/curtisnewbie/miso/miso"
 	"github.com/curtisnewbie/miso/util/atom"
+	"gorm.io/gorm"
 )
+
+func createHomeChatRowFixture(t *testing.T, rail miso.Rail, db *gorm.DB, launcher *fakeTmuxLauncher, home string) NewChatResult {
+	t.Helper()
+	sessionId, err := newSessionId()
+	if err != nil {
+		t.Fatalf("newSessionId: %v", err)
+	}
+	windowId := launcher.newWindowID
+	if windowId == "" {
+		windowId = "@1"
+	}
+	windowName := home + "-" + shortId(sessionId)
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
+		SessionId:      sessionId,
+		Agent:          AgentOpencode,
+		Home:           home,
+		TmuxSession:    "dev",
+		TmuxWindowId:   windowId,
+		TmuxWindowName: windowName,
+	}); err != nil {
+		t.Fatalf("CreateHomeAgentChat fixture: %v", err)
+	}
+	return NewChatResult{
+		SessionId:   sessionId,
+		Agent:       AgentOpencode,
+		Home:        home,
+		TmuxSession: "dev",
+		WindowName:  windowName,
+	}
+}
 
 func TestHomeAttachedChatDetachesWhenSuccessfulTmuxListingMissesWindowAndPreservesOnListingFailure(t *testing.T) {
 	rail, db, launcher, _ := newAgentSpawnFixture(t)
@@ -19,10 +51,7 @@ func TestHomeAttachedChatDetachesWhenSuccessfulTmuxListingMissesWindowAndPreserv
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	checker := NewChecker()
 
 	requireHomeAttached := func(label string, want bool) {
@@ -78,10 +107,7 @@ func TestHomeAttachedChatEntryReportsRunningAndCloseableUntilDetached(t *testing
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	checker := NewChecker()
 	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
 	if err := checker.Check(rail, db, launcher); err != nil {
@@ -117,10 +143,7 @@ func TestRemoveHomeAttachedChatIsRefusedUntilDetachedAndDeletesRowAndCommands(t 
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	if _, err := ticket.AppendAgentChatCommandMessage(rail, db, ticket.AppendAgentChatCommandMessageParam{
 		SessionId: res.SessionId, Text: "/compact", CreatedAt: atom.Now(),
 	}); err != nil {
@@ -166,10 +189,7 @@ func TestCloseHomeAgentChatTmuxKillsWindowClearsTargetAndKeepsRowListed(t *testi
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	if _, err := ticket.AppendAgentChatCommandMessage(rail, db, ticket.AppendAgentChatCommandMessageParam{
 		SessionId: res.SessionId, Text: "/compact", CreatedAt: atom.Now(),
 	}); err != nil {
@@ -225,10 +245,7 @@ func TestCloseHomeAgentChatTmuxDetachesWhenRecordedWindowVanished(t *testing.T) 
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	checker := NewChecker()
 	launcher.agentWindows = nil
 	closed, err := CloseAgentChatTmux(rail, db, res.SessionId, launcher, checker)
@@ -267,10 +284,7 @@ func TestHomeAgentChatSummaryAndEntryDoNotReportRunningWhenTmuxUnavailable(t *te
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	launcher.listWindowsErr = errors.New("tmux unavailable")
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check unavailable: %v", err)
@@ -324,10 +338,7 @@ func TestHomeChatRunningStateIsPreservedWhenTmuxBecomesUnavailable(t *testing.T)
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check live: %v", err)
@@ -387,10 +398,7 @@ func TestListAgentChatsPagedHomeFilterMatchesHomeSnapshotCaseInsensitively(t *te
 	if _, err := createFixtureHomeOption(t, rail, db, "Ticketbox", t.TempDir()); err != nil {
 		t.Fatalf("create home option: %v", err)
 	}
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 
 	matched, err := ListAgentChatsPaged(rail, db, NewChecker(), AgentChatListParam{Page: 1, Size: 10, Home: "  tIcKeTbOx  "})
 	if err != nil {
@@ -414,10 +422,7 @@ func TestAgentSummaryCountsRunningHomeAttachedChat(t *testing.T) {
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check: %v", err)
@@ -461,10 +466,7 @@ func TestReconcileHomeChatsFeedsSessionStatusAndSummaryWithoutCheckerTick(t *tes
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
 	if err := checker.ReconcileHomeChats(rail, db, launcher); err != nil {
 		t.Fatalf("ReconcileHomeChats: %v", err)
@@ -492,10 +494,7 @@ func TestReconcileHomeChatsClearsMissingTargetAndPreservesOnTmuxFailure(t *testi
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	checker := NewChecker()
 	requireEntry := func(label string, wantAttached, wantRunning, wantClose bool) {
 		t.Helper()
@@ -573,10 +572,7 @@ func TestHomeOptionRenameAndDeleteKeepExistingChatHomeSnapshot(t *testing.T) {
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
-	if err != nil {
-		t.Fatalf("NewChat: %v", err)
-	}
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
 	if _, err := homeoption.Update(rail, db, homeoption.UpdateParam{
 		RecordId: option.RecordId, Name: "renamed", AbsolutePath: option.AbsolutePath,
 	}); err != nil {
@@ -599,10 +595,10 @@ func TestHomeOptionRenameAndDeleteKeepExistingChatHomeSnapshot(t *testing.T) {
 	}
 	requireSnapshot("after delete")
 
-	if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher); spawnErrorCode(err) != ErrCodeHomeNotFound {
+	if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher); spawnErrorCode(err) != ErrCodeHomeNotFound {
 		t.Fatalf("old home launch err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeHomeNotFound)
 	}
-	if _, err := NewChat(rail, db, NewChatParam{Home: "renamed"}, launcher); spawnErrorCode(err) != ErrCodeHomeNotFound {
+	if _, err := NewChat(rail, db, NewChatParam{Home: "renamed", Text: "hello"}, launcher); spawnErrorCode(err) != ErrCodeHomeNotFound {
 		t.Fatalf("deleted home launch err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeHomeNotFound)
 	}
 }

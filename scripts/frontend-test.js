@@ -5620,7 +5620,6 @@ test('embedded Homes tab renders labeled card cells with New Chat and an actions
       return elements[id];
     },
     homeOptionPending: false,
-    homeOptionNewChatPendingKeys: [],
     closeHomeOptionMenu() {},
     openHomeOptionDialog() {},
     deleteHomeOption() {},
@@ -6710,7 +6709,7 @@ test('embedded Agent Chat composer adds image picker, hidden multiple input, sta
   const updateFn = extractEmbeddedFunction(index, 'function updateAgentChatControls() {');
   assert.match(updateFn, /renderAgentChatImages\(\)/);
   const openFn = extractEmbeddedFunction(index, 'function openAgentChat(sessionId) {');
-  assert.match(openFn, /agentChatImageFlow\.reset\(\[\]\)/);
+  assert.match(openFn, /agentChatImageFlow\.reset\(/);
   const closeFn = extractEmbeddedFunction(index, 'function closeAgentChat() {');
   assert.match(closeFn, /agentChatImageFlow\.reset\(\[\]\)/);
   const sendFn = extractEmbeddedFunction(index, 'async function sendAgentChatMessage() {');
@@ -6796,6 +6795,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommands() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
@@ -7551,6 +7551,7 @@ function makeAgentChatImageHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
@@ -7946,7 +7947,7 @@ test('embedded Agent Chat composer stages pasted and dropped images, previews an
   harness.pasteFile({ name: 'b.png', type: 'image/png' });
   pending[2].resolve({ id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-b' });
   await harness.settle();
-  assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-a', 'img-b']);
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (image) => image.id), ['img-a', 'img-b']);
   harness.images.children[0].children[2].dispatchEvent({ type: 'click' });
   assert.deepEqual(harness.sandbox.agentChatImages.map((image) => image.id), ['img-b']);
   assert.equal(harness.input.value, '[image1]', 'removing an image must remove its placeholder and renumber the rest');
@@ -8226,7 +8227,7 @@ test('embedded Agent Chat composer reports upload, limit and pending errors in t
   uploads[3].resolve(image('img-a'));
   await harness.settle();
   assert.equal(harness.sandbox.agentChatImageState.pending, 0);
-  assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a']);
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (item) => item.id), ['img-a']);
 });
 
 test('embedded Agent Chat composer sends ordered imageIds with placeholder text, image-only and slash text, and clears images on success, failure, close or chat switch', async () => {
@@ -8371,7 +8372,7 @@ test('embedded Agent Chat Ctrl+C is blocked while an image upload is pending and
   harness.pasteFile({ name: 'a.png', type: 'image/png' });
   pending[0].resolve(image('img-a'));
   await harness.settle();
-  assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a']);
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (item) => item.id), ['img-a']);
 
   harness.fileInput.value = 'b.png';
   harness.pasteFile({ name: 'b.png', type: 'image/png' });
@@ -8394,7 +8395,7 @@ test('embedded Agent Chat Ctrl+C is blocked while an image upload is pending and
 
   assert.equal(blocked.prevented, false);
   assert.equal(harness.input.value, 'draft text');
-  assert.deepEqual(harness.sandbox.agentChatImages.map((item) => item.id), ['img-a']);
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (item) => item.id), ['img-a']);
   assert.equal(harness.images.hidden, false);
   assert.equal(harness.images.children.length, 1);
   assert.equal(harness.sandbox.agentChatImageState.pending, 1);
@@ -8606,7 +8607,6 @@ function makeHomeOptionDialogHarness(indexSource, options) {
   let source = [
     'var editingHomeOption = null;',
     'var homeOptionPending = false;',
-    'var homeOptionNewChatPendingKeys = [];',
     extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
     extractEmbeddedFunction(indexSource, 'function openHomeOptionDialog(entry, copySource) {'),
     extractEmbeddedFunction(indexSource, 'function closeHomeOptionDialog() {'),
@@ -8828,6 +8828,7 @@ function makeRemoteQrHarness(indexSource, options) {
 function makeAgentChatOpenHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
@@ -12716,6 +12717,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
     },
     entrySignatures: [
       'function newAgentChatState() {',
+      'function currentAgentChatDraft() {',
       'function agentChatComposerDisabled() {',
       'function agentChatInputBlocked() {',
       'function syncAgentChatFollowBottom() {',
@@ -16112,6 +16114,7 @@ function makeAgentChatCompletionsHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
@@ -16437,6 +16440,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommands() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
@@ -16769,20 +16773,15 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 });
 
-test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed absolute path and disables the pending row only', () => {
-  assert.deepEqual(logic.homeOptionNewChatButtonState(null, false, []), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({}, false, []), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: '   ' }, false, []), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: 42 }, false, []), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, false, []), { visible: true, disabled: false });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, true, []), { visible: true, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, false, ['a']), { visible: true, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'b', absolutePath: '/tmp' }, false, ['a']), { visible: true, disabled: false });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'b', absolutePath: '/tmp' }, false, ['a', 'b']), { visible: true, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, true, ['b']), { visible: true, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, false, null), { visible: true, disabled: false });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '/tmp' }, false, ['b']), { visible: true, disabled: false });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '   ' }, false, ['a']), { visible: false, disabled: true });
+test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed absolute path and disables only while Home Option edits are pending', () => {
+  assert.deepEqual(logic.homeOptionNewChatButtonState(null, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({}, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: '   ' }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: 42 }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'b', absolutePath: '/tmp' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '   ', }, true), { visible: false, disabled: true });
   assert.equal(logic.homeOptionRowKey({ id: '  home-1  ', name: 'ticketbox' }), 'home-1');
   assert.equal(logic.homeOptionRowKey({ name: '  ticketbox  ' }), 'ticketbox');
   assert.equal(logic.homeOptionRowKey({ id: '   ', name: '' }), '');
@@ -16790,20 +16789,23 @@ test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed a
   assert.equal(logic.homeOptionRowKey({}), '');
 });
 
-test('embedded frontend disables only the clicked Home row New Chat action while its request is in flight', () => {
+test('embedded Homes New Chat opens a fresh draft for the Home without a backend request or pending row state', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /var homeOptionNewChatPendingKeys = \[\];/);
-  assert.match(index, /var newChatState = TicketboxTicketLogic\.homeOptionNewChatButtonState\(entry, homeOptionPending, homeOptionNewChatPendingKeys\);/);
+  assert.equal(index.includes('homeOptionNewChatPendingKeys'), false, 'obsolete per-row New Chat pending keys must be removed');
+  assert.equal(index.includes('setHomeOptionNewChatPending'), false, 'obsolete per-row New Chat pending setter must be removed');
+  assert.match(index, /var newChatState = TicketboxTicketLogic\.homeOptionNewChatButtonState\(entry, homeOptionPending\);/);
   assert.match(index, /newChatButton\.homeOptionEntry = entry;/);
   const syncFn = index.match(/function syncHomeOptionNewChatButtons\(\) \{[\s\S]*?\n  \}/);
   assert.ok(syncFn, 'missing syncHomeOptionNewChatButtons');
-  assert.match(syncFn[0], /homeOptionNewChatButtonState\(button\.homeOptionEntry, homeOptionPending, homeOptionNewChatPendingKeys\)/);
+  assert.match(syncFn[0], /homeOptionNewChatButtonState\(button\.homeOptionEntry, homeOptionPending\)/);
   assert.match(syncFn[0], /button\.disabled = state\.disabled;/);
-  assert.equal(/getAttribute\('data-home-key'\)|homeOptionNewChatPendingKeys\.indexOf/.test(syncFn[0]), false, 'sync must delegate pending state to the helper');
-  assert.match(index, /function setHomeOptionNewChatPending\(entry, pending\) \{[\s\S]*?var key = TicketboxTicketLogic\.homeOptionRowKey\(entry\);[\s\S]*?homeOptionNewChatPendingKeys\.push\(key\);[\s\S]*?homeOptionNewChatPendingKeys\.splice\(position, 1\);[\s\S]*?syncHomeOptionNewChatButtons\(\);/);
   assert.match(index, /function setHomeOptionPending\(pending\) \{[\s\S]*?syncHomeOptionNewChatButtons\(\);/);
-  assert.match(index, /async function newHomeOptionChat\(entry\) \{[\s\S]*?homeOptionNewChatButtonState\(entry, homeOptionPending, homeOptionNewChatPendingKeys\);[\s\S]*?setHomeOptionNewChatPending\(entry, true\);[\s\S]*?setHomeOptionNewChatPending\(entry, false\);/);
-  assert.equal(/button\.disabled = homeOptionPending \|\| homeOptionNewChatPending;/.test(index), false, 'New Chat pending must not disable every Home row');
+  const newChatFn = extractEmbeddedFunction(index, 'function newHomeOptionChat(entry) {');
+  assert.match(newChatFn, /homeOptionNewChatButtonState\(entry, homeOptionPending\)/);
+  assert.match(newChatFn, /openAgentChatDraft\(entry\.name\)/);
+  assert.equal(newChatFn.includes('postJson'), false, 'New Chat click must not call the backend');
+  assert.equal(newChatFn.includes('/ticket/agent-chats/new'), false, 'New Chat click must not call the first-message endpoint');
+  assert.equal(newChatFn.includes('setHomeOptionNewChatPending'), false, 'New Chat must not keep per-row pending state');
 });
 
 test('agentChatView combines the Home snapshot with ticket homes and shows Home in Attached when home-attached', () => {
@@ -16917,6 +16919,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
@@ -17448,4 +17451,505 @@ test('Homes toolbar keeps Search, Reset and Add Home on one row at all widths wi
   assert.ok(naturalWidthButtons, 'missing narrow natural-width rule for Add Home and Reset');
   assert.match(naturalWidthButtons.body, /flex:\s*none/);
   assert.match(naturalWidthButtons.body, /white-space:\s*nowrap/);
+});
+
+test('agentChatDraftState normalizes the draft Home name for an enabled draft composer', () => {
+  assert.deepEqual(logic.agentChatDraftState('  Ticketbox  '), {
+    draft: true,
+    home: 'Ticketbox'
+  });
+  assert.deepEqual(logic.agentChatDraftState('   '), {
+    draft: false,
+    home: ''
+  });
+  assert.deepEqual(logic.agentChatDraftState(null), {
+    draft: false,
+    home: ''
+  });
+});
+
+test('agentChatFirstMessagePayload builds home, text, ordered imageIds and optional client messageId', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  assert.deepEqual(logic.agentChatFirstMessagePayload('  Ticketbox  ', '  hello  ', []), {
+    home: 'Ticketbox',
+    text: 'hello',
+    imageIds: []
+  });
+  assert.deepEqual(logic.agentChatFirstMessagePayload('Ticketbox', '  hello  ', [image('img-b'), image('img-a')], '  msg_abc  '), {
+    home: 'Ticketbox',
+    text: 'hello',
+    imageIds: ['img-b', 'img-a'],
+    messageId: 'msg_abc'
+  });
+  assert.deepEqual(logic.agentChatFirstMessagePayload('Ticketbox', '   ', [image('img-a')]), {
+    home: 'Ticketbox',
+    text: '',
+    imageIds: ['img-a']
+  });
+  assert.deepEqual(logic.agentChatFirstMessagePayload(null, null, null, '   '), {
+    home: '',
+    text: '',
+    imageIds: []
+  });
+});
+
+test('agentChatFirstMessageOutcome stays draft on launch failure and opens the chat preserving draft on delivery failure', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const images = [image('img-a'), image('img-b')];
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome(null, new Error('SPAWN_HOME_NOT_FOUND'), '  keep [image1]  ', images),
+    {
+      draft: true,
+      sessionId: '',
+      text: '  keep [image1]  ',
+      images: images,
+      error: 'SPAWN_HOME_NOT_FOUND'
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({}, {}, 'keep', []),
+    {
+      draft: true,
+      sessionId: '',
+      text: 'keep',
+      images: [],
+      error: 'Failed to send message.'
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({
+      sessionId: ' ses_new ',
+      messageId: '',
+      messageErrorCode: 'AGENT_SEND_FAILED',
+      messageError: 'OpenCode prompt request returned status 500'
+    }, null, '  keep [image1]  ', images),
+    {
+      draft: false,
+      sessionId: 'ses_new',
+      text: '  keep [image1]  ',
+      images: images,
+      error: 'OpenCode prompt request returned status 500'
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({
+      sessionId: 'ses_new',
+      messageErrorCode: 'AGENT_SEND_FAILED',
+      messageError: '  '
+    }, null, 'keep', images),
+    {
+      draft: false,
+      sessionId: 'ses_new',
+      text: 'keep',
+      images: images,
+      error: 'AGENT_SEND_FAILED'
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({
+      sessionId: 'ses_new',
+      messageId: 'msg_server',
+      messageErrorCode: '',
+      messageError: ''
+    }, null, '  clear me  ', images),
+    {
+      draft: false,
+      sessionId: 'ses_new',
+      text: '',
+      images: [],
+      error: ''
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({}, null, 'keep', images),
+    {
+      draft: true,
+      sessionId: '',
+      text: 'keep',
+      images: images,
+      error: 'Failed to send message.'
+    }
+  );
+});
+
+test('agentChatInputDisabled enables the draft composer immediately and still blocks while sending or when questions are pending', () => {
+  assert.equal(logic.agentChatInputDisabled(false, false, false, [], true), false);
+  assert.equal(logic.agentChatInputDisabled(false, true, false, [], true), false);
+  assert.equal(logic.agentChatInputDisabled(false, false, true, [], true), true);
+  assert.equal(logic.agentChatInputDisabled(false, false, false, [{ id: 'frm_1' }], true), true);
+  assert.equal(logic.agentChatInputDisabled(false, false, false, [], false), true);
+});
+
+test('embedded Agent Chat draft opens with Home title, empty body, enabled focused composer and no backend requests', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function openAgentChatDraft\(home\) \{/);
+  const draftFn = extractEmbeddedFunction(index, 'function openAgentChatDraft(home) {');
+  assert.match(draftFn, /agentChatDraftHome =/);
+  assert.match(draftFn, /byId\('agent-chat-input'\)\.focus\(\)/);
+  ['requestData', 'postJson', 'loadAgentChat', 'loadAgentChatCommands', 'loadOpenedAgentChatEntry', 'markAgentChatRead', 'refreshAgentChats', 'showError'].forEach((name) => {
+    assert.equal(draftFn.includes(name), false, 'draft open must not use ' + name);
+  });
+  assert.match(index, /function renderAgentChatTitle\(sessionId\) \{[\s\S]*?currentAgentChatDraft/);
+  assert.match(index, /function renderAgentChatHome\(sessionId\) \{[\s\S]*?currentAgentChatDraft/);
+  const closeStart = index.indexOf("byId('agent-chat-dialog').addEventListener('close'");
+  const closeEnd = index.indexOf("byId('agent-chat-close')", closeStart);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
+  assert.match(index.slice(closeStart, closeEnd), /agentChatDraftHome = '';/);
+  const openFn = extractEmbeddedFunction(index, 'function openAgentChat(sessionId) {');
+  assert.match(openFn, /agentChatDraftHome = '';/);
+  const sendFn = extractEmbeddedFunction(index, 'async function sendAgentChatMessage() {');
+  assert.match(sendFn, /sendAgentChatDraftMessage/);
+  const draftSendFn = extractEmbeddedFunction(index, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {');
+  assert.match(draftSendFn, /postJson\('\/ticket\/agent-chats\/new'/);
+  assert.match(draftSendFn, /TicketboxTicketLogic\.agentChatFirstMessagePayload\(/);
+  assert.match(draftSendFn, /TicketboxTicketLogic\.agentChatFirstMessageOutcome\(/);
+  assert.match(draftSendFn, /openAgentChat\(outcome\.sessionId/);
+  assert.match(draftSendFn, /agentChatImageFlow\.reset\(outcome\.images\)/);
+});
+
+function makeAgentChatDraftHarness(indexSource, options) {
+  const config = options || {};
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
+    extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
+    extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {')
+  ].join('\n\n');
+  const elements = {};
+  const listeners = {};
+  const requests = [];
+  const posts = [];
+  const dialogs = [];
+  const closed = [];
+  const loads = [];
+  const reads = [];
+  const refreshes = [];
+  const titleRenders = [];
+  const homeRenders = [];
+  const sendErrors = [];
+  const focusCalls = [];
+  const makeElement = (tagName, id) => ({
+    tagName: String(tagName || 'DIV').toUpperCase(),
+    id: id || '',
+    value: '',
+    hidden: false,
+    disabled: false,
+    focused: false,
+    children: [],
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; },
+    removeAttribute(name) { delete this.attributes[name]; },
+    addEventListener(type, handler) {
+      if (!listeners[id]) {
+        listeners[id] = {};
+      }
+      listeners[id][type] = handler;
+    },
+    focus() {
+      this.focused = true;
+      focusCalls.push(id);
+    }
+  });
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeElement(id === 'agent-chat-input' ? 'textarea' : 'div', id);
+    }
+    return elements[id];
+  };
+  const input = byId('agent-chat-input');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: { createElement: (tagName) => makeElement(tagName) },
+    openedAgentChatSessionId: '',
+    openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
+    agentChatEntrySeq: 0,
+    agentChatSeq: 0,
+    agentChatCommandsSeq: 0,
+    agentChatDraftHome: '',
+    agentChats: null,
+    agentChatsSeq: 0,
+    agentChatState: null,
+    agentChatImages: [],
+    agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
+    renderCalls: [],
+    titleRenders,
+    homeRenders,
+    requestData(url) {
+      requests.push(url);
+      return Promise.resolve({});
+    },
+    postJson(url, body) {
+      posts.push({ url, body });
+      if (config.postJson) {
+        return config.postJson(url, body);
+      }
+      return Promise.resolve({});
+    },
+    clearAgentChatCommands() {},
+    clearAgentChatCommandMenu() {},
+    resetAgentChatCompletions() {},
+    renderAgentChatTitle(sessionId) { titleRenders.push(sessionId); sandbox.renderCalls.push('title:' + sessionId); },
+    renderAgentChatHome(sessionId) { homeRenders.push(sessionId); sandbox.renderCalls.push('home:' + sessionId); },
+    renderAgentChatStatus(sessionId) { sandbox.renderCalls.push('status:' + sessionId); },
+    renderAgentChatSubagentBadge(sessionId) { sandbox.renderCalls.push('subagent:' + sessionId); },
+    resetAgentChatContextUsage() {},
+    renderAgentChats() {},
+    renderAgentChatMessages() { sandbox.renderCalls.push('messages'); },
+    renderAgentChatError() {},
+    renderAgentChatSendError(message) {
+      const text = typeof message === 'string' ? message : '';
+      sandbox.agentChatState.sendErrorMessage = text;
+      sendErrors.push(text);
+      if (sandbox.agentChatState && typeof sandbox.updateAgentChatControls === 'function') {
+        sandbox.updateAgentChatControls();
+      }
+    },
+    renderAgentChatImages() {},
+    renderAgentChatCompletions() {},
+    syncAgentChatImageControls() {},
+    syncAgentChatAttachButton() {},
+    agentChatKeepAtBottom() {},
+    showDialog(dialog) {
+      dialogs.push(dialog.id || '');
+      dialog.open = true;
+    },
+    closeDialogElement(dialog) {
+      closed.push(dialog.id || '');
+      dialog.open = false;
+    },
+    markAgentChatRead(id) {
+      reads.push(id);
+      return Promise.resolve();
+    },
+    loadOpenedAgentChatEntry(id) {
+      loads.push('entry:' + id);
+      return Promise.resolve();
+    },
+    loadAgentChat(id, reset) {
+      loads.push('messages:' + id + ':' + String(!!reset));
+      sandbox.agentChatState.historyAvailable = true;
+      if (typeof sandbox.updateAgentChatControls === 'function') {
+        sandbox.updateAgentChatControls();
+      }
+      return Promise.resolve();
+    },
+    loadAgentChatCommands(id) {
+      loads.push('commands:' + id);
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      refreshes.push(quiet);
+      return Promise.resolve();
+    },
+    agentChatEntryView() {
+      return null;
+    },
+    agentChatImageFlow: {
+      reset(images) {
+        sandbox.agentChatImages = Array.isArray(images) ? images.slice() : [];
+      }
+    },
+    console: { warn() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-draft' });
+  sandbox.agentChatState = sandbox.newAgentChatState();
+  return {
+    sandbox,
+    input,
+    elements,
+    requests,
+    posts,
+    dialogs,
+    closed,
+    loads,
+    reads,
+    refreshes,
+    titleRenders,
+    homeRenders,
+    sendErrors,
+    focusCalls,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+test('embedded Agent Chat draft opens empty, focuses the composer, replaces another draft and discards on close or opening a chat without requests', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDraftHarness(indexSource);
+  const image = { id: 'img-old', filename: 'old.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-old' };
+  harness.input.value = 'stale draft';
+  harness.sandbox.agentChatImages = [image];
+  harness.sandbox.openedAgentChatSessionId = 'ses_old';
+
+  sandboxOpenDraft(harness, '  Ticketbox  ');
+  assert.equal(harness.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(harness.sandbox.currentAgentChatDraft().draft, true);
+  assert.equal(harness.sandbox.agentChatState.maxImages, 0);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.input.focused, true);
+  assert.equal(harness.sandbox.agentChatImages.length, 0);
+  assert.ok(harness.dialogs.includes('agent-chat-dialog'));
+  assert.deepEqual(harness.requests, []);
+  assert.deepEqual(harness.posts, []);
+  assert.ok(harness.titleRenders.length >= 1);
+
+  harness.input.value = 'typed in first draft';
+  harness.sandbox.agentChatImages = [image];
+  sandboxOpenDraft(harness, ' Other ');
+  assert.equal(harness.sandbox.agentChatDraftHome, 'Other');
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.sandbox.agentChatImages.length, 0);
+  assert.equal(harness.input.disabled, false);
+  assert.equal(harness.input.focused, true);
+
+  harness.input.value = 'close me';
+  harness.sandbox.closeAgentChat();
+  assert.equal(harness.sandbox.agentChatDraftHome, '');
+  assert.ok(harness.closed.includes('agent-chat-dialog'));
+  assert.deepEqual(harness.requests, []);
+  assert.deepEqual(harness.posts, []);
+
+  sandboxOpenDraft(harness, 'Third');
+  harness.input.value = 'discard me';
+  harness.sandbox.openAgentChat(' ses_a ', {});
+  assert.equal(harness.sandbox.agentChatDraftHome, '');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.input.value, '');
+  assert.deepEqual(harness.loads, ['entry:ses_a', 'messages:ses_a:true', 'commands:ses_a']);
+  assert.deepEqual(harness.reads, ['ses_a']);
+  assert.deepEqual(harness.refreshes, [true]);
+  assert.deepEqual(harness.posts, []);
+});
+
+function sandboxOpenDraft(harness, home) {
+  harness.sandbox.agentChatDraftHome = '';
+  harness.sandbox.openAgentChatDraft(home);
+}
+
+test('embedded Agent Chat draft first send posts one first-message request and stays draft with text, images and error on launch failure', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const deferred = deferredPromise();
+  const harness = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return deferred.promise;
+    }
+  });
+  const firstImage = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const secondImage = { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-b' };
+  sandboxOpenDraft(harness, 'Ticketbox');
+  harness.input.value = '  keep [image1]  ';
+  harness.sandbox.agentChatImages = [firstImage, secondImage];
+
+  const firstSend = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/new');
+  assert.deepEqual({
+    home: harness.posts[0].body.home,
+    text: harness.posts[0].body.text,
+    imageIds: harness.posts[0].body.imageIds
+  }, {
+    home: 'Ticketbox',
+    text: 'keep [image1]',
+    imageIds: ['img-a', 'img-b']
+  });
+  assert.match(harness.posts[0].body.messageId, /^msg_/);
+  assert.equal(harness.input.disabled, true);
+  const secondSend = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1, 'second send while first-message request is in flight must be blocked');
+
+  deferred.reject(new Error('SPAWN_HOME_NOT_FOUND'));
+  await firstSend;
+  await secondSend;
+  assert.equal(harness.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.input.value, '  keep [image1]  ');
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (image) => image.id), ['img-a', 'img-b']);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'SPAWN_HOME_NOT_FOUND');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.equal(harness.input.disabled, false);
+  assert.deepEqual(harness.loads, []);
+});
+
+test('embedded Agent Chat draft first send opens returned chat with typed text, images and delivery error when launch succeeds but delivery fails', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return Promise.resolve({
+        sessionId: ' ses_new ',
+        agent: 'opencode',
+        home: 'Ticketbox',
+        tmuxSession: 'dev',
+        windowName: 'Ticketbox-12345678',
+        messageId: '',
+        messageErrorCode: 'AGENT_SEND_FAILED',
+        messageError: 'OpenCode prompt request returned status 500'
+      });
+    }
+  });
+  const image = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  sandboxOpenDraft(harness, 'Ticketbox');
+  harness.input.value = '  keep [image1]  ';
+  harness.sandbox.agentChatImages = [image];
+
+  await harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.sandbox.agentChatDraftHome, '');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(harness.input.value, '  keep [image1]  ');
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (item) => item.id), ['img-a']);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode prompt request returned status 500');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.input.disabled, false);
+  assert.deepEqual(harness.loads, ['entry:ses_new', 'messages:ses_new:true', 'commands:ses_new']);
+  assert.deepEqual(harness.reads, ['ses_new']);
+  assert.deepEqual(harness.refreshes, [true]);
+});
+
+test('embedded Agent Chat draft first send opens returned chat, clears draft text and images, and refreshes Agents on successful delivery', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return Promise.resolve({
+        sessionId: 'ses_new',
+        agent: 'opencode',
+        home: 'Ticketbox',
+        tmuxSession: 'dev',
+        windowName: 'Ticketbox-12345678',
+        messageId: 'msg_server',
+        messageErrorCode: '',
+        messageError: ''
+      });
+    }
+  });
+  const image = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  sandboxOpenDraft(harness, 'Ticketbox');
+  harness.input.value = 'hello';
+  harness.sandbox.agentChatImages = [image];
+
+  await harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/new');
+  assert.equal(harness.sandbox.agentChatDraftHome, '');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.sandbox.agentChatImages.length, 0);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.input.disabled, false);
+  assert.deepEqual(harness.loads, ['entry:ses_new', 'messages:ses_new:true', 'commands:ses_new']);
+  assert.deepEqual(harness.refreshes, [true]);
 });

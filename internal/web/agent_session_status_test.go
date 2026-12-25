@@ -92,6 +92,8 @@ type webFakeOpenCode struct {
 	password             string
 	sessions             []webFakeOpenCodeSession
 	sessionsStatus       int
+	createStatus         int
+	createBody           string
 	active               []string
 	formItems            map[string][]string
 	formsByDir           map[string][]map[string]any
@@ -110,13 +112,14 @@ type webFakeOpenCode struct {
 	compactStatus        int
 	compactBody          string
 	compactRequests      []webFakeOpenCodeCompactRequest
+	commandBody          string
+	commandRequests      []webFakeOpenCodePromptRequest
 	formReplyStatus      int
 	formCancelStatus     int
 	formRequests         []webFakeOpenCodeFormRequest
 	sessionGetStatus     int
 	sessionBody          string
 	commandStatus        int
-	commandBody          string
 	commandsByDir        map[string][]map[string]any
 	readRequests         []webFakeOpenCodeReadRequest
 	contextUsageStatus   int
@@ -155,8 +158,18 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			ID string `json:"id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
+		createStatus := f.createStatus
+		createBody := f.createBody
 		f.mu.Unlock()
+		if createStatus != 0 && createStatus != http.StatusOK {
+			w.WriteHeader(createStatus)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
+		if createBody != "" {
+			_, _ = w.Write([]byte(createBody))
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": payload.ID}})
 		return
 	}
@@ -236,6 +249,20 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
 	commandStatus := f.commandStatus
 	commandBody := f.commandBody
+	commandRequestPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/command")
+	if commandRequestPath {
+		var commandReqBody []byte
+		if r.Body != nil {
+			commandReqBody, _ = io.ReadAll(r.Body)
+		}
+		f.commandRequests = append(f.commandRequests, webFakeOpenCodePromptRequest{
+			SessionId: strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/command"),
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+			Body:      commandReqBody,
+		})
+	}
 	sessionGetStatus := f.sessionGetStatus
 	sessionBody := f.sessionBody
 	var commandItems []map[string]any
@@ -441,6 +468,13 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/command") {
+		if commandStatus != 0 && commandStatus != http.StatusNoContent {
+			w.WriteHeader(commandStatus)
+			if commandBody != "" {
+				_, _ = w.Write([]byte(commandBody))
+			}
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

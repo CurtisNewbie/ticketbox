@@ -19,7 +19,27 @@ const (
 	ErrCodeAgentCommandNotFound  = "AGENT_COMMAND_NOT_FOUND"
 	agentChatCompactCommand      = "compact"
 	agentChatOpenCodeCommandPath = "/command"
+	agentChatMessageIdPrefix     = "msg_"
 )
+
+type agentChatMessage struct {
+	content   string
+	messageId string
+	imageIds  []string
+	images    []ticket.ImageDownload
+}
+
+func validateAgentChatMessage(text, messageId string, imageIds []string) (string, string, error) {
+	content := strings.TrimSpace(text)
+	if content == "" && len(imageIds) == 0 {
+		return "", "", codedErr(ErrCodeValidationFailed, "Message text is required")
+	}
+	clientMessageId := strings.TrimSpace(messageId)
+	if clientMessageId != "" && !strings.HasPrefix(clientMessageId, agentChatMessageIdPrefix) {
+		return "", "", codedErr(ErrCodeValidationFailed, "Message id must start with msg_")
+	}
+	return content, clientMessageId, nil
+}
 
 type AgentChatSendResult struct {
 	SessionId string `json:"sessionId"`
@@ -37,13 +57,9 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text, messageI
 	if id == "" {
 		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Session id is required")
 	}
-	content := strings.TrimSpace(text)
-	if content == "" && len(imageIds) == 0 {
-		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Message text is required")
-	}
-	clientMessageId := strings.TrimSpace(messageId)
-	if clientMessageId != "" && !strings.HasPrefix(clientMessageId, "msg_") {
-		return AgentChatSendResult{}, codedErr(ErrCodeValidationFailed, "Message id must start with msg_")
+	content, clientMessageId, err := validateAgentChatMessage(text, messageId, imageIds)
+	if err != nil {
+		return AgentChatSendResult{}, err
 	}
 	observed, err := ticket.ObserveAgentChatSession(rail, db, id)
 	if err != nil {
@@ -54,9 +70,7 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text, messageI
 	}
 	var images []ticket.ImageDownload
 	if len(imageIds) > 0 {
-		unlockImages := ticket.LockImageLifecycle()
-		loaded, err := ticket.LoadAgentChatImages(rail, db, imageIds)
-		unlockImages()
+		loaded, err := loadAgentChatImagesForSend(rail, db, imageIds)
 		if err != nil {
 			return AgentChatSendResult{}, err
 		}
@@ -66,23 +80,45 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text, messageI
 	if !ok {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	if len(images) > 0 {
-		result, err := promptOpenCodeSession(endpoint, id, content, clientMessageId, openCodePromptFiles(images))
+	return deliverAgentChatMessage(rail, db, endpoint, id, agentChatMessage{
+		content:   content,
+		messageId: clientMessageId,
+		imageIds:  imageIds,
+		images:    images,
+	})
+}
+
+func loadAgentChatImagesForSend(rail miso.Rail, db *gorm.DB, imageIds []string) ([]ticket.ImageDownload, error) {
+	if len(imageIds) == 0 {
+		return nil, nil
+	}
+	unlockImages := ticket.LockImageLifecycle()
+	loaded, err := ticket.LoadAgentChatImages(rail, db, imageIds)
+	unlockImages()
+	if err != nil {
+		return nil, err
+	}
+	return loaded, nil
+}
+
+func deliverAgentChatMessage(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, message agentChatMessage) (AgentChatSendResult, error) {
+	if len(message.images) > 0 {
+		result, err := promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, openCodePromptFiles(message.images))
 		if err != nil {
 			return AgentChatSendResult{}, err
 		}
-		if err := deleteAgentChatImages(rail, db, imageIds); err != nil {
-			rail.Warnf("Failed to delete Agent Chat Images for session %s: %v", id, err)
+		if err := deleteAgentChatImages(rail, db, message.imageIds); err != nil {
+			rail.Warnf("Failed to delete Agent Chat Images for session %s: %v", sessionId, err)
 		}
 		return result, nil
 	}
-	if name, args, ok := parseAgentChatSlashCommand(content); ok {
+	if name, args, ok := parseAgentChatSlashCommand(message.content); ok {
 		if name == agentChatCompactCommand && args == "" {
-			return compactAgentChatCommand(rail, db, endpoint, id, content)
+			return compactAgentChatCommand(rail, db, endpoint, sessionId, message.content)
 		}
-		return runOpenCodeCommand(endpoint, id, name, args)
+		return runOpenCodeCommand(endpoint, sessionId, name, args)
 	}
-	return promptOpenCodeSession(endpoint, id, content, clientMessageId, nil)
+	return promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, nil)
 }
 
 type openCodePromptFile struct {

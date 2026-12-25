@@ -1,0 +1,19 @@
+# 01: Home New Chat launches only on first message
+
+**What to build:** Clicking New Chat on a Homes tab Home Option opens an empty Agent Chat draft for that Home with no backend call, opencode session, tmux window or Agent Chat row. Closing, replacing or leaving the draft discards it silently and it never appears in the Agents tab. Sending any first message (text, image message, or slash command) issues one first-message request; the server validates the request and staged images, resolves the active Home Option by name and current path, requires the OpenCode service endpoint, pre-creates the opencode session, creates the tmux window at the Home path with no initial prompt or extra prompt, records the ticketless Agent Chat with the Home snapshot and tmux target, and delivers the message with the existing send semantics. Pre-launch failures create nothing and keep the draft, typed text and staged images with the error shown; a delivery failure after launch keeps the launched chat and opens it with the typed text, images and error preserved. On success the dialog opens the chat and the Agents list refreshes, and the chat behaves as an existing home-attached ticketless chat.
+
+**Blocked by:** None (can start immediately)
+
+**Repo:** ticketbox
+
+**Status:** done
+
+- [x] Homes tab Home Option rows show New Chat only when the trimmed absolute path is non-empty; clicking it opens a fresh empty draft dialog for that Home with the composer enabled immediately, replacing any open draft, and creates no backend call, opencode session, tmux window or Agent Chat row.
+- [x] Closing the draft, opening another Agent Chat, or clicking New Chat again discards the draft silently; a draft never appears in the Agents tab and no pending state remains on the Homes rows.
+- [x] Sending any first message (text, image message, or slash command) issues one first-message request; the server validates the request and staged images, resolves the active Home Option by name and current path, requires the OpenCode service endpoint, pre-creates the opencode session, creates the tmux window at the Home path with no initial prompt and no extra prompt, records the ticketless Agent Chat with the Home snapshot and tmux target, and delivers the message with the existing send semantics and client message id rules.
+- [x] Request, image, Home Option, path, tmux, opencode binary, OpenCode service, session create, tmux window and row-write failures create no opencode session, tmux window or Agent Chat row (with the existing best-effort cleanup), return the existing failure codes, and leave the draft, typed text and staged images intact with the error shown for retry.
+- [x] If launch succeeds but message delivery fails, the launched opencode session, tmux window and Agent Chat row stay, staged images stay unbound, and the response carries the launch result with non-empty delivery error code and message; the dialog switches to the opened chat with typed text, staged images and error preserved so the user can resend.
+- [x] On successful first-message delivery, staged images are deleted, the dialog switches to the opened Agent Chat, the Agents list refreshes, and the chat behaves as an existing home-attached ticketless chat (Home snapshot, Agents Attached, Home filter, unread, Close Tmux, Remove, Attach when detached).
+- [x] A renamed, deleted or edited Home Option between opening the draft and sending is resolved at send time: edited path is used, renamed/deleted fails with SPAWN_HOME_NOT_FOUND, and nothing is created on failure.
+- [x] Existing ticket Spawn, ticket-attached Agent Chats, Discover, Attach, Close Tmux, Remove, Agents summary and unread behavior stay unchanged; the endpoint works through the existing local and remote access gate, and the generated API documentation is updated.
+- [x] Backend domain/HTTP tests, frontend logic tests and `./scripts/check.sh` pass, with test files naming their seams.

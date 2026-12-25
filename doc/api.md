@@ -61,9 +61,12 @@
 
 ## POST /ticket/agent-chats/new
 
-- Description: Start a ticketless Agent Chat for an active Home Option at its absolute path in a new tmux window with no initial prompt
+- Description: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or a slash command with existing send semantics; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
 - JSON Request:
     - "home": (string) 
+    - "text": (string) 
+    - "imageIds": ([]string) 
+    - "messageId": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -74,17 +77,23 @@
       - "home": (string) 
       - "tmuxSession": (string) 
       - "windowName": (string) 
+      - "messageId": (string) 
+      - "messageErrorCode": (string) 
+      - "messageError": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/agent-chats/new' \
     -H 'Content-Type: application/json' \
-    -d '{"home":""}'
+    -d '{"home":"","imageIds":[],"messageId":"","text":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
   type NewAgentChatReq struct {
   	Home string `json:"home"`
+  	Text string `json:"text"`
+  	ImageIds []string `json:"imageIds"`
+  	MessageId string `json:"messageId"`
   }
 
   type NewChatResult struct {
@@ -93,9 +102,12 @@
   	Home string `json:"home"`
   	TmuxSession string `json:"tmuxSession"`
   	WindowName string `json:"windowName"`
+  	MessageId string `json:"messageId"`
+  	MessageErrorCode string `json:"messageErrorCode"`
+  	MessageError string `json:"messageError"`
   }
 
-  // Start a ticketless Agent Chat for an active Home Option at its absolute path in a new tmux window with no initial prompt
+  // Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or a slash command with existing send semantics; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
   func NewAgentChat(rail miso.Rail, req NewAgentChatReq) (NewChatResult, error) {
   	var res miso.GnResp[NewChatResult]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/new", "ticketbox").
@@ -113,6 +125,9 @@
   ```ts
   export interface NewAgentChatReq {
     home?: string;
+    text?: string;
+    imageIds?: string[];
+    messageId?: string;
   }
 
   export interface Resp {
@@ -128,6 +143,9 @@
     home?: string;
     tmuxSession?: string;
     windowName?: string;
+    messageId?: string;
+    messageErrorCode?: string;
+    messageError?: string;
   }
   ```
 

@@ -32,6 +32,7 @@
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
   var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
+  var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
   var FORM_FIELD_TYPE_INTEGER = 'integer';
@@ -1538,8 +1539,59 @@
     return Array.isArray(pendingForms) && pendingForms.length > 0;
   }
 
-  function agentChatInputDisabled(historyAvailable, unavailable, sending, pendingForms) {
+  function agentChatInputDisabled(historyAvailable, unavailable, sending, pendingForms, drafting) {
+    if (drafting === true) {
+      return sending === true || agentChatHasPendingQuestions(pendingForms);
+    }
     return historyAvailable !== true || unavailable === true || sending === true || agentChatHasPendingQuestions(pendingForms);
+  }
+
+  function agentChatDraftState(home) {
+    var name = typeof home === 'string' ? home.trim() : '';
+    return {
+      draft: name !== '',
+      home: name
+    };
+  }
+
+  function agentChatFirstMessagePayload(home, text, images, messageId) {
+    var payload = {
+      home: typeof home === 'string' ? home.trim() : '',
+      text: agentChatSendText(text),
+      imageIds: stagedImageIds(images)
+    };
+    var clientMessageId = typeof messageId === 'string' ? messageId.trim() : '';
+    if (clientMessageId !== '') {
+      payload.messageId = clientMessageId;
+    }
+    return payload;
+  }
+
+  function agentChatFirstMessageOutcome(result, err, typedText, images) {
+    var text = typeof typedText === 'string' ? typedText : '';
+    var retained = ticketImages(images);
+    if (err) {
+      return { draft: true, sessionId: '', text: text, images: retained, error: agentChatSendErrorMessage(err) };
+    }
+    var data = result && typeof result === 'object' ? result : {};
+    var sessionId = typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
+    var deliveryError = typeof data.messageError === 'string' ? data.messageError.trim() : '';
+    if (deliveryError === '' && typeof data.messageErrorCode === 'string' && data.messageErrorCode.trim() !== '') {
+      deliveryError = data.messageErrorCode.trim();
+    }
+    if (sessionId === '') {
+      return {
+        draft: true,
+        sessionId: '',
+        text: text,
+        images: retained,
+        error: deliveryError || AGENT_CHAT_SEND_ERROR_FALLBACK
+      };
+    }
+    if (deliveryError !== '') {
+      return { draft: false, sessionId: sessionId, text: text, images: retained, error: deliveryError };
+    }
+    return { draft: false, sessionId: sessionId, text: '', images: [], error: '' };
   }
 
   function agentChatSendText(text) {
@@ -1604,7 +1656,7 @@
     if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') {
       return err.message;
     }
-    return 'Failed to send message.';
+    return AGENT_CHAT_SEND_ERROR_FALLBACK;
   }
 
   function agentChatComposerResult(typedText, err) {
@@ -3464,16 +3516,14 @@
     return typeof entry.name === 'string' ? entry.name.trim() : '';
   }
 
-  function homeOptionNewChatButtonState(entry, homeOptionPending, pendingHomeKeys) {
+  function homeOptionNewChatButtonState(entry, homeOptionPending) {
     var path = entry && typeof entry === 'object' && typeof entry.absolutePath === 'string'
       ? entry.absolutePath.trim()
       : '';
     var visible = path !== '';
-    var key = homeOptionRowKey(entry);
-    var rowPending = key !== '' && Array.isArray(pendingHomeKeys) && pendingHomeKeys.indexOf(key) !== -1;
     return {
       visible: visible,
-      disabled: !visible || !!homeOptionPending || rowPending
+      disabled: !visible || !!homeOptionPending
     };
   }
 
@@ -4222,6 +4272,9 @@
     agentChatAttachSettledForms: agentChatAttachSettledForms,
     agentChatHasPendingQuestions: agentChatHasPendingQuestions,
     agentChatInputDisabled: agentChatInputDisabled,
+    agentChatDraftState: agentChatDraftState,
+    agentChatFirstMessagePayload: agentChatFirstMessagePayload,
+    agentChatFirstMessageOutcome: agentChatFirstMessageOutcome,
     agentChatSendText: agentChatSendText,
     agentChatSendIsPrompt: agentChatSendIsPrompt,
     agentChatSendDisplayText: agentChatSendDisplayText,

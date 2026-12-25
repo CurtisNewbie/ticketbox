@@ -2201,7 +2201,6 @@
   var homeListSeq = 0;
   var homeFilterSeq = 0;
   var homeOptionPending = false;
-  var homeOptionNewChatPendingKeys = [];
   var homeOptionMenuTrigger = null;
   var editingHomeOption = null;
   var homeAutocompletes = {};
@@ -2267,6 +2266,7 @@
   var openedAgentChatSessionId = '';
   var openedAgentChatEntry = null;
   var openedAgentChatTitle = '';
+  var agentChatDraftHome = '';
   var openedAgentChatContextUsage = null;
   var agentChatEntrySeq = 0;
   var agentChatSeq = 0;
@@ -4217,8 +4217,19 @@
     renderAgentChatContextUsage();
   }
 
+  function currentAgentChatDraft() {
+    return TicketboxTicketLogic.agentChatDraftState(typeof agentChatDraftHome === 'string' ? agentChatDraftHome : '');
+  }
+
   function renderAgentChatTitle(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var draft = currentAgentChatDraft();
+    if (draft.draft) {
+      byId('agent-chat-session').textContent = draft.home;
+      byId('agent-chat-session').title = draft.home;
+      agentChatKeepAtBottom();
+      return;
+    }
     var title = TicketboxTicketLogic.agentChatHeaderTitle(id, agentChats, openedAgentChatEntry, openedAgentChatTitle);
     if (id !== '') {
       openedAgentChatTitle = title !== id ? title : '';
@@ -4230,6 +4241,13 @@
 
   function renderAgentChatHome(sessionId) {
     var host = byId('agent-chat-home');
+    var draft = currentAgentChatDraft();
+    if (draft.draft) {
+      host.hidden = true;
+      host.textContent = '';
+      host.title = '';
+      return;
+    }
     var home = TicketboxTicketLogic.agentChatHeaderHome(sessionId, agentChats, openedAgentChatEntry);
     host.hidden = home === '';
     host.textContent = home;
@@ -5202,11 +5220,13 @@
   }
 
   function agentChatComposerDisabled() {
+    var draft = currentAgentChatDraft();
     return TicketboxTicketLogic.agentChatInputDisabled(
       agentChatState.historyAvailable,
       agentChatState.unavailable,
       agentChatState.sending,
-      agentChatState.pendingForms
+      agentChatState.pendingForms,
+      draft.draft
     );
   }
 
@@ -5457,11 +5477,13 @@
     var id = openedAgentChatSessionId;
     var state = agentChatState;
     var textarea = byId('agent-chat-input');
-    if (id === '' || TicketboxTicketLogic.agentChatInputDisabled(
+    var draft = currentAgentChatDraft();
+    if ((draft.home === '' && id === '') || TicketboxTicketLogic.agentChatInputDisabled(
       state.historyAvailable,
       state.unavailable,
       state.sending,
-      state.pendingForms
+      state.pendingForms,
+      draft.draft
     )) {
       return;
     }
@@ -5495,6 +5517,17 @@
         queued: true
       });
       renderAgentChatMessages();
+    }
+    if (draft.home !== '') {
+      try {
+        await sendAgentChatDraftMessage(draft.home, typed, agentChatImages, sendId);
+      } finally {
+        if (state === agentChatState && openedAgentChatSessionId === id) {
+          state.sending = false;
+          updateAgentChatControls();
+        }
+      }
+      return;
     }
     try {
       var result = await postJson('/ticket/agent-chats/messages', TicketboxTicketLogic.agentChatSendPayload(id, typed, agentChatImages, sendId));
@@ -5576,6 +5609,39 @@
     await loadAgentChat(id, false);
   }
 
+  async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {
+    var state = agentChatState;
+    var textarea = byId('agent-chat-input');
+    var result = null;
+    var err = null;
+    try {
+      result = await postJson('/ticket/agent-chats/new', TicketboxTicketLogic.agentChatFirstMessagePayload(draftHome, typed, images, sendId));
+    } catch (requestErr) {
+      err = requestErr;
+    }
+    if (state !== agentChatState) {
+      return;
+    }
+    var currentDraft = currentAgentChatDraft();
+    if (currentDraft.home !== draftHome) {
+      return;
+    }
+    var outcome = TicketboxTicketLogic.agentChatFirstMessageOutcome(result, err, typed, images);
+    if (!outcome.draft) {
+      openAgentChat(outcome.sessionId, { text: outcome.text, images: outcome.images, error: outcome.error });
+      return;
+    }
+    if (sendId !== '' && Array.isArray(state.pendingSends)) {
+      state.pendingSends = state.pendingSends.filter(function (pending) {
+        return !pending || pending.id !== sendId;
+      });
+      renderAgentChatMessages();
+    }
+    textarea.value = outcome.text;
+    renderAgentChatSendError(outcome.error);
+    agentChatImageFlow.reset(outcome.images);
+  }
+
   function onAgentChatInputKeydown(event) {
     if (TicketboxTicketLogic.matchesCtrlC(event)) {
       var composer = byId('agent-chat-input');
@@ -5632,13 +5698,14 @@
     }
   }
 
-  function openAgentChat(sessionId) {
-    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
-    if (id === '') {
+  function openAgentChatDraft(home) {
+    var draft = TicketboxTicketLogic.agentChatDraftState(home);
+    if (!draft.draft) {
       return;
     }
     byId('agent-chat-input').value = '';
-    openedAgentChatSessionId = id;
+    agentChatDraftHome = draft.home;
+    openedAgentChatSessionId = '';
     openedAgentChatEntry = null;
     openedAgentChatTitle = '';
     agentChatEntrySeq++;
@@ -5646,6 +5713,40 @@
     agentChatState = newAgentChatState();
     clearAgentChatCommands();
     agentChatImageFlow.reset([]);
+    agentChatState.followBottom = true;
+    resetAgentChatContextUsage();
+    renderAgentChatTitle('');
+    renderAgentChatHome('');
+    renderAgentChatStatus('');
+    renderAgentChatSubagentBadge('');
+    if (agentChats !== null) {
+      renderAgentChats();
+    }
+    renderAgentChatMessages();
+    renderAgentChatError(null);
+    updateAgentChatControls();
+    showDialog(byId('agent-chat-dialog'));
+    byId('agent-chat-input').focus();
+  }
+
+  function openAgentChat(sessionId) {
+    var options = arguments.length > 1 ? arguments[1] : null;
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return;
+    }
+    var restored = options && typeof options === 'object' ? options : null;
+    var restoredImages = restored && Array.isArray(restored.images) ? restored.images : [];
+    agentChatDraftHome = '';
+    byId('agent-chat-input').value = restored && typeof restored.text === 'string' ? restored.text : '';
+    openedAgentChatSessionId = id;
+    openedAgentChatEntry = null;
+    openedAgentChatTitle = '';
+    agentChatEntrySeq++;
+    agentChatSeq++;
+    agentChatState = newAgentChatState();
+    clearAgentChatCommands();
+    agentChatImageFlow.reset(restoredImages);
     agentChatState.followBottom = true;
     agentChatState.scrollToQuestionOnOpen = true;
     resetAgentChatContextUsage();
@@ -5659,6 +5760,9 @@
     loadOpenedAgentChatEntry(id);
     renderAgentChatMessages();
     renderAgentChatError(null);
+    if (restored && typeof restored.error === 'string' && restored.error !== '') {
+      renderAgentChatSendError(restored.error);
+    }
     updateAgentChatControls();
     showDialog(byId('agent-chat-dialog'));
     markAgentChatRead(id);
@@ -5822,6 +5926,7 @@
     resetAgentChatCompletions(false);
     agentChatImageFlow.reset([]);
     resetAgentChatContextUsage();
+    agentChatDraftHome = '';
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
@@ -6745,7 +6850,7 @@
     cell.className = 'home-option-actions-cell';
     var wrap = document.createElement('div');
     wrap.className = 'row-actions';
-    var newChatState = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending, homeOptionNewChatPendingKeys);
+    var newChatState = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending);
     if (newChatState.visible) {
       var newChatButton = document.createElement('button');
       newChatButton.type = 'button';
@@ -6800,7 +6905,7 @@
 
   function syncHomeOptionNewChatButtons() {
     Array.prototype.forEach.call(document.querySelectorAll('#home-options .home-new-chat-button'), function (button) {
-      var state = TicketboxTicketLogic.homeOptionNewChatButtonState(button.homeOptionEntry, homeOptionPending, homeOptionNewChatPendingKeys);
+      var state = TicketboxTicketLogic.homeOptionNewChatButtonState(button.homeOptionEntry, homeOptionPending);
       button.disabled = state.disabled;
     });
   }
@@ -6820,46 +6925,16 @@
     syncHomeOptionNewChatButtons();
   }
 
-  function setHomeOptionNewChatPending(entry, pending) {
-    var key = TicketboxTicketLogic.homeOptionRowKey(entry);
-    if (key === '') {
+  function newHomeOptionChat(entry) {
+    if (!entry || homeOptionPending) {
       return;
     }
-    var position = homeOptionNewChatPendingKeys.indexOf(key);
-    if (pending && position === -1) {
-      homeOptionNewChatPendingKeys.push(key);
-    } else if (!pending && position !== -1) {
-      homeOptionNewChatPendingKeys.splice(position, 1);
-    }
-    syncHomeOptionNewChatButtons();
-  }
-
-  async function newHomeOptionChat(entry) {
-    if (!entry || homeOptionPending || TicketboxTicketLogic.homeOptionRowKey(entry) === '') {
-      return;
-    }
-    var state = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending, homeOptionNewChatPendingKeys);
+    var state = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending);
     if (!state.visible || state.disabled) {
       return;
     }
-    setHomeOptionNewChatPending(entry, true);
-    try {
-      var data;
-      try {
-        data = await postJson('/ticket/agent-chats/new', { home: entry.name });
-      } catch (err) {
-        showError('home-option-error', err && err.message ? err.message : 'New Chat failed');
-        return;
-      }
-      showError('home-option-error', '');
-      await refreshAgentChats(false);
-      var sessionId = data && typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
-      if (sessionId !== '') {
-        openAgentChat(sessionId);
-      }
-    } finally {
-      setHomeOptionNewChatPending(entry, false);
-    }
+    showError('home-option-error', '');
+    openAgentChatDraft(entry.name);
   }
 
   function openHomeOptionDialog(entry, copySource) {
@@ -10617,6 +10692,7 @@
     });
     byId('agent-chat-dialog').addEventListener('close', function () {
       clearAgentChatCommands();
+      agentChatDraftHome = '';
       var id = openedAgentChatSessionId;
       openedAgentChatSessionId = '';
       openedAgentChatEntry = null;

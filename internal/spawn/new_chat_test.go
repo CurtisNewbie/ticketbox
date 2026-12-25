@@ -35,14 +35,20 @@ type newChatOpenCodeRequest struct {
 }
 
 type fakeNewChatOpenCode struct {
-	mu           sync.Mutex
-	server       *httptest.Server
-	password     string
-	createStatus int
-	createBody   string
-	deleteStatus int
-	requests     []newChatOpenCodeRequest
-	events       []string
+	mu            sync.Mutex
+	server        *httptest.Server
+	password      string
+	createStatus  int
+	createBody    string
+	deleteStatus  int
+	promptStatus  int
+	promptBody    string
+	commandStatus int
+	commandBody   string
+	compactStatus int
+	compactBody   string
+	requests      []newChatOpenCodeRequest
+	events        []string
 }
 
 func newFakeNewChatOpenCode(t *testing.T) *fakeNewChatOpenCode {
@@ -71,9 +77,24 @@ func (f *fakeNewChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) 
 	if r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/session/") {
 		f.events = append(f.events, "delete")
 	}
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/prompt") {
+		f.events = append(f.events, "prompt")
+	}
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/command") {
+		f.events = append(f.events, "command")
+	}
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/compact") {
+		f.events = append(f.events, "compact")
+	}
 	createStatus := f.createStatus
 	createBody := f.createBody
 	deleteStatus := f.deleteStatus
+	promptStatus := f.promptStatus
+	promptBody := f.promptBody
+	commandStatus := f.commandStatus
+	commandBody := f.commandBody
+	compactStatus := f.compactStatus
+	compactBody := f.compactBody
 	expectedPassword := f.password
 	f.mu.Unlock()
 	if !authOK || username != "opencode" || password != expectedPassword {
@@ -102,6 +123,40 @@ func (f *fakeNewChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		w.WriteHeader(deleteStatus)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/prompt"):
+		if promptStatus != 0 && promptStatus != http.StatusOK {
+			w.WriteHeader(promptStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if promptBody != "" {
+			_, _ = w.Write([]byte(promptBody))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"id":"msg_admitted"}}`))
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/command"):
+		if commandStatus != 0 && commandStatus != http.StatusNoContent {
+			w.WriteHeader(commandStatus)
+			if commandBody != "" {
+				_, _ = w.Write([]byte(commandBody))
+			}
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/compact"):
+		if compactStatus != 0 && compactStatus != http.StatusOK {
+			w.WriteHeader(compactStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if compactBody != "" {
+			_, _ = w.Write([]byte(compactBody))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"id":"msg_compacted"}}`))
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/message"):
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -178,7 +233,8 @@ func createNewChatHomeOption(t *testing.T, rail miso.Rail, db *gorm.DB, name, pa
 
 func TestNewChatLaunchesInMostRecentSessionWithoutPromptAndRecordsHomeAgentChat(t *testing.T) {
 	rail, db, launcher, _ := newAgentSpawnFixture(t)
-	t.Setenv("HOME", t.TempDir())
+	oc := newFakeNewChatOpenCode(t)
+	installNewChatOpenCode(t, oc)
 	workDir := t.TempDir()
 	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{
 		Name: "Ticketbox", AbsolutePath: workDir, ExtraPrompt: "extra spawn prompt",
@@ -191,7 +247,7 @@ func TestNewChatLaunchesInMostRecentSessionWithoutPromptAndRecordsHomeAgentChat(
 		{Name: "middle", Activity: 150, LastAttached: 90, Created: 20},
 	}
 
-	res, err := NewChat(rail, db, NewChatParam{Home: "  TICKETBOX  "}, launcher)
+	res, err := NewChat(rail, db, NewChatParam{Home: "  TICKETBOX  ", Text: "hello"}, launcher)
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
@@ -251,18 +307,19 @@ func TestNewChatLaunchesInMostRecentSessionWithoutPromptAndRecordsHomeAgentChat(
 
 func TestNewChatAllowsMultipleTicketlessChatsForOneHomeAndKeepsTicketRowsEmpty(t *testing.T) {
 	rail, db, launcher, _ := newAgentSpawnFixture(t)
-	t.Setenv("HOME", t.TempDir())
+	oc := newFakeNewChatOpenCode(t)
+	installNewChatOpenCode(t, oc)
 	workDir := t.TempDir()
 	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", workDir); err != nil {
 		t.Fatalf("create home option: %v", err)
 	}
 	launcher.newWindowID = "@7"
-	first, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
+	first, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher)
 	if err != nil {
 		t.Fatalf("first NewChat: %v", err)
 	}
 	launcher.newWindowID = "@8"
-	second, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher)
+	second, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher)
 	if err != nil {
 		t.Fatalf("second NewChat: %v", err)
 	}
@@ -335,7 +392,7 @@ func TestNewChatValidationAndLaunchFailuresCreateNoWindowOrRow(t *testing.T) {
 			if c.setup != nil {
 				c.setup(t, rail, db)
 			}
-			if _, err := NewChat(rail, db, NewChatParam{Home: c.home}, launcher); spawnErrorCode(err) != c.code {
+			if _, err := NewChat(rail, db, NewChatParam{Home: c.home, Text: "hello"}, launcher); spawnErrorCode(err) != c.code {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), c.code)
 			}
 			if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
@@ -386,12 +443,13 @@ func TestNewChatToolAndWindowFailuresMapToSpawnCodesWithoutRow(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rail, db, base, _ := newAgentSpawnFixture(t)
-			t.Setenv("HOME", t.TempDir())
+			oc := newFakeNewChatOpenCode(t)
+			installNewChatOpenCode(t, oc)
 			if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
 				t.Fatalf("create home option: %v", err)
 			}
 			launcher := c.prepare(base)
-			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher); spawnErrorCode(err) != c.code {
+			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher); spawnErrorCode(err) != c.code {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), c.code)
 			}
 			if len(base.windows) != c.windows {
@@ -416,7 +474,8 @@ func TestNewChatKillsCreatedWindowWhenRowWriteFails(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			rail, db, launcher, _ := newAgentSpawnFixture(t)
-			t.Setenv("HOME", t.TempDir())
+			oc := newFakeNewChatOpenCode(t)
+			installNewChatOpenCode(t, oc)
 			if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
 				t.Fatalf("create home option: %v", err)
 			}
@@ -427,7 +486,7 @@ func TestNewChatKillsCreatedWindowWhenRowWriteFails(t *testing.T) {
 					t.Fatalf("drop agent_chat: %v", err)
 				}
 			}
-			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher); spawnErrorCode(err) != ErrCodeFailed {
+			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher); spawnErrorCode(err) != ErrCodeFailed {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeFailed)
 			}
 			if len(launcher.windows) != 1 {
@@ -452,16 +511,23 @@ func TestNewChatCreatesOpenCodeSessionBeforeWindowAndKeepsNoPrompt(t *testing.T)
 	}
 	launcher.onNewWindow = func() { oc.recordEvent("window") }
 
-	res, err := NewChat(rail, db, NewChatParam{Home: "Ticketbox"}, launcher)
+	res, err := NewChat(rail, db, NewChatParam{Home: "Ticketbox", Text: "hello"}, launcher)
 	if err != nil {
 		t.Fatalf("NewChat: %v", err)
 	}
 	requests, events := oc.snapshot()
-	if len(requests) != 1 || requests[0].Method != http.MethodPost || requests[0].Path != "/api/session" {
+	creates := make([]newChatOpenCodeRequest, 0)
+	for _, req := range requests {
+		if req.Method == http.MethodPost && req.Path == "/api/session" {
+			creates = append(creates, req)
+		}
+	}
+	if len(creates) != 1 {
 		t.Fatalf("requests = %+v, want one POST /api/session", requests)
 	}
-	if !requests[0].AuthOK || requests[0].Username != "opencode" || requests[0].Password != oc.password {
-		t.Fatalf("auth = %q/%q ok=%v, want opencode/%s", requests[0].Username, requests[0].Password, requests[0].AuthOK, oc.password)
+	create := creates[0]
+	if !create.AuthOK || create.Username != "opencode" || create.Password != oc.password {
+		t.Fatalf("auth = %q/%q ok=%v, want opencode/%s", create.Username, create.Password, create.AuthOK, oc.password)
 	}
 	var payload struct {
 		ID       string `json:"id"`
@@ -469,14 +535,14 @@ func TestNewChatCreatesOpenCodeSessionBeforeWindowAndKeepsNoPrompt(t *testing.T)
 			Directory string `json:"directory"`
 		} `json:"location"`
 	}
-	if err := json.Unmarshal([]byte(requests[0].Body), &payload); err != nil {
-		t.Fatalf("decode create body %q: %v", requests[0].Body, err)
+	if err := json.Unmarshal([]byte(create.Body), &payload); err != nil {
+		t.Fatalf("decode create body %q: %v", create.Body, err)
 	}
 	if payload.ID != res.SessionId || payload.Location.Directory != workDir {
 		t.Fatalf("create payload = %+v, want id %q directory %q", payload, res.SessionId, workDir)
 	}
-	if !slices.Equal(events, []string{"create", "window"}) {
-		t.Fatalf("events = %q, want create before window", events)
+	if !slices.Equal(events, []string{"create", "window", "prompt"}) {
+		t.Fatalf("events = %q, want create before window before prompt", events)
 	}
 	if len(launcher.windows) != 1 {
 		t.Fatalf("windows = %d, want 1", len(launcher.windows))
@@ -533,7 +599,7 @@ func TestNewChatOpenCodeSessionCreateFailureCreatesNoWindowOrRow(t *testing.T) {
 				t.Fatalf("create home option: %v", err)
 			}
 			c.configure(t, oc)
-			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher); spawnErrorCode(err) != c.code {
+			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher); spawnErrorCode(err) != c.code {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), c.code)
 			}
 			if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
@@ -572,7 +638,7 @@ func TestNewChatDeletesOpenCodeSessionWhenWindowCreationFails(t *testing.T) {
 			}
 			launcher.newWindowErr = errors.New("can't find session")
 
-			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher); spawnErrorCode(err) != ErrCodeFailed {
+			if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher); spawnErrorCode(err) != ErrCodeFailed {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeFailed)
 			}
 			requests, _ := oc.snapshot()
@@ -622,7 +688,7 @@ func TestNewChatDeletesOpenCodeSessionWhenRowWriteFails(t *testing.T) {
 			t.Fatalf("drop agent_chat: %v", err)
 		}
 	}
-	if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox"}, launcher); spawnErrorCode(err) != ErrCodeFailed {
+	if _, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "hello"}, launcher); spawnErrorCode(err) != ErrCodeFailed {
 		t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeFailed)
 	}
 	if !slices.Equal(launcher.killCalls, []string{"@9"}) {

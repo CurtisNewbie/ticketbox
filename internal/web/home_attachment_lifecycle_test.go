@@ -28,7 +28,7 @@ func TestTicketlessAgentChatHomeProjectionFilterSummaryUnreadCommandsAndRemoveRe
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@w7"
 
-	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if created.Error {
 		t.Fatalf("POST /ticket/agent-chats/new: %+v", created)
 	}
@@ -161,7 +161,7 @@ func TestAgentSummaryReconcilesHomeChatLivenessWithoutPriorListOrTick(t *testing
 	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@w12"
-	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if created.Error {
 		t.Fatalf("POST /ticket/agent-chats/new: %+v", created)
 	}
@@ -199,7 +199,7 @@ func TestHomeAgentChatSummaryExcludesTmuxUnavailableHomeChat(t *testing.T) {
 	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@w11"
-	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if created.Error {
 		t.Fatalf("POST /ticket/agent-chats/new: %+v", created)
 	}
@@ -251,7 +251,7 @@ func TestAgentChatReadAndRemovePathsReconcileHomeChatTargetImmediately(t *testin
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@w5"
 
-	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if created.Error {
 		t.Fatalf("POST /ticket/agent-chats/new: %+v", created)
 	}
@@ -313,7 +313,7 @@ func TestAgentChatReadAndRemovePathsReconcileHomeChatTargetImmediately(t *testin
 	}
 
 	launcher.windowId = "@w6"
-	second := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	second := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if second.Error {
 		t.Fatalf("second POST /ticket/agent-chats/new: %+v", second)
 	}
@@ -334,7 +334,7 @@ func TestCloseAgentChatTmuxEndpointDetachesTicketlessChatWithVanishedWindow(t *t
 	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@w10"
-	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if created.Error {
 		t.Fatalf("POST /ticket/agent-chats/new: %+v", created)
 	}
@@ -371,7 +371,7 @@ func TestCloseAgentChatTmuxEndpointDetachesTicketlessChatAndRemoveDeletesRowAndC
 	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@w9"
-	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox"}`))
+	created := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", `{"home":"ticketbox","text":"hello"}`))
 	if created.Error {
 		t.Fatalf("POST /ticket/agent-chats/new: %+v", created)
 	}

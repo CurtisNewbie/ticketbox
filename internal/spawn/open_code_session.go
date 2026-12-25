@@ -10,17 +10,6 @@ import (
 	"github.com/curtisnewbie/miso/miso"
 )
 
-func createOpenCodeSession(rail miso.Rail, sessionId, workDir string) (openCodeEndpoint, bool, error) {
-	endpoint, ok := readOpenCodeEndpoint(rail)
-	if !ok {
-		return openCodeEndpoint{}, false, nil
-	}
-	if err := postOpenCodeSession(endpoint, sessionId, workDir); err != nil {
-		return openCodeEndpoint{}, false, err
-	}
-	return endpoint, true, nil
-}
-
 func postOpenCodeSession(endpoint openCodeEndpoint, sessionId, workDir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()

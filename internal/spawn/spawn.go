@@ -68,15 +68,21 @@ type Result struct {
 }
 
 type NewChatParam struct {
-	Home string
+	Home      string
+	Text      string
+	ImageIds  []string
+	MessageId string
 }
 
 type NewChatResult struct {
-	SessionId   string `json:"sessionId"`
-	Agent       string `json:"agent"`
-	Home        string `json:"home"`
-	TmuxSession string `json:"tmuxSession"`
-	WindowName  string `json:"windowName"`
+	SessionId        string `json:"sessionId"`
+	Agent            string `json:"agent"`
+	Home             string `json:"home"`
+	TmuxSession      string `json:"tmuxSession"`
+	WindowName       string `json:"windowName"`
+	MessageId        string `json:"messageId"`
+	MessageErrorCode string `json:"messageErrorCode"`
+	MessageError     string `json:"messageError"`
 }
 
 type Session struct {
@@ -212,20 +218,29 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	if home == "" {
 		return NewChatResult{}, codedErr(ErrCodeValidationFailed, "Home is required")
 	}
+	content, clientMessageId, err := validateAgentChatMessage(p.Text, p.MessageId, p.ImageIds)
+	if err != nil {
+		return NewChatResult{}, err
+	}
+	images, err := loadAgentChatImagesForSend(rail, db, p.ImageIds)
+	if err != nil {
+		return NewChatResult{}, err
+	}
 	launch, err := prepareHomeLaunch(rail, db, launcher, home)
 	if err != nil {
 		return NewChatResult{}, err
 	}
 	homeSnapshot := strings.TrimSpace(launch.option.Name)
 	windowName := fmt.Sprintf("%s-%s", homeSnapshot, shortId(launch.sessionId))
-	sessionEndpoint, sessionCreated, err := createOpenCodeSession(rail, launch.sessionId, launch.workDir)
-	if err != nil {
+	endpoint, ok := readOpenCodeEndpoint(rail)
+	if !ok {
+		return NewChatResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
+	}
+	if err := postOpenCodeSession(endpoint, launch.sessionId, launch.workDir); err != nil {
 		return NewChatResult{}, err
 	}
 	cleanupSession := func() {
-		if sessionCreated {
-			deleteOpenCodeSession(rail, sessionEndpoint, launch.sessionId)
-		}
+		deleteOpenCodeSession(rail, endpoint, launch.sessionId)
 	}
 	windowId, err := launch.createWindow(launcher, windowName, nil, NewChatWindowCommand)
 	if err != nil {
@@ -244,13 +259,41 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 		cleanupSession()
 		return NewChatResult{}, codedWrapErr(ErrCodeFailed, err, "Failed to record Agent Chat: %v", err)
 	}
-	return NewChatResult{
+	result := NewChatResult{
 		SessionId:   launch.sessionId,
 		Agent:       AgentOpencode,
 		Home:        homeSnapshot,
 		TmuxSession: launch.sessionName,
 		WindowName:  windowName,
-	}, nil
+	}
+	delivered, err := deliverAgentChatMessage(rail, db, endpoint, launch.sessionId, agentChatMessage{
+		content:   content,
+		messageId: clientMessageId,
+		imageIds:  p.ImageIds,
+		images:    images,
+	})
+	if err != nil {
+		result.MessageErrorCode, result.MessageError = agentChatDeliveryError(err)
+		return result, nil
+	}
+	result.MessageId = delivered.MessageId
+	return result, nil
+}
+
+func agentChatDeliveryError(err error) (string, string) {
+	var me *errs.MisoErr
+	if errors.As(err, &me) {
+		code := me.Code()
+		if code == "" {
+			code = ErrCodeAgentSendFailed
+		}
+		msg := me.Msg()
+		if msg == "" {
+			msg = err.Error()
+		}
+		return code, msg
+	}
+	return ErrCodeAgentSendFailed, err.Error()
 }
 
 type homeLaunchPlan struct {
