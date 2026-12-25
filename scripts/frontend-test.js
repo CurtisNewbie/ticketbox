@@ -6058,6 +6058,44 @@ test('agentChatMessagesData normalizes queuedMessages separately from message hi
   assert.deepEqual(logic.agentChatMessagesData({ queuedMessages: 'bad' }).queuedMessages, []);
 });
 
+test('agentChatQueuedDisplayList keeps server queued cancelable and pending sends non-cancelable', () => {
+  assert.equal(typeof logic.agentChatQueuedDisplayMessages, 'function');
+  const result = logic.agentChatQueuedDisplayMessages(
+    [{ id: 'u1', role: 'user', text: 'history' }],
+    [
+      { id: 'u1', role: 'user', text: 'duplicate history', createdAt: 1 },
+      { id: 'q1', role: 'user', text: 'first queued', createdAt: 10 },
+      { id: 'q1', role: 'user', text: 'duplicate queued', createdAt: 11 }
+    ],
+    [
+      { id: 'q1', role: 'user', text: 'duplicate pending', createdAt: 12, queued: true },
+      { id: 'msg_pending', role: 'user', text: 'pending prompt', createdAt: 13, queued: true }
+    ]
+  );
+  assert.deepEqual(result.map((message) => ({ id: message.id, queued: message.queued, cancelable: message.cancelable })), [
+    { id: 'q1', queued: true, cancelable: true },
+    { id: 'msg_pending', queued: true, cancelable: false }
+  ]);
+  const pendingOnly = logic.agentChatQueuedDisplayMessages(
+    [],
+    [],
+    [{ id: 'msg_new', role: 'user', text: 'new', createdAt: 1, queued: true }]
+  );
+  assert.equal(pendingOnly[0].cancelable, false);
+  assert.equal(pendingOnly[0].queued, true);
+  assert.deepEqual(logic.agentChatQueuedDisplayMessages(null, null, null), []);
+});
+
+test('agentChatCancelRestoreText fills empty composer, appends otherwise, and strips image placeholders', () => {
+  assert.equal(typeof logic.agentChatCancelRestoreText, 'function');
+  assert.equal(logic.agentChatCancelRestoreText('', 'hello [image1]'), 'hello ');
+  assert.equal(logic.agentChatCancelRestoreText('draft', 'restored text'), 'draft\nrestored text');
+  assert.equal(logic.agentChatCancelRestoreText('draft', '[image1] [image2]'), 'draft');
+  assert.equal(logic.agentChatCancelRestoreText('', '[image1]'), '');
+  assert.equal(logic.agentChatCancelRestoreText('draft', ''), 'draft');
+  assert.equal(logic.agentChatCancelRestoreText(null, 'look [image1] here'), 'look  here');
+});
+
 test('agentChatScrollAnchor detects at-bottom and normalizes the visible message anchor', () => {
   assert.deepEqual(logic.agentChatScrollAnchor(700, 1000, 300, 'm2', -4), {
     atBottom: true,
@@ -13987,36 +14025,117 @@ test('embedded Agent Chat renders queued user messages after live assistant delt
   assert.deepEqual(order, ['m1', 'm2', 'live1', 'q1', 'q2', 'form']);
 });
 
-function makeAgentChatMessagesRenderHarness(index, state) {
-  const source = [
-    extractEmbeddedFunction(index, 'function newAgentChatState() {'),
-    extractEmbeddedFunction(index, 'function agentChatMergedMessages() {'),
-    extractEmbeddedFunction(index, 'function agentChatQueuedDisplayMessages() {'),
-    extractEmbeddedFunction(index, 'function renderAgentChatMessages() {'),
-    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {'),
-    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
-    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {')
-  ].join('\n\n');
+function makeAgentChatMessagesRenderHarness(index, state, config) {
+  const options = config || {};
+  const signatures = [
+    'function newAgentChatState() {',
+    'function agentChatMergedMessages() {',
+    'function agentChatQueuedDisplayMessages() {',
+    'function renderAgentChatMessages() {',
+    'function agentChatMessageNode(message) {',
+    'function agentChatSettledFormNode(form) {',
+    'function agentChatCompactionNode(message) {'
+  ];
+  if (options.withCancel) {
+    signatures.push('async function cancelAgentChatMessage(messageId) {');
+  }
+  if (options.withErrorRow) {
+    signatures.push(
+      'function renderAgentChatSendError(message) {',
+      'function renderAgentChatErrorRow() {',
+      'function showError(id, message) {'
+    );
+  }
+  const source = signatures.map((signature) => extractEmbeddedFunction(index, signature)).join('\n\n');
   const container = makeQuestionFormNode('div');
   container.id = 'agent-chat-messages';
+  const input = makeQuestionFormNode('textarea');
+  input.id = 'agent-chat-input';
+  input.value = options.inputValue || '';
+  const posts = [];
+  const loads = [];
   const sandbox = {
     TicketboxTicketLogic: logic,
     document: { createElement: makeQuestionFormNode },
     window: {},
     console: { warn() {} },
     byId(id) {
-      return id === 'agent-chat-messages' ? container : null;
+      if (id === 'agent-chat-messages') {
+        return container;
+      }
+      if (id === 'agent-chat-input') {
+        return input;
+      }
+      return null;
     },
     captureAgentChatScrollAnchor() { return null; },
     renderAgentChatForms() {},
     renderAgentChatCompletions() {},
     syncAgentChatScroll() {}
   };
+  if (options.withCancel) {
+    sandbox.openedAgentChatSessionId = options.sessionId || 'ses_cancel';
+    sandbox.postJson = function (url, payload) {
+      posts.push({ url: url, payload: payload });
+      if (options.postJson) {
+        return options.postJson(url, payload, posts.length);
+      }
+      return Promise.resolve(options.cancelResponse || { sessionId: 'ses_cancel', messageId: 'q1', cancelled: true, text: '' });
+    };
+    sandbox.loadAgentChat = function (id, reset) {
+      loads.push({ id: id, reset: reset });
+      return Promise.resolve();
+    };
+    sandbox.renderAgentChatSendError = function (message) {
+      sandbox.agentChatState.sendErrorMessage = message || '';
+    };
+  }
+  const errorRow = makeQuestionFormNode('div');
+  errorRow.id = 'agent-chat-error-row';
+  errorRow.hidden = true;
+  const errorNode = makeQuestionFormNode('p');
+  errorNode.id = 'agent-chat-error';
+  const retryNode = makeQuestionFormNode('button');
+  retryNode.id = 'agent-chat-retry';
+  sandbox.byId = function (id) {
+    if (id === 'agent-chat-messages') {
+      return container;
+    }
+    if (id === 'agent-chat-input') {
+      return input;
+    }
+    if (id === 'agent-chat-error-row') {
+      return errorRow;
+    }
+    if (id === 'agent-chat-error') {
+      return errorNode;
+    }
+    if (id === 'agent-chat-retry') {
+      return retryNode;
+    }
+    return null;
+  };
+  sandbox.updateAgentChatControls = function () {};
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-queued-render' });
+  if (!options.withErrorRow) {
+    sandbox.renderAgentChatSendError = function (message) {
+      sandbox.agentChatState.sendErrorMessage = message || '';
+    };
+  }
   sandbox.agentChatState = Object.assign(sandbox.newAgentChatState(), state);
   sandbox.renderAgentChatMessages();
-  return { container: container, sandbox: sandbox };
+  return {
+    container: container,
+    sandbox: sandbox,
+    input: input,
+    posts: posts,
+    loads: loads,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
 }
 
 test('embedded Agent Chat renders queued user bubbles with a bold uppercase QUEUED badge instead of a timestamp', () => {
@@ -14043,9 +14162,10 @@ test('embedded Agent Chat renders queued user bubbles with a bold uppercase QUEU
   const queuedNode = harness.container.children[1];
   assert.deepEqual(String(queuedNode.className).split(/\s+/), ['agent-chat-message', 'user']);
   const queuedRole = queuedNode.children.find((node) => node.className === 'agent-chat-role');
-  assert.deepEqual(queuedRole.children.map((node) => node.className), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  assert.deepEqual(queuedRole.children.map((node) => node.className), ['agent-chat-role-queued', 'agent-chat-role-label', 'agent-chat-cancel']);
   assert.equal(queuedRole.children[0].textContent, 'QUEUED');
   assert.equal(queuedRole.children[1].textContent, 'User');
+  assert.equal(queuedRole.children[2].textContent, 'Cancel');
   assert.equal(
     flattenFakeDom(queuedNode).some((node) => node.className === 'agent-chat-role-time'),
     false,
@@ -14090,6 +14210,206 @@ test('embedded Agent Chat renders server queued messages then pending sends once
   const pendingRole = pendingNode.children.find((node) => node.className === 'agent-chat-role');
   assert.deepEqual(pendingRole.children.map((node) => node.className), ['agent-chat-role-queued', 'agent-chat-role-label']);
   assert.equal(pendingRole.children[0].textContent, 'QUEUED');
+  assert.equal(
+    flattenFakeDom(pendingNode).some((node) => node.className === 'agent-chat-cancel'),
+    false,
+    'optimistic pending send must not render a Cancel button'
+  );
+  assert.equal(
+    flattenFakeDom(harness.container.children[0]).some((node) => node.className === 'agent-chat-cancel'),
+    false,
+    'history user message must not render a Cancel button'
+  );
+});
+
+test('embedded Agent Chat Cancel cancels a confirmed queued message, restores text and refreshes', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued message', createdAt: 10 }],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    sessionId: 'ses_cancel',
+    inputValue: 'draft',
+    postJson() {
+      return pending.promise;
+    }
+  });
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  assert.ok(cancel, 'queued bubble must render Cancel');
+  cancel.click();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages/cancel');
+  assert.equal(harness.posts[0].payload.sessionId, 'ses_cancel');
+  assert.equal(harness.posts[0].payload.messageId, 'q1');
+  assert.equal(harness.sandbox.agentChatState.cancelPending, true);
+  const pendingCancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  assert.equal(pendingCancel.disabled, true, 'cancel button must disable while request is pending');
+  await harness.sandbox.cancelAgentChatMessage('q1');
+  assert.equal(harness.posts.length, 1, 'pending cancel must not send a duplicate request');
+
+  pending.resolve({ sessionId: 'ses_cancel', messageId: 'q1', cancelled: true, text: 'queued [image1] text' });
+  await harness.settle();
+  assert.equal(harness.input.value, 'draft\nqueued  text');
+  assert.equal(harness.sandbox.agentChatState.cancelPending, false);
+  assert.deepEqual(harness.loads, [{ id: 'ses_cancel', reset: false }], 'confirmed cancel refreshes the chat');
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+});
+
+test('embedded Agent Chat Cancel treats cancelled false as a silent no-op that refreshes without changing composer', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q_delivered', role: logic.AGENT_CHAT_ROLE_USER, text: 'delivered', createdAt: 10 }],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    sessionId: 'ses_cancel',
+    inputValue: 'draft',
+    cancelResponse: { sessionId: 'ses_cancel', messageId: 'q_delivered', cancelled: false, text: 'must not restore' }
+  });
+  harness.sandbox.agentChatState.sendErrorMessage = '';
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  cancel.click();
+  await harness.settle();
+  assert.equal(harness.input.value, 'draft');
+  assert.deepEqual(harness.loads, [{ id: 'ses_cancel', reset: false }]);
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
+  assert.equal(harness.sandbox.agentChatState.cancelPending, false);
+});
+
+test('embedded Agent Chat Cancel shows a request failure in the error state and keeps composer text', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued', createdAt: 10 }],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    withErrorRow: true,
+    sessionId: 'ses_cancel',
+    inputValue: 'draft',
+    postJson() {
+      return Promise.reject(new Error('OpenCode service is unavailable'));
+    }
+  });
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  cancel.click();
+  await harness.settle();
+  assert.equal(harness.input.value, 'draft');
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode service is unavailable');
+  assert.equal(harness.sandbox.byId('agent-chat-error-row').hidden, false);
+  assert.equal(harness.sandbox.byId('agent-chat-error').textContent, 'OpenCode service is unavailable');
+  assert.equal(harness.sandbox.agentChatState.cancelPending, false);
+  assert.deepEqual(harness.loads, [], 'failed cancel must not refresh');
+});
+
+test('embedded Agent Chat Cancel ignores a response after the chat switches', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued', createdAt: 10 }],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    sessionId: 'ses_cancel',
+    inputValue: 'draft',
+    postJson() {
+      return pending.promise;
+    }
+  });
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  cancel.click();
+  harness.sandbox.openedAgentChatSessionId = 'ses_other';
+  pending.resolve({ sessionId: 'ses_cancel', messageId: 'q1', cancelled: true, text: 'stale text' });
+  await harness.settle();
+  assert.equal(harness.input.value, 'draft');
+  assert.deepEqual(harness.loads, []);
+});
+
+test('embedded Agent Chat Cancel ignores a response after the same session is reopened with a fresh state', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued', createdAt: 10 }],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    sessionId: 'ses_cancel',
+    inputValue: 'draft',
+    postJson() {
+      return pending.promise;
+    }
+  });
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  cancel.click();
+  harness.sandbox.agentChatState = harness.sandbox.newAgentChatState();
+  pending.resolve({ sessionId: 'ses_cancel', messageId: 'q1', cancelled: true, text: 'stale text' });
+  await harness.settle();
+  assert.equal(harness.input.value, 'draft');
+  assert.deepEqual(harness.loads, []);
+});
+
+test('embedded Agent Chat Cancel ignores a response after the chat closes', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued', createdAt: 10 }],
+    pendingForms: [],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    sessionId: 'ses_cancel',
+    inputValue: 'draft',
+    postJson() {
+      return pending.promise;
+    }
+  });
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  cancel.click();
+  harness.sandbox.openedAgentChatSessionId = '';
+  harness.sandbox.agentChatState = harness.sandbox.newAgentChatState();
+  pending.resolve({ sessionId: 'ses_cancel', messageId: 'q1', cancelled: true, text: 'stale text' });
+  await harness.settle();
+  assert.equal(harness.input.value, 'draft');
+  assert.deepEqual(harness.loads, []);
+});
+
+test('embedded Agent Chat Cancel restores text while pending Question Forms hide the composer', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    messages: [],
+    queuedMessages: [{ id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued', createdAt: 10 }],
+    pendingForms: [{ id: 'frm_1', sessionId: 'ses_cancel', title: 'Question', metadata: {}, fields: [] }],
+    live: logic.agentChatEmptyLive()
+  }, {
+    withCancel: true,
+    sessionId: 'ses_cancel',
+    inputValue: '',
+    cancelResponse: { sessionId: 'ses_cancel', messageId: 'q1', cancelled: true, text: 'restored while hidden' }
+  });
+  const cancel = flattenFakeDom(harness.container).find((node) => node.className === 'agent-chat-cancel');
+  cancel.click();
+  await harness.settle();
+  assert.equal(harness.input.value, 'restored while hidden');
+  assert.deepEqual(harness.loads, [{ id: 'ses_cancel', reset: false }]);
 });
 
 test('embedded Agent Chat pending Question Form action row is right-aligned at all widths and keeps Submit before Dismiss', () => {
@@ -16599,7 +16919,7 @@ test('embedded Agent Chat prunes a pending send when the latest page returns it 
   await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
   assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
-  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label', 'agent-chat-cancel']);
   assert.equal(pendingSendBubbleText(harness.container.children[0]), 'queued prompt');
 });
 

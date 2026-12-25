@@ -77,6 +77,15 @@ type webFakeOpenCodeReadRequest struct {
 	AuthOK    bool
 }
 
+type webFakeOpenCodeInboxDeleteRequest struct {
+	SessionId string
+	MessageId string
+	Path      string
+	Username  string
+	Password  string
+	AuthOK    bool
+}
+
 type webFakeOpenCode struct {
 	mu                   sync.Mutex
 	server               *httptest.Server
@@ -93,6 +102,8 @@ type webFakeOpenCode struct {
 	inboxBodies          map[string]string
 	inboxStatus          int
 	inboxRequests        []webFakeOpenCodeReadRequest
+	inboxDeleteStatus    int
+	inboxDeleteRequests  []webFakeOpenCodeInboxDeleteRequest
 	promptStatus         int
 	promptBody           string
 	promptRequests       []webFakeOpenCodePromptRequest
@@ -203,6 +214,21 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			Password:  password,
 			AuthOK:    ok,
 		})
+	}
+	inboxDeletePath := r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/inbox/")
+	inboxDeleteStatus := f.inboxDeleteStatus
+	if inboxDeletePath {
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+		if len(parts) == 3 && parts[1] == "inbox" {
+			f.inboxDeleteRequests = append(f.inboxDeleteRequests, webFakeOpenCodeInboxDeleteRequest{
+				SessionId: parts[0],
+				MessageId: parts[2],
+				Path:      r.URL.Path,
+				Username:  username,
+				Password:  password,
+				AuthOK:    ok,
+			})
+		}
 	}
 	promptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/prompt")
 	commandPath := r.Method == http.MethodGet && r.URL.Path == "/api/command"
@@ -374,6 +400,15 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(inboxBody))
+		return
+	}
+
+	if inboxDeletePath {
+		if inboxDeleteStatus != 0 && inboxDeleteStatus != http.StatusNoContent {
+			w.WriteHeader(inboxDeleteStatus)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 

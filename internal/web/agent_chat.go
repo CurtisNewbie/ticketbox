@@ -85,6 +85,11 @@ type SendAgentChatMessageRes struct {
 	MessageId string `json:"messageId"`
 }
 
+type CancelAgentChatMessageReq struct {
+	SessionId string `json:"sessionId"`
+	MessageId string `json:"messageId"`
+}
+
 type ListAgentChatCommandsReq struct {
 	SessionId string `json:"sessionId" form:"sessionId"`
 }
@@ -170,6 +175,12 @@ func SendAgentChatMessage(inb *miso.Inbound, req SendAgentChatMessageReq) (SendA
 		return SendAgentChatMessageRes{}, err
 	}
 	return SendAgentChatMessageRes{SessionId: res.SessionId, MessageId: res.MessageId}, nil
+}
+
+// misoapi-http: POST /ticket/agent-chats/messages/cancel
+// misoapi-desc: Cancel a still-queued user message in an Agent Chat's opencode inbox, returning cancelled true with its payload text only when the item was still queued and is absent from recent history; returns cancelled false with no error when it is no longer queued
+func CancelAgentChatMessage(inb *miso.Inbound, req CancelAgentChatMessageReq) (spawn.AgentChatCancelResult, error) {
+	return spawn.CancelAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.MessageId)
 }
 
 // misoapi-http: GET /ticket/agent-chats/commands

@@ -226,22 +226,28 @@ func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCode
 	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/inbox"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, errs.Wrapf(err, "Failed to build OpenCode inbox request")
+		return nil, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to build OpenCode inbox request")
 	}
 	req.SetBasicAuth("opencode", endpoint.password)
 	resp, err := openCodeHTTPClient.Do(req)
 	if err != nil {
-		return nil, errs.Wrapf(err, "Failed to reach OpenCode service")
+		return nil, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to reach OpenCode service")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, errs.NewErrf("OpenCode inbox request returned status %d", resp.StatusCode)
+		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode inbox request returned status %d", resp.StatusCode)
 	}
 	var response struct {
 		Data []openCodeInboxItem `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, errs.Wrapf(err, "Failed to decode OpenCode inbox response")
+		return nil, codedErr(ErrCodeAgentServiceUnavailable, "Failed to decode OpenCode inbox response")
 	}
 	return response.Data, nil
 }

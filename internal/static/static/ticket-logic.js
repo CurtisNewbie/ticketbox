@@ -1419,6 +1419,58 @@
     return result;
   }
 
+  function agentChatQueuedDisplayMessages(renderedMessages, queuedMessages, pendingSends) {
+    var renderedIds = Object.create(null);
+    if (Array.isArray(renderedMessages)) {
+      renderedMessages.forEach(function (message) {
+        if (message && typeof message.id === 'string' && message.id !== '') {
+          renderedIds[message.id] = true;
+        }
+      });
+    }
+    var seen = Object.create(null);
+    var result = [];
+    function add(list, cancelable) {
+      if (!Array.isArray(list)) {
+        return;
+      }
+      list.forEach(function (message) {
+        if (!message || typeof message !== 'object' || typeof message.id !== 'string' || message.id === '') {
+          return;
+        }
+        if (message.role !== AGENT_CHAT_ROLE_USER || typeof message.text !== 'string') {
+          return;
+        }
+        if (renderedIds[message.id] || seen[message.id]) {
+          return;
+        }
+        seen[message.id] = true;
+        var display = {};
+        Object.keys(message).forEach(function (key) {
+          display[key] = message[key];
+        });
+        display.queued = true;
+        display.cancelable = cancelable;
+        result.push(display);
+      });
+    }
+    add(queuedMessages, true);
+    add(pendingSends, false);
+    return result;
+  }
+
+  function agentChatCancelRestoreText(draft, cancelledText) {
+    var restored = stripImagePlaceholders(cancelledText);
+    var current = typeof draft === 'string' ? draft : '';
+    if (restored.trim() === '') {
+      return current;
+    }
+    if (current === '') {
+      return restored;
+    }
+    return current + '\n' + restored;
+  }
+
   function agentChatNewSendId() {
     var bytes = [];
     var cryptoObj = typeof crypto !== 'undefined' ? crypto : null;
@@ -4118,6 +4170,8 @@
     agentChatMergeMessages: agentChatMergeMessages,
     agentChatPruneQueuedMessages: agentChatPruneQueuedMessages,
     agentChatPrunePendingSends: agentChatPrunePendingSends,
+    agentChatQueuedDisplayMessages: agentChatQueuedDisplayMessages,
+    agentChatCancelRestoreText: agentChatCancelRestoreText,
     agentChatNewSendId: agentChatNewSendId,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
     agentChatAttachSettledForms: agentChatAttachSettledForms,

@@ -9,6 +9,7 @@
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
+- [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
 - [GET /ticket/agent-chats/commands](#get-ticketagent-chatscommands)
 - [POST /ticket/agent-chats/forms/reply](#post-ticketagent-chatsformsreply)
 - [POST /ticket/agent-chats/forms/dismiss](#post-ticketagent-chatsformsdismiss)
@@ -970,6 +971,107 @@
             return;
           }
           let dat: SendAgentChatMessageRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/messages/cancel
+
+- Description: Cancel a still-queued user message in an Agent Chat's opencode inbox, returning cancelled true with its payload text only when the item was still queued and is absent from recent history; returns cancelled false with no error when it is no longer queued
+- JSON Request:
+    - "sessionId": (string) 
+    - "messageId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatCancelResult) response data
+      - "sessionId": (string) 
+      - "messageId": (string) 
+      - "cancelled": (bool) 
+      - "text": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/messages/cancel' \
+    -H 'Content-Type: application/json' \
+    -d '{"messageId":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type CancelAgentChatMessageReq struct {
+  	SessionId string `json:"sessionId"`
+  	MessageId string `json:"messageId"`
+  }
+
+  type AgentChatCancelResult struct {
+  	SessionId string `json:"sessionId"`
+  	MessageId string `json:"messageId"`
+  	Cancelled bool `json:"cancelled"`
+  	Text string `json:"text"`
+  }
+
+  // Cancel a still-queued user message in an Agent Chat's opencode inbox, returning cancelled true with its payload text only when the item was still queued and is absent from recent history; returns cancelled false with no error when it is no longer queued
+  func CancelAgentChatMessage(rail miso.Rail, req CancelAgentChatMessageReq) (AgentChatCancelResult, error) {
+  	var res miso.GnResp[AgentChatCancelResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages/cancel", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatCancelResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface CancelAgentChatMessageReq {
+    sessionId?: string;
+    messageId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatCancelResult;
+  }
+
+  export interface AgentChatCancelResult {
+    sessionId?: string;
+    messageId?: string;
+    cancelled?: boolean;
+    text?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  cancelAgentChatMessage() {
+    let req: CancelAgentChatMessageReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/messages/cancel`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatCancelResult = resp.data;
         },
         error: (err) => {
           console.log(err)

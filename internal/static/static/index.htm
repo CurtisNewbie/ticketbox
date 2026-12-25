@@ -396,6 +396,7 @@
   }
   .agent-chat-role-time { color: var(--text-muted); font-size: 11px; font-weight: normal; }
   .agent-chat-role-queued { color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+  .agent-chat-cancel { padding: 1px 8px; font-size: 11px; font-weight: normal; line-height: 1.4; }
   .agent-chat-message.assistant .agent-chat-role { align-self: flex-start; }
   .agent-chat-message.user .agent-chat-role { align-self: flex-end; }
   .agent-chat-bubble {
@@ -2286,6 +2287,7 @@
       loadingOlder: false,
       live: TicketboxTicketLogic.agentChatEmptyLive(),
       sending: false,
+      cancelPending: false,
       sendErrorMessage: '',
       loadErrorMessage: '',
       attachErrorMessage: '',
@@ -4379,6 +4381,17 @@
           role.appendChild(time);
         }
         role.appendChild(label);
+        if (queued && message.cancelable === true) {
+          var cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.className = 'agent-chat-cancel';
+          cancel.textContent = 'Cancel';
+          cancel.disabled = agentChatState.cancelPending === true;
+          cancel.addEventListener('click', function () {
+            cancelAgentChatMessage(message.id);
+          });
+          role.appendChild(cancel);
+        }
       }
       wrap.appendChild(role);
       var node = document.createElement('div');
@@ -5078,43 +5091,11 @@
   }
 
   function agentChatQueuedDisplayMessages() {
-    var rendered = agentChatMergedMessages();
-    var renderedIds = Object.create(null);
-    rendered.forEach(function (message) {
-      if (message && typeof message.id === 'string' && message.id !== '') {
-        renderedIds[message.id] = true;
-      }
-    });
-    var source = [];
-    var queuedMessages = Array.isArray(agentChatState.queuedMessages) ? agentChatState.queuedMessages : [];
-    var pendingSends = Array.isArray(agentChatState.pendingSends) ? agentChatState.pendingSends : [];
-    queuedMessages.forEach(function (message) {
-      source.push(message);
-    });
-    pendingSends.forEach(function (message) {
-      source.push(message);
-    });
-    var seen = Object.create(null);
-    var result = [];
-    source.forEach(function (message) {
-      if (!message || typeof message !== 'object' || typeof message.id !== 'string' || message.id === '') {
-        return;
-      }
-      if (message.role !== TicketboxTicketLogic.AGENT_CHAT_ROLE_USER || typeof message.text !== 'string') {
-        return;
-      }
-      if (renderedIds[message.id] || seen[message.id]) {
-        return;
-      }
-      seen[message.id] = true;
-      var display = {};
-      Object.keys(message).forEach(function (key) {
-        display[key] = message[key];
-      });
-      display.queued = true;
-      result.push(display);
-    });
-    return result;
+    return TicketboxTicketLogic.agentChatQueuedDisplayMessages(
+      agentChatMergedMessages(),
+      agentChatState.queuedMessages,
+      agentChatState.pendingSends
+    );
   }
 
   function renderAgentChatMessages() {
@@ -5536,6 +5517,42 @@
         updateAgentChatControls();
       }
     }
+  }
+
+  async function cancelAgentChatMessage(messageId) {
+    var id = openedAgentChatSessionId;
+    var state = agentChatState;
+    var mid = typeof messageId === 'string' ? messageId.trim() : '';
+    if (id === '' || mid === '' || state.cancelPending === true) {
+      return;
+    }
+    state.cancelPending = true;
+    renderAgentChatSendError('');
+    renderAgentChatMessages();
+    var result;
+    try {
+      result = await postJson('/ticket/agent-chats/messages/cancel', { sessionId: id, messageId: mid });
+    } catch (err) {
+      if (openedAgentChatSessionId === id && state === agentChatState) {
+        state.cancelPending = false;
+        renderAgentChatSendError(TicketboxTicketLogic.agentChatSendErrorMessage(err));
+        renderAgentChatMessages();
+      }
+      return;
+    }
+    if (openedAgentChatSessionId !== id || state !== agentChatState) {
+      return;
+    }
+    state.cancelPending = false;
+    if (result && result.cancelled === true) {
+      var textarea = byId('agent-chat-input');
+      if (textarea) {
+        textarea.value = TicketboxTicketLogic.agentChatCancelRestoreText(textarea.value, result.text);
+        renderAgentChatCompletions();
+      }
+    }
+    renderAgentChatMessages();
+    await loadAgentChat(id, false);
   }
 
   function onAgentChatInputKeydown(event) {
