@@ -8,6 +8,8 @@ When the user sends a message in **Agent Chat** while the opencode agent is work
 
 **Agent Chat** shows queued user messages in the transcript as normal user bubbles, marked with a bold `QUEUED` badge in place of the timestamp. Queued messages appear after the current message history and any live assistant text, in send order. When opencode delivers a queued message, it appears as a normal history message with its timestamp; if it is cancelled, it disappears on refresh.
 
+A normal prompt send shows an optimistic pending queued bubble immediately on send, before the send request resolves, so the transcript never drops the just-sent message while server state catches up. The pending bubble is reconciled by client message id against message history and the inbox queued list and removed on send failure.
+
 The transcript reads the opencode session inbox read-only and shows only inbox user items. Only the Agent Chat dialog history changes; Agent Chat list rows, unread counts and session status keep their current behaviour.
 
 ## Repos
@@ -45,9 +47,10 @@ The transcript reads the opencode session inbox read-only and shows only inbox u
 - Add a `queuedMessages` array to the Agent Chat messages response. Each entry uses the existing message shape with role `user`. Entries are oldest first. Only a latest-page request (no `cursor`) populates it; a request with a `cursor` returns an empty `queuedMessages` array.
 - Exclude any inbox user item whose `id` already appears in the message history returned for the response, so a message delivered during the fetch is not shown both as queued and as delivered.
 - Keep the transcript render order: message history (with settled forms), then live assistant deltas, then queued user messages, then pending Question Form cards. Queued messages therefore sit below a streaming assistant response and above pending forms.
-- The frontend normalisation keeps the queued list separately from the message list. A latest-page load or refresh replaces the queued list with the response's `queuedMessages`; an older-page load keeps the remaining queued list and removes any queued id present in that older page's messages, so a delivered message is not duplicated.
+- The frontend normalisation keeps the queued list separately from the message list. A latest-page load or refresh replaces the queued list with the response's `queuedMessages`; an older-page load keeps the remaining queued list and removes any queued id present in that older page's messages, so a delivered message is not duplicated. Pending sends are pruned against `messages` and `queuedMessages` the same way.
 - Render a queued user message with the existing user bubble node, and render a bold uppercase `QUEUED` badge in the timestamp position of the role line, with no timestamp for that message. The `User` role label stays in its existing position. Normal user messages keep their timestamp unchanged.
-- Do not insert an optimistic queued message on send. The send success path already reloads the latest Agent Chat page, which now includes the queued list.
+- Insert an optimistic pending queued bubble on send for normal prompt sends (any send with images, or text not starting with `/`). Generate a client message id (`msg_...`) and send it as `messageId`; render the pending bubble immediately before the send request resolves. Reconcile it by id: drop the pending entry when the id appears in `messages` or `queuedMessages`; keep it while server state catches up. Remove the pending entry on send failure. Slash Command and local compact sends create no pending bubble and do not send `messageId`.
+- `POST /ticket/agent-chats/messages` accepts optional `messageId` starting with `msg_`; normal prompt sends forward it as the opencode prompt `id`. Invalid non-empty ids fail validation with `VALIDATION_FAILED`.
 - Extend the opencode event subscriber to handle `session.inbox.enqueued`, `session.inbox.delivered`, `session.inbox.cancelled` and `session.inbox.delivery.changed`: observe the event's session and refresh its Agent Chat, matching the existing refresh notification path. These events are a prompt refresh, not a new unread signal.
 - No database schema, configuration key or write API changes. The inbox is read-only from ticketbox: ticketbox never enqueues, cancels, reorders or changes delivery of inbox items.
 
@@ -90,6 +93,8 @@ Data guarantees: opencode guarantees at most one inbox row per `id`, and an id m
 
 `GET /ticket/agent-chats/messages` — existing query parameters (`sessionId`, optional `cursor`), existing response fields, plus `queuedMessages` as described above. Existing failure codes (`VALIDATION_FAILED`, `AGENT_CHAT_NOT_FOUND`, `AGENT_SERVICE_UNAVAILABLE`, `AGENT_SESSION_NOT_FOUND`, `AGENT_CHAT_FAILED`) and their conditions for history and pending forms are unchanged. An inbox read failure adds no failure code and no request failure; it degrades to an empty `queuedMessages`.
 
+`POST /ticket/agent-chats/messages` — existing `sessionId`, `text` and `imageIds` fields, plus optional `messageId` (string, must start with `msg_` when non-empty). Normal prompt sends forward `messageId` as the opencode prompt `id`; Command and Compaction sends ignore it. Non-empty ids without the `msg_` prefix fail with `VALIDATION_FAILED`.
+
 OpenCode inbox read: `GET /api/session/{sessionID}/inbox` with basic auth user `opencode` and the existing endpoint password, returning `{ "data": [ ... ] }` oldest first. 401, 404, other non-200 statuses, malformed JSON and transport errors all degrade to an empty queued list.
 
 OpenCode events consumed by the subscriber:
@@ -111,13 +116,16 @@ N/A — no new configuration key. The existing opencode endpoint URL and passwor
 - `queuedMessages` contains only user items, holds each id at most once, and never contains an id present in `messages`.
 - A queued message's display text follows the same empty-text-with-files fallback as message history (`Images sent`).
 - A queued message is rendered after live assistant text and before pending Question Form cards.
+- A sent normal prompt shows a pending queued bubble immediately; it is never rendered twice alongside the same id in `messages` or `queuedMessages`, and is removed on send failure.
 - Only a latest-page request may populate `queuedMessages`; cursor requests return `[]`.
 - An inbox read failure never fails the messages request or drops history, pending forms or settled forms.
-- Agent Chat list rows, unread counts, session status, composer gating for pending forms, send payloads and retries are unchanged.
+- Agent Chat list rows, unread counts, session status, composer gating for pending forms, prompt delivery mode and retries are unchanged.
 
 ## States and failure
 
 A queued message enters from opencode's inbox when the session accepts it, remains visible as a queued user bubble while it is in the inbox, and leaves the inbox on delivery or cancellation. On refresh after delivery, it appears in `messages` as a normal user message with its timestamp; on refresh after cancellation, it disappears. There is no ticketbox-side persisted queued state.
+
+A normal prompt send first appears as an optimistic pending queued bubble with the client message id. It stays visible while the send request or server refresh catches up, is replaced by the server queued or history entry with the same id, and is removed with the input restored when the send fails.
 
 The inbox read is best-effort: any failure degrades to an empty queued list while the rest of the messages response follows its existing success or failure rules. Message-history and pending-form failures keep the existing error mapping and do not introduce partial success. No retry or idempotency behaviour changes on send.
 
@@ -125,7 +133,7 @@ The inbox read is best-effort: any failure degrades to an empty queued list whil
 
 - **OpenCode session inbox** — opencode owns all writes, promotion and ordering; ticketbox only reads `GET /api/session/{sessionID}/inbox` and consumes inbox events. Ordering guarantee is oldest first. No idempotency key applies to the read. When the inbox route is unavailable or fails, ticketbox degrades to no queued messages.
 - **OpenCode message history** — read-only as today; delivery moves a message id from inbox to history. The messages request excludes queued ids already present in history.
-- **Agent Chat frontend state** — owns the queued list, the render order and the `QUEUED` badge; it reads server state without optimistic queued insertion. Latest-page refresh replaces the queued list; an older-page load prunes any queued id present in the older page's messages and keeps the rest.
+- **Agent Chat frontend state** — owns the queued list, the optimistic pending send list, the render order and the `QUEUED` badge. Latest-page refresh replaces the queued list; an older-page load prunes any queued id present in the older page's messages and keeps the rest. Pending sends reconcile by id against message history and the inbox queued list.
 
 ## Testing Decisions
 
@@ -135,7 +143,7 @@ Seams:
 
 - **Agent Chat messages HTTP endpoint** with the fake opencode server: queued user items map to `queuedMessages` in oldest-first order; only user items are included; files-only fallback is `Images sent`; ids present in history are excluded; cursor requests return an empty queued list; an inbox endpoint failure still returns history, pending forms and an empty queued list; existing message, paging, compaction and form behaviour is unchanged.
 - **OpenCode event subscriber** with the fake event stream: each inbox event triggers an Agent Chat refresh; unrelated events and unknown sessions behave as before.
-- **Frontend Agent Chat logic and render harness**: `queuedMessages` is normalised and kept separate from messages; latest-page load replaces it, and older-page load prunes delivered ids from it while preserving the rest; queued user messages render after live assistant deltas and before pending forms; a queued bubble shows the uppercase `QUEUED` badge with no timestamp; a normal user bubble keeps its timestamp; queued files-only text shows `Images sent`.
+- **Frontend Agent Chat logic and render harness**: `queuedMessages` is normalised and kept separate from messages; latest-page load replaces it, and older-page load prunes delivered ids from it while preserving the rest; queued user messages render after live assistant deltas and before pending forms; a queued bubble shows the uppercase `QUEUED` badge with no timestamp; a normal user bubble keeps its timestamp; queued files-only text shows `Images sent`; a sent prompt shows a pending queued bubble immediately before the send and page requests resolve, reconciles to one server bubble by id, removes on failure and restores input, and slash-command sends create no pending bubble.
 
 No browser check is required unless implementation finds a rendering or layout behaviour the DOM harness cannot verify.
 
@@ -145,7 +153,7 @@ None — `AGENTS.md` already requires the `miso` skill for this repository.
 
 ## Acceptance Criteria
 
-- [x] Sending a message while the agent is busy shows a queued user bubble in the Agent Chat transcript right away.
+- [x] Sending a normal prompt shows a queued user bubble in the Agent Chat transcript immediately, before the server response catches up, with no duplicate once the message appears in history or the inbox queued list.
 - [x] The queued bubble shows a bold uppercase `QUEUED` badge in place of its timestamp and keeps the right-aligned user bubble styling.
 - [x] Multiple queued messages render oldest first after live assistant text and before pending Question Forms.
 - [x] After delivery and refresh, the message appears as a normal user message with its timestamp and no `QUEUED` badge.
@@ -161,7 +169,7 @@ None — `AGENTS.md` already requires the `miso` skill for this repository.
 ## Out of Scope
 
 - Showing opencode inbox synthetic, compaction or move items.
-- Writing, cancelling, promoting or changing delivery of inbox items, or changing prompt delivery, retry or idempotency behaviour.
+- Writing, cancelling, promoting or changing delivery of inbox items, or changing prompt delivery or retry behaviour.
 - Agent Chat list row previews, unread counts or session status.
 - Changing the pending Question Form composer gating.
 - Rendering queued image thumbnails or images.
