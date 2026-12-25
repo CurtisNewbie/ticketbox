@@ -31,6 +31,7 @@
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
   var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
+  var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
   var FORM_FIELD_TYPE_INTEGER = 'integer';
@@ -1550,7 +1551,7 @@
     if (/\brun\b/.test(normalized) && /(?:^|[^\w/])\/compact\b/.test(normalized)) {
       add(['/compact', 'impl without compact']);
     }
-    if (/\bconfirm\b[\s\S]*\bspec\b/.test(normalized)) {
+    if (/\bconfirm\b[^\n]*\bspec\b/.test(normalized)) {
       add(['confirm spec']);
     }
     if (/\bhandover\b/.test(normalized) ||
@@ -1571,7 +1572,10 @@
     if (input.composerEmpty !== true) {
       return hidden;
     }
-    if (input.sessionStatus !== AGENT_CHAT_SESSION_STATUS_IDLE) {
+    var idle = input.sessionStatus === AGENT_CHAT_SESSION_STATUS_IDLE;
+    var detachedIdle = input.sessionDetached === true &&
+      input.sessionStatus === AGENT_CHAT_SESSION_STATUS_EMPTY;
+    if (!idle && !detachedIdle) {
       return hidden;
     }
     if (agentChatHasPendingQuestions(input.pendingForms)) {

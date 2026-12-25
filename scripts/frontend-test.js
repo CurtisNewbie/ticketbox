@@ -14090,6 +14090,20 @@ test('agentChatMessageCompletions matches spec confirmation requests case-insens
   assert.deepEqual(logic.agentChatMessageCompletions('reconfirm spec'), []);
 });
 
+test('agentChatMessageCompletions requires confirm and spec on the same line', () => {
+  const message = [
+    'Run `/compact` before implementation.',
+    'Spec confirmed.',
+    'The earlier check said: confirm retained.',
+    'Record path: `.scratch/spec.md`'
+  ].join('\n');
+  assert.deepEqual(
+    logic.agentChatMessageCompletions(message),
+    ['/compact', 'impl without compact']
+  );
+  assert.deepEqual(logic.agentChatMessageCompletions('Confirm the seams with spec.md\nlater'), ['confirm spec']);
+});
+
 test('agentChatMessageCompletions matches handover and merge or squash approval requests', () => {
   assert.deepEqual(logic.agentChatMessageCompletions('**User Handover**'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Handover ready for the next agent.'), ['merge']);
@@ -14175,6 +14189,36 @@ test('agentChatCompletionView shows completions only for an idle eligible assist
   const withoutComposerEmpty = Object.assign({}, base);
   delete withoutComposerEmpty.composerEmpty;
   assert.deepEqual(logic.agentChatCompletionView(withoutComposerEmpty), hidden);
+});
+
+test('agentChatCompletionView shows completions for detached chats with empty session status', () => {
+  const hidden = { visible: false, completions: [] };
+  const base = {
+    messages: [
+      { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }
+    ],
+    pendingForms: [],
+    sessionStatus: '',
+    sessionDetached: true,
+    composerAvailable: true,
+    composerEmpty: true
+  };
+  const shown = { visible: true, completions: ['/compact', 'impl without compact'] };
+  assert.deepEqual(logic.agentChatCompletionView(base), shown);
+  assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { sessionStatus: 'idle' })), shown);
+  assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, {
+    sessionDetached: false,
+    sessionStatus: 'idle'
+  })), shown);
+  assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { sessionDetached: false })), hidden);
+  assert.deepEqual(logic.agentChatCompletionView(Object.assign({}, base, { sessionDetached: undefined })), hidden);
+  ['waiting', 'working', 'error', null, undefined].forEach((status) => {
+    assert.deepEqual(
+      logic.agentChatCompletionView(Object.assign({}, base, { sessionStatus: status })),
+      hidden,
+      String(status)
+    );
+  });
 });
 
 // Seam: embedded Agent Chat suggestion row markup, DOM rendering and CSS in internal/static/static/index.htm.
@@ -14472,6 +14516,17 @@ test('embedded Agent Chat renders exact completion chips in order without a dism
   harness.render();
   assert.equal(harness.host.hidden, true);
   assert.deepEqual(harness.host.children, []);
+});
+
+test('embedded Agent Chat renders suggestions for an opened detached chat with empty status', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCompletionsHarness(index, {
+    chat: { sessionId: 'ses_a', running: false, sessionStatus: '' }
+  });
+  harness.setMessages([{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }]);
+  harness.render();
+  assert.equal(harness.host.hidden, false);
+  assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'impl without compact']);
 });
 
 test('embedded Agent Chat hides suggestion chips when gating fails or the command listbox is open', () => {

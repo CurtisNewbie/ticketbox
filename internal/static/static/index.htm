@@ -5041,6 +5041,7 @@
       messages: agentChatMergedMessages(),
       pendingForms: agentChatState.pendingForms,
       sessionStatus: chat && typeof chat.sessionStatus === 'string' ? chat.sessionStatus : '',
+      sessionDetached: !!(chat && chat.running !== true),
       composerAvailable: agentChatComposerAvailable(),
       composerEmpty: input.value === ''
     };
