@@ -3,6 +3,7 @@
 package web
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -17,20 +18,30 @@ import (
 	"github.com/curtisnewbie/miso/util/idutil"
 )
 
+type agentChatImageData struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"contentType"`
+	Size        int64  `json:"size"`
+	Url         string `json:"url"`
+}
+
 type agentChatMessagesData struct {
 	SessionId string `json:"sessionId"`
 	MaxImages int    `json:"maxImages"`
 	Messages  []struct {
-		ID        string `json:"id"`
-		Role      string `json:"role"`
-		Text      string `json:"text"`
-		CreatedAt int64  `json:"createdAt"`
+		ID        string               `json:"id"`
+		Role      string               `json:"role"`
+		Text      string               `json:"text"`
+		CreatedAt int64                `json:"createdAt"`
+		Images    []agentChatImageData `json:"images"`
 	} `json:"messages"`
 	QueuedMessages []struct {
-		ID        string `json:"id"`
-		Role      string `json:"role"`
-		Text      string `json:"text"`
-		CreatedAt int64  `json:"createdAt"`
+		ID        string               `json:"id"`
+		Role      string               `json:"role"`
+		Text      string               `json:"text"`
+		CreatedAt int64                `json:"createdAt"`
+		Images    []agentChatImageData `json:"images"`
 	} `json:"queuedMessages"`
 	NextCursor   *string `json:"nextCursor"`
 	PendingForms []struct {
@@ -205,6 +216,7 @@ func TestAgentChatMessagesEndpointMapsQueuedUserMessagesAndExcludesDelivered(t *
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
 	seedWebAgentChat(t, "ses_web_queued")
+	pngB64 := base64.StdEncoding.EncodeToString(testPNG())
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_queued", Directory: "/dir-queued"}}
 		f.messagePages["ses_web_queued"] = map[string]string{
@@ -226,7 +238,7 @@ func TestAgentChatMessagesEndpointMapsQueuedUserMessagesAndExcludesDelivered(t *
 			"data": [
 				{"id":"inq_second","sessionID":"ses_web_queued","type":"user","delivery":"queue","time":{"created":2000},"payload":{"text":"Second queued","files":[]}},
 				{"id":"inq_synthetic","sessionID":"ses_web_queued","type":"synthetic","delivery":"queue","time":{"created":500},"payload":{"text":"Synthetic item"}},
-				{"id":"inq_files","sessionID":"ses_web_queued","type":"user","delivery":"steer","time":{"created":1000},"payload":{"text":"","files":[{"uri":"data:image/png;base64,AAAA","name":"shot.png"}]}},
+				{"id":"inq_files","sessionID":"ses_web_queued","type":"user","delivery":"steer","time":{"created":1000},"payload":{"text":"","files":[{"uri":"data:image/png;base64,` + pngB64 + `","name":"shot.png"}]}},
 				{"id":"inq_compaction","sessionID":"ses_web_queued","type":"compaction","delivery":"queue","time":{"created":600},"payload":{"text":"Compaction item"}},
 				{"id":"inq_delivered","sessionID":"ses_web_queued","type":"user","delivery":"queue","time":{"created":3000},"payload":{"text":"Already delivered"}},
 				{"id":"inq_first","sessionID":"ses_web_queued","type":"user","delivery":"steer","time":{"created":1500},"payload":{"text":"First queued"}},
@@ -260,11 +272,25 @@ func TestAgentChatMessagesEndpointMapsQueuedUserMessagesAndExcludesDelivered(t *
 			t.Fatalf("queuedMessages[%d] = %+v, want %+v", i, got, want)
 		}
 	}
+	queuedImageMessages := resp.Data.QueuedMessages[0]
+	if queuedImageMessages.Images == nil || len(queuedImageMessages.Images) != 1 {
+		t.Fatalf("queuedMessages[0] images = %#v, want one image", queuedImageMessages.Images)
+	}
+	queuedImage := queuedImageMessages.Images[0]
+	if queuedImage.ID != "inq_files:0" || queuedImage.Filename != "shot.png" || queuedImage.ContentType != ticket.ImageTypePNG || queuedImage.Size != int64(len(testPNG())) {
+		t.Fatalf("queuedMessages[0] image = %+v, want inq_files:0 shot.png image/png %d", queuedImage, len(testPNG()))
+	}
+	assertWebAgentChatImageURL(t, queuedImage.Url, "ses_web_queued", "inq_files", 0, "", true)
+	for i := 1; i < len(resp.Data.QueuedMessages); i++ {
+		if len(resp.Data.QueuedMessages[i].Images) != 0 {
+			t.Fatalf("queuedMessages[%d] images = %+v, want empty array", i, resp.Data.QueuedMessages[i].Images)
+		}
+	}
 	body := raw.Body.String()
 	if !strings.Contains(body, `"queuedMessages":[`) {
 		t.Fatalf("response body = %s, want queuedMessages array", body)
 	}
-	for _, excluded := range []string{"data:image", "AAAA", "shot.png", "Synthetic item", "Compaction item", "Move item", "First queued duplicate"} {
+	for _, excluded := range []string{"data:image", pngB64, "Synthetic item", "Compaction item", "Move item", "First queued duplicate"} {
 		if strings.Contains(body, excluded) {
 			t.Fatalf("response body = %s, must omit %q", body, excluded)
 		}
@@ -400,19 +426,21 @@ func TestAgentChatMessagesEndpointMapsUpstreamFailures(t *testing.T) {
 	}
 }
 
-func TestAgentChatMessagesEndpointExposesMaxImagesAndImageSentPlaceholder(t *testing.T) {
+func TestAgentChatMessagesEndpointExposesImagePreviewMetadataAndImagesSentPlaceholder(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
 	seedWebAgentChat(t, "ses_web_img_history")
+	pngB64 := base64.StdEncoding.EncodeToString(testPNG())
+	jpegB64 := base64.StdEncoding.EncodeToString(testJPEG())
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_img_history", Directory: "/dir-agent-chat"}}
 		f.messagePages["ses_web_img_history"] = map[string]string{
 			"": `{
 				"data": [
-					{"id":"msg_text_files","time":{"created":2000},"type":"user","text":"Look at this","files":[{"uri":"data:image/jpeg;base64,BBBB","name":"look.jpg"}]},
-					{"id":"msg_img_only","time":{"created":1000},"type":"user","text":"","files":[{"uri":"data:image/png;base64,AAAA","name":"shot.png"}]}
+					{"id":"msg_text_files","time":{"created":2000},"type":"user","text":"Look at this","files":[{"uri":"data:image/jpeg;base64,` + jpegB64 + `","name":"look.jpg"}]},
+					{"id":"msg_img_only","time":{"created":1000},"type":"user","text":"","files":[{"uri":"data:image/png;base64,` + pngB64 + `","name":"shot.png"}]}
 				],
 				"cursor": {"previous":"","next":""}
 			}`,
@@ -428,7 +456,7 @@ func TestAgentChatMessagesEndpointExposesMaxImagesAndImageSentPlaceholder(t *tes
 		t.Fatalf("maxImages = %d, want %d", resp.Data.MaxImages, ticket.MaxTicketImages)
 	}
 	if len(resp.Data.Messages) != 2 {
-		t.Fatalf("messages = %+v, want image placeholder then text+filed message", resp.Data.Messages)
+		t.Fatalf("messages = %+v, want image placeholder then text+file message", resp.Data.Messages)
 	}
 	if resp.Data.Messages[0].ID != "msg_img_only" || resp.Data.Messages[0].Role != "user" || resp.Data.Messages[0].Text != "Images sent" {
 		t.Fatalf("messages[0] = %+v, want msg_img_only user with Images sent", resp.Data.Messages[0])
@@ -436,13 +464,61 @@ func TestAgentChatMessagesEndpointExposesMaxImagesAndImageSentPlaceholder(t *tes
 	if resp.Data.Messages[1].ID != "msg_text_files" || resp.Data.Messages[1].Role != "user" || resp.Data.Messages[1].Text != "Look at this" {
 		t.Fatalf("messages[1] = %+v, want msg_text_files user with text only", resp.Data.Messages[1])
 	}
+	firstImages := resp.Data.Messages[0].Images
+	if len(firstImages) != 1 {
+		t.Fatalf("messages[0] images = %+v, want one preview image", firstImages)
+	}
+	if firstImages[0].ID != "msg_img_only:0" || firstImages[0].Filename != "shot.png" || firstImages[0].ContentType != ticket.ImageTypePNG || firstImages[0].Size != int64(len(testPNG())) {
+		t.Fatalf("messages[0] image = %+v, want msg_img_only:0 shot.png image/png %d", firstImages[0], len(testPNG()))
+	}
+	assertWebAgentChatImageURL(t, firstImages[0].Url, "ses_web_img_history", "msg_img_only", 0, "", false)
+	secondImages := resp.Data.Messages[1].Images
+	if len(secondImages) != 1 {
+		t.Fatalf("messages[1] images = %+v, want one preview image", secondImages)
+	}
+	if secondImages[0].ID != "msg_text_files:0" || secondImages[0].Filename != "look.jpg" || secondImages[0].ContentType != ticket.ImageTypeJPEG || secondImages[0].Size != int64(len(testJPEG())) {
+		t.Fatalf("messages[1] image = %+v, want msg_text_files:0 look.jpg image/jpeg %d", secondImages[0], len(testJPEG()))
+	}
+	assertWebAgentChatImageURL(t, secondImages[0].Url, "ses_web_img_history", "msg_text_files", 0, "", false)
 	body := raw.Body.String()
 	if !strings.Contains(body, `"maxImages":20`) {
 		t.Fatalf("response body = %s, want maxImages 20", body)
 	}
-	for _, excluded := range []string{`"files"`, "data:image", "AAAA", "BBBB", "shot.png", "look.jpg"} {
+	for _, excluded := range []string{`"files"`, "data:image", pngB64, jpegB64} {
 		if strings.Contains(body, excluded) {
 			t.Fatalf("response body = %s, must omit %q", body, excluded)
 		}
+	}
+}
+
+func assertWebAgentChatImageURL(t *testing.T, raw, sessionId, messageId string, index int, cursor string, queued bool) {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse image url %q: %v", raw, err)
+	}
+	if u.Scheme != "" || u.Host != "" {
+		t.Fatalf("image url %q = %q/%q, want relative ticket box url", raw, u.Scheme, u.Host)
+	}
+	if u.Path != "/ticket/agent-chats/image" {
+		t.Fatalf("image url path = %q, want /ticket/agent-chats/image", u.Path)
+	}
+	q := u.Query()
+	if q.Get("sessionId") != sessionId || q.Get("messageId") != messageId || q.Get("index") != fmt.Sprintf("%d", index) {
+		t.Fatalf("image url query = %v, want sessionId=%s messageId=%s index=%d", q, sessionId, messageId, index)
+	}
+	if cursor == "" {
+		if q.Has("cursor") {
+			t.Fatalf("image url query = %v, want no cursor param", q)
+		}
+	} else if q.Get("cursor") != cursor {
+		t.Fatalf("image url query = %v, want cursor=%s", q, cursor)
+	}
+	if queued {
+		if q.Get("queued") != "true" {
+			t.Fatalf("image url query = %v, want queued=true", q)
+		}
+	} else if q.Has("queued") {
+		t.Fatalf("image url query = %v, want no queued param", q)
 	}
 }

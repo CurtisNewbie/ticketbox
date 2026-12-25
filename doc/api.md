@@ -8,6 +8,7 @@
 - [POST /ticket/agent-chats/unknown/attach](#post-ticketagent-chatsunknownattach)
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
+- [GET /ticket/agent-chats/image](#get-ticketagent-chatsimage)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
 - [GET /ticket/agent-chats/commands](#get-ticketagent-chatscommands)
@@ -702,7 +703,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap) and Images sent placeholders for empty-text user messages that carried Agent Chat Images; message files and image data are never returned
+- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user and queued messages with relative url to GET /ticket/agent-chats/image; assistant and compaction messages carry empty images[], and message files and image bytes are never returned
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -718,6 +719,12 @@
         - "role": (string) 
         - "text": (string) 
         - "createdAt": (int64) 
+        - "images": ([]spawn.AgentChatImage) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
       - "queuedMessages": ([]spawn.AgentChatMessage) 
       - "nextCursor": (*string) 
       - "pendingForms": ([]spawn.AgentChatPendingForm) 
@@ -758,6 +765,7 @@
   	Role string `json:"role"`
   	Text string `json:"text"`
   	CreatedAt int64 `json:"createdAt"`
+  	Images []AgentChatImage `json:"images"`
   }
 
   type AgentChatPendingForm struct {
@@ -777,13 +785,21 @@
   	Questions []AgentChatSettledQuestion `json:"questions"`
   }
 
+  type AgentChatImage struct {
+  	ID string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
   type AgentChatSettledQuestion struct {
   	Title string `json:"title"`
   	Prompt string `json:"prompt"`
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap) and Images sent placeholders for empty-text user messages that carried Agent Chat Images; message files and image data are never returned
+  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user and queued messages with relative url to GET /ticket/agent-chats/image; assistant and compaction messages carry empty images[], and message files and image bytes are never returned
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -823,6 +839,7 @@
     role?: string;
     text?: string;
     createdAt?: number;
+    images?: AgentChatImage[];
   }
 
   export interface AgentChatPendingForm {
@@ -840,6 +857,14 @@
     status?: string;
     statusLabel?: string;
     questions?: AgentChatSettledQuestion[];
+  }
+
+  export interface AgentChatImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
   }
 
   export interface AgentChatSettledQuestion {
@@ -870,6 +895,68 @@
             return;
           }
           let dat: AgentChatMessages = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/image
+
+- Description: Download one Agent Chat Image's raw bytes from opencode with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
+- Query Parameter:
+  - "sessionId": Agent Chat session id
+  - "messageId": opencode user message id or inbox item id
+  - "index": non-negative 0-based previewable image index
+  - "cursor": opencode message page cursor the message was listed from; omit for the latest page
+  - "queued": true when the message is a queued inbox item; omit, empty or false for a sent message; any other value returns VALIDATION_FAILED
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/image?sessionId=&messageId=&index=&cursor=&queued='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  // Download one Agent Chat Image's raw bytes from opencode with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
+  func DownloadAgentChatImage(rail miso.Rail, sessionId string, messageId string, index string, cursor string, queued string) error {
+  	var res miso.GnResp[any]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/image", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		AddQuery("messageId", messageId).
+  		AddQuery("index", index).
+  		AddQuery("cursor", cursor).
+  		AddQuery("queued", queued).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		return err
+  	}
+  	return nil
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  downloadAgentChatImage() {
+    let sessionId: any | null = null;
+    let messageId: any | null = null;
+    let index: any | null = null;
+    let cursor: any | null = null;
+    let queued: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/image?sessionId=${sessionId}&messageId=${messageId}&index=${index}&cursor=${cursor}&queued=${queued}`)
+      .subscribe({
+        next: () => {
         },
         error: (err) => {
           console.log(err)

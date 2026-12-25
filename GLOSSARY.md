@@ -114,12 +114,13 @@ running.
 _Avoid_: Child agent, helper agent, nested session
 
 **Agent Chat Image**:
-An image attached to an **Agent Chat** message, sent to the opencode agent with that message and
-not stored or displayed by the ticket box. A message names zero to 20 Agent Chat Images in order
-through `imageIds` and may carry **Image Placeholder** tokens in its text naming them. An image-only
-message whose text carries `[image1]` shows that placeholder text in history; the message history
-response carries the `maxImages` cap and keeps showing `Images sent` for an empty-text user message
-that carried images.
+An image attached to an **Agent Chat** message, sent to the opencode agent with that message. The
+ticket box does not store it; it shows a thumbnail of each image opencode holds on a user message
+below that message, in order, for both sent and **Queued Message** user messages. A message names
+zero to 20 Agent Chat Images in order through `imageIds` and may carry **Image Placeholder** tokens
+in its text naming them. A user message whose text carries `[image1]` keeps showing that placeholder
+text in history; an empty-text user message that carried images keeps showing `Images sent`, with
+the previews below it. The message history response carries the `maxImages` cap.
 _Avoid_: Attachment, Ticket Image, Photo, Screenshot
 
 **Queued Message**:

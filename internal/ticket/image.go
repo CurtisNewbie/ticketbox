@@ -91,10 +91,10 @@ func UploadImage(rail miso.Rail, db *gorm.DB, p UploadImageParam) (TicketImage, 
 		return TicketImage{}, validationErr("Ticket Image must be at most %d bytes (10 MiB)", MaxImageSize)
 	}
 	contentType := http.DetectContentType(p.Data)
-	if !allowedImageType(contentType) {
+	if !IsAllowedImageType(contentType) {
 		return TicketImage{}, validationErr("Unsupported image type %q; allowed types are PNG, JPEG, GIF and WebP", contentType)
 	}
-	filename := sanitizeImageFilename(p.Filename, contentType)
+	filename := SanitizeImageFilename(p.Filename, contentType)
 	stored := p.Data
 	if contentType == ImageTypePNG {
 		stored = optimizePNG(rail, p.Data)
@@ -413,12 +413,12 @@ func DownloadImage(rail miso.Rail, db *gorm.DB, recordId string) (ImageDownload,
 	return ImageDownload{TicketImage: imageMeta(row), Data: row.Data}, nil
 }
 
-func allowedImageType(contentType string) bool {
+func IsAllowedImageType(contentType string) bool {
 	_, ok := imageTypeExtensions[contentType]
 	return ok
 }
 
-func sanitizeImageFilename(name string, contentType string) string {
+func SanitizeImageFilename(name string, contentType string) string {
 	name = strings.ReplaceAll(name, `\`, "/")
 	if i := strings.LastIndexByte(name, '/'); i >= 0 {
 		name = name[i+1:]

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/curtisnewbie/miso/miso"
 )
 
 type agentChatPageEntry struct {
@@ -24,7 +25,7 @@ type agentChatPageView struct {
 	hasOldest      bool
 }
 
-func buildAgentChatPageView(page openCodeMessagePage) agentChatPageView {
+func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId, cursor string) agentChatPageView {
 	entries := make([]agentChatPageEntry, 0, len(page.Data))
 	for i := len(page.Data) - 1; i >= 0; i-- {
 		raw := page.Data[i]
@@ -32,7 +33,7 @@ func buildAgentChatPageView(page openCodeMessagePage) agentChatPageView {
 			rawId:        strings.TrimSpace(raw.ID),
 			rawCreatedAt: raw.Time.Created,
 		}
-		if message, forms, ok := openCodeMessageView(raw); ok {
+		if message, forms, ok := openCodeMessageView(rail, raw, sessionId, cursor); ok {
 			entry.visible = true
 			entry.message = message
 			entry.forms = forms
@@ -75,11 +76,15 @@ func assignAgentChatCommandPageByTime(createdAt int64, views []agentChatPageView
 	return len(views) - 1
 }
 
-func mergeAgentChatCommandMessages(pages []openCodeMessagePage, requestedIndex int, commands []ticket.AgentChatCommandMessage) ([]AgentChatMessage, []AgentChatSettledForm) {
+func mergeAgentChatCommandMessages(rail miso.Rail, pages []openCodeMessagePage, requestedIndex int, sessionId, requestedCursor string, commands []ticket.AgentChatCommandMessage) ([]AgentChatMessage, []AgentChatSettledForm) {
 	views := make([]agentChatPageView, len(pages))
 	anchorPage := make(map[string]int)
 	for i, page := range pages {
-		views[i] = buildAgentChatPageView(page)
+		cursor := ""
+		if i == requestedIndex {
+			cursor = requestedCursor
+		}
+		views[i] = buildAgentChatPageView(rail, page, sessionId, cursor)
 		for _, entry := range views[i].entries {
 			if entry.rawId == "" {
 				continue

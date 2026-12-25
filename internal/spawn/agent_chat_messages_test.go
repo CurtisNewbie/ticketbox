@@ -3,6 +3,7 @@
 package spawn
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,18 +35,21 @@ type fakeAgentChatOpenCodeRequest struct {
 }
 
 type fakeAgentChatOpenCode struct {
-	mu       sync.Mutex
-	server   *httptest.Server
-	password string
-	requests []fakeAgentChatOpenCodeRequest
-	status   int
-	body     string
-	pages    map[string]string
+	mu          sync.Mutex
+	server      *httptest.Server
+	password    string
+	requests    []fakeAgentChatOpenCodeRequest
+	status      int
+	body        string
+	pages       map[string]string
+	inboxBodies map[string]string
+	inboxStatus int
+	inboxBody   string
 }
 
 func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
 	t.Helper()
-	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}}
+	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}, inboxBodies: map[string]string{}}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
 	return f
@@ -63,6 +69,21 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	status := f.status
 	body := f.body
 	page := ""
+	inboxBody := ""
+	inboxPath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/inbox")
+	if inboxPath {
+		if f.inboxStatus != 0 {
+			status = f.inboxStatus
+		}
+		if f.inboxBody != "" {
+			body = f.inboxBody
+		}
+		sessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/inbox")
+		inboxBody = f.inboxBodies[sessionId]
+		if inboxBody == "" {
+			inboxBody = `{"data":[]}`
+		}
+	}
 	if strings.HasSuffix(r.URL.Path, "/message") {
 		page = f.pages[r.URL.Query().Get("cursor")]
 		if page == "" && r.URL.Query().Get("cursor") == "" {
@@ -81,6 +102,10 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	}
 	if page != "" {
 		_, _ = w.Write([]byte(page))
+		return
+	}
+	if inboxPath {
+		_, _ = w.Write([]byte(inboxBody))
 		return
 	}
 	switch {
@@ -102,6 +127,26 @@ func (f *fakeAgentChatOpenCode) set(fn func(*fakeAgentChatOpenCode)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f)
+}
+
+func testAgentChatPNG(body string) []byte {
+	return append([]byte("\x89PNG\r\n\x1a\n"), []byte(body)...)
+}
+
+func testAgentChatJPEG(body string) []byte {
+	return append([]byte{0xff, 0xd8, 0xff, 0xe0}, []byte(body)...)
+}
+
+func testAgentChatGIF(body string) []byte {
+	return append([]byte("GIF89a"), []byte(body)...)
+}
+
+func testAgentChatWebP(body string) []byte {
+	return append([]byte("RIFF\x10\x00\x00\x00WEBPVP8 "), []byte(body)...)
+}
+
+func encodeAgentChatImageTestBytes(data []byte) string {
+	return base64.StdEncoding.EncodeToString(data)
 }
 
 func seedAgentChatRow(t *testing.T, db *gorm.DB, sessionId string) {
@@ -173,7 +218,7 @@ func TestAgentChatMessagesFollowsOpencodeDiscoveryAuthPaginationAndTextFiltering
 		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
 	}
 	for i := range wantMessages {
-		if first.Messages[i] != wantMessages[i] {
+		if !reflect.DeepEqual(first.Messages[i], wantMessages[i]) {
 			t.Fatalf("messages[%d] = %+v, want %+v", i, first.Messages[i], wantMessages[i])
 		}
 	}
@@ -196,7 +241,7 @@ func TestAgentChatMessagesFollowsOpencodeDiscoveryAuthPaginationAndTextFiltering
 		t.Fatalf("older messages = %+v, want %+v", second.Messages, wantOlder)
 	}
 	for i := range wantOlder {
-		if second.Messages[i] != wantOlder[i] {
+		if !reflect.DeepEqual(second.Messages[i], wantOlder[i]) {
 			t.Fatalf("older messages[%d] = %+v, want %+v", i, second.Messages[i], wantOlder[i])
 		}
 	}
@@ -378,7 +423,7 @@ func TestAgentChatMessagesDerivesDismissedQuestionFormAndIgnoresOtherQuestionPar
 		t.Fatalf("messages = %+v, want dismissed anchor and mixed assistant only", got.Messages)
 	}
 	for i := range wantMessages {
-		if got.Messages[i] != wantMessages[i] {
+		if !reflect.DeepEqual(got.Messages[i], wantMessages[i]) {
 			t.Fatalf("messages[%d] = %+v, want %+v", i, got.Messages[i], wantMessages[i])
 		}
 	}
@@ -459,7 +504,7 @@ func TestAgentChatMessagesMapsCompactionMessagesAndDropsBlankSummaries(t *testin
 		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
 	}
 	for i := range wantMessages {
-		if first.Messages[i] != wantMessages[i] {
+		if !reflect.DeepEqual(first.Messages[i], wantMessages[i]) {
 			t.Fatalf("messages[%d] = %+v, want %+v", i, first.Messages[i], wantMessages[i])
 		}
 	}
@@ -476,10 +521,437 @@ func TestAgentChatMessagesMapsCompactionMessagesAndDropsBlankSummaries(t *testin
 		t.Fatalf("older messages = %+v, want %+v", older.Messages, wantOlder)
 	}
 	for i := range wantOlder {
-		if older.Messages[i] != wantOlder[i] {
+		if !reflect.DeepEqual(older.Messages[i], wantOlder[i]) {
 			t.Fatalf("older messages[%d] = %+v, want %+v", i, older.Messages[i], wantOlder[i])
 		}
 	}
+}
+
+func TestAgentChatMessagesExtractsInlineImagesInOrderFiltersAndCarriesPageCursor(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	encode := func(value string) string {
+		return base64.StdEncoding.EncodeToString([]byte(value))
+	}
+	pngOne := testAgentChatPNG("PNG-ONE")
+	webPTwo := testAgentChatWebP("WEBP-TWO")
+	gifThree := testAgentChatGIF("GIF-THREE")
+	oldJPEG := testAgentChatJPEG("OLD-JPEG")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_latest","time":{"created":2000},"type":"user","text":"See [image1] [image2] [image3]","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(pngOne) + `","mime":"image/png","name":"one.png","mention":"file"},
+					{"data":"` + encode("PDF") + `","mime":"application/pdf","name":"doc.pdf"},
+					{"data":"` + encode("SVG") + `","mime":"image/svg+xml","name":"icon.svg"},
+					{"data":"!!!not-base64","mime":"image/jpeg","name":"bad.jpg"},
+					{"data":"` + encodeAgentChatImageTestBytes(webPTwo) + `","mime":"image/webp","filename":"two.webp"},
+					{"data":"` + encodeAgentChatImageTestBytes(gifThree) + `","mime":"image/gif"}
+				]}
+			],
+			"cursor": {"previous":"","next":"older-token"}
+		}`
+		f.pages["older-token"] = `{
+			"data": [
+				{"id":"msg_old","time":{"created":1000},"type":"user","text":"","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(oldJPEG) + `","mime":"image/jpeg","name":"old.jpg"}
+				]}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	latest, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages latest: %v", err)
+	}
+	latestRaw, err := json.Marshal(latest)
+	if err != nil {
+		t.Fatalf("marshal latest: %v", err)
+	}
+	for _, excluded := range []string{`"files"`, "data:image", encodeAgentChatImageTestBytes(pngOne), encodeAgentChatImageTestBytes(webPTwo), encodeAgentChatImageTestBytes(gifThree), "doc.pdf", "icon.svg", "bad.jpg"} {
+		if strings.Contains(string(latestRaw), excluded) {
+			t.Fatalf("snapshot JSON = %s, must omit %q", latestRaw, excluded)
+		}
+	}
+	latestMessages := decodeAgentChatMessagesJSON(t, latest).Messages
+	if len(latestMessages) != 1 || latestMessages[0].ID != "msg_latest" || latestMessages[0].Text != "See [image1] [image2] [image3]" {
+		t.Fatalf("latest messages = %+v, want msg_latest with unchanged placeholder text", latestMessages)
+	}
+	latestImages := decodeAgentChatImagesJSON(t, latestMessages[0].Images)
+	if len(latestImages) != 3 {
+		t.Fatalf("latest images = %+v, want 3 previewable images in file order", latestImages)
+	}
+	wantImages := []agentChatImageJSON{
+		{ID: "msg_latest:0", Filename: "one.png", ContentType: ticket.ImageTypePNG, Size: int64(len(pngOne))},
+		{ID: "msg_latest:1", Filename: "two.webp", ContentType: ticket.ImageTypeWebP, Size: int64(len(webPTwo))},
+		{ID: "msg_latest:2", Filename: "image.gif", ContentType: ticket.ImageTypeGIF, Size: int64(len(gifThree))},
+	}
+	for i, want := range wantImages {
+		got := latestImages[i]
+		if got.ID != want.ID || got.Filename != want.Filename || got.ContentType != want.ContentType || got.Size != want.Size {
+			t.Fatalf("latest images[%d] = %+v, want %+v", i, got, want)
+		}
+		assertAgentChatImageURL(t, got.Url, "ses_chat", "msg_latest", i, "", false)
+	}
+
+	older, err := GetAgentChatMessages(rail, db, "ses_chat", "older-token")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages older: %v", err)
+	}
+	olderMessages := decodeAgentChatMessagesJSON(t, older).Messages
+	if len(olderMessages) != 1 || olderMessages[0].ID != "msg_old" || olderMessages[0].Text != "Images sent" {
+		t.Fatalf("older messages = %+v, want msg_old with Images sent", olderMessages)
+	}
+	olderImages := decodeAgentChatImagesJSON(t, olderMessages[0].Images)
+	if len(olderImages) != 1 {
+		t.Fatalf("older images = %+v, want one image", olderImages)
+	}
+	wantOld := agentChatImageJSON{ID: "msg_old:0", Filename: "old.jpg", ContentType: ticket.ImageTypeJPEG, Size: int64(len(oldJPEG))}
+	gotOld := olderImages[0]
+	if gotOld.ID != wantOld.ID || gotOld.Filename != wantOld.Filename || gotOld.ContentType != wantOld.ContentType || gotOld.Size != wantOld.Size {
+		t.Fatalf("older images[0] = %+v, want %+v", gotOld, wantOld)
+	}
+	assertAgentChatImageURL(t, gotOld.Url, "ses_chat", "msg_old", 0, "older-token", false)
+}
+
+func TestAgentChatMessagesDetectsImageTypeFromBytesAndIgnoresInvalidFiles(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	pngBytes := testAgentChatPNG("MISLABELLED-PNG")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_images","time":{"created":1000},"type":"user","text":"[image1]","files":[
+					{"data":"` + encodeAgentChatImageTestBytes([]byte("not an image")) + `","mime":"image/png","name":"fake.png"},
+					{"uri":"data:image/png;base64,","name":"empty.png"},
+					{"data":"` + encodeAgentChatImageTestBytes(pngBytes) + `","name":"missing-mime.png"},
+					{"mime":"image/png","name":"missing-data.png"},
+					{"name":"bare.png"},
+					{"uri":"https://example.com/remote.png","name":"remote.png"},
+					{"data":"` + encodeAgentChatImageTestBytes(pngBytes) + `","mime":"image/jpeg"}
+				]}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	messages := decodeAgentChatMessagesJSON(t, got).Messages
+	if len(messages) != 1 || messages[0].ID != "msg_images" {
+		t.Fatalf("messages = %+v, want msg_images", messages)
+	}
+	images := decodeAgentChatImagesJSON(t, messages[0].Images)
+	if len(images) != 1 {
+		t.Fatalf("images = %+v, want only the detected PNG", images)
+	}
+	image := images[0]
+	if image.ID != "msg_images:0" || image.Filename != "image.png" || image.ContentType != ticket.ImageTypePNG || image.Size != int64(len(pngBytes)) {
+		t.Fatalf("image = %+v, want msg_images:0 image.png image/png %d", image, len(pngBytes))
+	}
+	assertAgentChatImageURL(t, image.Url, "ses_chat", "msg_images", 0, "", false)
+}
+
+func TestAgentChatMessagesMapsQueuedMessageImagesWithQueuedUrl(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	queuedPNG := testAgentChatPNG("QUEUED-PNG")
+	queuedGIF := testAgentChatGIF("QUEUED-GIF")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{"data":[],"cursor":{"previous":"","next":""}}`
+		f.inboxBodies["ses_chat"] = `{
+			"data": [
+				{"id":"inq_img","type":"user","time":{"created":1000},"payload":{"text":"Queued [image1]","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(queuedPNG) + `","mime":"image/png","name":"queued.png"},
+					{"data":"` + encodeAgentChatImageTestBytes([]byte("PDF")) + `","mime":"application/pdf","name":"doc.pdf"},
+					{"uri":"data:image/gif;base64,` + encodeAgentChatImageTestBytes(queuedGIF) + `","filename":"queued.gif"}
+				]}}
+			]
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	queued := decodeAgentChatMessagesJSON(t, got).QueuedMessages
+	if len(queued) != 1 || queued[0].ID != "inq_img" || queued[0].Text != "Queued [image1]" {
+		t.Fatalf("queuedMessages = %+v, want inq_img with unchanged text", queued)
+	}
+	images := decodeAgentChatImagesJSON(t, queued[0].Images)
+	if len(images) != 2 {
+		t.Fatalf("queued images = %+v, want 2 previewable images in order", images)
+	}
+	want := []agentChatImageJSON{
+		{ID: "inq_img:0", Filename: "queued.png", ContentType: ticket.ImageTypePNG, Size: int64(len(queuedPNG))},
+		{ID: "inq_img:1", Filename: "queued.gif", ContentType: ticket.ImageTypeGIF, Size: int64(len(queuedGIF))},
+	}
+	for i, expected := range want {
+		image := images[i]
+		if image.ID != expected.ID || image.Filename != expected.Filename || image.ContentType != expected.ContentType || image.Size != expected.Size {
+			t.Fatalf("queued images[%d] = %+v, want %+v", i, image, expected)
+		}
+		assertAgentChatImageURL(t, image.Url, "ses_chat", "inq_img", i, "", true)
+	}
+}
+
+func TestGetAgentChatImageFetchesIndexedPreviewableImageFromSentMessage(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	encode := func(value string) string {
+		return base64.StdEncoding.EncodeToString([]byte(value))
+	}
+	firstPNG := testAgentChatPNG("FIRST-PNG")
+	secondJPEG := testAgentChatJPEG("SECOND-JPEG")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_user","time":{"created":1000},"type":"user","text":"[image1] [image2]","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(firstPNG) + `","mime":"image/png","name":"first.png"},
+					{"data":"!!!broken","mime":"image/png","name":"broken.png"},
+					{"data":"` + encode("PDF") + `","mime":"application/pdf","name":"doc.pdf"},
+					{"data":"` + encodeAgentChatImageTestBytes(secondJPEG) + `","mime":"image/jpeg","filename":"second.jpg"}
+				]}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	first, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "0"})
+	if err != nil {
+		t.Fatalf("GetAgentChatImage index 0: %v", err)
+	}
+	if first.Filename != "first.png" || first.ContentType != ticket.ImageTypePNG || string(first.Data) != string(firstPNG) {
+		t.Fatalf("index 0 image = %+v, want first.png image/png %q", first, firstPNG)
+	}
+	second, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "1"})
+	if err != nil {
+		t.Fatalf("GetAgentChatImage index 1: %v", err)
+	}
+	if second.Filename != "second.jpg" || second.ContentType != ticket.ImageTypeJPEG || string(second.Data) != string(secondJPEG) {
+		t.Fatalf("index 1 image = %+v, want second.jpg image/jpeg %q", second, secondJPEG)
+	}
+	oc.mu.Lock()
+	requests := append([]fakeAgentChatOpenCodeRequest(nil), oc.requests...)
+	oc.mu.Unlock()
+	messageRequests := 0
+	for _, req := range requests {
+		if req.Path == "/api/session/ses_chat/message" {
+			messageRequests++
+			if req.Cursor != "" {
+				t.Fatalf("message request cursor = %q, want empty", req.Cursor)
+			}
+		}
+	}
+	if messageRequests != 2 {
+		t.Fatalf("message requests = %d, want one per image fetch", messageRequests)
+	}
+}
+
+func TestGetAgentChatImageFetchesIndexedImageFromQueuedInboxItem(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	sentPNG := testAgentChatPNG("SENT-PNG")
+	queuedPNG := testAgentChatPNG("QUEUED-PNG")
+	queuedWebP := testAgentChatWebP("QUEUED-WEBP")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{"data":[{"id":"msg_other","time":{"created":1000},"type":"user","text":"x","files":[{"data":"` + encodeAgentChatImageTestBytes(sentPNG) + `","mime":"image/png","name":"sent.png"}]}],"cursor":{"previous":"","next":""}}`
+		f.inboxBodies["ses_chat"] = `{
+			"data": [
+				{"id":"inq_img","type":"user","time":{"created":2000},"payload":{"text":"","files":[
+					{"uri":"data:image/png;base64,` + encodeAgentChatImageTestBytes(queuedPNG) + `","name":"queued.png"},
+					{"uri":"data:image/webp;base64,` + encodeAgentChatImageTestBytes(queuedWebP) + `","name":"queued.webp"}
+				]}}
+			]
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "inq_img", Index: "1", Queued: "true"})
+	if err != nil {
+		t.Fatalf("GetAgentChatImage queued: %v", err)
+	}
+	if got.Filename != "queued.webp" || got.ContentType != ticket.ImageTypeWebP || string(got.Data) != string(queuedWebP) {
+		t.Fatalf("queued image = %+v, want queued.webp image/webp %q", got, queuedWebP)
+	}
+	oc.mu.Lock()
+	requests := append([]fakeAgentChatOpenCodeRequest(nil), oc.requests...)
+	oc.mu.Unlock()
+	inboxRequests := 0
+	for _, req := range requests {
+		if req.Path == "/api/session/ses_chat/inbox" {
+			inboxRequests++
+		}
+	}
+	if inboxRequests != 1 {
+		t.Fatalf("inbox requests = %d, want 1", inboxRequests)
+	}
+}
+
+func TestGetAgentChatImageFetchesSentImageFromRequestedCursorPage(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oldPNG := testAgentChatPNG("OLD-PNG")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{"data":[],"cursor":{"previous":"","next":"older-token"}}`
+		f.pages["older-token"] = `{
+			"data": [
+				{"id":"msg_old","time":{"created":1000},"type":"user","text":"","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(oldPNG) + `","mime":"image/png","name":"old.png"}
+				]}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_old", Index: "0", Cursor: "older-token"})
+	if err != nil {
+		t.Fatalf("GetAgentChatImage cursor page: %v", err)
+	}
+	if got.Filename != "old.png" || got.ContentType != ticket.ImageTypePNG || string(got.Data) != string(oldPNG) {
+		t.Fatalf("cursor page image = %+v, want old.png image/png %q", got, oldPNG)
+	}
+	oc.mu.Lock()
+	requests := append([]fakeAgentChatOpenCodeRequest(nil), oc.requests...)
+	oc.mu.Unlock()
+	found := false
+	for _, req := range requests {
+		if req.Path == "/api/session/ses_chat/message" && req.Cursor == "older-token" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("message requests = %+v, want cursor older-token", requests)
+	}
+}
+
+func TestGetAgentChatImageMapsValidationChatMessageAndOpencodeErrors(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	validPNG := testAgentChatPNG("PNG")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_user","time":{"created":1000},"type":"user","text":"[image1]","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(validPNG) + `","mime":"image/png","name":"shot.png"}
+				]}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+		f.inboxBodies["ses_chat"] = `{
+			"data": [
+				{"id":"inq_img","type":"user","time":{"created":1000},"payload":{"text":"","files":[
+					{"data":"` + encodeAgentChatImageTestBytes(validPNG) + `","mime":"image/png","name":"queued.png"}
+				]}}
+			]
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	assertCode := func(t *testing.T, label string, p AgentChatImageParam, want string) {
+		t.Helper()
+		_, err := GetAgentChatImage(rail, db, p)
+		if spawnErrorCode(err) != want {
+			t.Fatalf("%s err = %v (code %q), want %q", label, err, spawnErrorCode(err), want)
+		}
+	}
+	assertCode(t, "blank session", AgentChatImageParam{SessionId: "  ", MessageId: "msg_user", Index: "0"}, ErrCodeValidationFailed)
+	assertCode(t, "blank message", AgentChatImageParam{SessionId: "ses_chat", MessageId: "  ", Index: "0"}, ErrCodeValidationFailed)
+	assertCode(t, "negative index", AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "-1"}, ErrCodeValidationFailed)
+	assertCode(t, "signed index", AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "+0"}, ErrCodeValidationFailed)
+	assertCode(t, "invalid queued", AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "0", Queued: "maybe"}, ErrCodeValidationFailed)
+	assertCode(t, "unknown chat", AgentChatImageParam{SessionId: "ses_unknown", MessageId: "msg_user", Index: "0"}, ticket.ErrCodeAgentChatNotFound)
+	assertCode(t, "missing sent message", AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_missing", Index: "0"}, ErrCodeAgentChatImageNotFound)
+	assertCode(t, "out of range sent index", AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "1"}, ErrCodeAgentChatImageNotFound)
+	assertCode(t, "missing queued message", AgentChatImageParam{SessionId: "ses_chat", MessageId: "inq_missing", Index: "0", Queued: "true"}, ErrCodeAgentChatImageNotFound)
+	assertCode(t, "out of range queued index", AgentChatImageParam{SessionId: "ses_chat", MessageId: "inq_img", Index: "1", Queued: "true"}, ErrCodeAgentChatImageNotFound)
+
+	sentCases := []struct {
+		name  string
+		setup func(*fakeAgentChatOpenCode)
+		code  string
+	}{
+		{name: "auth rejected", setup: func(f *fakeAgentChatOpenCode) { f.status = http.StatusUnauthorized }, code: ErrCodeAgentServiceUnavailable},
+		{name: "session not found", setup: func(f *fakeAgentChatOpenCode) { f.status = http.StatusNotFound }, code: ErrCodeAgentSessionNotFound},
+		{name: "upstream error", setup: func(f *fakeAgentChatOpenCode) { f.status = http.StatusInternalServerError }, code: ErrCodeAgentChatFailed},
+		{name: "malformed json", setup: func(f *fakeAgentChatOpenCode) { f.body = "{not json" }, code: ErrCodeAgentChatFailed},
+	}
+	for _, c := range sentCases {
+		t.Run("sent "+c.name, func(t *testing.T) {
+			oc.set(func(f *fakeAgentChatOpenCode) {
+				f.status = 0
+				f.body = ""
+				c.setup(f)
+			})
+			assertCode(t, c.name, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "0"}, c.code)
+		})
+	}
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.status = 0
+		f.body = ""
+	})
+
+	queuedCases := []struct {
+		name  string
+		setup func(*fakeAgentChatOpenCode)
+		code  string
+	}{
+		{name: "auth rejected", setup: func(f *fakeAgentChatOpenCode) { f.inboxStatus = http.StatusUnauthorized }, code: ErrCodeAgentServiceUnavailable},
+		{name: "session not found", setup: func(f *fakeAgentChatOpenCode) { f.inboxStatus = http.StatusNotFound }, code: ErrCodeAgentSessionNotFound},
+		{name: "upstream error", setup: func(f *fakeAgentChatOpenCode) { f.inboxStatus = http.StatusInternalServerError }, code: ErrCodeAgentServiceUnavailable},
+		{name: "malformed json", setup: func(f *fakeAgentChatOpenCode) { f.inboxBody = "{not json" }, code: ErrCodeAgentServiceUnavailable},
+	}
+	for _, c := range queuedCases {
+		t.Run("queued "+c.name, func(t *testing.T) {
+			oc.set(func(f *fakeAgentChatOpenCode) {
+				f.inboxStatus = 0
+				f.inboxBody = ""
+				c.setup(f)
+			})
+			assertCode(t, c.name, AgentChatImageParam{SessionId: "ses_chat", MessageId: "inq_img", Index: "0", Queued: "true"}, c.code)
+		})
+	}
+
+	if err := removeServiceFile(home); err != nil {
+		t.Fatalf("remove service file: %v", err)
+	}
+	assertCode(t, "missing service file", AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_user", Index: "0"}, ErrCodeAgentServiceUnavailable)
 }
 
 func removeServiceFile(home string) error {
@@ -497,6 +969,87 @@ type agentChatSettledFormJSON struct {
 		Prompt  string   `json:"prompt"`
 		Answers []string `json:"answers"`
 	} `json:"questions"`
+}
+
+type agentChatImageJSON struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"contentType"`
+	Size        int64  `json:"size"`
+	Url         string `json:"url"`
+}
+
+type agentChatMessageJSON struct {
+	ID        string          `json:"id"`
+	Role      string          `json:"role"`
+	Text      string          `json:"text"`
+	CreatedAt int64           `json:"createdAt"`
+	Images    json.RawMessage `json:"images"`
+}
+
+type agentChatMessagesJSON struct {
+	Messages       []agentChatMessageJSON `json:"messages"`
+	QueuedMessages []agentChatMessageJSON `json:"queuedMessages"`
+}
+
+func decodeAgentChatMessagesJSON(t *testing.T, snapshot AgentChatMessages) agentChatMessagesJSON {
+	t.Helper()
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	var payload agentChatMessagesJSON
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal snapshot %s: %v", raw, err)
+	}
+	return payload
+}
+
+func decodeAgentChatImagesJSON(t *testing.T, raw json.RawMessage) []agentChatImageJSON {
+	t.Helper()
+	if len(raw) == 0 {
+		t.Fatalf("images field is missing, want JSON array")
+	}
+	var images []agentChatImageJSON
+	if err := json.Unmarshal(raw, &images); err != nil {
+		t.Fatalf("images %s: %v, want JSON array", raw, err)
+	}
+	if images == nil {
+		t.Fatalf("images = %s, want JSON array", raw)
+	}
+	return images
+}
+
+func assertAgentChatImageURL(t *testing.T, raw, sessionId, messageId string, index int, cursor string, queued bool) {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse image url %q: %v", raw, err)
+	}
+	if u.Scheme != "" || u.Host != "" {
+		t.Fatalf("image url %q = %q/%q, want relative ticket box url", raw, u.Scheme, u.Host)
+	}
+	if u.Path != "/ticket/agent-chats/image" {
+		t.Fatalf("image url path = %q, want /ticket/agent-chats/image", u.Path)
+	}
+	q := u.Query()
+	if q.Get("sessionId") != sessionId || q.Get("messageId") != messageId || q.Get("index") != strconv.Itoa(index) {
+		t.Fatalf("image url query = %v, want sessionId=%s messageId=%s index=%d", q, sessionId, messageId, index)
+	}
+	if cursor == "" {
+		if q.Has("cursor") {
+			t.Fatalf("image url query = %v, want no cursor param", q)
+		}
+	} else if q.Get("cursor") != cursor {
+		t.Fatalf("image url query = %v, want cursor=%s", q, cursor)
+	}
+	if queued {
+		if q.Get("queued") != "true" {
+			t.Fatalf("image url query = %v, want queued=true", q)
+		}
+	} else if q.Has("queued") {
+		t.Fatalf("image url query = %v, want no queued param", q)
+	}
 }
 
 func decodeSettledFormsJSON(t *testing.T, snapshot AgentChatMessages) []agentChatSettledFormJSON {
@@ -568,7 +1121,7 @@ func TestAgentChatMessagesDerivesAnsweredSettledFormsFromRootHistoryAndKeepsTool
 		t.Fatalf("messages = %+v, want %+v", first.Messages, wantMessages)
 	}
 	for i := range wantMessages {
-		if first.Messages[i] != wantMessages[i] {
+		if !reflect.DeepEqual(first.Messages[i], wantMessages[i]) {
 			t.Fatalf("messages[%d] = %+v, want %+v", i, first.Messages[i], wantMessages[i])
 		}
 	}
@@ -601,7 +1154,7 @@ func TestAgentChatMessagesDerivesAnsweredSettledFormsFromRootHistoryAndKeepsTool
 	if err != nil {
 		t.Fatalf("GetAgentChatMessages older page: %v", err)
 	}
-	if len(older.Messages) != 1 || older.Messages[0] != (AgentChatMessage{ID: "msg_old", Role: "assistant", Text: "", CreatedAt: 400}) {
+	if len(older.Messages) != 1 || !reflect.DeepEqual(older.Messages[0], AgentChatMessage{ID: "msg_old", Role: "assistant", Text: "", CreatedAt: 400}) {
 		t.Fatalf("older messages = %+v, want tool-only msg_old anchor with empty text", older.Messages)
 	}
 	olderSettled := decodeSettledFormsJSON(t, older)
@@ -616,13 +1169,17 @@ func TestAgentChatMessagesMapsImagePlaceholderHidesFilesAndExposesMaxImages(t *t
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
 	oc := newFakeAgentChatOpenCode(t)
+	pngBytes := testAgentChatPNG("AAA")
+	jpegBytes := testAgentChatJPEG("BBB")
+	webpBytes := testAgentChatWebP("DDD")
+	gifBytes := testAgentChatGIF("CCC")
 	oc.set(func(f *fakeAgentChatOpenCode) {
 		f.pages[""] = `{
 			"data": [
-				{"id":"msg_img_only","time":{"created":4000},"type":"user","text":"","files":[{"uri":"data:image/png;base64,AAAA","name":"shot.png"}]},
-				{"id":"msg_img_missing_text","time":{"created":3000},"type":"user","files":[{"uri":"data:image/jpeg;base64,BBBB","name":"missing.png"}]},
-				{"id":"msg_whitespace_files","time":{"created":2500},"type":"user","text":"   ","files":[{"uri":"data:image/webp;base64,DDDD","name":"space.webp"}]},
-				{"id":"msg_text_files","time":{"created":2000},"type":"user","text":"Look at this","files":[{"uri":"data:image/gif;base64,CCCC","name":"look.gif"}]},
+				{"id":"msg_img_only","time":{"created":4000},"type":"user","text":"","files":[{"uri":"data:image/png;base64,` + encodeAgentChatImageTestBytes(pngBytes) + `","name":"shot.png"}]},
+				{"id":"msg_img_missing_text","time":{"created":3000},"type":"user","files":[{"uri":"data:image/jpeg;base64,` + encodeAgentChatImageTestBytes(jpegBytes) + `","name":"missing.png"}]},
+				{"id":"msg_whitespace_files","time":{"created":2500},"type":"user","text":"   ","files":[{"uri":"data:image/webp;base64,` + encodeAgentChatImageTestBytes(webpBytes) + `","name":"space.webp"}]},
+				{"id":"msg_text_files","time":{"created":2000},"type":"user","text":"Look at this","files":[{"uri":"data:image/gif;base64,` + encodeAgentChatImageTestBytes(gifBytes) + `","name":"look.gif"}]},
 				{"id":"msg_text_only","time":{"created":1000},"type":"user","text":"plain"}
 			],
 			"cursor": {"previous":"","next":""}
@@ -639,21 +1196,6 @@ func TestAgentChatMessagesMapsImagePlaceholderHidesFilesAndExposesMaxImages(t *t
 	if got.MaxImages != ticket.MaxTicketImages {
 		t.Fatalf("maxImages = %d, want %d", got.MaxImages, ticket.MaxTicketImages)
 	}
-	wantMessages := []AgentChatMessage{
-		{ID: "msg_text_only", Role: "user", Text: "plain", CreatedAt: 1000},
-		{ID: "msg_text_files", Role: "user", Text: "Look at this", CreatedAt: 2000},
-		{ID: "msg_whitespace_files", Role: "user", Text: "   ", CreatedAt: 2500},
-		{ID: "msg_img_missing_text", Role: "user", Text: "Images sent", CreatedAt: 3000},
-		{ID: "msg_img_only", Role: "user", Text: "Images sent", CreatedAt: 4000},
-	}
-	if len(got.Messages) != len(wantMessages) {
-		t.Fatalf("messages = %+v, want %+v", got.Messages, wantMessages)
-	}
-	for i := range wantMessages {
-		if got.Messages[i] != wantMessages[i] {
-			t.Fatalf("messages[%d] = %+v, want %+v", i, got.Messages[i], wantMessages[i])
-		}
-	}
 	raw, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("marshal snapshot: %v", err)
@@ -662,9 +1204,51 @@ func TestAgentChatMessagesMapsImagePlaceholderHidesFilesAndExposesMaxImages(t *t
 	if !strings.Contains(body, `"maxImages":20`) {
 		t.Fatalf("snapshot JSON = %s, want maxImages 20", body)
 	}
-	for _, excluded := range []string{`"files"`, "data:image", "AAAA", "BBBB", "CCCC", "DDDD", "shot.png", "missing.png", "space.webp", "look.gif"} {
+	for _, excluded := range []string{`"files"`, "data:image", encodeAgentChatImageTestBytes(pngBytes), encodeAgentChatImageTestBytes(jpegBytes), encodeAgentChatImageTestBytes(webpBytes), encodeAgentChatImageTestBytes(gifBytes)} {
 		if strings.Contains(body, excluded) {
 			t.Fatalf("snapshot JSON = %s, must omit %q", body, excluded)
 		}
+	}
+	messages := decodeAgentChatMessagesJSON(t, got).Messages
+	wantMessages := []agentChatMessageJSON{
+		{ID: "msg_text_only", Role: "user", Text: "plain", CreatedAt: 1000},
+		{ID: "msg_text_files", Role: "user", Text: "Look at this", CreatedAt: 2000},
+		{ID: "msg_whitespace_files", Role: "user", Text: "   ", CreatedAt: 2500},
+		{ID: "msg_img_missing_text", Role: "user", Text: "Images sent", CreatedAt: 3000},
+		{ID: "msg_img_only", Role: "user", Text: "Images sent", CreatedAt: 4000},
+	}
+	if len(messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want %+v", messages, wantMessages)
+	}
+	for i, want := range wantMessages {
+		gotMessage := messages[i]
+		if gotMessage.ID != want.ID || gotMessage.Role != want.Role || gotMessage.Text != want.Text || gotMessage.CreatedAt != want.CreatedAt {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, gotMessage, want)
+		}
+		images := decodeAgentChatImagesJSON(t, gotMessage.Images)
+		if want.ID == "msg_text_only" {
+			if len(images) != 0 {
+				t.Fatalf("messages[%d] images = %+v, want []", i, images)
+			}
+			continue
+		}
+		if len(images) != 1 {
+			t.Fatalf("messages[%d] images = %+v, want one image", i, images)
+		}
+		wantImages := map[string]struct {
+			filename    string
+			contentType string
+			size        int
+		}{
+			"msg_text_files":       {"look.gif", ticket.ImageTypeGIF, len(gifBytes)},
+			"msg_whitespace_files": {"space.webp", ticket.ImageTypeWebP, len(webpBytes)},
+			"msg_img_missing_text": {"missing.png", ticket.ImageTypeJPEG, len(jpegBytes)},
+			"msg_img_only":         {"shot.png", ticket.ImageTypePNG, len(pngBytes)},
+		}
+		wantImage := wantImages[want.ID]
+		if images[0].Filename != wantImage.filename || images[0].ContentType != wantImage.contentType || images[0].Size != int64(wantImage.size) {
+			t.Fatalf("messages[%d] image = %+v, want %s %s %d", i, images[0], wantImage.filename, wantImage.contentType, wantImage.size)
+		}
+		assertAgentChatImageURL(t, images[0].Url, "ses_chat", want.ID, 0, "", false)
 	}
 }

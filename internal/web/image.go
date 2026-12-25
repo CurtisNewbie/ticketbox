@@ -88,16 +88,21 @@ func DownloadTicketImage(inb *miso.Inbound) {
 		inb.HandleResult(nil, err)
 		return
 	}
-	disposition := mime.FormatMediaType("inline", map[string]string{"filename": img.Filename})
+	if err := writeImageDownload(inb, img.Filename, img.ContentType, img.Data); err != nil {
+		inb.Rail().Warnf("Failed to write Ticket Image %s: %v", img.RecordId, err)
+	}
+}
+
+func writeImageDownload(inb *miso.Inbound, filename, contentType string, data []byte) error {
+	disposition := mime.FormatMediaType("inline", map[string]string{"filename": filename})
 	if disposition == "" {
 		disposition = "inline"
 	}
 	h := inb.Writer().Header()
-	h.Set("Content-Type", img.ContentType)
-	h.Set("Content-Length", strconv.FormatInt(img.Size, 10))
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Length", strconv.Itoa(len(data)))
 	h.Set("Content-Disposition", disposition)
 	inb.Writer().WriteHeader(http.StatusOK)
-	if _, err := inb.Writer().Write(img.Data); err != nil {
-		inb.Rail().Warnf("Failed to write Ticket Image %s: %v", img.RecordId, err)
-	}
+	_, err := inb.Writer().Write(data)
+	return err
 }

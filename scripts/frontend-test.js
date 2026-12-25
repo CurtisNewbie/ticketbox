@@ -5946,6 +5946,90 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   });
 });
 
+test('agentChatMessagesData preserves user and queued image metadata while dropping malformed or assistant images', () => {
+  const shot = {
+    id: 'msg_1:0',
+    filename: 'shot.png',
+    contentType: 'image/png',
+    size: 123,
+    url: '/ticket/agent-chats/image?sessionId=ses_a&messageId=msg_1&index=0&cursor=page-2'
+  };
+  const queuedShot = {
+    id: 'inq_1:0',
+    filename: 'queued.jpg',
+    contentType: 'image/jpeg',
+    size: 45,
+    url: '/ticket/agent-chats/image?sessionId=ses_a&messageId=inq_1&index=0&queued=true'
+  };
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [
+      {
+        id: 'msg_1',
+        role: 'user',
+        text: '[image1]',
+        createdAt: 1,
+        images: [
+          null,
+          { id: '', filename: 'bad.png', contentType: 'image/png', size: 1, url: '/x' },
+          { id: 'msg_1:9', filename: 'no-url.png', contentType: 'image/png', size: 1, url: '' },
+          shot
+        ]
+      },
+      {
+        id: 'msg_2',
+        role: 'assistant',
+        text: 'answer',
+        createdAt: 2,
+        images: [queuedShot]
+      },
+      { id: 'msg_3', role: 'user', text: 'plain', createdAt: 3 }
+    ],
+    queuedMessages: [
+      { id: 'inq_1', role: 'user', text: 'Images sent', createdAt: 4, images: [queuedShot] }
+    ]
+  });
+  assert.deepEqual(page.messages[0].images, [shot]);
+  assert.equal(page.messages[1].images, undefined);
+  assert.equal(page.messages[2].images, undefined);
+  assert.deepEqual(page.queuedMessages[0].images, [queuedShot]);
+});
+
+test('agentChatMergeMessages and agentChatMergeLiveMessages preserve images across pagination and live updates', () => {
+  const image = {
+    id: 'msg_2:0',
+    filename: 'older.png',
+    contentType: 'image/png',
+    size: 10,
+    url: '/ticket/agent-chats/image?sessionId=ses_a&messageId=msg_2&index=0&cursor=older'
+  };
+  const older = [
+    { id: 'msg_1', role: 'user', text: 'first', createdAt: 1 },
+    { id: 'msg_2', role: 'user', text: 'Images sent', createdAt: 2, images: [image] }
+  ];
+  const current = [
+    { id: 'msg_3', role: 'assistant', text: 'streaming snapshot', createdAt: 3 }
+  ];
+  const merged = logic.agentChatMergeMessages(current, older);
+  assert.deepEqual(merged.map((message) => message.id), ['msg_1', 'msg_2', 'msg_3']);
+  assert.deepEqual(merged[1].images, [image]);
+
+  let live = logic.agentChatEmptyLive();
+  live = logic.agentChatApplyDelta(live, {
+    sessionId: 'ses_a',
+    type: 'delta',
+    assistantMessageId: 'msg_3',
+    ordinal: 0,
+    delta: ' snapshot more'
+  });
+  const liveMerged = logic.agentChatMergeLiveMessages(merged, live);
+  assert.equal(liveMerged.find((message) => message.id === 'msg_3').text, 'streaming snapshot more');
+  assert.deepEqual(liveMerged.find((message) => message.id === 'msg_2').images, [image]);
+  assert.deepEqual(logic.agentChatPruneQueuedMessages([{ id: 'q1', role: 'user', text: 'Images sent', images: [image] }], []), [
+    { id: 'q1', role: 'user', text: 'Images sent', createdAt: 0, images: [image] }
+  ]);
+});
+
 test('agentChatPruneQueuedMessages drops ids delivered into older pages and preserves still-queued order', () => {
   const queued = [
     { id: 'q1', role: 'user', text: 'first queued', createdAt: 10 },
@@ -7499,6 +7583,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function restoreDescriptionFocus(textarea, insertion, enqueueFocus) {'),
     extractEmbeddedFunction(indexSource, 'function insertUploadedImagePlaceholder(config, number, task) {'),
     extractEmbeddedFunction(indexSource, 'function setImageInputsDisabled(textareaId, pickId, fileId, disabled) {'),
+    extractEmbeddedFunction(indexSource, 'function imageThumbOpenNode(image, fallbackLabel) {'),
     extractEmbeddedFunction(indexSource, 'function imageThumbNode(image, label, onRemove) {'),
     extractEmbeddedFunction(indexSource, 'function renderStagedImages(config) {'),
     extractEmbeddedFunction(indexSource, 'function enqueueImageFiles(flow, files) {'),
@@ -11275,6 +11360,7 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
   const selectors = [
     '#agent-chat-dialog .dialog-body > *',
     '#agent-chat-dialog .agent-chat-message',
+    '#agent-chat-dialog .agent-chat-message-images',
     '#agent-chat-dialog .agent-chat-role',
     '#agent-chat-dialog .agent-chat-form-card',
     '#agent-chat-dialog .agent-chat-settled-form',
@@ -13805,6 +13891,155 @@ test('embedded Agent Chat shows local HH:mm inward of the role label with full d
     'compaction cards must not render a role time'
   );
   assert.ok(flattenFakeDom(compaction).some((node) => node.className === 'agent-chat-compaction-card'));
+});
+
+function renderAgentChatMessageNodeWithPreview(index, message) {
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
+    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageImagesNode(images) {'),
+    extractEmbeddedFunction(index, 'function imageThumbOpenNode(image, fallbackLabel) {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {'),
+    extractEmbeddedFunction(index, 'function openImagePreview(image) {')
+  ].join('\n\n');
+  const previewTitle = makeQuestionFormNode('h2');
+  const previewImage = makeQuestionFormNode('img');
+  const previewDialog = makeQuestionFormNode('dialog');
+  const elements = {
+    'image-preview-title': previewTitle,
+    'image-preview-image': previewImage,
+    'image-preview-dialog': previewDialog
+  };
+  const openedDialogs = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { createElement: makeQuestionFormNode },
+    window: {},
+    byId(id) {
+      return elements[id] || null;
+    },
+    showDialog(dialog) {
+      openedDialogs.push(dialog);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-message-images' });
+  return {
+    node: sandbox.agentChatMessageNode(message),
+    sandbox,
+    previewTitle,
+    previewImage,
+    previewDialog,
+    openedDialogs
+  };
+}
+
+test('embedded Agent Chat renders image thumbnails below user and queued bubbles and opens the preview dialog', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const shot = {
+    id: 'm1:0',
+    filename: 'shot.png',
+    contentType: 'image/png',
+    size: 10,
+    url: '/ticket/agent-chats/image?sessionId=ses_a&messageId=m1&index=0'
+  };
+  const second = {
+    id: 'm1:1',
+    filename: 'second.jpg',
+    contentType: 'image/jpeg',
+    size: 20,
+    url: '/ticket/agent-chats/image?sessionId=ses_a&messageId=m1&index=1'
+  };
+  const user = renderAgentChatMessageNodeWithPreview(index, {
+    id: 'm1',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: 'Look [image1] [image2]',
+    createdAt: 0,
+    settledForms: [],
+    images: [shot, second]
+  });
+  const row = user.node.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-message-images'));
+  assert.ok(row, 'user message with images must render an image row below the bubble');
+  const bubbleIndex = user.node.children.findIndex((node) => node.className === 'agent-chat-bubble');
+  const rowIndex = user.node.children.indexOf(row);
+  assert.ok(rowIndex > bubbleIndex, 'image row must render below the user bubble');
+  assert.equal(user.node.children[bubbleIndex].textContent, 'Look [image1] [image2]');
+  assert.equal(row.children.length, 2);
+  const nodes = flattenFakeDom(row);
+  assert.equal(nodes.some((node) => String(node.className).split(/\s+/).includes('image-thumb-label')), false);
+  assert.equal(nodes.some((node) => String(node.className).split(/\s+/).includes('image-thumb-remove')), false);
+  const buttons = row.children.filter((node) => node.tagName === 'BUTTON' && node.className === 'image-thumb-open');
+  assert.equal(buttons.length, 2);
+  assert.equal(buttons[0].title, 'shot.png');
+  assert.equal(buttons[0].getAttribute('aria-label'), 'Preview shot.png');
+  const firstImage = buttons[0].children.find((node) => node.tagName === 'IMG');
+  assert.ok(firstImage, 'thumbnail button must contain an img');
+  assert.equal(firstImage.src, shot.url);
+  assert.equal(firstImage.alt, 'shot.png');
+  assert.equal(buttons[1].children.find((node) => node.tagName === 'IMG').src, second.url);
+  assert.equal(buttons[1].children.find((node) => node.tagName === 'IMG').alt, 'second.jpg');
+
+  buttons[0].click();
+  assert.equal(user.openedDialogs.length, 1);
+  assert.equal(user.openedDialogs[0], user.previewDialog);
+  assert.equal(user.previewTitle.textContent, 'shot.png');
+  assert.equal(user.previewImage.src, shot.url);
+  assert.equal(user.previewImage.alt, 'shot.png');
+
+  const queued = renderAgentChatMessageNodeWithPreview(index, {
+    id: 'q1',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: 'Images sent',
+    createdAt: 0,
+    queued: true,
+    settledForms: [],
+    images: [shot]
+  });
+  assert.ok(
+    queued.node.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-message-images')),
+    'queued user message with images must render an image row'
+  );
+
+  const assistant = renderAgentChatMessageNodeWithPreview(index, {
+    id: 'm2',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'answer',
+    createdAt: 0,
+    settledForms: [],
+    images: [shot]
+  });
+  assert.equal(
+    flattenFakeDom(assistant.node).some((node) => String(node.className).split(/\s+/).includes('agent-chat-message-images')),
+    false,
+    'assistant message must not render an image row'
+  );
+
+  const compaction = renderAgentChatMessageNodeWithPreview(index, {
+    id: 'm3',
+    role: logic.AGENT_CHAT_ROLE_COMPACTION,
+    text: 'summary',
+    createdAt: 0,
+    settledForms: [],
+    images: [shot]
+  });
+  assert.equal(
+    flattenFakeDom(compaction.node).some((node) => String(node.className).split(/\s+/).includes('agent-chat-message-images')),
+    false,
+    'compaction message must not render an image row'
+  );
+
+  const plain = renderAgentChatMessageNodeWithPreview(index, {
+    id: 'm4',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: 'plain',
+    createdAt: 0,
+    settledForms: []
+  });
+  assert.equal(
+    flattenFakeDom(plain.node).some((node) => String(node.className).split(/\s+/).includes('agent-chat-message-images')),
+    false,
+    'user message without images must not render an image row'
+  );
 });
 
 test('embedded Agent Chat role header lays out the time in the same row as the label with 11px normal muted styling', () => {

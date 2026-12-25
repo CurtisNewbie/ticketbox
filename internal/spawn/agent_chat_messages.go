@@ -2,10 +2,12 @@ package spawn
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -43,11 +45,29 @@ const (
 	agentChatImagesSentPlaceholder   = "Images sent"
 )
 
+type AgentChatImage struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"contentType"`
+	Size        int64  `json:"size"`
+	Url         string `json:"url"`
+}
+
 type AgentChatMessage struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Text      string `json:"text"`
-	CreatedAt int64  `json:"createdAt"`
+	ID        string           `json:"id"`
+	Role      string           `json:"role"`
+	Text      string           `json:"text"`
+	CreatedAt int64            `json:"createdAt"`
+	Images    []AgentChatImage `json:"images"`
+}
+
+func (m AgentChatMessage) MarshalJSON() ([]byte, error) {
+	type agentChatMessageAlias AgentChatMessage
+	out := agentChatMessageAlias(m)
+	if out.Images == nil {
+		out.Images = []AgentChatImage{}
+	}
+	return json.Marshal(out)
 }
 
 type AgentChatPendingForm struct {
@@ -189,8 +209,8 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		requestedIndex = index
 	}
 	next := pages[requestedIndex].Cursor.Next
-	messages, settledForms := mergeAgentChatCommandMessages(pages, requestedIndex, commands)
-	queuedMessages := mapOpenCodeQueuedMessages(inboxItems, messages)
+	messages, settledForms := mergeAgentChatCommandMessages(rail, pages, requestedIndex, id, trimmedCursor, commands)
+	queuedMessages := mapOpenCodeQueuedMessages(rail, inboxItems, messages, id)
 	var nextCursor *string
 	if next != "" {
 		value := next
@@ -252,7 +272,7 @@ func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCode
 	return response.Data, nil
 }
 
-func mapOpenCodeQueuedMessages(items []openCodeInboxItem, messages []AgentChatMessage) []AgentChatMessage {
+func mapOpenCodeQueuedMessages(rail miso.Rail, items []openCodeInboxItem, messages []AgentChatMessage, sessionId string) []AgentChatMessage {
 	delivered := make(map[string]bool, len(messages))
 	for _, message := range messages {
 		delivered[message.ID] = true
@@ -272,6 +292,7 @@ func mapOpenCodeQueuedMessages(items []openCodeInboxItem, messages []AgentChatMe
 			Role:      agentChatRoleUser,
 			Text:      openCodeUserMessageText(item.Payload.Text, item.Payload.Files),
 			CreatedAt: item.Time.Created,
+			Images:    openCodeMessageImages(rail, sessionId, item.ID, "", true, item.Payload.Files),
 		})
 	}
 	return queued
@@ -351,11 +372,126 @@ func openCodeUserMessageText(text string, files []json.RawMessage) string {
 	return text
 }
 
-func openCodeMessageView(message openCodeMessage) (AgentChatMessage, []AgentChatSettledForm, bool) {
+type openCodeDecodedImage struct {
+	filename    string
+	contentType string
+	data        []byte
+}
+
+func decodeOpenCodeFileImages(rail miso.Rail, files []json.RawMessage) []openCodeDecodedImage {
+	var images []openCodeDecodedImage
+	for _, raw := range files {
+		var file struct {
+			URI      string `json:"uri"`
+			Data     string `json:"data"`
+			Mime     string `json:"mime"`
+			Name     string `json:"name"`
+			Filename string `json:"filename"`
+		}
+		if err := json.Unmarshal(raw, &file); err != nil {
+			rail.Warnf("Failed to decode OpenCode file attachment: %v", err)
+			continue
+		}
+		declaredType, encoded, ok := openCodeFileImageEncoding(file.URI, file.Data, file.Mime)
+		if !ok {
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			rail.Warnf("Failed to decode OpenCode %s image base64: %v", declaredType, err)
+			continue
+		}
+		contentType := http.DetectContentType(data)
+		if !ticket.IsAllowedImageType(contentType) {
+			continue
+		}
+		fileName := file.Name
+		if strings.TrimSpace(fileName) == "" {
+			fileName = file.Filename
+		}
+		images = append(images, openCodeDecodedImage{
+			filename:    ticket.SanitizeImageFilename(fileName, contentType),
+			contentType: contentType,
+			data:        data,
+		})
+	}
+	return images
+}
+
+func openCodeFileImageEncoding(uri, data, mime string) (string, string, bool) {
+	contentType := ""
+	encoded := ""
+	if strings.HasPrefix(uri, "data:") {
+		rest := strings.TrimPrefix(uri, "data:")
+		comma := strings.IndexByte(rest, ',')
+		if comma < 0 {
+			return "", "", false
+		}
+		meta := rest[:comma]
+		if !strings.HasSuffix(meta, ";base64") {
+			return "", "", false
+		}
+		contentType = meta[:len(meta)-len(";base64")]
+		encoded = rest[comma+1:]
+	} else if data != "" && mime != "" {
+		contentType = mime
+		encoded = data
+	} else {
+		return "", "", false
+	}
+	contentType = strings.ToLower(strings.TrimSpace(contentType))
+	if !ticket.IsAllowedImageType(contentType) {
+		return "", "", false
+	}
+	return contentType, encoded, true
+}
+
+func agentChatImageUrl(sessionId, messageId string, index int, cursor string, queued bool) string {
+	values := url.Values{}
+	values.Set("sessionId", sessionId)
+	values.Set("messageId", messageId)
+	values.Set("index", strconv.Itoa(index))
+	if trimmed := strings.TrimSpace(cursor); trimmed != "" {
+		values.Set("cursor", trimmed)
+	}
+	if queued {
+		values.Set("queued", "true")
+	}
+	return "/ticket/agent-chats/image?" + values.Encode()
+}
+
+func openCodeMessageImages(rail miso.Rail, sessionId, messageId, cursor string, queued bool, files []json.RawMessage) []AgentChatImage {
+	decoded := decodeOpenCodeFileImages(rail, files)
+	if len(decoded) > ticket.MaxTicketImages {
+		decoded = decoded[:ticket.MaxTicketImages]
+	}
+	if len(decoded) == 0 {
+		return nil
+	}
+	images := make([]AgentChatImage, 0, len(decoded))
+	for index, img := range decoded {
+		images = append(images, AgentChatImage{
+			ID:          messageId + ":" + strconv.Itoa(index),
+			Filename:    img.filename,
+			ContentType: img.contentType,
+			Size:        int64(len(img.data)),
+			Url:         agentChatImageUrl(sessionId, messageId, index, cursor, queued),
+		})
+	}
+	return images
+}
+
+func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
 		text := openCodeUserMessageText(message.Text, message.Files)
-		return AgentChatMessage{ID: message.ID, Role: agentChatRoleUser, Text: text, CreatedAt: message.Time.Created}, nil, true
+		return AgentChatMessage{
+			ID:        message.ID,
+			Role:      agentChatRoleUser,
+			Text:      text,
+			CreatedAt: message.Time.Created,
+			Images:    openCodeMessageImages(rail, sessionId, message.ID, cursor, false, message.Files),
+		}, nil, true
 	case openCodeMessageTypeAssistant:
 		parts := make([]string, 0, len(message.Content))
 		settledForms := make([]AgentChatSettledForm, 0)

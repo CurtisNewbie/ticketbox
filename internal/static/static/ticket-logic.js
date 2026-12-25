@@ -1181,6 +1181,41 @@
     return (hours < 10 ? '0' : '') + hours + ':' + (minutes < 10 ? '0' : '') + minutes;
   }
 
+  function agentChatImage(image) {
+    if (!isPlainObject(image)) {
+      return null;
+    }
+    var id = typeof image.id === 'string' ? image.id : '';
+    var url = typeof image.url === 'string' ? image.url : '';
+    if (id.trim() === '' || url === '') {
+      return null;
+    }
+    return {
+      id: id,
+      filename: typeof image.filename === 'string' ? image.filename : '',
+      contentType: typeof image.contentType === 'string' ? image.contentType : '',
+      size: typeof image.size === 'number' && isFinite(image.size) ? image.size : 0,
+      url: url
+    };
+  }
+
+  function agentChatImages(images) {
+    if (!Array.isArray(images)) {
+      return [];
+    }
+    var result = [];
+    var seen = Object.create(null);
+    images.forEach(function (image) {
+      var view = agentChatImage(image);
+      if (!view || seen[view.id]) {
+        return;
+      }
+      seen[view.id] = true;
+      result.push(view);
+    });
+    return result;
+  }
+
   function agentChatMessageView(message) {
     if (!message || typeof message !== 'object') {
       return null;
@@ -1198,12 +1233,19 @@
       return null;
     }
     var createdAt = typeof message.createdAt === 'number' && isFinite(message.createdAt) ? message.createdAt : 0;
-    return {
+    var view = {
       id: message.id,
       role: message.role,
       text: message.text,
       createdAt: createdAt
     };
+    if (message.role === AGENT_CHAT_ROLE_USER) {
+      var images = agentChatImages(message.images);
+      if (images.length > 0) {
+        view.images = images;
+      }
+    }
+    return view;
   }
 
   function agentChatMessagesData(data) {
@@ -2007,6 +2049,14 @@
     return 0;
   }
 
+  function agentChatMessageWithText(message, text) {
+    var copy = { id: message.id, role: message.role, text: text, createdAt: message.createdAt };
+    if (Array.isArray(message.images) && message.images.length > 0) {
+      copy.images = message.images.slice();
+    }
+    return copy;
+  }
+
   function agentChatMergeLiveMessages(messages, live) {
     var result = [];
     var indexById = Object.create(null);
@@ -2017,7 +2067,7 @@
           return;
         }
         indexById[view.id] = result.length;
-        result.push({ id: view.id, role: view.role, text: view.text, createdAt: view.createdAt });
+        result.push(view);
       });
     }
     agentChatLiveEntries(live).forEach(function (entry) {
@@ -2034,24 +2084,19 @@
         return;
       }
       if (liveText.indexOf(baseText) !== -1) {
-        result[baseIndex] = { id: base.id, role: base.role, text: liveText, createdAt: base.createdAt };
+        result[baseIndex] = agentChatMessageWithText(base, liveText);
         return;
       }
       if (entry.minOrdinal === 0) {
         var overlap = agentChatTextOverlap(baseText, liveText);
         if (overlap > 0) {
-          result[baseIndex] = {
-            id: base.id,
-            role: base.role,
-            text: baseText + liveText.slice(overlap),
-            createdAt: base.createdAt
-          };
+          result[baseIndex] = agentChatMessageWithText(base, baseText + liveText.slice(overlap));
           return;
         }
-        result[baseIndex] = { id: base.id, role: base.role, text: baseText + liveText, createdAt: base.createdAt };
+        result[baseIndex] = agentChatMessageWithText(base, baseText + liveText);
         return;
       }
-      result[baseIndex] = { id: base.id, role: base.role, text: baseText + '\n\n' + liveText, createdAt: base.createdAt };
+      result[baseIndex] = agentChatMessageWithText(base, baseText + '\n\n' + liveText);
     });
     return result;
   }

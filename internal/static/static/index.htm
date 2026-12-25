@@ -416,6 +416,11 @@
     max-width: 85%;
     align-self: flex-end;
   }
+  .agent-chat-message-images {
+    max-width: 85%;
+    align-self: flex-end;
+    justify-content: flex-end;
+  }
   .agent-chat-markdown { overflow-wrap: anywhere; }
   .agent-chat-markdown > :first-child { margin-top: 0; }
   .agent-chat-markdown > :last-child { margin-bottom: 0; }
@@ -531,6 +536,7 @@
     .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-x: clip; overflow-y: auto; }
     #agent-chat-dialog .dialog-body > *,
     #agent-chat-dialog .agent-chat-message,
+    #agent-chat-dialog .agent-chat-message-images,
     #agent-chat-dialog .agent-chat-role,
     #agent-chat-dialog .agent-chat-form-card,
     #agent-chat-dialog .agent-chat-settled-form,
@@ -4342,6 +4348,15 @@
     return card;
   }
 
+  function agentChatMessageImagesNode(images) {
+    var row = document.createElement('div');
+    row.className = 'agent-chat-message-images image-thumbnails';
+    images.forEach(function (image) {
+      row.appendChild(imageThumbOpenNode(image, 'Agent Chat Image'));
+    });
+    return row;
+  }
+
   function agentChatMessageNode(message) {
     var wrap = document.createElement('div');
     wrap.className = 'agent-chat-message ' + message.role;
@@ -4405,6 +4420,12 @@
         node.textContent = message.text;
       }
       wrap.appendChild(node);
+    }
+    if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_USER) {
+      var images = Array.isArray(message.images) ? message.images : [];
+      if (images.length > 0) {
+        wrap.appendChild(agentChatMessageImagesNode(images));
+      }
     }
     settledForms.forEach(function (form) {
       wrap.appendChild(agentChatSettledFormNode(form));
@@ -9705,22 +9726,26 @@
     node.hidden = !message;
   }
 
-  function imageThumbNode(image, label, onRemove) {
-    var wrap = document.createElement('div');
-    wrap.className = 'image-thumb';
+  function imageThumbOpenNode(image, fallbackLabel) {
     var open = document.createElement('button');
     open.type = 'button';
     open.className = 'image-thumb-open';
-    open.title = image.filename || 'Ticket Image';
-    open.setAttribute('aria-label', 'Preview ' + (image.filename || 'Ticket Image'));
+    open.title = image.filename || fallbackLabel;
+    open.setAttribute('aria-label', 'Preview ' + (image.filename || fallbackLabel));
     var img = document.createElement('img');
     img.src = image.url;
-    img.alt = image.filename || 'Ticket Image';
+    img.alt = image.filename || fallbackLabel;
     open.appendChild(img);
     open.addEventListener('click', function () {
       openImagePreview(image);
     });
-    wrap.appendChild(open);
+    return open;
+  }
+
+  function imageThumbNode(image, label, onRemove) {
+    var wrap = document.createElement('div');
+    wrap.className = 'image-thumb';
+    wrap.appendChild(imageThumbOpenNode(image, 'Ticket Image'));
     var labelNode = document.createElement('span');
     labelNode.className = 'image-thumb-label';
     labelNode.textContent = label;
