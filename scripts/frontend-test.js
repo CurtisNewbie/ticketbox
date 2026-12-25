@@ -14704,6 +14704,7 @@ test('agentChatMessageCompletions matches handover and merge or squash approval 
   assert.deepEqual(logic.agentChatMessageCompletions('Approve to squash merge'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Approve the squash'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('APPROVE the merge into main'), ['merge']);
+  assert.deepEqual(logic.agentChatMessageCompletions('Awaiting your approval to squash into main.'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Approve this handover?'), ['merge']);
   assert.deepEqual(logic.agentChatMessageCompletions('Approve this change?'), []);
   assert.deepEqual(logic.agentChatMessageCompletions('Squash-merge into main'), []);

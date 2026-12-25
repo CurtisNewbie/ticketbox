@@ -1666,7 +1666,7 @@
       add(['confirm spec']);
     }
     if (/\bhandover\b/.test(normalized) ||
-      (/\bapprove\b/.test(normalized) && /\b(?:squash|merge)\b/.test(normalized))) {
+      (/\b(?:approve|approval)\b/.test(normalized) && /\b(?:squash|merge)\b/.test(normalized))) {
       add(['merge']);
     }
     return completions;
