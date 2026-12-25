@@ -74,15 +74,26 @@ permanently and is not the reversible **Delete** used for **Tickets**.
 _Avoid_: Saved home, frequent home, repo option
 
 **Spawn**:
-Starting an agent on one or more **Ready** **Tickets** that share one **Home** in a new window of the
-most recently active tmux session — or rejecting the request when no tmux session exists — at the
-matching Home Option's absolute path, with that Home Option's extra prompt and each ticket's id
-and title in the agent's first message. The first message also asks the agent to rename its opencode
-session to a title it derives from the ticket content. A batch is worked one ticket at a time in the
-listed order.
+Starting an agent on one or more **Ready** **Tickets** in a new window of the most recently active tmux
+session — or rejecting the request when no tmux session exists — at the matching Home Option's absolute
+path, with that Home Option's extra prompt and each ticket's id and title in the agent's first message.
+The first message also asks the agent to rename its opencode session to a title it derives from the
+ticket content. Only `opencode` is a supported agent for now. One agent session and window target one
+**Home**; selected tickets span multiple Homes through **Spawn Batch** (one session per **Home**) and
+**Spawn Each** (one session per **Ticket**).
 Spawn does not change any ticket's **Status**; the spawned agent moves each ticket to **Followed**
 and later **Done**.
 _Avoid_: Launch, start agent, run ticket
+
+**Spawn Batch**:
+A **Spawn** action that groups the selected **Ready** **Tickets** by **Home** and starts one agent
+session per Home, with each Home's tickets worked together in the listed order.
+_Avoid_: Bulk spawn
+
+**Spawn Each**:
+A **Spawn** action that starts one agent session per selected **Ready** **Ticket**, each with the
+single-ticket prompt and window name.
+_Avoid_: Individual spawn, per-ticket spawn
 
 **Agent Attachment**:
 The record of the agent, tmux session and window created for a **Ticket** by its latest **Spawn**.

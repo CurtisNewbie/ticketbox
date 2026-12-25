@@ -148,7 +148,6 @@
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
-  .bulk-spawn-bar .error { margin: 0; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
   #home-option-add, #remote-sessions-refresh { margin-left: auto; }
   .status-filter { position: relative; }
@@ -1755,9 +1754,11 @@
     <label>Agent
       <select id="bulk-agent" name="agent"></select>
     </label>
-    <button id="bulk-spawn" class="primary" type="button"></button>
-    <p id="bulk-spawn-error" class="error" hidden></p>
+    <button id="bulk-spawn-batch" class="primary" type="button"></button>
+    <button id="bulk-spawn-each" class="primary" type="button"></button>
   </div>
+
+  <p id="bulk-spawn-error" class="error" hidden></p>
 
   <div id="ticket-table-wrap" class="table-wrap">
     <table id="ticket-table">
@@ -6623,9 +6624,14 @@
 
   function renderBulkSpawnBar() {
     var count = spawnSelection.length;
-    byId('bulk-spawn-bar').hidden = count === 0;
-    byId('bulk-spawn').textContent = TicketboxTicketLogic.spawnSelectedLabel(count);
-    byId('bulk-spawn').disabled = spawnPending || count === 0;
+    var bulk = TicketboxTicketLogic.spawnBulkState(count);
+    byId('bulk-spawn-bar').hidden = !bulk.visible;
+    byId('bulk-spawn-batch').hidden = !bulk.batchVisible;
+    byId('bulk-spawn-batch').textContent = bulk.batchLabel;
+    byId('bulk-spawn-batch').disabled = spawnPending;
+    byId('bulk-spawn-each').hidden = !bulk.eachVisible;
+    byId('bulk-spawn-each').textContent = bulk.eachLabel;
+    byId('bulk-spawn-each').disabled = spawnPending;
     byId('bulk-agent').disabled = spawnPending;
   }
 
@@ -6660,21 +6666,6 @@
     return hadFilter;
   }
 
-  function setHomeFilterForTicket(ticket) {
-    var select = byId('filter-home');
-    var options = Array.prototype.map.call(select.options, function (option) {
-      return { value: option.value, label: option.textContent };
-    });
-    var value = TicketboxTicketLogic.spawnHomeFilterValue(ticket.home, options);
-    if (value === null || select.value === value) {
-      return;
-    }
-    select.value = value;
-    renderHomeFilterPlaceholder();
-    renderReset();
-    refresh(1);
-  }
-
   function selectCell(ticket, tickets) {
     var cell = document.createElement('td');
     var selection = TicketboxTicketLogic.spawnRowSelection(ticket, tickets, spawnSelection);
@@ -6691,14 +6682,10 @@
     box.checked = selection.checked;
     box.disabled = selection.disabled || spawnPending;
     box.setAttribute('aria-label', 'Select ' + (ticket.title || ticket.id));
-    if (selection.disabled) {
-      box.title = 'Tickets must share one Home to spawn together';
-    }
     box.addEventListener('click', function (event) {
       event.stopPropagation();
     });
     box.addEventListener('change', function () {
-      var wasEmpty = spawnSelection.length === 0;
       if (box.checked) {
         if (spawnSelection.indexOf(ticket.id) === -1) {
           spawnSelection.push(ticket.id);
@@ -6709,9 +6696,6 @@
         });
       }
       spawnSelection = TicketboxTicketLogic.pruneSpawnSelection(tickets, spawnSelection);
-      if (box.checked && wasEmpty) {
-        setHomeFilterForTicket(ticket);
-      }
       showError('bulk-spawn-error', '');
       renderTable(tickets);
     });
@@ -9840,31 +9824,31 @@
     closeView();
   }
 
-  async function spawnSelected() {
+  async function spawnBulkSelected(buildRequests) {
     spawnSelection = TicketboxTicketLogic.pruneSpawnSelection(currentTickets, spawnSelection);
     if (spawnPending || spawnSelection.length === 0) {
       renderBulkSpawnBar();
       return;
     }
-    var ids = spawnSelection.slice();
+    var agent = byId('bulk-agent').value;
+    var requests = buildRequests(currentTickets, spawnSelection, agent);
     showError('bulk-spawn-error', '');
     spawnPending = true;
     renderTable(currentTickets);
-    try {
-      await postJson('/ticket/spawn', TicketboxTicketLogic.spawnPayload(ids, byId('bulk-agent').value));
-    } catch (err) {
-      spawnPending = false;
+    var result = await TicketboxTicketLogic.runSpawnRequests(requests, function (payload) {
+      return postJson('/ticket/spawn', payload);
+    });
+    spawnPending = false;
+    if (!result.ok) {
+      showError('bulk-spawn-error', TicketboxTicketLogic.spawnErrorMessage(result.error));
       renderTable(currentTickets);
-      showError('bulk-spawn-error', TicketboxTicketLogic.spawnErrorMessage(err));
+      await refresh(state.page);
       return;
     }
-    spawnPending = false;
     spawnSelection = [];
     var hadHomeFilter = resetHomeFilter();
     renderTable(currentTickets);
-    if (hadHomeFilter) {
-      refresh(1);
-    }
+    await refresh(hadHomeFilter ? 1 : state.page);
   }
 
   function closeEdit() {
@@ -11061,7 +11045,12 @@
     byId('v-follow-up-link').addEventListener('click', openFollowUpPrevious);
     byId('v-spawn').addEventListener('click', spawnTicket);
     byId('v-agent-show').addEventListener('click', showAgent);
-    byId('bulk-spawn').addEventListener('click', spawnSelected);
+    byId('bulk-spawn-batch').addEventListener('click', function () {
+      spawnBulkSelected(TicketboxTicketLogic.spawnBatchRequests);
+    });
+    byId('bulk-spawn-each').addEventListener('click', function () {
+      spawnBulkSelected(TicketboxTicketLogic.spawnEachRequests);
+    });
     byId('v-copy-record-id').addEventListener('click', copyViewRecordId);
     ['v-agent', 'bulk-agent'].forEach(function (selectId) {
       var agentSelect = byId(selectId);

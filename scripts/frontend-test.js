@@ -1989,7 +1989,7 @@ test('spawnPayload sends ticket ids and selected agent with opencode as fallback
   assert.deepEqual(logic.spawnPayload(['201MA0TN'], 'future-agent'), { ticketIds: ['201MA0TN'], agent: 'future-agent' });
 });
 
-test('pruneSpawnSelection keeps checked eligible rows in table order for one Home only', () => {
+test('pruneSpawnSelection keeps eligible selected rows across Homes in table order', () => {
   const tickets = [
     { id: 'draft', status: 'draft', home: 'ticketbox' },
     { id: 'a', status: 'ready', home: 'Ticketbox' },
@@ -1998,15 +1998,16 @@ test('pruneSpawnSelection keeps checked eligible rows in table order for one Hom
     { id: 'deleted', status: 'ready', home: 'ticketbox', restorable: true },
     { id: 'attached', status: 'ready', home: 'ticketbox', agentAttachment: { agent: 'opencode', running: true } }
   ];
-  assert.deepEqual(logic.pruneSpawnSelection(tickets, ['b', 'draft', 'deleted', 'attached', 'a', 'other', 'gone']), ['a', 'b']);
+  assert.deepEqual(logic.pruneSpawnSelection(tickets, ['b', 'draft', 'deleted', 'attached', 'a', 'other', 'gone']), ['a', 'other', 'b']);
+  assert.deepEqual(logic.pruneSpawnSelection(tickets, ['b', 'b', 'a', 'a']), ['a', 'b']);
+  assert.deepEqual(logic.pruneSpawnSelection(tickets, ['other', 'a']), ['a', 'other']);
   assert.deepEqual(logic.pruneSpawnSelection(tickets, ['attached']), []);
-  assert.deepEqual(logic.pruneSpawnSelection(tickets, ['other', 'a']), ['other']);
   assert.deepEqual(logic.pruneSpawnSelection(tickets, []), []);
   assert.deepEqual(logic.pruneSpawnSelection(tickets, ['gone']), []);
   assert.deepEqual(logic.pruneSpawnSelection(null, ['a']), []);
 });
 
-test('spawnRowSelection shows checkboxes only on ready rows without Agent Attachment and disables other Homes', () => {
+test('spawnRowSelection shows enabled checkboxes on every eligible row regardless of Home', () => {
   const tickets = [
     { id: 'a', status: 'ready', home: 'ticketbox' },
     { id: 'b', status: 'ready', home: 'ticketbox' },
@@ -2016,7 +2017,7 @@ test('spawnRowSelection shows checkboxes only on ready rows without Agent Attach
   ];
   assert.deepEqual(logic.spawnRowSelection(tickets[0], tickets, []), { visible: true, checked: false, disabled: false });
   assert.deepEqual(logic.spawnRowSelection(tickets[0], tickets, ['a']), { visible: true, checked: true, disabled: false });
-  assert.deepEqual(logic.spawnRowSelection(tickets[2], tickets, ['a']), { visible: true, checked: false, disabled: true });
+  assert.deepEqual(logic.spawnRowSelection(tickets[2], tickets, ['a']), { visible: true, checked: false, disabled: false });
   assert.deepEqual(logic.spawnRowSelection(tickets[2], tickets, ['c']), { visible: true, checked: true, disabled: false });
   assert.deepEqual(logic.spawnRowSelection(tickets[3], tickets, ['a']), { visible: false, checked: false, disabled: false });
   assert.deepEqual(logic.spawnRowSelection(tickets[4], tickets, ['a']), { visible: false, checked: false, disabled: false });
@@ -2025,24 +2026,112 @@ test('spawnRowSelection shows checkboxes only on ready rows without Agent Attach
     { visible: false, checked: false, disabled: false });
 });
 
-test('spawnSelectedLabel shares the count and the bulk bar hides at zero', () => {
-  assert.equal(logic.spawnSelectedLabel(3), 'Spawn selected (3)');
-  assert.equal(logic.spawnSelectedLabel(1), 'Spawn selected (1)');
-  assert.equal(logic.spawnSelectedLabel(0), '');
+test('spawnBulkState shows both actions with counts at two or more and only Spawn Each at one', () => {
+  assert.deepEqual(logic.spawnBulkState(3), {
+    visible: true,
+    batchVisible: true,
+    batchLabel: 'Spawn Batch (3)',
+    eachVisible: true,
+    eachLabel: 'Spawn Each (3)'
+  });
+  assert.deepEqual(logic.spawnBulkState(1), {
+    visible: true,
+    batchVisible: false,
+    batchLabel: '',
+    eachVisible: true,
+    eachLabel: 'Spawn Each (1)'
+  });
+  assert.deepEqual(logic.spawnBulkState(0), {
+    visible: false,
+    batchVisible: false,
+    batchLabel: '',
+    eachVisible: false,
+    eachLabel: ''
+  });
 });
 
-test('spawnHomeFilterValue maps a ticket Home to the matching Home filter option', () => {
-  const options = [
-    { value: '', label: 'All homes' },
-    { value: 'ticketbox', label: 'ticketbox' },
-    { value: 'portal', label: 'portal' }
+test('spawnBatchRequests groups selected tickets by trimmed case-insensitive Home in first-seen order', () => {
+  const tickets = [
+    { id: 'a', status: 'ready', home: ' Ticketbox ' },
+    { id: 'b', status: 'ready', home: 'portal' },
+    { id: 'c', status: 'ready', home: 'ticketbox' },
+    { id: 'd', status: 'ready', home: 'Other' },
+    { id: 'e', status: 'ready', home: 'PORTAL' },
+    { id: 'attached', status: 'ready', home: 'ticketbox', agentAttachment: { agent: 'opencode' } },
+    { id: 'draft', status: 'draft', home: 'portal' }
   ];
-  assert.equal(logic.spawnHomeFilterValue('Ticketbox', options), 'ticketbox');
-  assert.equal(logic.spawnHomeFilterValue('  portal  ', options), 'portal');
-  assert.equal(logic.spawnHomeFilterValue('missing', options), null);
-  assert.equal(logic.spawnHomeFilterValue('', options), null);
-  assert.equal(logic.spawnHomeFilterValue('   ', options), null);
-  assert.equal(logic.spawnHomeFilterValue('ticketbox', null), null);
+  assert.deepEqual(
+    logic.spawnBatchRequests(tickets, ['e', 'c', 'attached', 'draft', 'a', 'd', 'b', 'gone'], 'opencode'),
+    [
+      { ticketIds: ['a', 'c'], agent: 'opencode' },
+      { ticketIds: ['b', 'e'], agent: 'opencode' },
+      { ticketIds: ['d'], agent: 'opencode' }
+    ]
+  );
+  assert.deepEqual(logic.spawnBatchRequests(tickets, [], 'opencode'), []);
+});
+
+test('spawnEachRequests builds one payload per selected ticket in table order', () => {
+  const tickets = [
+    { id: 'a', status: 'ready', home: ' Ticketbox ' },
+    { id: 'b', status: 'ready', home: 'portal' },
+    { id: 'c', status: 'ready', home: 'ticketbox' },
+    { id: 'd', status: 'ready', home: 'Other' },
+    { id: 'e', status: 'ready', home: 'PORTAL' },
+    { id: 'attached', status: 'ready', home: 'ticketbox', agentAttachment: { agent: 'opencode' } },
+    { id: 'draft', status: 'draft', home: 'portal' }
+  ];
+  assert.deepEqual(
+    logic.spawnEachRequests(tickets, ['e', 'c', 'attached', 'draft', 'a', 'd', 'b', 'gone'], 'opencode'),
+    [
+      { ticketIds: ['a'], agent: 'opencode' },
+      { ticketIds: ['b'], agent: 'opencode' },
+      { ticketIds: ['c'], agent: 'opencode' },
+      { ticketIds: ['d'], agent: 'opencode' },
+      { ticketIds: ['e'], agent: 'opencode' }
+    ]
+  );
+  assert.deepEqual(logic.spawnEachRequests(tickets, [], ''), []);
+});
+
+test('runSpawnRequests runs requests sequentially and stops at the first failure', async () => {
+  const requests = [
+    { ticketIds: ['a'], agent: 'opencode' },
+    { ticketIds: ['b'], agent: 'opencode' },
+    { ticketIds: ['c'], agent: 'opencode' }
+  ];
+  const sent = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const result = await logic.runSpawnRequests(requests, async (payload) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await Promise.resolve();
+    sent.push(payload);
+    inFlight--;
+    if (payload.ticketIds[0] === 'b') {
+      throw new Error('boom');
+    }
+  });
+  assert.deepEqual(sent, [requests[0], requests[1]]);
+  assert.equal(maxInFlight, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.error.message, 'boom');
+});
+
+test('runSpawnRequests completes every step in order when all requests succeed', async () => {
+  const requests = [
+    { ticketIds: ['a'], agent: 'opencode' },
+    { ticketIds: ['b'], agent: 'opencode' }
+  ];
+  const sent = [];
+  const result = await logic.runSpawnRequests(requests, async (payload) => {
+    await Promise.resolve();
+    sent.push(payload);
+  });
+  assert.deepEqual(sent, requests);
+  assert.equal(result.ok, true);
+  assert.equal(result.error, null);
 });
 
 test('spawnRequestAction ignores pending or non-spawnable tickets and spawns otherwise', () => {
@@ -2060,7 +2149,84 @@ test('frontend hides Spawn controls and excludes attached Tickets from bulk spaw
   assert.match(index, /function syncViewSpawnControls\(ticket\) \{[\s\S]*?spawnControlVisible\(ticket\.status, ticket\.restorable, ticket\.agentAttachment\)/);
   assert.match(index, /TicketboxTicketLogic\.spawnRowSelection\(ticket, tickets, spawnSelection\)/);
   assert.match(index, /if \(!selection\.visible\) \{\s*return cell;\s*\}/);
-  assert.match(index, /spawnSelection = TicketboxTicketLogic\.pruneSpawnSelection\(currentTickets, spawnSelection\);\s*if \(spawnPending \|\| spawnSelection\.length === 0\)/);
+  assert.match(index, /spawnSelection = TicketboxTicketLogic\.pruneSpawnSelection\(currentTickets, spawnSelection\);/);
+  assert.match(index, /spawnSelection = TicketboxTicketLogic\.pruneSpawnSelection\(tickets, spawnSelection\);/);
+});
+
+test('embedded bulk bar shows the Agent select and Spawn Batch before Spawn Each', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const bar = index.match(/<div id="bulk-spawn-bar"[\s\S]*?<\/div>/);
+  assert.ok(bar, 'missing bulk spawn bar');
+  assert.match(bar[0], /<select id="bulk-agent" name="agent"><\/select>/);
+  const batchPos = bar[0].indexOf('id="bulk-spawn-batch"');
+  const eachPos = bar[0].indexOf('id="bulk-spawn-each"');
+  assert.ok(batchPos !== -1, 'missing Spawn Batch button');
+  assert.ok(eachPos !== -1, 'missing Spawn Each button');
+  assert.ok(batchPos < eachPos, 'Spawn Batch must come before Spawn Each');
+  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?var bulk = TicketboxTicketLogic\.spawnBulkState\(count\);/);
+  assert.match(index, /byId\('bulk-spawn-bar'\)\.hidden = !bulk\.visible;/);
+  assert.match(index, /byId\('bulk-spawn-batch'\)\.hidden = !bulk\.batchVisible;/);
+  assert.match(index, /byId\('bulk-spawn-batch'\)\.textContent = bulk\.batchLabel;/);
+  assert.match(index, /byId\('bulk-spawn-each'\)\.hidden = !bulk\.eachVisible;/);
+  assert.match(index, /byId\('bulk-spawn-each'\)\.textContent = bulk\.eachLabel;/);
+});
+
+test('embedded bulk spawn error sits outside the hidden bulk bar', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const bar = index.match(/<div id="bulk-spawn-bar"[\s\S]*?<\/div>/);
+  assert.ok(bar, 'missing bulk spawn bar');
+  assert.equal(bar[0].includes('bulk-spawn-error'), false);
+  assert.match(
+    index,
+    /<div id="bulk-spawn-bar"[\s\S]*?<\/div>\s*<p id="bulk-spawn-error" class="error" hidden><\/p>\s*<div id="ticket-table-wrap"/
+  );
+});
+
+test('embedded bulk selection has no Home lock or auto Home-filter switch', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /box\.disabled = selection\.disabled \|\| spawnPending;/);
+  assert.equal(/setHomeFilterForTicket/.test(index), false);
+  assert.equal(/spawnHomeFilterValue/.test(index), false);
+  assert.equal(/Tickets must share one Home/.test(index), false);
+});
+
+test('embedded bulk spawn disables the Agent select and visible buttons while pending', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?byId\('bulk-agent'\)\.disabled = spawnPending;/);
+  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?byId\('bulk-spawn-batch'\)\.disabled = spawnPending/);
+  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?byId\('bulk-spawn-each'\)\.disabled = spawnPending/);
+  assert.match(index, /if \(spawnPending \|\| spawnSelection\.length === 0\)/);
+});
+
+test('embedded bulk spawn uses the sequential runner for Spawn Batch and Spawn Each', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /async function spawnBulkSelected\(buildRequests\) \{/);
+  assert.match(index, /var requests = buildRequests\(currentTickets, spawnSelection, agent\);/);
+  assert.match(
+    index,
+    /var result = await TicketboxTicketLogic\.runSpawnRequests\(requests, function \(payload\) \{\s*return postJson\('\/ticket\/spawn', payload\);\s*\}\);/
+  );
+  assert.match(
+    index,
+    /byId\('bulk-spawn-batch'\)\.addEventListener\('click', function \(\) \{\s*spawnBulkSelected\(TicketboxTicketLogic\.spawnBatchRequests\);\s*\}\);/
+  );
+  assert.match(
+    index,
+    /byId\('bulk-spawn-each'\)\.addEventListener\('click', function \(\) \{\s*spawnBulkSelected\(TicketboxTicketLogic\.spawnEachRequests\);\s*\}\);/
+  );
+});
+
+test('embedded bulk spawn resets Home filter and refreshes on success, and refreshes without resetting on failure', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const handler = index.match(/async function spawnBulkSelected\(buildRequests\) \{[\s\S]*?await refresh\(hadHomeFilter \? 1 : state\.page\);\s*\}/);
+  assert.ok(handler, 'missing bulk spawn handler body');
+  const body = handler[0];
+  assert.match(body, /spawnPending = false;\s*if \(!result\.ok\) \{/);
+  assert.match(
+    body,
+    /if \(!result\.ok\) \{[\s\S]*?showError\('bulk-spawn-error', TicketboxTicketLogic\.spawnErrorMessage\(result\.error\)\);[\s\S]*?renderTable\(currentTickets\);[\s\S]*?await refresh\(state\.page\);[\s\S]*?return;\s*\}/
+  );
+  assert.match(body, /spawnSelection = \[\];\s*var hadHomeFilter = resetHomeFilter\(\);\s*renderTable\(currentTickets\);\s*await refresh\(hadHomeFilter \? 1 : state\.page\);/);
 });
 
 test('spawnErrorMessage keeps the endpoint message and falls back when missing', () => {

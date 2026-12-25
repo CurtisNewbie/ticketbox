@@ -3152,74 +3152,87 @@
     return typeof home === 'string' ? home.trim().toLowerCase() : '';
   }
 
-  function spawnSelectionState(tickets, selectedIds) {
+  function pruneSpawnSelection(tickets, selectedIds) {
     var list = Array.isArray(tickets) ? tickets : [];
     var ids = Array.isArray(selectedIds) ? selectedIds : [];
-    var homeKey = null;
-    var i;
-    var j;
-    for (i = 0; i < ids.length && homeKey === null; i++) {
-      for (j = 0; j < list.length; j++) {
-        var item = list[j];
-        if (item && item.id === ids[i] && spawnControlVisible(item.status, item.restorable, item.agentAttachment)) {
-          homeKey = spawnHomeKey(item.home);
-          break;
-        }
-      }
-    }
-    if (homeKey === null) {
-      return { ids: [], homeKey: null };
-    }
     var kept = [];
     list.forEach(function (ticket) {
-      if (!ticket || ids.indexOf(ticket.id) === -1) {
+      if (!ticket || ids.indexOf(ticket.id) === -1 || kept.indexOf(ticket.id) !== -1) {
         return;
       }
       if (!spawnControlVisible(ticket.status, ticket.restorable, ticket.agentAttachment)) {
         return;
       }
-      if (spawnHomeKey(ticket.home) === homeKey) {
-        kept.push(ticket.id);
-      }
+      kept.push(ticket.id);
     });
-    return { ids: kept, homeKey: homeKey };
-  }
-
-  function pruneSpawnSelection(tickets, selectedIds) {
-    return spawnSelectionState(tickets, selectedIds).ids;
+    return kept;
   }
 
   function spawnRowSelection(ticket, tickets, selectedIds) {
     if (!ticket || !spawnControlVisible(ticket.status, ticket.restorable, ticket.agentAttachment)) {
       return { visible: false, checked: false, disabled: false };
     }
-    var state = spawnSelectionState(tickets, selectedIds);
-    var checked = state.ids.indexOf(ticket.id) !== -1;
-    var disabled = !checked && state.homeKey !== null && spawnHomeKey(ticket.home) !== state.homeKey;
-    return { visible: true, checked: checked, disabled: disabled };
+    var ids = pruneSpawnSelection(tickets, selectedIds);
+    return { visible: true, checked: ids.indexOf(ticket.id) !== -1, disabled: false };
   }
 
-  function spawnSelectedLabel(count) {
+  function spawnBulkState(count) {
     var n = Number(count) || 0;
-    return n > 0 ? 'Spawn selected (' + n + ')' : '';
+    return {
+      visible: n > 0,
+      batchVisible: n > 1,
+      batchLabel: n > 1 ? 'Spawn Batch (' + n + ')' : '',
+      eachVisible: n > 0,
+      eachLabel: n > 0 ? 'Spawn Each (' + n + ')' : ''
+    };
   }
 
-  function spawnHomeFilterValue(home, options) {
-    var key = typeof home === 'string' ? home.trim().toLowerCase() : '';
-    if (key === '' || !Array.isArray(options)) {
-      return null;
-    }
+  function spawnBatchRequests(tickets, selectedIds, agent) {
+    var list = Array.isArray(tickets) ? tickets : [];
+    var ids = pruneSpawnSelection(list, selectedIds);
+    var groups = Object.create(null);
+    var order = [];
+    ids.forEach(function (id) {
+      var ticket = null;
+      var i;
+      for (i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id === id) {
+          ticket = list[i];
+          break;
+        }
+      }
+      if (!ticket) {
+        return;
+      }
+      var key = spawnHomeKey(ticket.home);
+      if (!Object.prototype.hasOwnProperty.call(groups, key)) {
+        groups[key] = [];
+        order.push(key);
+      }
+      groups[key].push(id);
+    });
+    return order.map(function (key) {
+      return spawnPayload(groups[key], agent);
+    });
+  }
+
+  function spawnEachRequests(tickets, selectedIds, agent) {
+    return pruneSpawnSelection(tickets, selectedIds).map(function (id) {
+      return spawnPayload([id], agent);
+    });
+  }
+
+  async function runSpawnRequests(requests, send) {
+    var list = Array.isArray(requests) ? requests : [];
     var i;
-    for (i = 0; i < options.length; i++) {
-      var option = options[i];
-      if (!option || typeof option.value !== 'string' || option.value.trim() === '') {
-        continue;
-      }
-      if (option.value.trim().toLowerCase() === key) {
-        return option.value;
+    for (i = 0; i < list.length; i++) {
+      try {
+        await send(list[i]);
+      } catch (err) {
+        return { ok: false, error: err };
       }
     }
-    return null;
+    return { ok: true, error: null };
   }
 
   function fieldsMatch(fields, saved) {
@@ -4497,6 +4510,10 @@
     spawnErrorMessage: spawnErrorMessage,
     spawnRequestAction: spawnRequestAction,
     spawnPayload: spawnPayload,
+    spawnBulkState: spawnBulkState,
+    spawnBatchRequests: spawnBatchRequests,
+    spawnEachRequests: spawnEachRequests,
+    runSpawnRequests: runSpawnRequests,
     agentAttachmentView: agentAttachmentView,
     agentChatActivityReadTarget: agentChatActivityReadTarget,
     agentChatEventReadTarget: agentChatEventReadTarget,
@@ -4620,8 +4637,6 @@
     agentAttachmentsChangedTicketIds: agentAttachmentsChangedTicketIds,
     pruneSpawnSelection: pruneSpawnSelection,
     spawnRowSelection: spawnRowSelection,
-    spawnSelectedLabel: spawnSelectedLabel,
-    spawnHomeFilterValue: spawnHomeFilterValue,
     fieldsMatch: fieldsMatch,
     statusChangeOutcome: statusChangeOutcome,
     rowActions: rowActions,

@@ -74,6 +74,21 @@ tab. Turning the switch off revokes every Remote Session and clears the active O
 Remote access uses plain HTTP on a trusted local network, without TLS. Do not expose the port to an
 untrusted network unless a TLS-terminating proxy or tunnel sits in front of it.
 
+## Spawn
+
+Spawn is a desktop app action that starts an agent on Ready tickets. It opens a new window in the
+most recently active tmux session and launches opencode there, so it is meant for users who use
+tmux and opencode routinely. Only `opencode` is supported as the Spawn agent for now.
+
+Spawn requires tmux and opencode on `PATH`, a running tmux session, and an active Home Option with
+an absolute path for every selected ticket's Home. ticketbox does not create tmux sessions.
+
+Selecting Ready tickets in the Tickets tab shows the bulk Spawn actions. Spawn Batch starts one
+agent session per Home among the selected tickets, with each Home's tickets worked together in the
+listed order. Spawn Each starts one agent session per selected ticket. With one ticket selected,
+only Spawn Each is shown. The View Ticket dialog's single Spawn still starts one session for that
+ticket.
+
 ## Data
 
 Tickets live in the SQLite database `~/.ticketbox/ticketbox.db`, and the desktop app writes logs to
