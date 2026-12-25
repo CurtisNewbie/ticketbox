@@ -4841,18 +4841,320 @@ test('Homes table becomes stacked labeled cards at the 48rem breakpoint while de
   const rowActions = index.match(/\n  \.row-actions\s*\{([^}]*)\}/);
   assert.ok(rowActions, 'missing .row-actions rule');
   assert.match(rowActions[1], /gap:\s*8px/);
-  assert.match(index, /#home-option-table \{ min-width: 60rem; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 30%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 15%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(3\), #home-option-table td:nth-child\(3\) \{ width: 20%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 35%; \}/);
+  assert.match(index, /#home-option-table \{ min-width: 52rem; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 32%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 19%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(3\), #home-option-table td:nth-child\(3\) \{ width: 19%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 30%; \}/);
   const renderHomeOptionTableBody = extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {');
   ['Name', 'Created At', 'Updated At', 'Actions'].forEach((label) => {
     assert.match(renderHomeOptionTableBody, new RegExp("setAttribute\\('data-label', '" + label + "'\\)"));
   });
 });
 
-test('embedded Homes tab renders labeled card cells with actions and keeps the empty state', () => {
+test('embedded Homes tab Home Option Actions trigger, menu and CSS keep hover, focus, touch, placement and danger contracts', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const homes = index.match(/<section id="homes-view"[\s\S]*?<\/section>/);
+  assert.ok(homes, 'missing homes view');
+  const iconTemplate = homes[0].match(/<template id="home-option-actions-icon-template">([\s\S]*?)<\/template>/);
+  assert.ok(iconTemplate, 'missing home option actions icon template');
+  assert.match(iconTemplate[1], /<svg\b[^>]*\bwidth="16"[^>]*\bheight="16"/);
+  assert.match(iconTemplate[1], /<svg\b[^>]*\baria-hidden="true"/);
+  assert.match(iconTemplate[1], /<svg\b[^>]*\bfocusable="false"/);
+  const circles = [...iconTemplate[1].matchAll(/<circle\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"/g)];
+  assert.equal(circles.length, 3, 'icon must have three dots');
+  assert.equal(new Set(circles.map((match) => match[2])).size, 1, 'dots must sit on one horizontal line');
+  assert.equal(new Set(circles.map((match) => match[1])).size, 3, 'dots must be distinct horizontally');
+
+  assert.match(index, /<div id="home-option-menu" class="context-menu" role="menu" aria-label="Home Option Actions" hidden><\/div>/);
+  const menuRule = index.match(/\.context-menu \{([^}]*)\}/);
+  assert.ok(menuRule, 'missing .context-menu rule');
+  assert.match(menuRule[1], /position:\s*fixed/);
+  assert.match(menuRule[1], /background:\s*var\(--surface\)/);
+  assert.match(menuRule[1], /border:\s*1px solid var\(--border\)/);
+  assert.match(index, /#home-option-menu button:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
+
+  assert.match(index, /triggerButton\.className = 'copy-icon-button home-option-actions-toggle';/);
+  assert.match(index, /triggerButton\.setAttribute\('aria-label', 'Home Option Actions'\);/);
+  assert.match(index, /triggerButton\.title = 'Home Option Actions';/);
+  assert.match(index, /triggerButton\.setAttribute\('aria-haspopup', 'menu'\);/);
+  assert.match(index, /triggerButton\.setAttribute\('aria-expanded', 'false'\);/);
+  assert.match(index, /triggerButton\.disabled = homeOptionPending;/);
+  assert.match(index, /triggerButton\.addEventListener\('click', function \(\) \{\s*toggleHomeOptionMenu\(entry, triggerButton\);\s*\}\);/);
+  const actionsCellBody = extractEmbeddedFunction(index, 'function homeOptionActionsCell(entry) {');
+  assert.equal(/mouseenter|mouseover|pointerenter/.test(actionsCellBody), false, 'hover alone must not open the Home Option Actions menu');
+
+  assert.match(index, /addMenuItem\('Copy', '', function \(\) \{\s*openHomeOptionDialog\(null, entry\);\s*\}\);/);
+  assert.match(index, /addMenuItem\('Edit', '', function \(\) \{\s*openHomeOptionDialog\(entry\);\s*\}\);/);
+  assert.match(index, /addMenuItem\('Delete', 'danger', function \(\) \{\s*deleteHomeOption\(entry\);\s*\}\);/);
+  assert.match(index, /item\.setAttribute\('role', 'menuitem'\);/);
+  assert.match(index, /item\.className = className;/);
+  assert.match(index, /button\.danger \{ background: var\(--danger\); border-color: var\(--danger\); color: var\(--on-solid\); \}/);
+
+  const hoverMedia = index.match(/\n  @media \(hover: hover\) and \(pointer: fine\) \{([\s\S]*?)\n  \}/);
+  assert.ok(hoverMedia, 'missing hover-capable reveal rules');
+  const restRule = hoverMedia[1].match(/\.home-option-actions-toggle\s*\{([^}]*)\}/);
+  assert.ok(restRule, 'missing hidden toggle rest rule');
+  assert.match(restRule[1], /opacity:\s*0/);
+  assert.match(restRule[1], /pointer-events:\s*none/);
+  assert.equal(/visibility:\s*hidden|display:\s*none/.test(restRule[1]), false, 'hidden trigger must stay keyboard focusable');
+  const revealRule = hoverMedia[1].match(/\.home-option-row:hover \.home-option-actions-toggle,\s*\.home-option-row:focus-within \.home-option-actions-toggle,\s*\.home-option-actions-toggle\[aria-expanded="true"\]\s*\{([^}]*)\}/);
+  assert.ok(revealRule, 'missing hover, focus and open reveal rule');
+  assert.match(revealRule[1], /opacity:\s*1/);
+  assert.match(revealRule[1], /pointer-events:\s*auto/);
+  assert.ok(index.includes('@media (hover: hover) and (pointer: fine)'), 'no-hover and coarse-pointer devices must keep the trigger visible');
+
+  const triggerRule = index.match(/\n  \.home-option-actions-toggle \{([^}]*)\}/);
+  assert.ok(triggerRule, 'missing .home-option-actions-toggle placement rule');
+  assert.match(triggerRule[1], /position:\s*absolute/);
+  assert.match(triggerRule[1], /top:\s*4px/);
+  assert.match(triggerRule[1], /right:\s*8px/);
+  assert.match(index, /\.copy-icon-button:focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
+  const actionsCellRule = index.match(/\n  #home-option-table td\.home-option-actions-cell \{([^}]*)\}/);
+  assert.ok(actionsCellRule, 'missing desktop Home Option actions cell rule');
+  assert.match(actionsCellRule[1], /position:\s*relative/);
+  assert.match(actionsCellRule[1], /padding-right:\s*44px/);
+  const narrowRow = narrowRules(index).find((rule) => rule.selectors.includes('#home-option-table tbody tr.home-option-row'));
+  assert.ok(narrowRow, 'missing narrow card Home Option row placement rule');
+  assert.match(narrowRow.body, /position:\s*relative/);
+  assert.match(narrowRow.body, /padding-right:\s*44px/);
+  const narrowCell = narrowRules(index).find((rule) => rule.selectors.includes('#home-option-table td.home-option-actions-cell'));
+  assert.ok(narrowCell, 'missing narrow Home Option actions cell reset');
+  assert.match(narrowCell.body, /position:\s*static/);
+  assert.match(narrowCell.body, /padding-right:\s*0/);
+});
+
+test('embedded Homes tab Home Option Actions menu opens, closes, restores focus and closes before actions', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const switchStart = index.indexOf('async function switchTab(tab)');
+  const switchEnd = index.indexOf('function refreshActiveTab()', switchStart);
+  assert.ok(switchStart !== -1 && switchEnd !== -1, 'missing switchTab');
+  assert.match(index.slice(switchStart, switchEnd), /if \(state\.tab === tab\) \{\s*return;\s*\}\s*closeAgentRowMenu\(\);\s*closeHomeOptionMenu\(\);/);
+  const renderHomeOptionTableBody = extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {');
+  assert.match(renderHomeOptionTableBody, /^function renderHomeOptionTable\(entries\) \{\s*closeHomeOptionMenu\(\);/);
+  assert.match(index, /document\.addEventListener\('click', function \(event\) \{\s*var menu = byId\('home-option-menu'\);\s*if \(!menu \|\| menu\.hidden \|\| menu\.contains\(event\.target\)\) \{\s*return;\s*\}\s*var target = event\.target;\s*if \(target && target\.closest && target\.closest\('\.home-option-actions-toggle'\)\) \{\s*return;\s*\}\s*closeHomeOptionMenu\(\);\s*\}\);/);
+  assert.match(index, /document\.addEventListener\('keydown', function \(event\) \{\s*if \(event\.key !== 'Escape' \|\| byId\('home-option-menu'\)\.hidden\) \{\s*return;\s*\}\s*event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*dismissHomeOptionMenu\(\);\s*\}\);/);
+  assert.match(index, /window\.addEventListener\('scroll', closeHomeOptionMenu, true\);/);
+  assert.match(index, /function setHomeOptionPending\(pending\) \{[\s\S]*?if \(homeOptionPending\) \{\s*closeHomeOptionMenu\(\);\s*\}/);
+
+  const source = [
+    'var homeOptionMenuTrigger = null;',
+    extractEmbeddedFunction(index, 'function closeHomeOptionMenu() {'),
+    extractEmbeddedFunction(index, 'function dismissHomeOptionMenu() {'),
+    extractEmbeddedFunction(index, 'function positionHomeOptionMenu(menu, trigger) {'),
+    extractEmbeddedFunction(index, 'function openHomeOptionMenu(entry, trigger) {'),
+    extractEmbeddedFunction(index, 'function toggleHomeOptionMenu(entry, trigger) {'),
+    extractEmbeddedFunction(index, 'function setHomeOptionPending(pending) {')
+  ].join('\n\n');
+
+  let activeElement = null;
+  let focusedElement = null;
+  function interactiveElement(tag) {
+    const listeners = {};
+    let text = '';
+    const element = {
+      tagName: String(tag || 'div').toUpperCase(),
+      children: [],
+      attributes: {},
+      className: '',
+      title: '',
+      hidden: false,
+      disabled: false,
+      style: {},
+      isConnected: true,
+      offsetWidth: 0,
+      offsetHeight: 0,
+      rect: { left: 0, right: 0, top: 0, bottom: 0 },
+      appendChild(child) {
+        element.children.push(child);
+        child.parentNode = element;
+        return child;
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      addEventListener(type, listener) {
+        listeners[type] = listener;
+      },
+      contains(node) {
+        if (node === element) {
+          return true;
+        }
+        return element.children.some((child) => child === node || (child.contains && child.contains(node)));
+      },
+      focus() {
+        focusedElement = element;
+        activeElement = element;
+      },
+      getBoundingClientRect() {
+        return element.rect;
+      },
+      click() {
+        if (element.disabled) {
+          return;
+        }
+        if (listeners.click) {
+          listeners.click({ target: element });
+        }
+      }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() { return text; },
+      set(value) {
+        text = String(value);
+        element.children = [];
+      }
+    });
+    return element;
+  }
+
+  const menu = interactiveElement('div');
+  menu.hidden = true;
+  menu.offsetWidth = 140;
+  menu.offsetHeight = 120;
+  const trigger = interactiveElement('button');
+  trigger.setAttribute('aria-label', 'Home Option Actions');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.rect = { left: 800, right: 980, top: 20, bottom: 44 };
+  const trigger2 = interactiveElement('button');
+  trigger2.setAttribute('aria-label', 'Home Option Actions');
+  trigger2.setAttribute('aria-expanded', 'false');
+  trigger2.rect = { left: 30, right: 230, top: 100, bottom: 124 };
+  const triggers = [trigger, trigger2];
+  const elements = {
+    'home-option-menu': menu,
+    'home-option-add': interactiveElement('button'),
+    'home-option-cancel': interactiveElement('button'),
+    'home-option-save': interactiveElement('button')
+  };
+  const actionCalls = [];
+  function recordAction(name, args) {
+    actionCalls.push({
+      name,
+      args,
+      menuHidden: menu.hidden,
+      menuItems: menu.children.length,
+      expanded: triggers[0].getAttribute('aria-expanded')
+    });
+  }
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: {
+      createElement: interactiveElement,
+      get activeElement() { return activeElement; },
+      set activeElement(value) { activeElement = value; },
+      querySelectorAll(selector) {
+        if (selector === '#home-options .row-actions button' || selector === '#home-options .home-option-actions-toggle') {
+          return triggers;
+        }
+        return [];
+      }
+    },
+    window: { innerWidth: 1000, innerHeight: 800 },
+    byId(id) {
+      return elements[id] || null;
+    },
+    openHomeOptionDialog() {
+      recordAction('openHomeOptionDialog', Array.prototype.slice.call(arguments));
+    },
+    deleteHomeOption() {
+      recordAction('deleteHomeOption', Array.prototype.slice.call(arguments));
+    },
+    syncHomeOptionNewChatButtons() {},
+    homeOptionPending: false
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#home-option-menu' });
+
+  const entry = { id: 'h1', name: 'Alpha home' };
+  const entry2 = { id: 'h2', name: 'Beta home' };
+
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  assert.equal(menu.hidden, false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(menu.children.map((item) => item.textContent), ['Copy', 'Edit', 'Delete']);
+  assert.equal(menu.children.every((item) => item.getAttribute('role') === 'menuitem'), true);
+  assert.equal(menu.children[0].className, '');
+  assert.equal(menu.children[1].className, '');
+  assert.equal(menu.children[2].className, 'danger');
+  assert.equal(menu.children.every((item) => item.disabled === false), true);
+  assert.equal(focusedElement, menu.children[0]);
+  assert.equal(menu.style.left, '840px');
+  assert.equal(menu.style.top, '48px');
+
+  trigger2.rect = { left: 30, right: 30, top: 790, bottom: 790 };
+  sandbox.toggleHomeOptionMenu(entry2, trigger2);
+  assert.equal(menu.hidden, false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger2.getAttribute('aria-expanded'), 'true');
+  assert.equal(menu.style.left, '0px');
+  assert.equal(menu.style.top, '680px');
+  assert.equal(menu.children.length, 3);
+  assert.equal(focusedElement, menu.children[0]);
+
+  sandbox.toggleHomeOptionMenu(entry2, trigger2);
+  assert.equal(menu.hidden, true);
+  assert.equal(trigger2.getAttribute('aria-expanded'), 'false');
+  assert.equal(menu.children.length, 0);
+
+  trigger.rect = { left: 800, right: 980, top: 20, bottom: 44 };
+  actionCalls.length = 0;
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  menu.children[0].click();
+  assert.deepEqual(actionCalls[0], {
+    name: 'openHomeOptionDialog',
+    args: [null, entry],
+    menuHidden: true,
+    menuItems: 0,
+    expanded: 'false'
+  });
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  menu.children[1].click();
+  assert.deepEqual(actionCalls[1], {
+    name: 'openHomeOptionDialog',
+    args: [entry],
+    menuHidden: true,
+    menuItems: 0,
+    expanded: 'false'
+  });
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  menu.children[2].click();
+  assert.deepEqual(actionCalls[2], {
+    name: 'deleteHomeOption',
+    args: [entry],
+    menuHidden: true,
+    menuItems: 0,
+    expanded: 'false'
+  });
+
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  activeElement = menu.children[0];
+  sandbox.dismissHomeOptionMenu();
+  assert.equal(menu.hidden, true);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(activeElement, trigger);
+
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  sandbox.setHomeOptionPending(true);
+  assert.equal(menu.hidden, true);
+  assert.equal(menu.children.length, 0);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger.disabled, true);
+  assert.equal(trigger2.disabled, true);
+  assert.equal(elements['home-option-add'].disabled, true);
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  assert.equal(menu.hidden, true);
+  sandbox.setHomeOptionPending(false);
+  assert.equal(trigger.disabled, false);
+  sandbox.toggleHomeOptionMenu(entry, trigger);
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.children.every((item) => item.disabled === false), true);
+});
+
+test('embedded Homes tab renders labeled card cells with New Chat and an actions trigger and keeps the empty state', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
     extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {'),
@@ -4873,34 +5175,52 @@ test('embedded Homes tab renders labeled card cells with actions and keeps the e
     },
     homeOptionPending: false,
     homeOptionNewChatPendingKeys: [],
+    closeHomeOptionMenu() {},
     openHomeOptionDialog() {},
-    deleteHomeOption() {}
+    deleteHomeOption() {},
+    newHomeOptionChat() {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#home-options-list' });
   sandbox.renderHomeOptionTable([
-    { name: 'Alpha home', createdAt: 1700000000000, updatedAt: 1700000001000 },
-    { name: 'Beta home', createdAt: 1700000002000, updatedAt: 1700000003000 }
+    { id: 'h1', name: 'Alpha home', absolutePath: '/Users/me/alpha', createdAt: 1700000000000, updatedAt: 1700000001000 },
+    { id: 'h2', name: 'Beta home', createdAt: 1700000002000, updatedAt: 1700000003000 }
   ]);
 
   assert.equal(tbody.children.length, 2);
   const firstRow = tbody.children[0];
+  assert.equal(firstRow.className, 'home-option-row');
   assert.equal(firstRow.children.length, 4);
   assert.deepEqual(firstRow.children.map((cell) => cell.getAttribute('data-label')), ['Name', 'Created At', 'Updated At', 'Actions']);
   assert.equal(firstRow.children[0].textContent, 'Alpha home');
   assert.equal(firstRow.children[1].className, 'time');
   assert.equal(firstRow.children[2].className, 'time');
   const actionsCell = firstRow.children[3];
+  assert.equal(actionsCell.className, 'home-option-actions-cell');
   assert.equal(actionsCell.children.length, 1);
   assert.equal(actionsCell.children[0].className, 'row-actions');
-  const buttons = flattenFakeDom(actionsCell).filter((node) => node.tagName === 'BUTTON');
-  assert.deepEqual(buttons.map((button) => button.textContent), ['Copy', 'Edit', 'Delete']);
-  assert.equal(buttons.every((button) => button.disabled === false), true);
+  const firstButtons = flattenFakeDom(actionsCell).filter((node) => node.tagName === 'BUTTON');
+  assert.equal(firstButtons.some((button) => ['Copy', 'Edit', 'Delete'].includes(button.textContent)), false);
+  const newChatButton = firstButtons.find((button) => button.textContent === 'New Chat');
+  assert.ok(newChatButton, 'missing New Chat button for entry with an absolute path');
+  assert.equal(newChatButton.disabled, false);
+  const firstTrigger = firstButtons.find((button) => button.getAttribute('aria-label') === 'Home Option Actions');
+  assert.ok(firstTrigger, 'missing Home Option Actions trigger');
+  assert.equal(firstTrigger.className, 'copy-icon-button home-option-actions-toggle');
+  assert.equal(firstTrigger.title, 'Home Option Actions');
+  assert.equal(firstTrigger.getAttribute('aria-label'), 'Home Option Actions');
+  assert.equal(firstTrigger.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(firstTrigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(firstTrigger.disabled, false);
+
+  const secondButtons = flattenFakeDom(tbody.children[1]).filter((node) => node.tagName === 'BUTTON');
+  assert.deepEqual(secondButtons.map((button) => button.textContent), ['']);
+  assert.equal(secondButtons[0].getAttribute('aria-label'), 'Home Option Actions');
 
   sandbox.homeOptionPending = true;
-  sandbox.renderHomeOptionTable([{ name: 'Alpha home', createdAt: 1700000000000, updatedAt: 1700000001000 }]);
+  sandbox.renderHomeOptionTable([{ id: 'h1', name: 'Alpha home', absolutePath: '/Users/me/alpha', createdAt: 1700000000000, updatedAt: 1700000001000 }]);
   const pendingButtons = flattenFakeDom(tbody.children[0].children[3]).filter((node) => node.tagName === 'BUTTON');
-  assert.equal(pendingButtons.length, 3);
+  assert.equal(pendingButtons.length, 2);
   assert.equal(pendingButtons.every((button) => button.disabled === true), true);
 
   sandbox.homeOptionPending = false;
@@ -4912,6 +5232,7 @@ test('embedded Homes tab renders labeled card cells with actions and keeps the e
   assert.equal(emptyCell.colSpan, 4);
   assert.equal(emptyCell.className, 'empty');
   assert.equal(emptyCell.textContent, 'No home options yet.');
+  assert.deepEqual(flattenFakeDom(emptyRow).filter((node) => node.tagName === 'BUTTON'), []);
 });
 
 test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {

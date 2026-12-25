@@ -196,6 +196,7 @@
     -webkit-touch-callout: none;
   }
   .context-menu button { text-align: left; }
+  #home-option-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button {
     font: inherit;
     padding: 6px 12px;
@@ -229,11 +230,11 @@
   th:nth-child(5), td:nth-child(5) { width: 24%; }
   th:nth-child(6), td:nth-child(6) { width: 16%; }
   #ticket-table { min-width: 72rem; }
-  #home-option-table { min-width: 60rem; }
-  #home-option-table th:nth-child(1), #home-option-table td:nth-child(1) { width: 30%; }
-  #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 15%; }
-  #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 20%; }
-  #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 35%; }
+  #home-option-table { min-width: 52rem; }
+  #home-option-table th:nth-child(1), #home-option-table td:nth-child(1) { width: 32%; }
+  #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 19%; }
+  #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 19%; }
+  #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 30%; }
   #agent-chats-table { min-width: 57rem; }
   #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 29%; }
   #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 14%; }
@@ -699,6 +700,15 @@
   #ticket-table input[type="checkbox"]:disabled { opacity: .3; cursor: not-allowed; }
   .row-actions { display: flex; align-items: center; gap: 8px; }
   #remote-sessions-table .row-actions button { padding: 4px 10px; }
+  #home-option-table td.home-option-actions-cell { position: relative; padding-right: 44px; }
+  .home-option-actions-toggle { position: absolute; top: 4px; right: 8px; }
+  .home-option-actions-toggle[aria-expanded="true"] { background: var(--surface-alt); border-color: var(--border-strong); color: var(--text); }
+  @media (hover: hover) and (pointer: fine) {
+    .home-option-actions-toggle { opacity: 0; pointer-events: none; }
+    .home-option-row:hover .home-option-actions-toggle,
+    .home-option-row:focus-within .home-option-actions-toggle,
+    .home-option-actions-toggle[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
+  }
   [hidden] { display: none !important; }
   .badge {
     display: inline-block;
@@ -1453,7 +1463,9 @@
     #home-option-table thead { display: none; }
     #home-option-table tbody { display: flex; flex-direction: column; gap: 8px; }
     #home-option-table tbody tr { display: flex; flex-direction: column; gap: 6px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+    #home-option-table tbody tr.home-option-row { position: relative; padding-right: 44px; }
     #home-option-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
+    #home-option-table td.home-option-actions-cell { position: static; padding-right: 0; }
     #home-option-table td[data-label] { width: auto; align-self: stretch; overflow-wrap: anywhere; }
     #home-option-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
     #home-option-table td > * { min-width: 0; }
@@ -1655,6 +1667,14 @@
       <span id="home-option-page-info"></span>
       <button id="home-option-next" type="button" disabled>Next</button>
     </footer>
+    <template id="home-option-actions-icon-template">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+        <circle cx="3" cy="8" r="1.5" fill="currentColor"/>
+        <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
+        <circle cx="13" cy="8" r="1.5" fill="currentColor"/>
+      </svg>
+    </template>
+    <div id="home-option-menu" class="context-menu" role="menu" aria-label="Home Option Actions" hidden></div>
   </section>
 
   <section id="agents-view" hidden>
@@ -2103,6 +2123,7 @@
   var homeFilterSeq = 0;
   var homeOptionPending = false;
   var homeOptionNewChatPendingKeys = [];
+  var homeOptionMenuTrigger = null;
   var editingHomeOption = null;
   var homeAutocompletes = {};
   var openedTicket = null;
@@ -3314,6 +3335,7 @@
       return;
     }
     closeAgentRowMenu();
+    closeHomeOptionMenu();
     if (state.tab === TicketboxTicketLogic.TAB_REMOTE) {
       stopRemoteTab();
     }
@@ -6344,7 +6366,106 @@
     renderHomeOptionPager();
   }
 
+  function closeHomeOptionMenu() {
+    var trigger = homeOptionMenuTrigger;
+    homeOptionMenuTrigger = null;
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+    var menu = byId('home-option-menu');
+    if (!menu) {
+      return;
+    }
+    menu.hidden = true;
+    menu.textContent = '';
+  }
+
+  function dismissHomeOptionMenu() {
+    var trigger = homeOptionMenuTrigger;
+    closeHomeOptionMenu();
+    if (trigger && trigger.isConnected !== false && typeof trigger.focus === 'function') {
+      trigger.focus();
+    }
+  }
+
+  function positionHomeOptionMenu(menu, trigger) {
+    var rect = trigger && typeof trigger.getBoundingClientRect === 'function'
+      ? trigger.getBoundingClientRect()
+      : { left: 0, right: 0, top: 0, bottom: 0 };
+    var viewportWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && isFinite(window.innerWidth) ? window.innerWidth : 0;
+    var viewportHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' && isFinite(window.innerHeight) ? window.innerHeight : 0;
+    var menuWidth = typeof menu.offsetWidth === 'number' && isFinite(menu.offsetWidth) && menu.offsetWidth > 0 ? menu.offsetWidth : 0;
+    var menuHeight = typeof menu.offsetHeight === 'number' && isFinite(menu.offsetHeight) && menu.offsetHeight > 0 ? menu.offsetHeight : 0;
+    var right = rect && typeof rect.right === 'number' && isFinite(rect.right) ? rect.right : 0;
+    var bottom = rect && typeof rect.bottom === 'number' && isFinite(rect.bottom) ? rect.bottom : 0;
+    var left = menuWidth > 0 ? right - menuWidth : right;
+    var top = bottom + 4;
+    left = Math.max(0, left);
+    top = Math.max(0, top);
+    if (viewportWidth > 0 && menuWidth > 0) {
+      left = Math.max(0, Math.min(left, viewportWidth - menuWidth));
+    }
+    if (viewportHeight > 0 && menuHeight > 0) {
+      top = Math.max(0, Math.min(top, viewportHeight - menuHeight));
+    }
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function openHomeOptionMenu(entry, trigger) {
+    if (homeOptionPending || !entry || !trigger) {
+      return false;
+    }
+    closeHomeOptionMenu();
+    var menu = byId('home-option-menu');
+    if (!menu) {
+      return false;
+    }
+    homeOptionMenuTrigger = trigger;
+    trigger.setAttribute('aria-expanded', 'true');
+    function addMenuItem(label, className, onSelect) {
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      item.textContent = label;
+      item.className = className;
+      item.addEventListener('click', function () {
+        closeHomeOptionMenu();
+        onSelect();
+      });
+      menu.appendChild(item);
+      return item;
+    }
+    addMenuItem('Copy', '', function () { openHomeOptionDialog(null, entry); });
+    addMenuItem('Edit', '', function () { openHomeOptionDialog(entry); });
+    addMenuItem('Delete', 'danger', function () { deleteHomeOption(entry); });
+    menu.hidden = false;
+    positionHomeOptionMenu(menu, trigger);
+    for (var i = 0; i < menu.children.length; i++) {
+      if (!menu.children[i].disabled) {
+        if (typeof menu.children[i].focus === 'function') {
+          menu.children[i].focus();
+        }
+        break;
+      }
+    }
+    return true;
+  }
+
+  function toggleHomeOptionMenu(entry, trigger) {
+    if (homeOptionPending || !entry || !trigger) {
+      return;
+    }
+    var menu = byId('home-option-menu');
+    if (menu && homeOptionMenuTrigger === trigger && !menu.hidden) {
+      closeHomeOptionMenu();
+      return;
+    }
+    openHomeOptionMenu(entry, trigger);
+  }
+
   function renderHomeOptionTable(entries) {
+    closeHomeOptionMenu();
     var tbody = byId('home-options');
     tbody.textContent = '';
     if (entries.length === 0) {
@@ -6359,6 +6480,7 @@
     }
     entries.forEach(function (entry) {
       var row = document.createElement('tr');
+      row.className = 'home-option-row';
       var nameCell = cutCell(entry.name);
       nameCell.setAttribute('data-label', 'Name');
       row.appendChild(nameCell);
@@ -6377,27 +6499,36 @@
 
   function homeOptionActionsCell(entry) {
     var cell = document.createElement('td');
+    cell.className = 'home-option-actions-cell';
     var wrap = document.createElement('div');
     wrap.className = 'row-actions';
-    function actionButton(label, handler) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.disabled = homeOptionPending;
-      button.addEventListener('click', handler);
-      return button;
-    }
     var newChatState = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending, homeOptionNewChatPendingKeys);
     if (newChatState.visible) {
-      var newChatButton = actionButton('New Chat', function () { newHomeOptionChat(entry); });
+      var newChatButton = document.createElement('button');
+      newChatButton.type = 'button';
       newChatButton.className = 'home-new-chat-button';
-      newChatButton.homeOptionEntry = entry;
+      newChatButton.textContent = 'New Chat';
       newChatButton.disabled = newChatState.disabled;
+      newChatButton.homeOptionEntry = entry;
+      newChatButton.addEventListener('click', function () { newHomeOptionChat(entry); });
       wrap.appendChild(newChatButton);
     }
-    wrap.appendChild(actionButton('Copy', function () { openHomeOptionDialog(null, entry); }));
-    wrap.appendChild(actionButton('Edit', function () { openHomeOptionDialog(entry); }));
-    wrap.appendChild(actionButton('Delete', function () { deleteHomeOption(entry); }));
+    var triggerButton = document.createElement('button');
+    triggerButton.type = 'button';
+    triggerButton.className = 'copy-icon-button home-option-actions-toggle';
+    triggerButton.setAttribute('aria-label', 'Home Option Actions');
+    triggerButton.title = 'Home Option Actions';
+    triggerButton.setAttribute('aria-haspopup', 'menu');
+    triggerButton.setAttribute('aria-expanded', 'false');
+    triggerButton.disabled = homeOptionPending;
+    var iconTemplate = byId('home-option-actions-icon-template');
+    if (iconTemplate && iconTemplate.content && iconTemplate.content.firstElementChild) {
+      triggerButton.appendChild(iconTemplate.content.firstElementChild.cloneNode(true));
+    }
+    triggerButton.addEventListener('click', function () {
+      toggleHomeOptionMenu(entry, triggerButton);
+    });
+    wrap.appendChild(triggerButton);
     cell.appendChild(wrap);
     return cell;
   }
@@ -6433,6 +6564,9 @@
 
   function setHomeOptionPending(pending) {
     homeOptionPending = !!pending;
+    if (homeOptionPending) {
+      closeHomeOptionMenu();
+    }
     byId('home-option-add').disabled = homeOptionPending;
     byId('home-option-cancel').disabled = homeOptionPending;
     byId('home-option-save').disabled = homeOptionPending;
@@ -9930,6 +10064,17 @@
       closeAgentRowMenu();
     });
     document.addEventListener('click', function (event) {
+      var menu = byId('home-option-menu');
+      if (!menu || menu.hidden || menu.contains(event.target)) {
+        return;
+      }
+      var target = event.target;
+      if (target && target.closest && target.closest('.home-option-actions-toggle')) {
+        return;
+      }
+      closeHomeOptionMenu();
+    });
+    document.addEventListener('click', function (event) {
       if (openCommentActionsId === '' || editingCommentId !== '') {
         return;
       }
@@ -9966,7 +10111,16 @@
       closeAgentRowMenu();
       restoreAgentRowMenuFocus();
     });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || byId('home-option-menu').hidden) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      dismissHomeOptionMenu();
+    });
     window.addEventListener('scroll', closeAgentRowMenu, true);
+    window.addEventListener('scroll', closeHomeOptionMenu, true);
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
       var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(
