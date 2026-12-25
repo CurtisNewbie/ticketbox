@@ -147,6 +147,7 @@
   :root[data-theme-icon="moon"] #theme-toggle .theme-icon-moon { display: block; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .bulk-selected-count, .bulk-label-short { display: none; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
   #home-option-add, #remote-sessions-refresh { margin-left: auto; }
   .status-filter { position: relative; }
@@ -1587,6 +1588,38 @@
     html.narrow-list-mode #tickets-view .filters button { padding: 6px 10px; }
     html.narrow-list-mode #tickets-view .filters #new-ticket { margin-left: auto; }
     html.narrow-list-mode #tickets-view .pager { justify-content: space-between; }
+    html.narrow-list-mode #tickets-view { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+    #bulk-spawn-dock {
+      position: fixed;
+      left: calc(12px + env(safe-area-inset-left, 0px));
+      right: calc(12px + env(safe-area-inset-right, 0px));
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #bulk-spawn-dock #bulk-spawn-bar {
+      margin-bottom: 0;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: 0 8px 24px var(--shadow);
+      flex-wrap: nowrap;
+    }
+    #bulk-spawn-dock #bulk-spawn-bar button { flex: 1 1 auto; padding: 6px 10px; white-space: nowrap; }
+    #bulk-spawn-dock .bulk-selected-count { display: inline; font-weight: 600; white-space: nowrap; }
+    #bulk-spawn-dock .bulk-label-full { display: none; }
+    #bulk-spawn-dock .bulk-label-short { display: inline; }
+    #bulk-spawn-dock #bulk-spawn-error {
+      margin: 0;
+      padding: 8px 10px;
+      border: 1px solid var(--danger-text);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: 0 8px 24px var(--shadow);
+    }
     #homes-view .filters input[type="search"] { flex: 1 1 8rem; width: auto; min-width: 8rem; max-width: none; }
     #home-option-add, #home-option-reset { flex: none; white-space: nowrap; }
     #home-option-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
@@ -1743,12 +1776,14 @@
 
   <p id="page-error" class="error" hidden></p>
 
-  <div id="bulk-spawn-bar" class="bulk-spawn-bar" hidden>
-    <button id="bulk-spawn-batch" class="primary" type="button"></button>
-    <button id="bulk-spawn-each" class="primary" type="button"></button>
+  <div id="bulk-spawn-dock" class="bulk-spawn-dock">
+    <div id="bulk-spawn-bar" class="bulk-spawn-bar" hidden>
+      <span id="bulk-selected-count" class="bulk-selected-count"></span>
+      <button id="bulk-spawn-batch" class="primary" type="button"><span id="bulk-spawn-batch-full" class="bulk-label-full"></span><span id="bulk-spawn-batch-short" class="bulk-label-short"></span></button>
+      <button id="bulk-spawn-each" class="primary" type="button"><span id="bulk-spawn-each-full" class="bulk-label-full"></span><span id="bulk-spawn-each-short" class="bulk-label-short"></span></button>
+    </div>
+    <p id="bulk-spawn-error" class="error" hidden></p>
   </div>
-
-  <p id="bulk-spawn-error" class="error" hidden></p>
 
   <div id="ticket-table-wrap" class="table-wrap">
     <table id="ticket-table">
@@ -6616,11 +6651,14 @@
   function renderBulkSpawnBar() {
     var bulk = TicketboxTicketLogic.spawnBulkState(currentTickets, spawnSelection);
     byId('bulk-spawn-bar').hidden = !bulk.visible;
+    byId('bulk-selected-count').textContent = bulk.selectedLabel;
     byId('bulk-spawn-batch').hidden = !bulk.batchVisible;
-    byId('bulk-spawn-batch').textContent = bulk.batchLabel;
+    byId('bulk-spawn-batch-full').textContent = bulk.batchLabel;
+    byId('bulk-spawn-batch-short').textContent = bulk.batchShortLabel;
     byId('bulk-spawn-batch').disabled = spawnPending;
     byId('bulk-spawn-each').hidden = !bulk.eachVisible;
-    byId('bulk-spawn-each').textContent = bulk.eachLabel;
+    byId('bulk-spawn-each-full').textContent = bulk.eachLabel;
+    byId('bulk-spawn-each-short').textContent = bulk.eachShortLabel;
     byId('bulk-spawn-each').disabled = spawnPending;
   }
 

@@ -3212,10 +3212,13 @@
     });
     return {
       visible: n > 0,
+      selectedLabel: n > 0 ? n + ' selected' : '',
       batchVisible: n > 1,
       batchLabel: n > 1 ? 'Spawn Batch (' + groups.length + ')' : '',
+      batchShortLabel: n > 1 ? 'Batch (' + groups.length + ')' : '',
       eachVisible: n > 0,
-      eachLabel: n > 0 ? 'Spawn Each (' + n + ')' : ''
+      eachLabel: n > 0 ? 'Spawn Each (' + n + ')' : '',
+      eachShortLabel: n > 0 ? 'Each (' + n + ')' : ''
     };
   }
 

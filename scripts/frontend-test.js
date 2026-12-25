@@ -2039,31 +2039,43 @@ test('spawnBulkState labels Spawn Batch with the unique Home group count and Spa
   ];
   assert.deepEqual(logic.spawnBulkState(tickets, ['a', 'b', 'c']), {
     visible: true,
+    selectedLabel: '3 selected',
     batchVisible: true,
     batchLabel: 'Spawn Batch (2)',
+    batchShortLabel: 'Batch (2)',
     eachVisible: true,
-    eachLabel: 'Spawn Each (3)'
+    eachLabel: 'Spawn Each (3)',
+    eachShortLabel: 'Each (3)'
   });
   assert.deepEqual(logic.spawnBulkState(tickets, ['a', 'c', 'draft']), {
     visible: true,
+    selectedLabel: '2 selected',
     batchVisible: true,
     batchLabel: 'Spawn Batch (1)',
+    batchShortLabel: 'Batch (1)',
     eachVisible: true,
-    eachLabel: 'Spawn Each (2)'
+    eachLabel: 'Spawn Each (2)',
+    eachShortLabel: 'Each (2)'
   });
   assert.deepEqual(logic.spawnBulkState(tickets, ['a']), {
     visible: true,
+    selectedLabel: '1 selected',
     batchVisible: false,
     batchLabel: '',
+    batchShortLabel: '',
     eachVisible: true,
-    eachLabel: 'Spawn Each (1)'
+    eachLabel: 'Spawn Each (1)',
+    eachShortLabel: 'Each (1)'
   });
   assert.deepEqual(logic.spawnBulkState(tickets, []), {
     visible: false,
+    selectedLabel: '',
     batchVisible: false,
     batchLabel: '',
+    batchShortLabel: '',
     eachVisible: false,
-    eachLabel: ''
+    eachLabel: '',
+    eachShortLabel: ''
   });
 });
 
@@ -2182,10 +2194,32 @@ test('embedded bulk bar has no Agent select and Spawn Batch comes before Spawn E
   assert.ok(batchPos < eachPos, 'Spawn Batch must come before Spawn Each');
   assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?var bulk = TicketboxTicketLogic\.spawnBulkState\(currentTickets, spawnSelection\);/);
   assert.match(index, /byId\('bulk-spawn-bar'\)\.hidden = !bulk\.visible;/);
+  assert.match(index, /byId\('bulk-selected-count'\)\.textContent = bulk\.selectedLabel;/);
   assert.match(index, /byId\('bulk-spawn-batch'\)\.hidden = !bulk\.batchVisible;/);
-  assert.match(index, /byId\('bulk-spawn-batch'\)\.textContent = bulk\.batchLabel;/);
+  assert.match(index, /byId\('bulk-spawn-batch-full'\)\.textContent = bulk\.batchLabel;/);
+  assert.match(index, /byId\('bulk-spawn-batch-short'\)\.textContent = bulk\.batchShortLabel;/);
   assert.match(index, /byId\('bulk-spawn-each'\)\.hidden = !bulk\.eachVisible;/);
-  assert.match(index, /byId\('bulk-spawn-each'\)\.textContent = bulk\.eachLabel;/);
+  assert.match(index, /byId\('bulk-spawn-each-full'\)\.textContent = bulk\.eachLabel;/);
+  assert.match(index, /byId\('bulk-spawn-each-short'\)\.textContent = bulk\.eachShortLabel;/);
+  assert.match(bar[0], /id="bulk-selected-count"/);
+  assert.match(bar[0], /id="bulk-spawn-batch-full"[^>]*><\/span><span id="bulk-spawn-batch-short"/);
+  assert.match(bar[0], /id="bulk-spawn-each-full"[^>]*><\/span><span id="bulk-spawn-each-short"/);
+});
+
+test('narrow tickets moves bulk spawn actions into a fixed bottom dock with compact labels', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rules = narrowRules(index);
+  const dock = rules.find((rule) => rule.selectors.includes('#bulk-spawn-dock'));
+  assert.ok(dock, 'missing narrow bulk spawn dock rule');
+  assert.match(dock.body, /position:\s*fixed/);
+  assert.match(dock.body, /left:\s*calc\(12px \+ env\(safe-area-inset-left/);
+  assert.match(dock.body, /right:\s*calc\(12px \+ env\(safe-area-inset-right/);
+  assert.match(dock.body, /bottom:\s*calc\(12px \+ env\(safe-area-inset-bottom/);
+  assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock .bulk-selected-count') && /display:\s*inline/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock .bulk-label-full') && /display:\s*none/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock .bulk-label-short') && /display:\s*inline/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selectors.includes('html.narrow-list-mode #tickets-view') && /padding-bottom:\s*calc\(84px \+ env\(safe-area-inset-bottom/.test(rule.body)));
+  assert.match(index, /id="bulk-spawn-dock" class="bulk-spawn-dock">\s*<div id="bulk-spawn-bar"/);
 });
 
 test('embedded bulk spawn error sits outside the hidden bulk bar', () => {
@@ -2195,7 +2229,7 @@ test('embedded bulk spawn error sits outside the hidden bulk bar', () => {
   assert.equal(bar[0].includes('bulk-spawn-error'), false);
   assert.match(
     index,
-    /<div id="bulk-spawn-bar"[\s\S]*?<\/div>\s*<p id="bulk-spawn-error" class="error" hidden><\/p>\s*<div id="ticket-table-wrap"/
+    /<div id="bulk-spawn-dock" class="bulk-spawn-dock">\s*<div id="bulk-spawn-bar"[\s\S]*?<\/div>\s*<p id="bulk-spawn-error" class="error" hidden><\/p>\s*<\/div>\s*<div id="ticket-table-wrap"/
   );
 });
 
@@ -11797,8 +11831,8 @@ test('narrow full-screen ticket dialogs keep fixed chrome, scroll their body, ad
       rule.selectors.forEach((selector) => {
         assert.match(
           selector,
-          /^#(?:agent-chat-dialog|create-dialog|view-dialog|edit-dialog) \.dialog-(?:header|body|footer)$/,
-          'safe-area padding must target only a full-screen dialog chrome: ' + selector
+          /^(?:#(?:agent-chat-dialog|create-dialog|view-dialog|edit-dialog) \.dialog-(?:header|body|footer)|#bulk-spawn-dock|html\.narrow-list-mode #tickets-view)$/,
+          'safe-area spacing must target a full-screen dialog chrome or the fixed bottom dock: ' + selector
         );
       });
     }
