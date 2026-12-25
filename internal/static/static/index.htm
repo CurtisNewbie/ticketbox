@@ -1609,6 +1609,7 @@
       flex-wrap: nowrap;
     }
     #bulk-spawn-dock #bulk-spawn-bar button { flex: 1 1 auto; padding: 6px 10px; white-space: nowrap; }
+    #bulk-spawn-dock #bulk-spawn-clear { flex: 0 0 auto; }
     #bulk-spawn-dock .bulk-spawn-label { display: inline; font-weight: 600; white-space: nowrap; }
     #bulk-spawn-dock .bulk-label-full { display: none; }
     #bulk-spawn-dock .bulk-label-short { display: inline; }
@@ -1779,6 +1780,7 @@
   <div id="bulk-spawn-dock" class="bulk-spawn-dock">
     <div id="bulk-spawn-bar" class="bulk-spawn-bar" hidden>
       <span id="bulk-spawn-label" class="bulk-spawn-label"></span>
+      <button id="bulk-spawn-clear" type="button">Clear</button>
       <button id="bulk-spawn-batch" class="primary" type="button"><span id="bulk-spawn-batch-full" class="bulk-label-full"></span><span id="bulk-spawn-batch-short" class="bulk-label-short"></span></button>
       <button id="bulk-spawn-each" class="primary" type="button"><span id="bulk-spawn-each-full" class="bulk-label-full"></span><span id="bulk-spawn-each-short" class="bulk-label-short"></span></button>
     </div>
@@ -6652,6 +6654,7 @@
     var bulk = TicketboxTicketLogic.spawnBulkState(currentTickets, spawnSelection);
     byId('bulk-spawn-bar').hidden = !bulk.visible;
     byId('bulk-spawn-label').textContent = bulk.spawnLabel;
+    byId('bulk-spawn-clear').disabled = spawnPending;
     byId('bulk-spawn-batch').hidden = !bulk.batchVisible;
     byId('bulk-spawn-batch-full').textContent = bulk.batchLabel;
     byId('bulk-spawn-batch-short').textContent = bulk.batchShortLabel;
@@ -9850,6 +9853,15 @@
     closeView();
   }
 
+  function clearBulkSpawnSelection() {
+    if (spawnPending) {
+      return;
+    }
+    spawnSelection = [];
+    showError('bulk-spawn-error', '');
+    renderTable(currentTickets);
+  }
+
   async function spawnBulkSelected(buildRequests) {
     spawnSelection = TicketboxTicketLogic.pruneSpawnSelection(currentTickets, spawnSelection);
     if (spawnPending || spawnSelection.length === 0) {
@@ -11069,6 +11081,7 @@
     byId('v-follow-up-link').addEventListener('click', openFollowUpPrevious);
     byId('v-spawn').addEventListener('click', spawnTicket);
     byId('v-agent-show').addEventListener('click', showAgent);
+    byId('bulk-spawn-clear').addEventListener('click', clearBulkSpawnSelection);
     byId('bulk-spawn-batch').addEventListener('click', function () {
       spawnBulkSelected(TicketboxTicketLogic.spawnBatchRequests);
     });

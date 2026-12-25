@@ -2202,8 +2202,15 @@ test('embedded bulk bar has no Agent select and Spawn Batch comes before Spawn E
   assert.match(index, /byId\('bulk-spawn-each-full'\)\.textContent = bulk\.eachLabel;/);
   assert.match(index, /byId\('bulk-spawn-each-short'\)\.textContent = bulk\.eachShortLabel;/);
   assert.match(bar[0], /id="bulk-spawn-label"/);
+  assert.match(bar[0], /<button id="bulk-spawn-clear" type="button">Clear<\/button>/);
   assert.match(bar[0], /id="bulk-spawn-batch-full"[^>]*><\/span><span id="bulk-spawn-batch-short"/);
   assert.match(bar[0], /id="bulk-spawn-each-full"[^>]*><\/span><span id="bulk-spawn-each-short"/);
+  assert.match(index, /byId\('bulk-spawn-clear'\)\.disabled = spawnPending;/);
+  assert.match(index, /byId\('bulk-spawn-clear'\)\.addEventListener\('click', clearBulkSpawnSelection\);/);
+  assert.match(
+    index,
+    /function clearBulkSpawnSelection\(\) \{[\s\S]*?if \(spawnPending\) \{[\s\S]*?return;[\s\S]*?\}[\s\S]*?spawnSelection = \[\];[\s\S]*?showError\('bulk-spawn-error', ''\);[\s\S]*?renderTable\(currentTickets\);\s*\}/
+  );
 });
 
 test('narrow tickets moves bulk spawn actions into a fixed bottom dock with compact labels', () => {
@@ -2216,6 +2223,7 @@ test('narrow tickets moves bulk spawn actions into a fixed bottom dock with comp
   assert.match(dock.body, /right:\s*calc\(12px \+ env\(safe-area-inset-right/);
   assert.match(dock.body, /bottom:\s*calc\(12px \+ env\(safe-area-inset-bottom/);
   assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock .bulk-spawn-label') && /display:\s*inline/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock #bulk-spawn-clear') && /flex:\s*0 0 auto/.test(rule.body)));
   assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock .bulk-label-full') && /display:\s*none/.test(rule.body)));
   assert.ok(rules.some((rule) => rule.selectors.includes('#bulk-spawn-dock .bulk-label-short') && /display:\s*inline/.test(rule.body)));
   assert.ok(rules.some((rule) => rule.selectors.includes('html.narrow-list-mode #tickets-view') && /padding-bottom:\s*calc\(84px \+ env\(safe-area-inset-bottom/.test(rule.body)));
