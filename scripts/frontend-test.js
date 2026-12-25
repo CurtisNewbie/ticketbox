@@ -9679,6 +9679,33 @@ test('agentChatFormPager reports footer actions visible only on the last active 
   );
 });
 
+test('agentChatFormAdvanceIndex advances one active question, stays on the last and clamps after active-list changes', () => {
+  const form = {
+    id: 'frm_advance',
+    sessionId: 'ses_root',
+    title: 'Advance',
+    fields: [
+      { key: 'a', type: 'string', title: 'A' },
+      { key: 'b', type: 'string', title: 'B', when: [{ key: 'a', op: 'eq', value: 'show' }] },
+      { key: 'c', type: 'string', title: 'C' }
+    ]
+  };
+  assert.equal(logic.agentChatFormAdvanceIndex(form, { a: 'show' }, 0), 1, 'next active index when one exists');
+  assert.equal(logic.agentChatFormAdvanceIndex(form, { a: 'show' }, 1), 2, 'moves by exactly one active question');
+  assert.equal(logic.agentChatFormAdvanceIndex(form, { a: 'show' }, 2), 2, 'last active question stays');
+  assert.equal(logic.agentChatFormAdvanceIndex(form, { a: '' }, 0), 1, 'next active question skips inactive conditional fields');
+  assert.equal(logic.agentChatFormAdvanceIndex(form, { a: 'show' }, 5), 2, 'index beyond the end clamps to the last active question and stays');
+  assert.equal(
+    logic.agentChatFormAdvanceIndex(form, { a: '' }, 5),
+    1,
+    'index beyond a shortened active list clamps to its last question and stays'
+  );
+  const single = { id: 'frm_one', sessionId: 'ses_root', fields: [{ key: 'only', type: 'string', title: 'Only' }] };
+  assert.equal(logic.agentChatFormAdvanceIndex(single, {}, 0), 0, 'single-question form stays');
+  assert.equal(logic.agentChatFormAdvanceIndex({ id: 'frm_zero', sessionId: 'ses_root', fields: [] }, {}, 0), 0, 'empty form stays');
+  assert.equal(logic.agentChatFormAdvanceIndex(null, {}, 1), 0, 'missing form stays');
+});
+
 test('agentChatFormErrorTargetIndex jumps to the first invalid active question and keeps the index when none', () => {
   const form = {
     id: 'frm_errors',
@@ -14595,6 +14622,196 @@ test('embedded Agent Chat Question Form failed Submit jumps to the first invalid
   assert.deepEqual(actionLabels(), ['Submit', 'Dismiss'], 'returning to the last active question reveals Submit again');
 });
 
+test('embedded Agent Chat Question Form selecting a radio option stores the value, advances one active question and never submits', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_radio',
+    sessionId: 'ses_root',
+    title: 'Radio',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], default: 'dev' },
+      { key: 'target', type: 'string', title: 'Target', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_radio'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const actionLabels = () => cardNodes()
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
+  const radio = (value) => cardNodes()
+    .find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === value);
+
+  assert.equal(counter(), '1 / 2');
+  radio('prod').dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_radio.env, 'prod', 'selection is stored before moving');
+  assert.equal(counter(), '2 / 2', 'selecting a radio option advances to the next active question');
+  assert.deepEqual(labels(), ['Target']);
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss']);
+  assert.equal(harness.posts.length, 0, 'selecting an option must not submit the form');
+  assert.equal(harness.refreshes.length, 0, 'selecting an option must not refresh the form');
+
+  radio('a').dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_radio.target, 'a');
+  assert.equal(counter(), '2 / 2', 'selecting a radio option on the last active question stays there');
+  assert.deepEqual(labels(), ['Target']);
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss']);
+  assert.equal(harness.posts.length, 0, 'selecting an option on the last question must not submit the form');
+});
+
+test('embedded Agent Chat Question Form non-radio inputs never change the pager index', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_controls',
+    sessionId: 'ses_root',
+    title: 'Controls',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], custom: true },
+      { key: 'features', type: 'multiselect', title: 'Features', options: [{ value: 'api', label: 'API' }] },
+      { key: 'confirm', type: 'boolean', title: 'Confirm' },
+      { key: 'count', type: 'integer', title: 'Count' },
+      { key: 'note', type: 'string', title: 'Note' },
+      { key: 'final', type: 'string', title: 'Final' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_controls'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const pagerButton = (label) => cardNodes()
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+
+  assert.equal(counter(), '1 / 6');
+  const customInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  customInput.value = 'custom-env';
+  customInput.dispatchEvent({ type: 'input' });
+  customInput.dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_controls.env, 'custom-env');
+  assert.equal(counter(), '1 / 6', 'Other value input must not advance');
+  assert.deepEqual(labels(), ['Env']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '2 / 6');
+  const optionBox = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'checkbox');
+  optionBox.checked = true;
+  optionBox.dispatchEvent({ type: 'change' });
+  assert.deepEqual(Array.from(harness.sandbox.agentChatState.formValues.frm_controls.features), ['api']);
+  assert.equal(counter(), '2 / 6', 'multiselect checkbox must not advance');
+  assert.deepEqual(labels(), ['Features']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '3 / 6');
+  const booleanBox = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'checkbox');
+  booleanBox.checked = true;
+  booleanBox.dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_controls.confirm, true);
+  assert.equal(counter(), '3 / 6', 'boolean checkbox must not advance');
+  assert.deepEqual(labels(), ['Confirm']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '4 / 6');
+  const numberInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'number');
+  numberInput.value = '7';
+  numberInput.dispatchEvent({ type: 'input' });
+  numberInput.dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_controls.count, '7');
+  assert.equal(counter(), '4 / 6', 'integer input must not advance');
+  assert.deepEqual(labels(), ['Count']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '5 / 6');
+  const textInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  textInput.value = 'hello';
+  textInput.dispatchEvent({ type: 'input' });
+  textInput.dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_controls.note, 'hello');
+  assert.equal(counter(), '5 / 6', 'text input must not advance');
+  assert.deepEqual(labels(), ['Note']);
+});
+
+test('embedded Agent Chat Question Form radio advance works again after going back and keeps forms independent', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const first = {
+    id: 'frm_back',
+    sessionId: 'ses_root',
+    title: 'Back',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], default: 'dev' },
+      { key: 'target', type: 'string', title: 'Target', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }
+    ]
+  };
+  const second = {
+    id: 'frm_independent',
+    sessionId: 'ses_root',
+    title: 'Other',
+    fields: [
+      { key: 'x', type: 'string', title: 'X', options: [{ value: 'p', label: 'P' }, { value: 'q', label: 'Q' }] },
+      { key: 'y', type: 'string', title: 'Y' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [first, second] });
+  harness.render();
+  const cardNodes = (formId) => flattenFakeDom(harness.card(formId));
+  const counter = (formId) => cardNodes(formId).find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = (formId) => cardNodes(formId)
+    .filter((node) => node.className === 'agent-chat-form-field-label')
+    .map((node) => node.textContent);
+  const radio = (formId, value) => cardNodes(formId)
+    .find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === value);
+  const pagerButton = (formId, label) => cardNodes(formId)
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+
+  assert.equal(counter('frm_back'), '1 / 2');
+  assert.equal(counter('frm_independent'), '1 / 2');
+
+  radio('frm_back', 'prod').dispatchEvent({ type: 'change' });
+  assert.equal(counter('frm_back'), '2 / 2');
+  assert.equal(counter('frm_independent'), '1 / 2', 'advancing one form must not move another form');
+
+  radio('frm_back', 'a').dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_back.target, 'a');
+  pagerButton('frm_back', 'Previous question').click();
+  assert.equal(counter('frm_back'), '1 / 2');
+  assert.deepEqual(labels('frm_back'), ['Env']);
+
+  radio('frm_back', 'dev').dispatchEvent({ type: 'change' });
+  assert.equal(counter('frm_back'), '2 / 2', 'a changed pick on an earlier question advances again');
+  assert.deepEqual(labels('frm_back'), ['Target']);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_back.target, 'a', 'going back and changing an earlier answer keeps later answers');
+  assert.equal(counter('frm_independent'), '1 / 2', 'the other form pager stays untouched');
+  assert.equal(harness.posts.length, 0, 'radio selection must not submit any form');
+});
+
+test('embedded Agent Chat Question Form single-question radio form keeps its position and footer actions', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_single_radio',
+    sessionId: 'ses_root',
+    title: 'Single radio',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], default: 'dev' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_single_radio'));
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const actionLabels = () => cardNodes()
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
+
+  const radio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'prod');
+  radio.dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_single_radio.env, 'prod');
+  assert.equal(cardNodes().some((node) => node.className === 'agent-chat-form-pager'), false, 'single-question form keeps no pager');
+  assert.deepEqual(labels(), ['Env']);
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss']);
+  assert.equal(harness.posts.length, 0);
+});
+
 test('embedded Agent Chat Question Form conditional questions update the pager count and clamp the current index', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const form = {
@@ -14622,18 +14839,25 @@ test('embedded Agent Chat Question Form conditional questions update the pager c
   assert.deepEqual(actionLabels(), [], 'non-last conditional question shows no footer actions');
   const prodRadio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'prod');
   prodRadio.dispatchEvent({ type: 'change' });
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_cond.env, 'prod');
+  assert.equal(counter(), '2 / 2', 'deactivating a conditional question still lands on the next active question');
+  assert.deepEqual(labels(), ['Confirm']);
+  assert.equal(pagerButton('Previous question').disabled, false);
+  assert.equal(pagerButton('Next question').disabled, true);
+  assert.deepEqual(actionLabels(), ['Submit', 'Dismiss'], 'the next active question is the last one and shows footer actions');
+
+  pagerButton('Previous question').click();
   assert.equal(counter(), '1 / 2', 'deactivating a conditional question updates the total');
   assert.deepEqual(labels(), ['Env *']);
   assert.equal(pagerButton('Next question').disabled, false);
-  assert.deepEqual(actionLabels(), [], 'shrinking the active list to two questions still hides footer actions on the first');
+  assert.deepEqual(actionLabels(), [], 'shrinking the active list to two questions hides footer actions on the first');
 
   const devRadio = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'radio' && node.value === 'dev');
   devRadio.dispatchEvent({ type: 'change' });
-  assert.equal(counter(), '1 / 3', 'activating a conditional question updates the total');
-  assert.deepEqual(labels(), ['Env *']);
-  assert.deepEqual(actionLabels(), []);
+  assert.equal(counter(), '2 / 3', 'activating a conditional question advances to the next active question');
+  assert.deepEqual(labels(), ['Note']);
+  assert.deepEqual(actionLabels(), [], 'a new conditional question after the current question hides footer actions');
 
-  pagerButton('Next question').click();
   pagerButton('Next question').click();
   assert.equal(counter(), '3 / 3');
   assert.deepEqual(labels(), ['Confirm']);

@@ -2459,6 +2459,11 @@
     };
   }
 
+  function agentChatFormAdvanceIndex(form, values, index) {
+    var pager = agentChatFormPager(form, values, index);
+    return pager.nextEnabled ? pager.index + 1 : pager.index;
+  }
+
   function agentChatFormErrorTargetIndex(form, values, errors, index) {
     var unchanged = typeof index === 'number' && isFinite(index) ? Math.floor(index) : 0;
     var keys = {};
@@ -4157,6 +4162,7 @@
     agentChatFormHasValue: agentChatFormHasValue,
     agentChatFormActiveFields: agentChatFormActiveFields,
     agentChatFormPager: agentChatFormPager,
+    agentChatFormAdvanceIndex: agentChatFormAdvanceIndex,
     agentChatFormErrorTargetIndex: agentChatFormErrorTargetIndex,
     agentChatFormFieldActive: agentChatFormFieldActive,
     agentChatFormBuildAnswer: agentChatFormBuildAnswer,

@@ -4610,6 +4610,12 @@
         radio.disabled = pending;
         radio.addEventListener('change', function () {
           setAgentChatFormValue(view, field, option.value, true);
+          var questionIndexes = agentChatFormQuestionIndexMap();
+          questionIndexes[view.id] = TicketboxTicketLogic.agentChatFormAdvanceIndex(
+            view,
+            values,
+            questionIndexes[view.id]
+          );
           renderAgentChatForms();
         });
         optionLabel.appendChild(radio);
