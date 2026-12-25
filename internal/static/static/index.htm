@@ -280,12 +280,6 @@
     min-width: 0;
   }
   .discover-session-title-line .session-pill { flex: 0 0 auto; }
-  .discover-session-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
   .discover-session-id {
     flex: 0 0 auto;
     color: var(--text-muted);
@@ -294,13 +288,11 @@
     white-space: nowrap;
   }
   .discover-session-directory {
-    flex: 1 1 auto;
     min-width: 0;
     color: var(--text-muted);
     font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .discover-session-attach {
     flex: none;
@@ -3700,19 +3692,16 @@
         titleLine.appendChild(agentSessionPillNode(row.statusView));
       }
       main.appendChild(titleLine);
-      var meta = document.createElement('div');
-      meta.className = 'discover-session-meta';
       var id = document.createElement('span');
       id.className = 'discover-session-id';
       id.textContent = row.sessionId;
       id.title = row.sessionId;
-      meta.appendChild(id);
+      main.appendChild(id);
       var directory = document.createElement('span');
       directory.className = 'discover-session-directory';
       directory.textContent = row.directory;
       directory.title = row.directory;
-      meta.appendChild(directory);
-      main.appendChild(meta);
+      main.appendChild(directory);
       item.appendChild(main);
       var attachState = TicketboxTicketLogic.unknownSessionAttachState(row, discoverState.pendingSessionId !== '');
       if (attachState.visible) {

@@ -4193,7 +4193,7 @@ test('Discover icon button lives in the header action cluster after Theme and be
   assert.match(index, /bindBackdropClose\('discover-dialog', closeDiscoverDialog\);/);
 });
 
-test('Discover Sessions dialog rows render a compact two-line layout with truncated title/directory and right-aligned Attach', () => {
+test('Discover Sessions dialog rows stack title, session id and full wrapping path with right-aligned Attach', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const css = desktopCss(index);
 
@@ -4226,11 +4226,7 @@ test('Discover Sessions dialog rows render a compact two-line layout with trunca
   assert.match(titleRule[1], /text-overflow:\s*ellipsis/);
   assert.match(titleRule[1], /min-width:\s*0/);
 
-  const metaRule = css.match(/\.discover-session-meta\s*\{([^}]*)\}/);
-  assert.ok(metaRule, 'missing .discover-session-meta rule');
-  assert.match(metaRule[1], /display:\s*flex/);
-  assert.match(metaRule[1], /align-items:\s*center/);
-  assert.match(metaRule[1], /min-width:\s*0/);
+  assert.equal(/\.discover-session-meta\b/.test(css), false, 'id and directory must not share a side-by-side meta wrapper');
 
   const idRule = css.match(/\.discover-session-id\s*\{([^}]*)\}/);
   assert.ok(idRule, 'missing .discover-session-id rule');
@@ -4243,12 +4239,14 @@ test('Discover Sessions dialog rows render a compact two-line layout with trunca
 
   const dirRule = css.match(/\.discover-session-directory\s*\{([^}]*)\}/);
   assert.ok(dirRule, 'missing .discover-session-directory rule');
-  assert.match(dirRule[1], /flex:\s*1/);
   assert.match(dirRule[1], /min-width:\s*0/);
-  assert.match(dirRule[1], /white-space:\s*nowrap/);
-  assert.match(dirRule[1], /overflow:\s*hidden/);
-  assert.match(dirRule[1], /text-overflow:\s*ellipsis/);
+  assert.match(dirRule[1], /white-space:\s*normal/);
+  assert.match(dirRule[1], /overflow-wrap:\s*anywhere/);
   assert.match(dirRule[1], /color:\s*var\(--text-muted\)/);
+  assert.doesNotMatch(dirRule[1], /text-overflow:\s*ellipsis/);
+  assert.doesNotMatch(dirRule[1], /white-space:\s*nowrap/);
+  assert.doesNotMatch(dirRule[1], /overflow:\s*hidden/);
+  assert.doesNotMatch(dirRule[1], /overflow:\s*clip/);
 
   const attachRule = css.match(/\.discover-session-attach\s*\{([^}]*)\}/);
   assert.ok(attachRule, 'missing .discover-session-attach rule');
@@ -4264,11 +4262,17 @@ test('Discover Sessions dialog rows render a compact two-line layout with trunca
   assert.match(renderBody, /var titleLine = document\.createElement\('div'\);\s*titleLine\.className = 'discover-session-title-line';/);
   assert.match(renderBody, /titleLine\.appendChild\(title\);/);
   assert.match(renderBody, /titleLine\.appendChild\(agentSessionPillNode\(row\.statusView\)\);/);
-  assert.match(renderBody, /var meta = document\.createElement\('div'\);\s*meta\.className = 'discover-session-meta';/);
-  assert.match(renderBody, /meta\.appendChild\(id\);/);
-  assert.match(renderBody, /meta\.appendChild\(directory\);/);
+  assert.equal(/discover-session-meta/.test(renderBody), false, 'render must not wrap session id and directory in a side-by-side meta row');
+  assert.match(renderBody, /var id = document\.createElement\('span'\);\s*id\.className = 'discover-session-id';/);
+  assert.match(renderBody, /var directory = document\.createElement\('span'\);\s*directory\.className = 'discover-session-directory';/);
   assert.match(renderBody, /main\.appendChild\(titleLine\);/);
-  assert.match(renderBody, /main\.appendChild\(meta\);/);
+  assert.match(renderBody, /main\.appendChild\(id\);/);
+  assert.match(renderBody, /main\.appendChild\(directory\);/);
+  const titleLineAppendIndex = renderBody.indexOf('main.appendChild(titleLine);');
+  const idAppendIndex = renderBody.indexOf('main.appendChild(id);');
+  const directoryAppendIndex = renderBody.indexOf('main.appendChild(directory);');
+  assert.ok(titleLineAppendIndex !== -1 && idAppendIndex !== -1 && directoryAppendIndex !== -1, 'main must append title line, id and directory');
+  assert.ok(titleLineAppendIndex < idAppendIndex && idAppendIndex < directoryAppendIndex, 'main must stack title line, then id, then directory');
   assert.match(renderBody, /item\.appendChild\(main\);/);
   const mainAttachIndex = renderBody.indexOf('item.appendChild(main);');
   const buttonAttachIndex = renderBody.indexOf('item.appendChild(button);');
