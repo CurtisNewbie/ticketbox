@@ -147,7 +147,6 @@
   :root[data-theme-icon="moon"] #theme-toggle .theme-icon-moon { display: block; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .bulk-spawn-bar label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
   #home-option-add, #remote-sessions-refresh { margin-left: auto; }
   .status-filter { position: relative; }
@@ -1081,7 +1080,6 @@
   #home-option-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #create-dialog { width: min(46rem, 94vw); }
   .spawn-controls { display: flex; align-items: center; gap: 8px; margin-right: auto; }
-  .spawn-controls label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
   #view-dialog { width: min(56rem, 94vw); }
   #view-dialog.t-comments { width: min(72rem, 94vw); }
   .view-details { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -1589,8 +1587,6 @@
     html.narrow-list-mode #tickets-view .filters button { padding: 6px 10px; }
     html.narrow-list-mode #tickets-view .filters #new-ticket { margin-left: auto; }
     html.narrow-list-mode #tickets-view .pager { justify-content: space-between; }
-    html.narrow-list-mode #tickets-view .bulk-spawn-bar label { flex: 1 1 auto; }
-    html.narrow-list-mode #tickets-view .bulk-spawn-bar select { flex: 1; min-width: 0; }
     #homes-view .filters input[type="search"] { flex: 1 1 8rem; width: auto; min-width: 8rem; max-width: none; }
     #home-option-add, #home-option-reset { flex: none; white-space: nowrap; }
     #home-option-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
@@ -1671,9 +1667,6 @@
     #view-dialog .dialog-footer button { flex: 0 0 auto; padding: 4px 6px; white-space: nowrap; }
     #view-dialog .spawn-controls { flex: 0 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; max-width: 100%; }
     #view-dialog .spawn-controls > * { min-width: 0; max-width: 100%; }
-    #view-dialog .spawn-controls label { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: nowrap; }
-    #view-dialog .spawn-controls .spawn-agent-label { display: none; }
-    #view-dialog .spawn-controls select { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 4px 6px; }
   }
   @media (max-width: 48rem) and (hover: none) and (pointer: coarse) {
     input, select, textarea { font-size: 16px; }
@@ -1751,9 +1744,6 @@
   <p id="page-error" class="error" hidden></p>
 
   <div id="bulk-spawn-bar" class="bulk-spawn-bar" hidden>
-    <label>Agent
-      <select id="bulk-agent" name="agent"></select>
-    </label>
     <button id="bulk-spawn-batch" class="primary" type="button"></button>
     <button id="bulk-spawn-each" class="primary" type="button"></button>
   </div>
@@ -2058,9 +2048,6 @@
   </div>
   <footer class="dialog-footer">
     <div id="v-spawn-controls" class="spawn-controls" hidden>
-      <label><span class="spawn-agent-label">Agent</span>
-        <select id="v-agent" name="agent" aria-label="Agent"></select>
-      </label>
       <button id="v-spawn" class="primary" type="button">Spawn</button>
     </div>
     <button id="v-agent-show" class="primary" type="button" hidden>Show Agent</button>
@@ -6632,7 +6619,6 @@
     byId('bulk-spawn-each').hidden = !bulk.eachVisible;
     byId('bulk-spawn-each').textContent = bulk.eachLabel;
     byId('bulk-spawn-each').disabled = spawnPending;
-    byId('bulk-agent').disabled = spawnPending;
   }
 
   function ticketTableCell(item, ticket, deleted, tickets) {
@@ -9614,7 +9600,6 @@
     syncViewFollowUpButton(ticket);
     renderViewFollowUp(ticket);
     syncViewSpawnControls(ticket);
-    byId('v-agent').value = TicketboxTicketLogic.SPAWN_DEFAULT_AGENT;
     clearViewCopyFeedback();
     byId('v-deleted-badge').hidden = !ticket.restorable;
     byId('v-record-id').textContent = recordIdText(ticket);
@@ -9811,7 +9796,7 @@
     showError('v-error', '');
     setViewActionPending(true);
     try {
-      await postJson('/ticket/spawn', TicketboxTicketLogic.spawnPayload([ticket.id], byId('v-agent').value));
+      await postJson('/ticket/spawn', TicketboxTicketLogic.spawnPayload([ticket.id]));
     } catch (err) {
       showError('v-error', TicketboxTicketLogic.spawnErrorMessage(err));
       return;
@@ -9830,8 +9815,7 @@
       renderBulkSpawnBar();
       return;
     }
-    var agent = byId('bulk-agent').value;
-    var requests = buildRequests(currentTickets, spawnSelection, agent);
+    var requests = buildRequests(currentTickets, spawnSelection);
     showError('bulk-spawn-error', '');
     spawnPending = true;
     renderTable(currentTickets);
@@ -9865,7 +9849,6 @@
     byId('t-ready').disabled = pending;
     byId('t-close').disabled = pending;
     byId('v-close').disabled = pending;
-    byId('v-agent').disabled = pending;
     byId('v-spawn').disabled = pending;
     syncAgentShowButton(openedViewTicket ? openedViewTicket.agentAttachment : null);
     syncViewFollowUpButton(openedViewTicket);
@@ -11052,16 +11035,6 @@
       spawnBulkSelected(TicketboxTicketLogic.spawnEachRequests);
     });
     byId('v-copy-record-id').addEventListener('click', copyViewRecordId);
-    ['v-agent', 'bulk-agent'].forEach(function (selectId) {
-      var agentSelect = byId(selectId);
-      TicketboxTicketLogic.SPAWN_AGENT_OPTIONS.forEach(function (agent) {
-        var option = document.createElement('option');
-        option.value = agent;
-        option.textContent = agent;
-        agentSelect.appendChild(option);
-      });
-      agentSelect.value = TicketboxTicketLogic.SPAWN_DEFAULT_AGENT;
-    });
     byId('t-delete').addEventListener('click', deleteTicket);
     byId('t-ready').addEventListener('click', function () {
       if (openedTicket) {

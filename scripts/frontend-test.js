@@ -1977,16 +1977,19 @@ test('spawnControlVisible shows only for a ready ticket without Agent Attachment
   assert.equal(logic.spawnControlVisible(undefined, false), false);
 });
 
-test('spawn agent options list opencode and default to it', () => {
-  assert.deepEqual(logic.SPAWN_AGENT_OPTIONS, ['opencode']);
+test('spawn defaults to opencode without an Agent select', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.equal(logic.SPAWN_DEFAULT_AGENT, 'opencode');
+  assert.equal(logic.SPAWN_AGENT_OPTIONS, undefined);
+  assert.equal(/<select id="bulk-agent"/.test(index), false);
+  assert.equal(/<select id="v-agent"/.test(index), false);
+  assert.match(index, /TicketboxTicketLogic\.spawnPayload\(\[ticket\.id\]\)/);
 });
 
-test('spawnPayload sends ticket ids and selected agent with opencode as fallback', () => {
-  assert.deepEqual(logic.spawnPayload(['201MA0TN'], 'opencode'), { ticketIds: ['201MA0TN'], agent: 'opencode' });
-  assert.deepEqual(logic.spawnPayload(['a', 'b'], ''), { ticketIds: ['a', 'b'], agent: 'opencode' });
-  assert.deepEqual(logic.spawnPayload(['201MA0TN'], undefined), { ticketIds: ['201MA0TN'], agent: 'opencode' });
-  assert.deepEqual(logic.spawnPayload(['201MA0TN'], 'future-agent'), { ticketIds: ['201MA0TN'], agent: 'future-agent' });
+test('spawnPayload sends ticket ids with opencode as the agent', () => {
+  assert.deepEqual(logic.spawnPayload(['201MA0TN']), { ticketIds: ['201MA0TN'], agent: 'opencode' });
+  assert.deepEqual(logic.spawnPayload([]), { ticketIds: [], agent: 'opencode' });
+  assert.deepEqual(logic.spawnPayload(null), { ticketIds: [], agent: 'opencode' });
 });
 
 test('pruneSpawnSelection keeps eligible selected rows across Homes in table order', () => {
@@ -2061,14 +2064,14 @@ test('spawnBatchRequests groups selected tickets by trimmed case-insensitive Hom
     { id: 'draft', status: 'draft', home: 'portal' }
   ];
   assert.deepEqual(
-    logic.spawnBatchRequests(tickets, ['e', 'c', 'attached', 'draft', 'a', 'd', 'b', 'gone'], 'opencode'),
+    logic.spawnBatchRequests(tickets, ['e', 'c', 'attached', 'draft', 'a', 'd', 'b', 'gone']),
     [
       { ticketIds: ['a', 'c'], agent: 'opencode' },
       { ticketIds: ['b', 'e'], agent: 'opencode' },
       { ticketIds: ['d'], agent: 'opencode' }
     ]
   );
-  assert.deepEqual(logic.spawnBatchRequests(tickets, [], 'opencode'), []);
+  assert.deepEqual(logic.spawnBatchRequests(tickets, []), []);
 });
 
 test('spawnEachRequests builds one payload per selected ticket in table order', () => {
@@ -2082,7 +2085,7 @@ test('spawnEachRequests builds one payload per selected ticket in table order', 
     { id: 'draft', status: 'draft', home: 'portal' }
   ];
   assert.deepEqual(
-    logic.spawnEachRequests(tickets, ['e', 'c', 'attached', 'draft', 'a', 'd', 'b', 'gone'], 'opencode'),
+    logic.spawnEachRequests(tickets, ['e', 'c', 'attached', 'draft', 'a', 'd', 'b', 'gone']),
     [
       { ticketIds: ['a'], agent: 'opencode' },
       { ticketIds: ['b'], agent: 'opencode' },
@@ -2091,7 +2094,7 @@ test('spawnEachRequests builds one payload per selected ticket in table order', 
       { ticketIds: ['e'], agent: 'opencode' }
     ]
   );
-  assert.deepEqual(logic.spawnEachRequests(tickets, [], ''), []);
+  assert.deepEqual(logic.spawnEachRequests(tickets, []), []);
 });
 
 test('runSpawnRequests runs requests sequentially and stops at the first failure', async () => {
@@ -2153,11 +2156,11 @@ test('frontend hides Spawn controls and excludes attached Tickets from bulk spaw
   assert.match(index, /spawnSelection = TicketboxTicketLogic\.pruneSpawnSelection\(tickets, spawnSelection\);/);
 });
 
-test('embedded bulk bar shows the Agent select and Spawn Batch before Spawn Each', () => {
+test('embedded bulk bar has no Agent select and Spawn Batch comes before Spawn Each', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const bar = index.match(/<div id="bulk-spawn-bar"[\s\S]*?<\/div>/);
   assert.ok(bar, 'missing bulk spawn bar');
-  assert.match(bar[0], /<select id="bulk-agent" name="agent"><\/select>/);
+  assert.equal(/<select/.test(bar[0]), false);
   const batchPos = bar[0].indexOf('id="bulk-spawn-batch"');
   const eachPos = bar[0].indexOf('id="bulk-spawn-each"');
   assert.ok(batchPos !== -1, 'missing Spawn Batch button');
@@ -2190,9 +2193,8 @@ test('embedded bulk selection has no Home lock or auto Home-filter switch', () =
   assert.equal(/Tickets must share one Home/.test(index), false);
 });
 
-test('embedded bulk spawn disables the Agent select and visible buttons while pending', () => {
+test('embedded bulk spawn disables visible buttons while pending', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?byId\('bulk-agent'\)\.disabled = spawnPending;/);
   assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?byId\('bulk-spawn-batch'\)\.disabled = spawnPending/);
   assert.match(index, /function renderBulkSpawnBar\(\) \{[\s\S]*?byId\('bulk-spawn-each'\)\.disabled = spawnPending/);
   assert.match(index, /if \(spawnPending \|\| spawnSelection\.length === 0\)/);
@@ -2201,7 +2203,7 @@ test('embedded bulk spawn disables the Agent select and visible buttons while pe
 test('embedded bulk spawn uses the sequential runner for Spawn Batch and Spawn Each', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /async function spawnBulkSelected\(buildRequests\) \{/);
-  assert.match(index, /var requests = buildRequests\(currentTickets, spawnSelection, agent\);/);
+  assert.match(index, /var requests = buildRequests\(currentTickets, spawnSelection\);/);
   assert.match(
     index,
     /var result = await TicketboxTicketLogic\.runSpawnRequests\(requests, function \(payload\) \{\s*return postJson\('\/ticket\/spawn', payload\);\s*\}\);/
@@ -12412,9 +12414,6 @@ test('narrow View Ticket footer keeps its controls on one row with compact gap a
   assert.ok(buttons, 'missing narrow compact View Ticket footer button rule');
   assert.match(buttons.body, /padding:\s*4px\s*6px/, 'narrow View Ticket footer buttons must use compact padding');
   assert.match(buttons.body, /white-space:\s*nowrap/, 'narrow View Ticket footer buttons must stay on one line');
-  const select = rules.find((rule) => rule.selectors.includes('#view-dialog .spawn-controls select'));
-  assert.ok(select, 'missing narrow View Ticket select rule');
-  assert.match(select.body, /min-width:\s*0/, 'narrow View Ticket select must be able to shrink');
   const desktop = desktopCss(index);
   assert.equal(
     /#view-dialog \.dialog-footer\s*\{[^}]*flex-wrap:\s*nowrap/.test(desktop),
@@ -12428,29 +12427,15 @@ test('narrow View Ticket footer keeps its controls on one row with compact gap a
   );
 });
 
-test('narrow View Ticket footer hides the visible Agent label while the select keeps the accessible name Agent', () => {
+test('View Ticket footer spawn controls contain only the Spawn button', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
   const footer = viewDialog.match(/<footer class="dialog-footer">([\s\S]*?)<\/footer>/)[1];
-  const select = footer.match(/<select[^>]*id="v-agent"[^>]*>/);
-  assert.ok(select, 'missing Agent select');
-  assert.match(select[0], /\baria-label="Agent"/, 'narrow Agent select must keep the accessible name Agent');
-  assert.match(
-    footer,
-    /<label><span class="spawn-agent-label">Agent<\/span>\s*<select id="v-agent" name="agent" aria-label="Agent"><\/select>\s*<\/label>/,
-    'Agent label text must be separated from the select'
-  );
-  const hide = narrowRules(index).find((rule) =>
-    rule.selectors.includes('#view-dialog .spawn-controls .spawn-agent-label') &&
-    /display:\s*none/.test(rule.body)
-  );
-  assert.ok(hide, 'narrow View Ticket footer must hide the visible Agent label text');
-  const desktop = desktopCss(index);
-  assert.equal(
-    /#view-dialog \.spawn-controls \.spawn-agent-label\s*\{[^}]*display:\s*none/.test(desktop),
-    false,
-    'desktop must keep the visible Agent label'
-  );
+  const controls = footer.match(/<div id="v-spawn-controls"[\s\S]*?<\/div>/);
+  assert.ok(controls, 'missing View Ticket spawn controls');
+  assert.equal(/<select/.test(controls[0]), false, 'View Ticket spawn controls must not show an Agent select');
+  assert.equal(/spawn-agent-label/.test(footer), false, 'View Ticket footer must not show an Agent label');
+  assert.match(controls[0], /<button id="v-spawn"[^>]*>Spawn<\/button>/);
 });
 
 test('narrow Agent Chat footer uses 6px vertical padding with safe-area insets while other dialog footers keep 12px', () => {

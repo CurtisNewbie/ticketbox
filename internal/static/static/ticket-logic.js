@@ -106,8 +106,7 @@
   var DESCRIPTION_WRAP_WIDTH = 80;
   var DEFAULT_LIST_PAGE_SIZE = 10;
   var HOME_AUTOCOMPLETE_PAGE_SIZE = 10;
-  var SPAWN_AGENT_OPTIONS = ['opencode'];
-  var SPAWN_DEFAULT_AGENT = SPAWN_AGENT_OPTIONS[0];
+  var SPAWN_DEFAULT_AGENT = 'opencode';
   var IMAGE_PLACEHOLDER_PREFIX = '[image';
   var IMAGE_PLACEHOLDER_SUFFIX = ']';
   var IMAGE_PLACEHOLDER_DIGITS = '[1-9]\\d*';
@@ -3141,10 +3140,10 @@
     return 'spawn';
   }
 
-  function spawnPayload(ticketIds, agent) {
+  function spawnPayload(ticketIds) {
     return {
       ticketIds: Array.isArray(ticketIds) ? ticketIds.slice() : [],
-      agent: typeof agent === 'string' && agent !== '' ? agent : SPAWN_DEFAULT_AGENT
+      agent: SPAWN_DEFAULT_AGENT
     };
   }
 
@@ -3187,7 +3186,7 @@
     };
   }
 
-  function spawnBatchRequests(tickets, selectedIds, agent) {
+  function spawnBatchRequests(tickets, selectedIds) {
     var list = Array.isArray(tickets) ? tickets : [];
     var ids = pruneSpawnSelection(list, selectedIds);
     var groups = Object.create(null);
@@ -3212,13 +3211,13 @@
       groups[key].push(id);
     });
     return order.map(function (key) {
-      return spawnPayload(groups[key], agent);
+      return spawnPayload(groups[key]);
     });
   }
 
-  function spawnEachRequests(tickets, selectedIds, agent) {
+  function spawnEachRequests(tickets, selectedIds) {
     return pruneSpawnSelection(tickets, selectedIds).map(function (id) {
-      return spawnPayload([id], agent);
+      return spawnPayload([id]);
     });
   }
 
@@ -4465,7 +4464,6 @@
     THEME_KEY: THEME_KEY,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
-    SPAWN_AGENT_OPTIONS: SPAWN_AGENT_OPTIONS,
     SPAWN_DEFAULT_AGENT: SPAWN_DEFAULT_AGENT,
     AGENT_CHAT_EVENT_DELTA: AGENT_CHAT_EVENT_DELTA,
     AGENT_CHAT_EVENT_REFRESH: AGENT_CHAT_EVENT_REFRESH,
