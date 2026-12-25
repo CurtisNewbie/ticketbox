@@ -3212,7 +3212,7 @@
     });
     return {
       visible: n > 0,
-      selectedLabel: n > 0 ? n + ' selected' : '',
+      spawnLabel: n > 0 ? 'Spawn' : '',
       batchVisible: n > 1,
       batchLabel: n > 1 ? 'Spawn Batch (' + groups.length + ')' : '',
       batchShortLabel: n > 1 ? 'Batch (' + groups.length + ')' : '',
