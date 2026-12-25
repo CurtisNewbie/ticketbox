@@ -140,8 +140,8 @@
   .tabs::-webkit-scrollbar { display: none; }
   .tabs button { flex: 0 0 auto; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
   .tabs button[aria-selected="true"] { background: var(--accent-bg-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-  #refresh, #theme-toggle, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; font: inherit; }
-  #refresh svg, #theme-toggle svg, #remote-sign-out svg { width: 16px; height: 16px; }
+  #refresh, #theme-toggle, #agents-discover, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; font: inherit; }
+  #refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg { width: 16px; height: 16px; }
   #theme-toggle .theme-icon { display: none; }
   :root[data-theme-icon="sun"] #theme-toggle .theme-icon-sun { display: block; }
   :root[data-theme-icon="moon"] #theme-toggle .theme-icon-moon { display: block; }
@@ -150,7 +150,7 @@
   .bulk-spawn-bar label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
   .bulk-spawn-bar .error { margin: 0; }
   .filters input[type="search"] { flex: 1 1 16rem; min-width: 12rem; }
-  #home-option-add, #remote-sessions-refresh, #agents-discover { margin-left: auto; }
+  #home-option-add, #remote-sessions-refresh { margin-left: auto; }
   .status-filter { position: relative; }
   #status-toggle { display: flex; align-items: center; gap: 6px; }
   #status-toggle .chevron { font-size: 10px; color: var(--text-muted); }
@@ -592,8 +592,7 @@
     #agent-chats-table .agent-chat-session-title { flex: 1 1 auto; }
     #agent-chats-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
     #agent-chats-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
-    #agents-view .agents-filters #agents-filter-home,
-    #agents-view .agents-filters #agents-filter-reset { display: none; }
+    #agents-view .agents-filters { display: none; }
   }
   td.cut, td.time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title-cell { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
@@ -1641,6 +1640,9 @@
         <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
         <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
       </button>
+      <button id="agents-discover" type="button" aria-label="Discover Sessions" title="Discover Sessions" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="12" x2="17" y2="7"></line></svg>
+      </button>
       <button id="remote-sign-out" type="button" aria-label="Sign Out" title="Sign Out" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
       </button>
@@ -1743,9 +1745,6 @@
       <select id="agents-filter-home" aria-label="Home"></select>
       <button id="agents-filter-reset" class="copy-icon-button" type="button" aria-label="Reset Home filter" title="Reset Home filter" hidden>
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-      </button>
-      <button id="agents-discover" class="copy-icon-button" type="button" aria-label="Discover Sessions" title="Discover Sessions">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="12" x2="17" y2="7"></line></svg>
       </button>
     </div>
     <p id="agents-error" class="error" hidden></p>
@@ -5973,6 +5972,7 @@
     byId('tab-agents').setAttribute('aria-selected', String(agents));
     byId('tab-remote').setAttribute('aria-selected', String(remote));
     byId('refresh').hidden = !TicketboxTicketLogic.headerRefreshVisible(state.tab);
+    byId('agents-discover').hidden = !agents;
     byId('tickets-view').hidden = homes || agents || remote;
     byId('homes-view').hidden = !homes;
     byId('agents-view').hidden = !agents;

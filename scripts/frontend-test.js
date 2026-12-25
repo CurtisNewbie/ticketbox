@@ -4087,35 +4087,49 @@ test('unknownSessionsErrorMessage maps unavailable service and falls back', () =
   assert.equal(logic.unknownSessionsErrorMessage(null), 'Failed to load unknown sessions.');
 });
 
-test('Agents filter row Discover icon button opens Discover Sessions dialog with loading, empty, error and rows', () => {
+test('Discover icon button lives in the header action cluster after Theme and before Sign Out and opens the Discover Sessions dialog', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
 
   assert.equal(index.includes('agents-toolbar'), false, 'separate Agents toolbar row must not exist');
 
-  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
-  const row = agentsView.match(/<div class="filters agents-filters">([\s\S]*?)<\/div>/);
-  assert.ok(row, 'missing Agents filter row');
-  const resetIndex = row[1].indexOf('id="agents-filter-reset"');
-  const discoverIndex = row[1].indexOf('id="agents-discover"');
-  assert.ok(discoverIndex !== -1, 'missing Discover button in Agents filter row');
-  assert.ok(resetIndex !== -1 && resetIndex < discoverIndex, 'Discover button must follow the Home reset button in the Agents filter row');
-  const discover = row[1].match(/<button\b[^>]*\bid="agents-discover"[^>]*>([\s\S]*?)<\/button>/);
-  assert.ok(discover, 'missing Discover button in Agents filter row');
+  const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
+  assert.ok(header, 'missing main-header top bar');
+  assert.match(
+    header[1],
+    /class="main-actions"[\s\S]*id="refresh"[\s\S]*id="theme-toggle"[\s\S]*id="agents-discover"[\s\S]*id="remote-sign-out"[\s\S]*<\/div>/,
+    'Discover must sit after Theme and before Sign Out in the header action cluster'
+  );
+  const discover = header[1].match(/<button\b[^>]*\bid="agents-discover"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(discover, 'missing Discover button in header action cluster');
   assert.match(discover[0], /\btype="button"/);
+  assert.match(discover[0], /\bhidden\b/);
   assert.match(discover[0], /aria-label="Discover Sessions"/);
   assert.match(discover[0], /title="Discover Sessions"/);
-  assert.match(discover[0], /class="[^"]*copy-icon-button[^"]*"/);
+  assert.equal(/copy-icon-button/.test(discover[0]), false, 'Discover must not use the filter icon-button class');
   assert.equal(discover[1].replace(/<[^>]*>/g, '').trim(), '', 'Discover must be icon-only');
   const svg = discover[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
   assert.ok(svg, 'Discover must use an inline SVG icon');
-  assert.match(svg[1], /width="14"/);
-  assert.match(svg[1], /height="14"/);
+  assert.match(svg[1], /width="16"/);
+  assert.match(svg[1], /height="16"/);
   assert.match(svg[1], /stroke="currentColor"/);
   assert.match(svg[1], /aria-hidden="true"/);
   assert.match(svg[1], /focusable="false"/);
   assert.ok((svg[2].match(/<circle\b/g) || []).length >= 2, 'radar icon must show concentric circles');
   assert.match(svg[2], /<line\b/, 'radar icon must show a sweep line');
-  assert.match(desktopCss(index), /#home-option-add,\s*#remote-sessions-refresh,\s*#agents-discover\s*\{\s*margin-left:\s*auto;\s*\}/);
+  assert.match(desktopCss(index), /#home-option-add,\s*#remote-sessions-refresh\s*\{\s*margin-left:\s*auto;\s*\}/);
+  assert.equal(/#home-option-add,\s*#remote-sessions-refresh,\s*#agents-discover/.test(desktopCss(index)), false, 'Discover must not keep the filter-row auto-margin rule');
+  assert.match(
+    index,
+    /function renderTab\(\) \{[\s\S]*?var agents = state\.tab === TicketboxTicketLogic\.TAB_AGENTS;[\s\S]*?byId\('agents-discover'\)\.hidden = !agents;[\s\S]*?\}/
+  );
+
+  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  const row = agentsView.match(/<div class="filters agents-filters">([\s\S]*?)<\/div>/);
+  assert.ok(row, 'missing Agents filter row');
+  assert.equal(row[1].includes('id="agents-discover"'), false, 'Discover must not sit in the Agents filter row');
+  assert.match(row[1], /id="agents-filter-home"/);
+  assert.match(row[1], /id="agents-filter-reset"/);
+  assert.equal((row[1].match(/<button\b/g) || []).length, 1, 'Agents filter row must hold only the Home filter and reset');
 
   const dialog = index.match(/<dialog id="discover-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing discover-dialog markup');
@@ -10541,8 +10555,8 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
   assert.match(refreshButton[0], /title="Refresh"/);
   assert.match(refreshButton[1], /<svg\b/);
   assert.equal(refreshButton[1].replace(/<[^>]*>/g, '').trim(), '', 'header Refresh must be icon-only');
-  assert.match(index, /#refresh, #theme-toggle, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; font: inherit; \}/);
-  assert.match(index, /#refresh svg, #theme-toggle svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
+  assert.match(index, /#refresh, #theme-toggle, #agents-discover, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; font: inherit; \}/);
+  assert.match(index, /#refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
 
   const ticketsView = index.match(/<section id="tickets-view">[\s\S]*?<\/section>/)[0];
   const ticketsFiltersStart = ticketsView.indexOf('<div class="filters">');
@@ -14810,7 +14824,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
   return { sandbox, elements, requests, ticketRefreshCalls, agentPage };
 }
 
-test('embedded Agents Home filter populates Home Options with All homes first, keeps failure fallback, and shows only Discover on narrow layout', async () => {
+test('embedded Agents Home filter populates Home Options with All homes first, keeps failure fallback, and hides the filter row on narrow layout', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
   const row = agentsView.match(/<div class="filters agents-filters">([\s\S]*?)<\/div>/);
@@ -14828,23 +14842,26 @@ test('embedded Agents Home filter populates Home Options with All homes first, k
   assert.match(reset[1], /<svg\b[^>]*aria-hidden="true"/);
   assert.equal(reset[1].replace(/<[^>]*>/g, '').trim(), '', 'Reset must be icon-only');
 
+  assert.equal(row[1].includes('id="agents-discover"'), false, 'Agents filter row must not carry Discover');
+  assert.equal((row[1].match(/<button\b/g) || []).length, 1, 'Agents filter row must hold only the Home filter and reset');
+
   const rules = narrowRules(index);
   const hiddenRow = rules.find((rule) =>
     /display:\s*none/.test(rule.body) &&
     rule.selectors.some((selector) => selector === '#agents-view .agents-filters' || selector === '.agents-filters')
   );
-  assert.equal(hiddenRow, undefined, 'narrow layout must keep the Agents filter row visible');
+  assert.ok(hiddenRow, 'narrow layout must hide the Agents filter row');
+  assert.ok(hiddenRow.selectors.includes('#agents-view .agents-filters'), 'narrow layout must hide the Agents filter row as before');
   const hiddenFilterControls = rules.find((rule) =>
     /display:\s*none/.test(rule.body) &&
-    rule.selectors.includes('#agents-view .agents-filters #agents-filter-home') &&
-    rule.selectors.includes('#agents-view .agents-filters #agents-filter-reset')
+    (rule.selectors.includes('#agents-view .agents-filters #agents-filter-home') ||
+      rule.selectors.includes('#agents-view .agents-filters #agents-filter-reset'))
   );
-  assert.ok(hiddenFilterControls, 'narrow layout must hide the Agents Home filter and reset');
+  assert.equal(hiddenFilterControls, undefined, 'narrow layout must hide the whole Agents filter row, not only its controls');
   const hiddenDiscover = rules.find((rule) =>
-    /display:\s*none/.test(rule.body) &&
     rule.selectors.some((selector) => selector.includes('agents-discover'))
   );
-  assert.equal(hiddenDiscover, undefined, 'narrow layout must keep the Discover icon visible');
+  assert.equal(hiddenDiscover, undefined, 'narrow layout must not hide or override the header Discover icon');
 
   const harness = makeAgentsHomeFilterHarness(index, {
     requestData(url) {
@@ -16539,10 +16556,10 @@ test('standard buttons use compact base sizing and normalized variants without r
 
 test('icon-only and structural full-width controls keep their padding, font size and dimensions under compact base button sizing', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const iconButtons = indexCssRule(index, '#refresh, #theme-toggle, #remote-sign-out');
+  const iconButtons = indexCssRule(index, '#refresh, #theme-toggle, #agents-discover, #remote-sign-out');
   assert.match(iconButtons, /padding:\s*6px/);
   assert.match(iconButtons, /font:\s*inherit/);
-  assert.match(index, /#refresh svg, #theme-toggle svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
+  assert.match(index, /#refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
 
   const copyIcon = indexCssRule(index, '.copy-icon-button');
   assert.match(copyIcon, /padding:\s*4px/);
