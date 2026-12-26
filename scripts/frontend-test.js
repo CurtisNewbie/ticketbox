@@ -12575,10 +12575,18 @@ test('Agent Chat aligns User messages right at 85% and Assistant messages left a
   const assistantRole = desktop.match(/\n\s*\.agent-chat-message\.assistant \.agent-chat-role\s*\{([^}]*)\}/);
   assert.ok(assistantRole, 'missing .agent-chat-message.assistant .agent-chat-role rule');
   assert.match(assistantRole[1], /align-self:\s*flex-start/);
+  const images = desktop.match(/\n\s*\.agent-chat-message-images\s*\{([^}]*)\}/);
+  assert.ok(images, 'missing .agent-chat-message-images rule');
+  assert.match(images[1], /align-self:\s*flex-start/);
+  assert.match(images[1], /justify-content:\s*flex-start/);
+  const userImages = desktop.match(/\n\s*\.agent-chat-message\.user \.agent-chat-message-images\s*\{([^}]*)\}/);
+  assert.ok(userImages, 'missing .agent-chat-message.user .agent-chat-message-images rule');
+  assert.match(userImages[1], /align-self:\s*flex-end/);
+  assert.match(userImages[1], /justify-content:\s*flex-end/);
   const narrow = narrowRules(index);
   narrow.forEach((rule) => {
     const targetsMessageChrome = rule.selectors.some((selector) =>
-      /\.agent-chat-(?:message\.(?:user|assistant)|role|bubble)\b/.test(selector)
+      /\.agent-chat-(?:message\.(?:user|assistant)|message-images|role|bubble)\b/.test(selector)
     );
     if (targetsMessageChrome) {
       assert.equal(
