@@ -53,23 +53,25 @@ func GetAgentChatDiff(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatD
 	if !ok {
 		return AgentChatDiff{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	firstPage, err := fetchOpenCodeMessagePage(endpoint, id, "")
-	if err != nil {
-		return AgentChatDiff{}, err
-	}
-	pages, _, err := fetchOpenCodeMessagePageChain(endpoint, id, "", firstPage)
-	if err != nil {
-		return AgentChatDiff{}, err
-	}
-	fromId, toId := selectOpenCodeDiffRange(pages)
-	if fromId == "" || toId == "" {
-		return AgentChatDiff{Files: []AgentChatDiffFile{}}, nil
-	}
-	files, err := fetchOpenCodeAgentChatDiff(rail, endpoint, id, fromId, toId)
-	if err != nil {
-		return AgentChatDiff{}, err
-	}
-	return AgentChatDiff{Files: files}, nil
+	return withAgentChatLocationRecovery(rail, db, endpoint, id, func() (AgentChatDiff, error) {
+		firstPage, err := fetchOpenCodeMessagePage(endpoint, id, "")
+		if err != nil {
+			return AgentChatDiff{}, err
+		}
+		pages, _, err := fetchOpenCodeMessagePageChain(endpoint, id, "", firstPage)
+		if err != nil {
+			return AgentChatDiff{}, err
+		}
+		fromId, toId := selectOpenCodeDiffRange(pages)
+		if fromId == "" || toId == "" {
+			return AgentChatDiff{Files: []AgentChatDiffFile{}}, nil
+		}
+		files, err := fetchOpenCodeAgentChatDiff(rail, endpoint, id, fromId, toId)
+		if err != nil {
+			return AgentChatDiff{}, err
+		}
+		return AgentChatDiff{Files: files}, nil
+	})
 }
 
 func selectOpenCodeDiffRange(pages []openCodeMessagePage) (string, string) {

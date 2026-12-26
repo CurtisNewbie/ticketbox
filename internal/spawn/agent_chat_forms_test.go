@@ -358,7 +358,10 @@ func TestAgentChatMessagesExcludesDescendantFormsInDifferentLocationWhenRootDire
 func TestAgentChatMessagesTreatsMissingLocationAsNoPendingForms(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
-	seedAgentChatRow(t, db, "ses_gone_root")
+	seedAgentChatWithHome(t, db, "ses_gone_root", "gone-home")
+	if _, err := createFixtureHomeOption(t, rail, db, "gone-home", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
 	oc := newFakeAgentChatFormsOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -377,6 +380,14 @@ func TestAgentChatMessagesTreatsMissingLocationAsNoPendingForms(t *testing.T) {
 	}
 	if got.PendingForms == nil || len(got.PendingForms) != 0 {
 		t.Fatalf("pendingForms = %#v, want empty array", got.PendingForms)
+	}
+	oc.mu.Lock()
+	requests := append([]fakeFormOpenCodeRequest(nil), oc.requests...)
+	oc.mu.Unlock()
+	for _, req := range requests {
+		if req.Path == "/api/session/ses_gone_root/move" {
+			t.Fatalf("requests = %+v, must not move session for form-list missing location", requests)
+		}
 	}
 }
 

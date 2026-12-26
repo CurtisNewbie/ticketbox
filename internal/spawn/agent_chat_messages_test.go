@@ -5,6 +5,7 @@ package spawn
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ import (
 )
 
 type fakeAgentChatOpenCodeRequest struct {
+	Method    string
 	Path      string
 	Query     url.Values
 	Username  string
@@ -32,6 +34,7 @@ type fakeAgentChatOpenCodeRequest struct {
 	AuthOK    bool
 	SessionID string
 	Cursor    string
+	Body      []byte
 }
 
 type fakeAgentChatOpenCode struct {
@@ -49,6 +52,11 @@ type fakeAgentChatOpenCode struct {
 
 	inboxDeleteStatus int
 	inboxDeleteBody   string
+
+	messageStatus int
+	messageBody   string
+
+	persistLocationFailureAfterMove bool
 }
 
 func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
@@ -61,17 +69,39 @@ func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
 
 func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	username, password, authOK := r.BasicAuth()
+	var body []byte
+	if r.Body != nil {
+		body, _ = io.ReadAll(r.Body)
+	}
+	isMove := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/move")
 	f.mu.Lock()
 	f.requests = append(f.requests, fakeAgentChatOpenCodeRequest{
+		Method:   r.Method,
 		Path:     r.URL.Path,
 		Query:    r.URL.Query(),
 		Username: username,
 		Password: password,
 		AuthOK:   authOK,
 		Cursor:   r.URL.Query().Get("cursor"),
+		Body:     body,
 	})
+	if isMove {
+		if !f.persistLocationFailureAfterMove {
+			f.status = 0
+			f.body = ""
+			f.messageStatus = 0
+			f.messageBody = ""
+			f.inboxStatus = 0
+			f.inboxBody = ""
+			f.inboxDeleteStatus = 0
+			f.inboxDeleteBody = ""
+		}
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	status := f.status
-	body := f.body
+	bodyText := f.body
 	page := ""
 	inboxBody := ""
 	inboxPath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/inbox")
@@ -81,7 +111,7 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 			status = f.inboxStatus
 		}
 		if f.inboxBody != "" {
-			body = f.inboxBody
+			bodyText = f.inboxBody
 		}
 		sessionId := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/inbox")
 		inboxBody = f.inboxBodies[sessionId]
@@ -94,10 +124,16 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 			status = f.inboxDeleteStatus
 		}
 		if f.inboxDeleteBody != "" {
-			body = f.inboxDeleteBody
+			bodyText = f.inboxDeleteBody
 		}
 	}
 	if strings.HasSuffix(r.URL.Path, "/message") {
+		if f.messageStatus != 0 {
+			status = f.messageStatus
+		}
+		if f.messageBody != "" {
+			bodyText = f.messageBody
+		}
 		page = f.pages[r.URL.Query().Get("cursor")]
 		if page == "" && r.URL.Query().Get("cursor") == "" {
 			page = f.pages[""]
@@ -106,8 +142,8 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	f.mu.Unlock()
 	if status != 0 && status != http.StatusOK {
 		w.WriteHeader(status)
-		if body != "" {
-			_, _ = w.Write([]byte(body))
+		if bodyText != "" {
+			_, _ = w.Write([]byte(bodyText))
 		}
 		return
 	}
@@ -116,8 +152,8 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if body != "" {
-		_, _ = w.Write([]byte(body))
+	if bodyText != "" {
+		_, _ = w.Write([]byte(bodyText))
 		return
 	}
 	if page != "" {
@@ -131,6 +167,9 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	switch {
 	case r.URL.Path == "/api/session":
 		_, _ = w.Write([]byte(`{"data":[{"id":"ses_chat","location":{"directory":"/work"}}]}`))
+		return
+	case r.URL.Path == "/api/command":
+		_, _ = w.Write([]byte(`{"data":[{"name":"review","description":"Review changes"}]}`))
 		return
 	case r.URL.Path == "/api/form":
 		_, _ = w.Write([]byte(`{"location":{"directory":"/work"},"data":[]}`))
@@ -153,6 +192,12 @@ func (f *fakeAgentChatOpenCode) set(fn func(*fakeAgentChatOpenCode)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f)
+}
+
+func (f *fakeAgentChatOpenCode) snapshotRequests() []fakeAgentChatOpenCodeRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeAgentChatOpenCodeRequest(nil), f.requests...)
 }
 
 func testAgentChatPNG(body string) []byte {

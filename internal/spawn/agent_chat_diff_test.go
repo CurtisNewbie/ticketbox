@@ -5,6 +5,7 @@ package spawn
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,24 +21,27 @@ import (
 )
 
 type fakeAgentChatDiffRequest struct {
+	Method   string
 	Path     string
 	Query    url.Values
 	Username string
 	Password string
 	AuthOK   bool
+	Body     []byte
 }
 
 type fakeAgentChatDiffOpenCode struct {
-	mu           sync.Mutex
-	server       *httptest.Server
-	password     string
-	pages        map[string]string
-	diffStatus   int
-	diffBody     string
-	diffDelay    time.Duration
-	diffHang     bool
-	requests     []fakeAgentChatDiffRequest
-	diffRequests []fakeAgentChatDiffRequest
+	mu                sync.Mutex
+	server            *httptest.Server
+	password          string
+	pages             map[string]string
+	diffStatus        int
+	diffBody          string
+	diffDelay         time.Duration
+	diffHang          bool
+	requests          []fakeAgentChatDiffRequest
+	diffRequests      []fakeAgentChatDiffRequest
+	diffBodyAfterMove string
 }
 
 func newFakeAgentChatDiffOpenCode(t *testing.T) *fakeAgentChatDiffOpenCode {
@@ -51,13 +55,20 @@ func newFakeAgentChatDiffOpenCode(t *testing.T) *fakeAgentChatDiffOpenCode {
 func (f *fakeAgentChatDiffOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	username, password, headerOK := r.BasicAuth()
 	authOK := headerOK && username == "opencode" && password == f.password
+	var body []byte
+	if r.Body != nil {
+		body, _ = io.ReadAll(r.Body)
+	}
 	req := fakeAgentChatDiffRequest{
+		Method:   r.Method,
 		Path:     r.URL.Path,
 		Query:    r.URL.Query(),
 		Username: username,
 		Password: password,
 		AuthOK:   authOK,
+		Body:     body,
 	}
+	isMove := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/move")
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
 	isMessage := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
@@ -76,6 +87,15 @@ func (f *fakeAgentChatDiffOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 	f.mu.Unlock()
 	if !authOK {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if isMove {
+		f.mu.Lock()
+		f.diffStatus = 0
+		f.diffBody = f.diffBodyAfterMove
+		f.diffBodyAfterMove = ""
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

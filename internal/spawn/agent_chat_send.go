@@ -103,7 +103,9 @@ func loadAgentChatImagesForSend(rail miso.Rail, db *gorm.DB, imageIds []string) 
 
 func deliverAgentChatMessage(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, message agentChatMessage) (AgentChatSendResult, error) {
 	if len(message.images) > 0 {
-		result, err := promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, openCodePromptFiles(message.images))
+		result, err := withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+			return promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, openCodePromptFiles(message.images))
+		})
 		if err != nil {
 			return AgentChatSendResult{}, err
 		}
@@ -114,11 +116,17 @@ func deliverAgentChatMessage(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpo
 	}
 	if name, args, ok := parseAgentChatSlashCommand(message.content); ok {
 		if name == agentChatCompactCommand && args == "" {
-			return compactAgentChatCommand(rail, db, endpoint, sessionId, message.content)
+			return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+				return compactAgentChatCommand(rail, db, endpoint, sessionId, message.content)
+			})
 		}
-		return runOpenCodeCommand(endpoint, sessionId, name, args)
+		return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+			return runOpenCodeCommand(endpoint, sessionId, name, args)
+		})
 	}
-	return promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, nil)
+	return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+		return promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, nil)
+	})
 }
 
 type openCodePromptFile struct {

@@ -35,28 +35,30 @@ func CancelAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, messageId st
 	if !ok {
 		return AgentChatCancelResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	inbox, err := fetchOpenCodeInbox(endpoint, id)
-	if err != nil {
-		return AgentChatCancelResult{}, err
-	}
-	item, found := findQueuedOpenCodeInboxItem(inbox, mid)
-	if !found {
-		return AgentChatCancelResult{SessionId: id, MessageId: mid}, nil
-	}
-	if err := deleteOpenCodeInboxItem(endpoint, id, mid); err != nil {
-		return AgentChatCancelResult{}, err
-	}
-	page, err := fetchOpenCodeMessagePage(endpoint, id, "")
-	if err != nil {
-		rail.Warnf("Failed to verify OpenCode inbox cancellation for session %s message %s: %v", id, mid, err)
-		return AgentChatCancelResult{SessionId: id, MessageId: mid, Cancelled: true, Text: item.Payload.Text}, nil
-	}
-	for _, message := range page.Data {
-		if message.ID == mid {
+	return withAgentChatLocationRecovery(rail, db, endpoint, id, func() (AgentChatCancelResult, error) {
+		inbox, err := fetchOpenCodeInbox(endpoint, id)
+		if err != nil {
+			return AgentChatCancelResult{}, err
+		}
+		item, found := findQueuedOpenCodeInboxItem(inbox, mid)
+		if !found {
 			return AgentChatCancelResult{SessionId: id, MessageId: mid}, nil
 		}
-	}
-	return AgentChatCancelResult{SessionId: id, MessageId: mid, Cancelled: true, Text: item.Payload.Text}, nil
+		if err := deleteOpenCodeInboxItem(endpoint, id, mid); err != nil {
+			return AgentChatCancelResult{}, err
+		}
+		page, err := fetchOpenCodeMessagePage(endpoint, id, "")
+		if err != nil {
+			rail.Warnf("Failed to verify OpenCode inbox cancellation for session %s message %s: %v", id, mid, err)
+			return AgentChatCancelResult{SessionId: id, MessageId: mid, Cancelled: true, Text: item.Payload.Text}, nil
+		}
+		for _, message := range page.Data {
+			if message.ID == mid {
+				return AgentChatCancelResult{SessionId: id, MessageId: mid}, nil
+			}
+		}
+		return AgentChatCancelResult{SessionId: id, MessageId: mid, Cancelled: true, Text: item.Payload.Text}, nil
+	})
 }
 
 func validateAgentChatCancelTarget(sessionId, messageId string) (string, string, error) {

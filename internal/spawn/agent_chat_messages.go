@@ -312,59 +312,60 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		return AgentChatMessages{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
 	trimmedCursor := strings.TrimSpace(cursor)
-	var inboxItems []openCodeInboxItem
-	if trimmedCursor == "" {
-		inboxItems = readOpenCodeInbox(rail, endpoint, id)
-	}
-	page, err := fetchOpenCodeMessagePage(endpoint, id, trimmedCursor)
-	if err != nil {
-		return AgentChatMessages{}, err
-	}
-	commands, err := ticket.ListAgentChatCommandMessages(rail, db, id)
-	if err != nil {
-		return AgentChatMessages{}, err
-	}
-	pages := []openCodeMessagePage{page}
-	requestedIndex := 0
-	if len(commands) > 0 {
-		chain, index, err := fetchOpenCodeMessagePageChain(endpoint, id, trimmedCursor, page)
+	return withAgentChatLocationRecovery(rail, db, endpoint, id, func() (AgentChatMessages, error) {
+		var inboxItems []openCodeInboxItem
+		if trimmedCursor == "" {
+			items, err := fetchOpenCodeInbox(endpoint, id)
+			if err != nil {
+				if isAgentChatLocationNotFoundFailure(err) {
+					return AgentChatMessages{}, err
+				}
+				rail.Warnf("Failed to read OpenCode inbox for session %s: %v", id, err)
+			} else {
+				inboxItems = items
+			}
+		}
+		page, err := fetchOpenCodeMessagePage(endpoint, id, trimmedCursor)
 		if err != nil {
 			return AgentChatMessages{}, err
 		}
-		pages = chain
-		requestedIndex = index
-	}
-	next := pages[requestedIndex].Cursor.Next
-	workspace := newAgentChatWorkspace(endpoint, id)
-	messages, settledForms := mergeAgentChatCommandMessages(rail, pages, requestedIndex, id, trimmedCursor, commands, workspace)
-	queuedMessages := mapOpenCodeQueuedMessages(rail, inboxItems, messages, id)
-	var nextCursor *string
-	if next != "" {
-		value := next
-		nextCursor = &value
-	}
-	pendingForms, err := fetchAgentChatPendingForms(endpoint, id)
-	if err != nil {
-		return AgentChatMessages{}, err
-	}
-	return AgentChatMessages{
-		SessionId:      id,
-		MaxImages:      ticket.MaxTicketImages,
-		Messages:       messages,
-		QueuedMessages: queuedMessages,
-		NextCursor:     nextCursor,
-		PendingForms:   pendingForms,
-		SettledForms:   settledForms,
-	}, nil
-}
-
-func readOpenCodeInbox(rail miso.Rail, endpoint openCodeEndpoint, sessionId string) []openCodeInboxItem {
-	items, err := fetchOpenCodeInbox(endpoint, sessionId)
-	if err != nil {
-		rail.Warnf("Failed to read OpenCode inbox for session %s: %v", sessionId, err)
-		return nil
-	}
-	return items
+		commands, err := ticket.ListAgentChatCommandMessages(rail, db, id)
+		if err != nil {
+			return AgentChatMessages{}, err
+		}
+		pages := []openCodeMessagePage{page}
+		requestedIndex := 0
+		if len(commands) > 0 {
+			chain, index, err := fetchOpenCodeMessagePageChain(endpoint, id, trimmedCursor, page)
+			if err != nil {
+				return AgentChatMessages{}, err
+			}
+			pages = chain
+			requestedIndex = index
+		}
+		next := pages[requestedIndex].Cursor.Next
+		workspace := newAgentChatWorkspace(endpoint, id)
+		messages, settledForms := mergeAgentChatCommandMessages(rail, pages, requestedIndex, id, trimmedCursor, commands, workspace)
+		queuedMessages := mapOpenCodeQueuedMessages(rail, inboxItems, messages, id)
+		var nextCursor *string
+		if next != "" {
+			value := next
+			nextCursor = &value
+		}
+		pendingForms, err := fetchAgentChatPendingForms(endpoint, id)
+		if err != nil {
+			return AgentChatMessages{}, err
+		}
+		return AgentChatMessages{
+			SessionId:      id,
+			MaxImages:      ticket.MaxTicketImages,
+			Messages:       messages,
+			QueuedMessages: queuedMessages,
+			NextCursor:     nextCursor,
+			PendingForms:   pendingForms,
+			SettledForms:   settledForms,
+		}, nil
+	})
 }
 
 func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCodeInboxItem, error) {

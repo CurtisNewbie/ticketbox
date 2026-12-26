@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,13 +30,17 @@ type fakeAgentChatSendRequest struct {
 }
 
 type fakeAgentChatSendOpenCode struct {
-	mu       sync.Mutex
-	server   *httptest.Server
-	password string
-	requests []fakeAgentChatSendRequest
-	status   int
-	body     string
-	hook     func()
+	mu                     sync.Mutex
+	server                 *httptest.Server
+	password               string
+	requests               []fakeAgentChatSendRequest
+	status                 int
+	body                   string
+	hook                   func()
+	moveStatus             int
+	moved                  bool
+	failLocationUntilMoved bool
+	afterMoveStatus        int
 }
 
 func newFakeAgentChatSendOpenCode(t *testing.T) *fakeAgentChatSendOpenCode {
@@ -52,6 +57,7 @@ func (f *fakeAgentChatSendOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 	if r.Body != nil {
 		body, _ = io.ReadAll(r.Body)
 	}
+	isMove := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/move")
 	f.mu.Lock()
 	f.requests = append(f.requests, fakeAgentChatSendRequest{
 		Method:   r.Method,
@@ -64,9 +70,29 @@ func (f *fakeAgentChatSendOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 	status := f.status
 	respBody := f.body
 	hook := f.hook
+	if isMove {
+		status = f.moveStatus
+		respBody = ""
+		if status == 0 {
+			status = http.StatusNoContent
+		}
+		if status == http.StatusNoContent {
+			f.moved = true
+		}
+	} else if f.failLocationUntilMoved && !f.moved {
+		status = http.StatusNotFound
+		respBody = agentChatLocationNotFoundBodyWithDirectory
+	} else if f.moved && f.afterMoveStatus != 0 {
+		status = f.afterMoveStatus
+		respBody = ""
+	}
 	f.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if isMove {
+		w.WriteHeader(status)
+		return
 	}
 	if status != 0 && status != http.StatusOK {
 		w.WriteHeader(status)
@@ -86,6 +112,12 @@ func (f *fakeAgentChatSendOpenCode) set(fn func(*fakeAgentChatSendOpenCode)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f)
+}
+
+func (f *fakeAgentChatSendOpenCode) snapshot() []fakeAgentChatSendRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeAgentChatSendRequest(nil), f.requests...)
 }
 
 func TestSendAgentChatMessagePostsSteerResumePromptAndReturnsAdmittedId(t *testing.T) {

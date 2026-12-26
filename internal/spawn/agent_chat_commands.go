@@ -48,15 +48,17 @@ func ListAgentChatCommands(rail miso.Rail, db *gorm.DB, sessionId string) (Agent
 	if !ok {
 		return AgentChatCommands{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	session, err := fetchOpenCodeSession(endpoint, id)
-	if err != nil {
-		return AgentChatCommands{}, err
-	}
-	upstream, err := fetchOpenCodeCommands(endpoint, session.Location.Directory)
-	if err != nil {
-		return AgentChatCommands{}, err
-	}
-	return AgentChatCommands{SessionId: id, Commands: mergeAgentChatCommands(upstream)}, nil
+	return withAgentChatLocationRecovery(rail, db, endpoint, id, func() (AgentChatCommands, error) {
+		session, err := fetchOpenCodeSession(endpoint, id)
+		if err != nil {
+			return AgentChatCommands{}, err
+		}
+		upstream, err := fetchOpenCodeCommands(endpoint, session.Location.Directory)
+		if err != nil {
+			return AgentChatCommands{}, err
+		}
+		return AgentChatCommands{SessionId: id, Commands: mergeAgentChatCommands(upstream)}, nil
+	})
 }
 
 func fetchOpenCodeCommands(endpoint openCodeEndpoint, directory string) ([]openCodeCommand, error) {
