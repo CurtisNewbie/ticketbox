@@ -19161,8 +19161,8 @@ test('icon-only and structural full-width controls keep their pre-compact rules 
   assert.equal(/font:/.test(copyIcon), false, 'copy icon button must not carry a compact font compensation');
 
   const thumbOpen = indexCssRule(index, '.image-thumb-open');
-  assert.match(thumbOpen, /width:\s*96px/);
-  assert.match(thumbOpen, /height:\s*96px/);
+  assert.match(thumbOpen, /width:\s*64px/);
+  assert.match(thumbOpen, /height:\s*64px/);
   assert.match(thumbOpen, /padding:\s*0/);
   assert.equal(/font:/.test(thumbOpen), false, 'image thumb open must not carry a compact font compensation');
 
