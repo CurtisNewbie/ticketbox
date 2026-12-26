@@ -20257,6 +20257,42 @@ test('agentChatDiffFiles uses server status labels, counts and parsed patch rows
   assert.deepEqual(logic.agentChatDiffFiles({ files: [null, { file: 'x', status: 'modified', patch: '' }] }).length, 1);
 });
 
+test('agentChatDiffTree groups files by directory with totals and status initials', () => {
+  const files = logic.agentChatDiffFiles({
+    files: [
+      { file: 'internal/spawn/a.go', status: 'modified', statusLabel: 'Modified', additions: 3, deletions: 1, patch: '' },
+      { file: 'internal/spawn/b.go', status: 'deleted', statusLabel: 'Deleted', additions: 0, deletions: 2, patch: '' },
+      { file: 'logo.png', status: 'added', statusLabel: 'Added', additions: 0, deletions: 0, patch: '' }
+    ]
+  });
+  const tree = logic.agentChatDiffTree(files);
+  assert.equal(tree.length, 2);
+  assert.equal(tree[0].path, 'internal/spawn');
+  assert.equal(tree[0].label, 'internal/spawn');
+  assert.equal(tree[0].additionLabel, '+3');
+  assert.equal(tree[0].deletionLabel, '\u22123');
+  assert.deepEqual(tree[0].files.map((file) => ({
+    file: file.file,
+    name: file.name,
+    statusInitial: file.statusInitial,
+    statusClass: file.statusClass
+  })), [
+    { file: 'internal/spawn/a.go', name: 'a.go', statusInitial: 'M', statusClass: 'modified' },
+    { file: 'internal/spawn/b.go', name: 'b.go', statusInitial: 'D', statusClass: 'deleted' }
+  ]);
+  assert.equal(tree[1].path, '');
+  assert.equal(tree[1].label, '(root)');
+  assert.equal(tree[1].files[0].name, 'logo.png');
+  assert.equal(tree[1].files[0].statusInitial, 'A');
+  assert.equal(logic.agentChatDiffStatusInitial({ status: 'renamed' }), 'R');
+  assert.equal(logic.agentChatDiffStatusInitial({}), '?');
+  assert.equal(logic.agentChatDiffStatusClass('Added'), 'added');
+  assert.equal(logic.agentChatDiffStatusClass('weird value'), 'unknown');
+  assert.equal(logic.agentChatDiffFindFile(files, 'logo.png').file, 'logo.png');
+  assert.equal(logic.agentChatDiffFindFile(files, 'missing'), null);
+  assert.equal(logic.agentChatDiffFindFile(files, ''), null);
+});
+
 test('agentChatDiffUrl and agentChatDiffButtonVisible handle trimming, encoding and draft chats', () => {
   assert.equal(logic.agentChatDiffUrl(' ses_a '), '/ticket/agent-chats/diff?sessionId=ses_a');
   assert.equal(logic.agentChatDiffUrl('ses a/b'), '/ticket/agent-chats/diff?sessionId=ses%20a%2Fb');
@@ -20334,7 +20370,7 @@ test('embedded Diff view markup provides Back, the Agent Chat selector, Refresh 
   const end = index.indexOf('</section>', start);
   const view = index.slice(start, end + '</section>'.length);
   assert.match(view, /^<section id="diff-view" hidden>/);
-  assert.match(view, /<div class="filters diff-toolbar">\s*<button id="diff-back" type="button">Back<\/button>\s*<select id="diff-chat-select" aria-label="Agent Chat"><\/select>\s*<button id="diff-refresh" type="button">Refresh<\/button>\s*<\/div>/);
+  assert.match(view, /<div class="filters diff-toolbar">\s*<button id="diff-back" type="button">Back<\/button>\s*<div class="diff-chat-picker">\s*<label for="diff-chat-select">Agent Chat<\/label>\s*<select id="diff-chat-select" aria-label="Agent Chat"><\/select>\s*<\/div>\s*<button id="diff-refresh" type="button">Refresh<\/button>\s*<\/div>/);
   assert.match(view, /<div id="diff-state" class="diff-state">/);
   assert.match(view, /<p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff\.<\/p>/);
   assert.match(view, /<p id="diff-loading" class="hint" hidden>Loading diff\.\.\.<\/p>/);
@@ -20464,6 +20500,9 @@ function makeAgentChatDiffHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffContent() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffPage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatDiffCardNode(file) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffTreeFileRow(file) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffTreePickerNode(files) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffMobileFileNode(file) {'),
     extractEmbeddedFunction(indexSource, 'function ticketDiffRow(op) {'),
     extractEmbeddedFunction(indexSource, 'function ticketDiffTable(rows) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChatDiffChats() {'),
@@ -20738,7 +20777,7 @@ test('embedded Diff page renders stacked file cards with path, status, counts, p
   assert.equal(byClass(secondNodes, 'diff-card-note').textContent, 'No patch available for this file.');
 });
 
-test('embedded Diff page collapses file cards on narrow screens and expands only the chosen file', async () => {
+test('embedded Diff page narrow flow shows the changed file tree, opens the selected file diff and returns to the tree', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatDiffHarness(index, {
     narrow: true,
@@ -20746,12 +20785,20 @@ test('embedded Diff page collapses file cards on narrow screens and expands only
       return Promise.resolve({
         files: [
           {
-            file: 'src/app.js',
+            file: 'internal/spawn/agent_chat_diff.go',
             status: 'modified',
             statusLabel: 'Modified',
-            additions: 1,
-            deletions: 1,
+            additions: 18,
+            deletions: 4,
             patch: ['@@ -1,1 +1,1 @@', '-old', '+new'].join('\n')
+          },
+          {
+            file: 'internal/static/static/index.htm',
+            status: 'modified',
+            statusLabel: 'Modified',
+            additions: 42,
+            deletions: 9,
+            patch: ''
           },
           {
             file: 'logo.png',
@@ -20767,35 +20814,50 @@ test('embedded Diff page collapses file cards on narrow screens and expands only
   });
   await harness.sandbox.openAgentChatDiff('ses_a');
   const root = harness.elements['diff-files'];
-  assert.equal(root.children.length, 2);
-  const firstHeader = root.children[0].children[0];
-  assert.equal(firstHeader.tagName, 'BUTTON');
-  assert.equal(firstHeader.getAttribute('aria-expanded'), 'false');
-  assert.ok(firstHeader.children.some((node) => node.className === 'diff-card-chevron'));
-  assert.equal(root.children[0].children[1].hidden, true);
-  assert.equal(root.children[1].children[1].hidden, true);
+  assert.equal(root.hidden, false);
+  const picker = root.children[0];
+  assert.equal(picker.className, 'diff-tree-picker');
+  assert.equal(flattenFakeDom(picker).some((node) => node.className === 'diff-table'), false);
+  const dirs = flattenFakeDom(picker).filter((node) => node.className === 'diff-tree-dir-path').map((node) => node.textContent);
+  assert.deepEqual(dirs, ['internal/spawn', 'internal/static/static', '(root)']);
+  const rows = flattenFakeDom(picker).filter((node) => node.className === 'diff-tree-file');
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => flattenFakeDom(row).find((node) => node.className === 'diff-tree-name').textContent), [
+    'agent_chat_diff.go',
+    'index.htm',
+    'logo.png'
+  ]);
+  assert.deepEqual(rows.map((row) => flattenFakeDom(row).find((node) => node.className.includes('diff-tree-status')).textContent), ['M', 'M', 'A']);
 
-  firstHeader.click();
-  assert.equal(root.children[0].children[0].getAttribute('aria-expanded'), 'true');
-  assert.equal(root.children[0].children[1].hidden, false);
-  assert.equal(root.children[1].children[1].hidden, true);
+  rows[0].click();
+  const fileNode = root.children[0];
+  assert.equal(fileNode.className, 'diff-mobile-file');
+  const fileNodes = flattenFakeDom(fileNode);
+  assert.equal(fileNodes.find((node) => node.className === 'diff-mobile-file-path').textContent, 'internal/spawn/agent_chat_diff.go');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-mobile-file-status').textContent, 'Modified');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-mobile-file-breadcrumb').textContent, 'Changed files \u203a internal/spawn');
+  assert.ok(fileNodes.find((node) => node.className === 'diff-table'));
 
-  root.children[1].children[0].click();
-  assert.equal(root.children[0].children[0].getAttribute('aria-expanded'), 'false');
-  assert.equal(root.children[0].children[1].hidden, true);
-  assert.equal(root.children[1].children[0].getAttribute('aria-expanded'), 'true');
-  assert.equal(root.children[1].children[1].hidden, false);
+  fileNodes.find((node) => node.className === 'diff-files-back').click();
+  assert.equal(root.children[0].className, 'diff-tree-picker');
+
+  const logoRow = flattenFakeDom(root.children[0]).filter((node) => node.className === 'diff-tree-file')[2];
+  logoRow.click();
+  const binaryNodes = flattenFakeDom(root.children[0]);
+  assert.equal(binaryNodes.find((node) => node.className === 'diff-card-note').textContent, 'No patch available for this file.');
 });
 
-test('embedded Diff page narrow styles use a single line-number gutter and larger readable code type', () => {
+test('embedded Diff page narrow styles use the tree picker and one line-number gutter', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /\.diff-card-header\.diff-card-toggle\s*\{/);
-  assert.match(index, /\.diff-card-chevron\s*\{/);
-  assert.match(index, /\.diff-card \.diff-table colgroup \{ display: none; \}/);
-  assert.match(index, /\.diff-card \.diff-table td\.old-num \{ display: none; \}/);
-  assert.match(index, /\.diff-card \.diff-table tr\.del td\.old-num \{ display: table-cell; \}/);
-  assert.match(index, /\.diff-card \.diff-table tr\.del td\.new-num \{ display: none; \}/);
-  assert.match(index, /\.diff-card \.diff-table \{ table-layout: auto; font-size: 13px; line-height: 22px; \}/);
+  assert.match(index, /\.diff-tree-title\s*\{/);
+  assert.match(index, /\.diff-tree-file\s*\{/);
+  assert.match(index, /\.diff-mobile-file\s*\{/);
+  assert.match(index, /\.diff-toolbar \.diff-chat-picker \{ grid-column: 1 \/ -1; grid-row: 2; \}/);
+  assert.match(index, /\.diff-files \.diff-table colgroup \{ display: none; \}/);
+  assert.match(index, /\.diff-files \.diff-table td\.old-num \{ display: none; \}/);
+  assert.match(index, /\.diff-files \.diff-table tr\.del td\.old-num \{ display: table-cell; \}/);
+  assert.match(index, /\.diff-files \.diff-table tr\.del td\.new-num \{ display: none; \}/);
+  assert.match(index, /\.diff-files \.diff-table \{ table-layout: auto; font-size: 13px; line-height: 22px; \}/);
 });
 
 test('embedded Diff page styles stacked file cards and the toolbar with existing diff classes and theme tokens', () => {

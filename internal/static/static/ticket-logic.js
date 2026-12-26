@@ -455,6 +455,87 @@
     return files;
   }
 
+  function agentChatDiffStatusInitial(file) {
+    var source = file && typeof file === 'object' ? file : {};
+    var label = typeof source.statusLabel === 'string' && source.statusLabel.trim() !== ''
+      ? source.statusLabel.trim()
+      : (typeof source.status === 'string' ? source.status.trim() : '');
+    if (label === '') {
+      return '?';
+    }
+    return label.charAt(0).toUpperCase();
+  }
+
+  function agentChatDiffStatusClass(status) {
+    var key = typeof status === 'string' ? status.trim().toLowerCase() : '';
+    return /^[a-z0-9-]+$/.test(key) ? key : 'unknown';
+  }
+
+  function agentChatDiffTree(files) {
+    var groups = [];
+    var byDir = Object.create(null);
+    (Array.isArray(files) ? files : []).forEach(function (file) {
+      if (!file || typeof file !== 'object') {
+        return;
+      }
+      var path = typeof file.file === 'string' ? file.file.trim() : '';
+      if (path === '') {
+        return;
+      }
+      var slash = path.lastIndexOf('/');
+      var dir = slash > 0 ? path.slice(0, slash) : '';
+      var name = slash >= 0 ? path.slice(slash + 1) : path;
+      var counts = agentChatDiffFileCounts(file);
+      var group = byDir[dir];
+      if (!group) {
+        group = {
+          path: dir,
+          label: dir === '' ? '(root)' : dir,
+          files: [],
+          additions: 0,
+          deletions: 0
+        };
+        byDir[dir] = group;
+        groups.push(group);
+      }
+      group.files.push({
+        file: path,
+        name: name,
+        status: typeof file.status === 'string' ? file.status.trim() : '',
+        statusLabel: typeof file.statusLabel === 'string' && file.statusLabel.trim() !== ''
+          ? file.statusLabel.trim()
+          : (typeof file.status === 'string' ? file.status.trim() : ''),
+        statusInitial: agentChatDiffStatusInitial(file),
+        statusClass: agentChatDiffStatusClass(file.status),
+        additions: counts.additions,
+        deletions: counts.deletions,
+        additionLabel: counts.additionLabel,
+        deletionLabel: counts.deletionLabel
+      });
+      group.additions += counts.additions;
+      group.deletions += counts.deletions;
+    });
+    groups.forEach(function (group) {
+      group.additionLabel = '+' + group.additions;
+      group.deletionLabel = '\u2212' + group.deletions;
+    });
+    return groups;
+  }
+
+  function agentChatDiffFindFile(files, path) {
+    var target = typeof path === 'string' ? path.trim() : '';
+    if (target === '' || !Array.isArray(files)) {
+      return null;
+    }
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      if (file && typeof file === 'object' && typeof file.file === 'string' && file.file.trim() === target) {
+        return file;
+      }
+    }
+    return null;
+  }
+
   function saveAction(reviewOn, hasChanges, pending) {
     if (pending) {
       return 'ignore';
@@ -4680,6 +4761,10 @@
     agentChatDiffOptions: agentChatDiffOptions,
     agentChatDiffFileCounts: agentChatDiffFileCounts,
     agentChatDiffFiles: agentChatDiffFiles,
+    agentChatDiffStatusInitial: agentChatDiffStatusInitial,
+    agentChatDiffStatusClass: agentChatDiffStatusClass,
+    agentChatDiffTree: agentChatDiffTree,
+    agentChatDiffFindFile: agentChatDiffFindFile,
     saveAction: saveAction,
     terminalEditError: terminalEditError,
     editResponseApplies: editResponseApplies,

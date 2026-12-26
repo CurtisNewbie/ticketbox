@@ -1391,7 +1391,9 @@
   .diff-table tr.ins td.num { background: var(--diff-ins-num-bg); color: var(--diff-ins-num-text); }
   .diff-table tr.hunk td { background: var(--diff-hunk-bg); color: var(--text-muted); padding: 2px 8px; }
   .diff-toolbar { margin-bottom: 12px; }
-  #diff-chat-select { min-width: 12rem; max-width: 100%; }
+  .diff-chat-picker { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+  .diff-chat-picker label { flex: none; color: var(--text-muted); font-size: 12px; }
+  #diff-chat-select { flex: 1 1 auto; min-width: 12rem; max-width: 100%; }
   #diff-refresh { margin-left: auto; }
   .diff-state { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 12px; }
   .diff-state .hint { margin: 0; }
@@ -1450,39 +1452,102 @@
     color: var(--text-muted);
     font-size: 13px;
   }
-  @media (max-width: 48rem) {
-    .diff-toolbar #diff-back { order: 1; }
-    .diff-toolbar #diff-refresh { order: 2; margin-left: auto; }
-    .diff-toolbar #diff-chat-select { order: 3; flex: 1 1 100%; min-width: 0; }
-    .diff-card-header.diff-card-toggle {
-      width: 100%;
-      border: none;
-      border-bottom: 1px solid var(--border-inner);
-      color: var(--text);
-      text-align: left;
-      font: inherit;
-      cursor: pointer;
-    }
-    .diff-card-header.diff-card-toggle[aria-expanded="false"] { border-bottom-color: transparent; }
-    .diff-card-header.diff-card-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .diff-card-chevron {
-      flex: none;
-      margin-left: auto;
-      color: var(--text-muted);
-      font-size: 12px;
-      transition: transform .15s ease;
-    }
-    .diff-card-toggle[aria-expanded="false"] .diff-card-chevron { transform: rotate(-90deg); }
-    .diff-card .diff-table { table-layout: auto; font-size: 13px; line-height: 22px; }
-    .diff-card .diff-table colgroup { display: none; }
-    .diff-card .diff-table td { height: 22px; }
-    .diff-card .diff-table td.old-num { display: none; }
-    .diff-card .diff-table tr.del td.old-num { display: table-cell; }
-    .diff-card .diff-table tr.del td.new-num { display: none; }
-    .diff-card .diff-table td.num { width: 40px; padding: 0 6px; }
+  .diff-tree-title { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+  .diff-tree-title-main { font-weight: 600; }
+  .diff-tree-title-count { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+  .diff-tree { min-width: 0; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); overflow: hidden; }
+  .diff-tree-dir {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border-inner);
+    background: var(--surface-muted);
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 11px;
+    font-weight: 600;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .diff-card-chevron { transition: none; }
+  .diff-tree-dir:first-child { border-top: none; }
+  .diff-tree-dir-chev { flex: none; color: var(--text-faint); font-size: 10px; }
+  .diff-tree-dir-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .diff-tree-dir-counts { display: inline-flex; flex: none; gap: 6px; font-weight: 400; }
+  .diff-tree-file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 11px 10px 11px 20px;
+    border: none;
+    border-top: 1px solid var(--border-inner);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+  }
+  .diff-tree-file:hover { background: var(--surface-muted); }
+  .diff-tree-file:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .diff-tree-status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .diff-tree-status.modified { background: var(--warn-bg); color: var(--warn-text); }
+  .diff-tree-status.added { background: var(--diff-ins-bg); color: var(--diff-ins-num-text); }
+  .diff-tree-status.deleted { background: var(--diff-del-bg); color: var(--diff-del-num-text); }
+  .diff-tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff-tree-counts { display: inline-flex; flex: none; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; white-space: nowrap; }
+  .diff-tree-go { flex: none; color: var(--text-faint); font-size: 12px; }
+  .diff-mobile-file { min-width: 0; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); overflow: hidden; }
+  .diff-mobile-file-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 10px; border-bottom: 1px solid var(--border-inner); background: var(--surface-muted); }
+  .diff-files-back { flex: none; padding: 5px 8px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px; }
+  .diff-mobile-file-path {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .diff-mobile-file-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border-inner); color: var(--text-muted); font-size: 12px; }
+  .diff-mobile-file-status { padding: 1px 6px; border: 1px solid var(--border-soft); border-radius: 4px; background: var(--surface-alt); color: var(--text-muted); font-size: 11px; font-weight: 600; }
+  .diff-mobile-file-counts { display: inline-flex; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+  .diff-mobile-file-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
+  .diff-mobile-file .diff-wrap { border: none; border-radius: 0; }
+  @media (max-width: 48rem) {
+    .diff-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+    .diff-toolbar #diff-back { grid-column: 1; grid-row: 1; }
+    .diff-toolbar #diff-refresh { grid-column: 3; grid-row: 1; margin-left: 0; }
+    .diff-toolbar .diff-chat-picker { grid-column: 1 / -1; grid-row: 2; }
+    .diff-toolbar #diff-chat-select { min-width: 0; width: 100%; }
+    .diff-files .diff-table { table-layout: auto; font-size: 13px; line-height: 22px; }
+    .diff-files .diff-table colgroup { display: none; }
+    .diff-files .diff-table td { height: 22px; }
+    .diff-files .diff-table td.old-num { display: none; }
+    .diff-files .diff-table tr.del td.old-num { display: table-cell; }
+    .diff-files .diff-table tr.del td.new-num { display: none; }
+    .diff-files .diff-table td.num { width: 40px; padding: 0 6px; }
   }
   #edit-dialog.t-review { --dialog-width: min(64rem, 94vw); }
   #edit-dialog.t-review .dialog-body {
@@ -1983,7 +2048,10 @@
   <section id="diff-view" hidden>
     <div class="filters diff-toolbar">
       <button id="diff-back" type="button">Back</button>
-      <select id="diff-chat-select" aria-label="Agent Chat"></select>
+      <div class="diff-chat-picker">
+        <label for="diff-chat-select">Agent Chat</label>
+        <select id="diff-chat-select" aria-label="Agent Chat"></select>
+      </div>
       <button id="diff-refresh" type="button">Refresh</button>
     </div>
     <div id="diff-state" class="diff-state">
@@ -2552,7 +2620,7 @@
       errorMessage: '',
       files: [],
       chats: null,
-      expandedFile: ''
+      selectedFile: ''
     };
   }
   var NARROW_MEDIA_QUERY = '(max-width: 48rem)';
@@ -6435,15 +6503,10 @@
   }
 
   function agentChatDiffCardNode(file) {
-    var narrow = narrowMedia.matches;
     var card = document.createElement('article');
     card.className = 'diff-card';
-    var header = document.createElement(narrow ? 'button' : 'header');
-    header.className = narrow ? 'diff-card-header diff-card-toggle' : 'diff-card-header';
-    if (narrow) {
-      header.type = 'button';
-      header.setAttribute('aria-expanded', String(diffState.expandedFile === file.file));
-    }
+    var header = document.createElement('header');
+    header.className = 'diff-card-header';
     var path = document.createElement('span');
     path.className = 'diff-card-path';
     path.textContent = file.file;
@@ -6464,31 +6527,153 @@
     header.appendChild(path);
     header.appendChild(status);
     header.appendChild(counts);
-    if (narrow) {
-      var chevron = document.createElement('span');
-      chevron.className = 'diff-card-chevron';
-      chevron.setAttribute('aria-hidden', 'true');
-      chevron.textContent = '\u25be';
-      header.appendChild(chevron);
-      header.addEventListener('click', function () {
-        diffState.expandedFile = diffState.expandedFile === file.file ? '' : file.file;
-        renderAgentChatDiffContent();
-      });
-    }
     card.appendChild(header);
-    var body = document.createElement('div');
-    body.className = 'diff-card-body';
-    body.hidden = narrow && diffState.expandedFile !== file.file;
     if (file.hasPatch) {
-      body.appendChild(ticketDiffTable(file.rows));
+      card.appendChild(ticketDiffTable(file.rows));
     } else {
       var note = document.createElement('p');
       note.className = 'diff-card-note';
       note.textContent = 'No patch available for this file.';
-      body.appendChild(note);
+      card.appendChild(note);
     }
-    card.appendChild(body);
     return card;
+  }
+
+  function agentChatDiffTreeFileRow(file) {
+    var row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'diff-tree-file';
+    var status = document.createElement('span');
+    status.className = 'diff-tree-status ' + TicketboxTicketLogic.agentChatDiffStatusClass(file.status);
+    status.textContent = file.statusInitial;
+    var name = document.createElement('span');
+    name.className = 'diff-tree-name';
+    name.textContent = file.name;
+    name.title = file.file;
+    var counts = document.createElement('span');
+    counts.className = 'diff-tree-counts';
+    var add = document.createElement('span');
+    add.className = 'diff-card-add';
+    add.textContent = file.additionLabel;
+    var del = document.createElement('span');
+    del.className = 'diff-card-del';
+    del.textContent = file.deletionLabel;
+    counts.appendChild(add);
+    counts.appendChild(del);
+    var go = document.createElement('span');
+    go.className = 'diff-tree-go';
+    go.textContent = '\u203a';
+    row.appendChild(status);
+    row.appendChild(name);
+    row.appendChild(counts);
+    row.appendChild(go);
+    row.addEventListener('click', function () {
+      diffState.selectedFile = file.file;
+      renderAgentChatDiffContent();
+    });
+    return row;
+  }
+
+  function agentChatDiffTreePickerNode(files) {
+    var wrap = document.createElement('section');
+    wrap.className = 'diff-tree-picker';
+    var title = document.createElement('h2');
+    title.className = 'diff-tree-title';
+    var titleMain = document.createElement('span');
+    titleMain.className = 'diff-tree-title-main';
+    titleMain.textContent = 'Changed files';
+    var titleCount = document.createElement('span');
+    titleCount.className = 'diff-tree-title-count';
+    titleCount.textContent = files.length + (files.length === 1 ? ' file' : ' files');
+    title.appendChild(titleMain);
+    title.appendChild(titleCount);
+    wrap.appendChild(title);
+    var tree = document.createElement('div');
+    tree.className = 'diff-tree';
+    TicketboxTicketLogic.agentChatDiffTree(files).forEach(function (group) {
+      var dir = document.createElement('div');
+      dir.className = 'diff-tree-dir';
+      var chev = document.createElement('span');
+      chev.className = 'diff-tree-dir-chev';
+      chev.textContent = '\u25be';
+      var path = document.createElement('span');
+      path.className = 'diff-tree-dir-path';
+      path.textContent = group.label;
+      var counts = document.createElement('span');
+      counts.className = 'diff-tree-dir-counts';
+      var add = document.createElement('span');
+      add.className = 'diff-card-add';
+      add.textContent = group.additionLabel;
+      var del = document.createElement('span');
+      del.className = 'diff-card-del';
+      del.textContent = group.deletionLabel;
+      counts.appendChild(add);
+      counts.appendChild(del);
+      dir.appendChild(chev);
+      dir.appendChild(path);
+      dir.appendChild(counts);
+      tree.appendChild(dir);
+      group.files.forEach(function (file) {
+        tree.appendChild(agentChatDiffTreeFileRow(file));
+      });
+    });
+    wrap.appendChild(tree);
+    return wrap;
+  }
+
+  function agentChatDiffMobileFileNode(file) {
+    var section = document.createElement('section');
+    section.className = 'diff-mobile-file';
+    var head = document.createElement('div');
+    head.className = 'diff-mobile-file-head';
+    var back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'diff-files-back';
+    back.textContent = '\u2039 Files';
+    back.addEventListener('click', function () {
+      diffState.selectedFile = '';
+      renderAgentChatDiffContent();
+    });
+    var path = document.createElement('span');
+    path.className = 'diff-mobile-file-path';
+    path.textContent = file.file;
+    path.title = file.file;
+    head.appendChild(back);
+    head.appendChild(path);
+    var meta = document.createElement('div');
+    meta.className = 'diff-mobile-file-meta';
+    var status = document.createElement('span');
+    status.className = 'diff-mobile-file-status';
+    status.textContent = file.statusLabel;
+    var counts = document.createElement('span');
+    counts.className = 'diff-mobile-file-counts';
+    var add = document.createElement('span');
+    add.className = 'diff-card-add';
+    add.textContent = file.additionLabel;
+    var del = document.createElement('span');
+    del.className = 'diff-card-del';
+    del.textContent = file.deletionLabel;
+    counts.appendChild(add);
+    counts.appendChild(del);
+    var breadcrumb = document.createElement('span');
+    breadcrumb.className = 'diff-mobile-file-breadcrumb';
+    var slash = file.file.lastIndexOf('/');
+    var dir = slash > 0 ? file.file.slice(0, slash) : '';
+    breadcrumb.textContent = dir === '' ? 'Changed files' : 'Changed files \u203a ' + dir;
+    meta.appendChild(status);
+    meta.appendChild(counts);
+    meta.appendChild(breadcrumb);
+    section.appendChild(head);
+    section.appendChild(meta);
+    if (file.hasPatch) {
+      section.appendChild(ticketDiffTable(file.rows));
+    } else {
+      var note = document.createElement('p');
+      note.className = 'diff-card-note';
+      note.textContent = 'No patch available for this file.';
+      section.appendChild(note);
+    }
+    return section;
   }
 
   function renderAgentChatDiffContent() {
@@ -6511,9 +6696,18 @@
     filesRoot.textContent = '';
     filesRoot.hidden = !hasFiles;
     if (hasFiles) {
-      files.forEach(function (file) {
-        filesRoot.appendChild(agentChatDiffCardNode(file));
-      });
+      if (narrowMedia.matches) {
+        var selected = TicketboxTicketLogic.agentChatDiffFindFile(files, diffState.selectedFile);
+        if (selected) {
+          filesRoot.appendChild(agentChatDiffMobileFileNode(selected));
+        } else {
+          filesRoot.appendChild(agentChatDiffTreePickerNode(files));
+        }
+      } else {
+        files.forEach(function (file) {
+          filesRoot.appendChild(agentChatDiffCardNode(file));
+        });
+      }
     }
   }
 
@@ -6545,7 +6739,7 @@
       diffState.loading = false;
       diffState.files = [];
       diffState.errorMessage = '';
-      diffState.expandedFile = '';
+      diffState.selectedFile = '';
       renderAgentChatDiffContent();
       return;
     }
@@ -6561,6 +6755,9 @@
         return;
       }
       diffState.files = TicketboxTicketLogic.agentChatDiffFiles(data);
+      if (diffState.selectedFile !== '' && !TicketboxTicketLogic.agentChatDiffFindFile(diffState.files, diffState.selectedFile)) {
+        diffState.selectedFile = '';
+      }
       diffState.errorMessage = '';
       diffState.loading = false;
       renderAgentChatDiffContent();
@@ -6588,7 +6785,7 @@
       return;
     }
     diffState.sessionId = id;
-    diffState.expandedFile = '';
+    diffState.selectedFile = '';
     renderAgentChatDiffSelector();
     await loadAgentChatDiff(id);
   }
