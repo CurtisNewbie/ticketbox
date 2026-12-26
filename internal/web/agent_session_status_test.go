@@ -108,6 +108,7 @@ type webFakeOpenCode struct {
 	inboxDeleteRequests  []webFakeOpenCodeInboxDeleteRequest
 	promptStatus         int
 	promptBody           string
+	promptGate           <-chan struct{}
 	promptRequests       []webFakeOpenCodePromptRequest
 	compactStatus        int
 	compactBody          string
@@ -351,6 +352,7 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	promptStatus := f.promptStatus
 	promptBody := f.promptBody
+	promptGate := f.promptGate
 	compactPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/compact")
 	compactStatus := f.compactStatus
 	compactBody := f.compactBody
@@ -425,6 +427,9 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if promptPath {
+		if promptGate != nil {
+			<-promptGate
+		}
 		if promptStatus != 0 && promptStatus != http.StatusOK {
 			w.WriteHeader(promptStatus)
 			return

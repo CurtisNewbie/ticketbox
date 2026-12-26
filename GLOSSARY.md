@@ -20,6 +20,12 @@ Who created a **Comment**: `agent` for comments added through the API, `user` fo
 the UI. Editing a comment keeps its source.
 _Avoid_: Author, Poster
 
+**Comment Event**:
+A user message delivered to a **Ticket**'s current **Agent Attachment** when the user appends a
+**Comment**, carrying the ticket's record id, the comment content and references to the comment's
+**Ticket Images**.
+_Avoid_: Comment notification, comment trigger, event hook
+
 **Ticket box**:
 The collection of all non-deleted **Tickets**, browsed through the list or the deleted view.
 _Avoid_: Backlog, board, tracker

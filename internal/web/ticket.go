@@ -327,12 +327,19 @@ func UpdateTicket(inb *miso.Inbound, req UpdateTicketReq) (ticket.Entry, error) 
 // misoapi-http: POST /ticket/comment
 // misoapi-desc: Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images (at most 20); content may be empty only when imageIds is non-empty; response includes the created comment with sourceLabel and ordered images[] metadata
 func CommentTicket(inb *miso.Inbound, req CommentTicketReq) (ticket.Comment, error) {
-	return ticket.AppendCommentWithImages(inb.Rail(), sqlite.GetDB(), ticket.AppendCommentParam{
+	comment, err := ticket.AppendCommentWithImages(inb.Rail(), sqlite.GetDB(), ticket.AppendCommentParam{
 		RecordId: req.RecordId,
 		Content:  req.Content,
 		Source:   req.Source,
 		ImageIds: req.ImageIds,
 	})
+	if err != nil {
+		return ticket.Comment{}, err
+	}
+	if comment.Source == ticket.CommentSourceUser {
+		spawn.DispatchCommentEvent(inb.Rail(), sqlite.GetDB(), strings.TrimSpace(req.RecordId), comment)
+	}
+	return comment, nil
 }
 
 // misoapi-http: POST /ticket/comment/update
