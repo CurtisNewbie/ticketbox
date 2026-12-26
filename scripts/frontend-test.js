@@ -14220,6 +14220,13 @@ test('embedded Agent Chat footer places context usage left and groups Add Images
   assert.ok(iconButtonRule, 'missing .copy-icon-button rule');
   assert.match(iconButtonRule[1], /padding:\s*4px/);
   assert.match(iconButtonRule[1], /line-height:\s*0/);
+  const mobileFooterButtonRule = index.match(/@media \(max-width: 48rem\) \{[\s\S]*?#agent-chat-dialog \.agent-chat-footer-actions \.copy-icon-button\s*\{([^}]*)\}[\s\S]*?#agent-chat-dialog \.agent-chat-footer-actions \.copy-icon-button svg\s*\{([^}]*)\}/);
+  assert.ok(mobileFooterButtonRule, 'missing mobile Agent Chat footer icon button rules');
+  assert.match(mobileFooterButtonRule[1], /min-width:\s*44px/);
+  assert.match(mobileFooterButtonRule[1], /min-height:\s*44px/);
+  assert.match(mobileFooterButtonRule[1], /padding:\s*10px/);
+  assert.match(mobileFooterButtonRule[2], /width:\s*20px/);
+  assert.match(mobileFooterButtonRule[2], /height:\s*20px/);
   assert.match(index, /byId\('agent-chat-image-pick'\)\.addEventListener\('click'[\s\S]*?agentChatImageFlow\.canEnqueue\(\)[\s\S]*?byId\('agent-chat-image-file'\)\.click\(\)/);
   assert.match(index, /byId\('agent-chat-close'\)\.addEventListener\('click', closeAgentChat\);/);
   assert.match(index, /setImageInputsDisabled\(\s*'agent-chat-input',\s*'agent-chat-image-pick',\s*'agent-chat-image-file',\s*agentChatInputBlocked\(\)\s*\)/);
