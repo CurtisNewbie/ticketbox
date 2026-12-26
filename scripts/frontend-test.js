@@ -21039,6 +21039,7 @@ test('embedded Diff page opens from Agent Chat with the selected chat, loads its
   assert.equal(harness.elements['diff-view'].hidden, false);
   assert.equal(harness.elements['agents-view'].hidden, true);
   assert.equal(harness.elements['refresh'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('diff-mode'), true);
   assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_a']);
   assert.equal(harness.elements['diff-loading'].hidden, true);
   assert.equal(harness.elements['diff-error-row'].hidden, true);
@@ -21051,6 +21052,7 @@ test('embedded Diff page opens from Agent Chat with the selected chat, loads its
   assert.equal(harness.elements['diff-view'].hidden, true);
   assert.equal(harness.elements['agents-view'].hidden, false);
   assert.equal(harness.elements['refresh'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('diff-mode'), false);
   assert.deepEqual(harness.openedChats, ['ses_a'], 'Back must reopen the Agent Chat');
 });
 
@@ -21273,6 +21275,21 @@ test('embedded Diff page styles the desktop workbench and file view with existin
   assert.match(workbench, /align-items:\s*start/);
   assert.match(rule('.diff-sidebar'), /min-width:\s*0/);
   assert.match(rule('.diff-pane'), /min-width:\s*0/);
+  const diffMode = rule('main.diff-mode');
+  assert.match(diffMode, /height:\s*100vh;\s*height:\s*100dvh/);
+  assert.match(diffMode, /display:\s*flex/);
+  assert.match(diffMode, /flex-direction:\s*column/);
+  assert.match(diffMode, /overflow:\s*hidden/);
+  assert.match(rule('main.diff-mode #diff-view'), /flex:\s*1 1 auto/);
+  assert.match(rule('main.diff-mode #diff-view'), /min-height:\s*0/);
+  assert.match(rule('main.diff-mode #diff-view'), /display:\s*flex/);
+  assert.match(rule('main.diff-mode .diff-files'), /flex:\s*1 1 auto/);
+  assert.match(rule('main.diff-mode .diff-files'), /min-height:\s*0/);
+  assert.match(rule('main.diff-mode .diff-workbench'), /grid-template-rows:\s*minmax\(0, 1fr\)/);
+  const scrollRule = desktop.match(/main\.diff-mode \.diff-sidebar,\s*main\.diff-mode \.diff-pane \{([^}]*)\}/);
+  assert.ok(scrollRule, 'missing independent sidebar and diff pane scroll rules');
+  assert.match(scrollRule[1], /overflow-y:\s*auto/);
+  assert.match(scrollRule[1], /min-height:\s*0/);
   const fileView = rule('.diff-file-view');
   assert.match(fileView, /min-width:\s*0/);
   assert.match(fileView, /border:\s*1px solid var\(--border-soft\)/);

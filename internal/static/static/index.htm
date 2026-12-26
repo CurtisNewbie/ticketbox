@@ -1442,6 +1442,38 @@
   }
   .diff-sidebar { min-width: 0; }
   .diff-pane { min-width: 0; }
+  @media (min-width: 48.0625rem) {
+    main.diff-mode {
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    main.diff-mode .main-header { flex: 0 0 auto; }
+    main.diff-mode #diff-view {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    main.diff-mode .diff-toolbar { flex: 0 0 auto; }
+    main.diff-mode .diff-state { flex: 0 0 auto; }
+    main.diff-mode .diff-files { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+    main.diff-mode .diff-workbench {
+      flex: 1 1 auto;
+      height: 100%;
+      min-height: 0;
+      align-items: stretch;
+      grid-template-rows: minmax(0, 1fr);
+    }
+    main.diff-mode .diff-sidebar,
+    main.diff-mode .diff-pane {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+  }
   .diff-card-add { color: var(--diff-ins-num-text); }
   .diff-card-del { color: var(--diff-del-num-text); }
   .diff-card-note {
@@ -6956,6 +6988,7 @@
     byId('agents-view').hidden = !agents;
     byId('remote-view').hidden = !remote;
     byId('diff-view').hidden = !diff;
+    byId('app-main').classList.toggle('diff-mode', diff);
     byId('ticket-table').classList.toggle('deleted', deleted);
     renderCreateAction();
     applyNarrowLayout();
