@@ -28,6 +28,10 @@
   var TRIGGER_OPEN = 'open';
   var AGENT_CHAT_EVENT_DELTA = 'delta';
   var AGENT_CHAT_EVENT_REFRESH = 'refresh';
+  var AGENT_CHAT_MODE_TABLE = 'table';
+  var AGENT_CHAT_MODE_SPLIT = 'split';
+  var AGENT_CHAT_MODE_DIALOG = 'dialog';
+  var AGENT_CHAT_SELECTION_ACTION_DRAFT = 'draft';
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
@@ -1082,8 +1086,44 @@
     return message !== '' ? message : 'Failed to load unknown sessions.';
   }
 
-  function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible) {
-    if (documentVisible !== true) {
+  function agentChatPresentation(selectedSessionId, draftHome, narrow) {
+    var selected = typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
+    var draft = typeof draftHome === 'string' ? draftHome.trim() : '';
+    if (selected === '' && draft === '') {
+      return AGENT_CHAT_MODE_TABLE;
+    }
+    return narrow === true ? AGENT_CHAT_MODE_DIALOG : AGENT_CHAT_MODE_SPLIT;
+  }
+
+  function agentChatSelectionState(selectedSessionId, draftHome) {
+    var selected = typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
+    var draft = typeof draftHome === 'string' ? draftHome.trim() : '';
+    if (selected !== '') {
+      return { sessionId: selected, draftHome: '' };
+    }
+    return { sessionId: '', draftHome: draft };
+  }
+
+  function agentChatSelectionStep(current, action) {
+    var state = agentChatSelectionState(current && current.sessionId, current && current.draftHome);
+    if (action && typeof action === 'object' && action.type === AGENT_CHAT_SELECTION_ACTION_DRAFT) {
+      return agentChatSelectionState('', action.home);
+    }
+    return state;
+  }
+
+  function agentChatSessionSelected(selectedSessionId, viewSessionId) {
+    var id = typeof viewSessionId === 'string' ? viewSessionId : '';
+    return id !== '' && agentChatSelectionState(selectedSessionId, '').sessionId === id;
+  }
+
+  function agentChatTabActive(activeTab) {
+    var tab = typeof activeTab === 'string' ? activeTab.trim() : '';
+    return tab === '' || tab === TAB_AGENTS;
+  }
+
+  function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible, activeTab) {
+    if (documentVisible !== true || !agentChatTabActive(activeTab)) {
       return '';
     }
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
@@ -1094,21 +1134,21 @@
     return id;
   }
 
-  function agentChatEventReadTarget(payload, selectedSessionId, documentVisible) {
+  function agentChatEventReadTarget(payload, selectedSessionId, documentVisible, activeTab) {
     if (!payload || typeof payload !== 'object' || payload.type !== AGENT_CHAT_EVENT_REFRESH) {
       return '';
     }
-    return agentChatActivityReadTarget(payload.sessionId, selectedSessionId, documentVisible);
+    return agentChatActivityReadTarget(payload.sessionId, selectedSessionId, documentVisible, activeTab);
   }
 
-  function agentChatVisibilityReadTarget(selectedSessionId, documentVisible) {
-    if (documentVisible !== true) {
+  function agentChatVisibilityReadTarget(selectedSessionId, documentVisible, activeTab) {
+    if (documentVisible !== true || !agentChatTabActive(activeTab)) {
       return '';
     }
     return typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
   }
 
-  function agentChatUnreadDotVisible(chat, openedSessionId, documentVisible) {
+  function agentChatUnreadDotVisible(chat, openedSessionId, documentVisible, activeTab) {
     if (!chat || typeof chat !== 'object' || chat.unread !== true) {
       return false;
     }
@@ -1116,7 +1156,7 @@
     if (id === '') {
       return false;
     }
-    return agentChatActivityReadTarget(id, openedSessionId, documentVisible) === '';
+    return agentChatActivityReadTarget(id, openedSessionId, documentVisible, activeTab) === '';
   }
 
   function agentAttachmentView(attachment) {
@@ -4690,6 +4730,10 @@
     SPAWN_DEFAULT_AGENT: SPAWN_DEFAULT_AGENT,
     AGENT_CHAT_EVENT_DELTA: AGENT_CHAT_EVENT_DELTA,
     AGENT_CHAT_EVENT_REFRESH: AGENT_CHAT_EVENT_REFRESH,
+    AGENT_CHAT_MODE_TABLE: AGENT_CHAT_MODE_TABLE,
+    AGENT_CHAT_MODE_SPLIT: AGENT_CHAT_MODE_SPLIT,
+    AGENT_CHAT_MODE_DIALOG: AGENT_CHAT_MODE_DIALOG,
+    AGENT_CHAT_SELECTION_ACTION_DRAFT: AGENT_CHAT_SELECTION_ACTION_DRAFT,
     AGENT_CHAT_ROLE_USER: AGENT_CHAT_ROLE_USER,
     AGENT_CHAT_ROLE_ASSISTANT: AGENT_CHAT_ROLE_ASSISTANT,
     AGENT_CHAT_ROLE_COMPACTION: AGENT_CHAT_ROLE_COMPACTION,
@@ -4746,6 +4790,10 @@
     spawnEachRequests: spawnEachRequests,
     runSpawnRequests: runSpawnRequests,
     agentAttachmentView: agentAttachmentView,
+    agentChatPresentation: agentChatPresentation,
+    agentChatSelectionState: agentChatSelectionState,
+    agentChatSelectionStep: agentChatSelectionStep,
+    agentChatSessionSelected: agentChatSessionSelected,
     agentChatActivityReadTarget: agentChatActivityReadTarget,
     agentChatEventReadTarget: agentChatEventReadTarget,
     agentChatVisibilityReadTarget: agentChatVisibilityReadTarget,

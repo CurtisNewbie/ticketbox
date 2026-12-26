@@ -5166,6 +5166,10 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
     extractEmbeddedFunction(index, 'function cancelAgentRowLongPress() {'),
     extractEmbeddedFunction(index, 'function closeAgentRowMenu() {'),
     extractEmbeddedFunction(index, 'function openAgentRowMenu(view, clientX, clientY) {'),
+    extractEmbeddedFunction(index, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(index, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(index, 'function agentChatSplitVisible(presentation) {'),
+    extractEmbeddedFunction(index, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'function renderAgentChats() {')
@@ -5189,6 +5193,7 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
     TicketboxTicketLogic: logic,
     document: { hidden: false, createElement: interactiveElement },
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     window: {
       innerWidth: 1024,
       innerHeight: 768,
@@ -5335,7 +5340,7 @@ test('Agents columns show Session, Home, Status, Attached, Tickets with titles, 
   assert.match(index, /sessionButton\.textContent = view\.sessionName;/);
   assert.match(index, /sessionButton\.title = view\.sessionId;/);
   assert.match(index, /sessionButton\.setAttribute\('aria-label', 'Open Agent Chat ' \+ view\.sessionId\)/);
-  assert.match(index, /var unreadDot = TicketboxTicketLogic\.agentChatUnreadDotVisible\(view, openedAgentChatSessionId, !document\.hidden\)\s*\?\s*agentChatUnreadDotNode\(view\)\s*:\s*null;\s*if \(unreadDot\) \{\s*sessionTitle\.appendChild\(unreadDot\);\s*\}/);
+  assert.match(index, /var unreadDot = TicketboxTicketLogic\.agentChatUnreadDotVisible\(view, openedAgentChatSessionId, !document\.hidden, readTab\)\s*\?\s*agentChatUnreadDotNode\(view\)\s*:\s*null;\s*if \(unreadDot\) \{\s*sessionTitle\.appendChild\(unreadDot\);\s*\}/);
   assert.equal(/unreadCell/.test(index), false);
   assert.equal(/data-label', 'Unread'/.test(index), false);
   assert.match(index, /tr\.appendChild\(sessionCell\);[\s\S]*?var homeCell = document\.createElement\('td'\);[\s\S]*?homeCell\.setAttribute\('data-label', 'Home'\);[\s\S]*?homeCell\.textContent = view\.home;[\s\S]*?tr\.appendChild\(homeCell\);[\s\S]*?var statusCell = document\.createElement\('td'\);/);
@@ -5361,6 +5366,10 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
     'var agentRowLongPressTimer = null;',
     extractEmbeddedFunction(index, 'function cancelAgentRowLongPress() {'),
     extractEmbeddedFunction(index, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(index, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(index, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(index, 'function agentChatSplitVisible(presentation) {'),
+    extractEmbeddedFunction(index, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'function renderAgentChats() {')
@@ -5371,6 +5380,7 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
     TicketboxTicketLogic: logic,
     document: { hidden: false, createElement: fakeDomElement },
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     byId(id) {
       if (!elements[id]) {
         elements[id] = fakeDomElement('div');
@@ -5458,12 +5468,24 @@ test('embedded Agents table dot uses the danger token, has no Unread text label 
   assert.match(dotRule[1], /background:\s*var\(--danger\)/);
   assert.equal(/\.agent-chat-unread\s*\{/.test(index), false);
   assert.equal(index.includes("'Unread agent activity'"), true);
-  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table \{ min-width: 0; display: block;[\s\S]*?#agent-chats-table thead \{ display: none; \}[\s\S]*?#agent-chats-table td\[data-label\] \{ width: auto; align-self: stretch; align-items: center; min-height: 22px; \}[\s\S]*?#agent-chats-table td\[data-label\]::before \{ content: attr\(data-label\);/);
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agents-view \.agents-filters \{ display: none; \}/);
+  const cardRules = agentsCardRules(index);
+  const cardRule = (selector) => {
+    const match = cardRules.find((rule) => rule.selectors.includes(selector));
+    assert.ok(match, 'missing shared card rule for ' + selector);
+    return match.body;
+  };
+  assert.match(cardRule('#agent-chats-table.agents-card-table'), /min-width:\s*0/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table'), /display:\s*block/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table thead'), /display:\s*none/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table td[data-label]'), /min-height:\s*22px/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table td[data-label]::before'), /content:\s*attr\(data-label\)/);
   assert.match(index, /sessionCell\.setAttribute\('data-label', 'Session'\)/);
   assert.match(index, /homeCell\.setAttribute\('data-label', 'Home'\)/);
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
-  assert.match(index, /#agent-chats-table td\.agent-chat-ticket-titles \{ overflow-wrap: anywhere; \}/);
-  assert.match(index, /#agent-chats-table \.agent-chat-session-title \{ flex: 1 1 auto; \}/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table td.agent-chat-ticket-titles'), /overflow-wrap:\s*anywhere/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-title'), /flex:\s*1 1 auto/);
+  assert.match(index, /attachedCell\.className = 'agent-chat-attached-cell';/);
 });
 
 test('Agents desktop table rows keep a uniform height with clipped status badges, while narrow cards stay content-sized', () => {
@@ -5476,8 +5498,15 @@ test('Agents desktop table rows keep a uniform height with clipped status badges
   assert.match(index, /#agent-chats-table td\.agent-chat-status-cell \.session-pill\s*\{[^}]*max-width:\s*100%/);
   assert.match(index, /#remote-sessions-table \.row-actions button\s*\{[^}]*padding:\s*4px 10px/);
   assert.equal(/#agent-chats-table \.row-actions/.test(index), false);
-  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table tbody tr \{[^}]*height:\s*auto/);
-  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?#agent-chats-table td\.agent-chat-status-cell \{ overflow: visible; \}/);
+  const cardRules = agentsCardRules(index);
+  const rowRule = cardRules.find((rule) => rule.selectors.includes('#agent-chats-table.agents-card-table tbody tr'));
+  assert.ok(rowRule, 'missing shared card row rule');
+  assert.match(rowRule.body, /height:\s*auto/);
+  const statusRule = cardRules.find((rule) =>
+    rule.selectors.includes('#agent-chats-table.agents-card-table td.agent-chat-status-cell')
+  );
+  assert.ok(statusRule, 'missing shared card status cell rule');
+  assert.match(statusRule.body, /overflow:\s*visible/);
 });
 
 test('Homes table becomes stacked labeled cards at the 48rem breakpoint while desktop layout stays unchanged', () => {
@@ -7154,6 +7183,8 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {')
   ].join('\n\n');
@@ -7332,6 +7363,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     agentChats: null,
     agentChatsSeq: 0,
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
     agentChatEntrySeq: 0,
@@ -8040,6 +8072,8 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
@@ -8261,6 +8295,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     agentChats: null,
     agentChatsSeq: 0,
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
     agentChatEntrySeq: 0,
@@ -9642,6 +9677,8 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const config = options || {};
   const source = [
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
@@ -9796,6 +9833,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     agentChats: config.agentChats || null,
     agentChatsSeq: 0,
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
     openedAgentChatContextUsage: null,
@@ -11240,8 +11278,8 @@ test('embedded frontend marks selected Agent Chat read on open, settled refresh 
   assert.match(index, /function markAgentChatRead\(sessionId\)/);
   assert.match(index, /console\.warn\('Failed to mark Agent Chat read/);
   assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?markAgentChatRead\(id\)/);
-  assert.match(index, /function onAgentChatEvent\(event\) \{[\s\S]*?agentChatEventReadTarget\(payload, openedAgentChatSessionId, !document\.hidden\)/);
-  assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden\)[\s\S]*?markAgentChatRead\(id\);[\s\S]*?renderAgentChats\(\);/);
+  assert.match(index, /function onAgentChatEvent\(event\) \{[\s\S]*?agentChatEventReadTarget\(payload, openedAgentChatSessionId, !document\.hidden, activeTab\)/);
+  assert.match(index, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?agentChatVisibilityReadTarget\(openedAgentChatSessionId, !document\.hidden, activeTab\)[\s\S]*?markAgentChatRead\(id\);[\s\S]*?renderAgentChats\(\);/);
   const closeStart = index.indexOf("byId('agent-chat-dialog').addEventListener('close'");
   const closeEnd = index.indexOf("byId('agent-chat-close')", closeStart);
   assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
@@ -11443,6 +11481,253 @@ function narrowRules(index) {
     selectors: match[1].replace(/\s+/g, ' ').trim().split(',').map((selector) => selector.trim()),
     body: match[2]
   }));
+}
+
+function parseCssRules(css) {
+  return [...css.matchAll(/\n?\s*([^\n{}@][^{}]*?)\s*\{([^{}]*)\}/g)].map((match) => ({
+    selectors: match[1].replace(/\s+/g, ' ').trim().split(',').map((selector) => selector.trim()).filter(Boolean),
+    body: match[2]
+  }));
+}
+
+function desktopSplitCss(index) {
+  const blocks = [...index.matchAll(/@media \(min-width: 48\.0625rem\) \{([\s\S]*?)\n  \}/g)]
+    .map((match) => match[1]);
+  const splitBlock = blocks.find((block) => block.includes('main.agents-split'));
+  assert.ok(splitBlock, 'missing desktop Agents split media block');
+  return splitBlock;
+}
+
+function styleCss(index) {
+  const match = index.match(/<style>([\s\S]*?)<\/style>/);
+  assert.ok(match, 'missing embedded style block');
+  return match[1];
+}
+
+function agentsCardRules(index) {
+  return parseCssRules(styleCss(index)).filter((rule) =>
+    rule.selectors.some((selector) => selector.includes('#agent-chats-table.agents-card-table'))
+  );
+}
+
+function parseMarkupFragment(markup) {
+  const voidTags = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+  const root = { tagName: '#root', id: '', classes: [], attrs: {}, children: [], parent: null };
+  const stack = [root];
+  const tagPattern = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
+  let match;
+  while ((match = tagPattern.exec(markup)) !== null) {
+    if (match[1]) {
+      const closing = match[1].toLowerCase();
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i].tagName === closing) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    if (!match[2]) {
+      continue;
+    }
+    const tagName = match[2].toLowerCase();
+    const raw = match[3] || '';
+    const attrs = {};
+    const attrPattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    let attrMatch;
+    while ((attrMatch = attrPattern.exec(raw)) !== null) {
+      const value = attrMatch[2] !== undefined ? attrMatch[2] : (attrMatch[3] !== undefined ? attrMatch[3] : (attrMatch[4] !== undefined ? attrMatch[4] : ''));
+      attrs[attrMatch[1].toLowerCase()] = value;
+    }
+    const element = {
+      tagName,
+      id: attrs.id || '',
+      classes: (attrs.class || '').split(/\s+/).filter(Boolean),
+      attrs,
+      children: [],
+      parent: stack[stack.length - 1]
+    };
+    stack[stack.length - 1].children.push(element);
+    if (!/\/\s*$/.test(raw) && !voidTags.has(tagName)) {
+      stack.push(element);
+    }
+  }
+  return root;
+}
+
+function findMarkupById(node, id) {
+  if (node.id === id) {
+    return node;
+  }
+  for (const child of node.children) {
+    const found = findMarkupById(child, id);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function findMarkupByClass(node, className) {
+  if (node.classes.includes(className)) {
+    return node;
+  }
+  for (const child of node.children) {
+    const found = findMarkupByClass(child, className);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function matchesSimpleSelector(element, compound) {
+  const mustBeEmpty = /:empty\b/.test(compound);
+  let text = compound.replace(/::(?:before|after)\b/g, '').replace(/:empty\b/g, '');
+  if (mustBeEmpty && element.children.length > 0) {
+    return false;
+  }
+  const attrSelectors = [];
+  text = text.replace(/\[([^\]]+)\]/g, (_, inner) => {
+    attrSelectors.push(inner);
+    return '';
+  });
+  const tagMatch = /^([a-zA-Z][\w-]*|\*)/.exec(text);
+  if (tagMatch) {
+    if (tagMatch[1] !== '*' && element.tagName !== tagMatch[1].toLowerCase()) {
+      return false;
+    }
+    text = text.slice(tagMatch[0].length);
+  }
+  while (text !== '') {
+    const token = /^([#.])([^#.]+)/.exec(text);
+    if (!token) {
+      return false;
+    }
+    if (token[1] === '#') {
+      if (element.id !== token[2]) {
+        return false;
+      }
+    } else if (!element.classes.includes(token[2])) {
+      return false;
+    }
+    text = text.slice(token[0].length);
+  }
+  for (const attrSelector of attrSelectors) {
+    const match = /^([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?$/.exec(attrSelector.trim());
+    if (!match) {
+      return false;
+    }
+    const name = match[1].toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(element.attrs, name)) {
+      return false;
+    }
+    const expected = match[2] !== undefined ? match[2] : (match[3] !== undefined ? match[3] : match[4]);
+    if (expected !== undefined && element.attrs[name] !== expected) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function matchesCssSelector(element, selector) {
+  const tokens = selector.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/);
+  const compounds = [];
+  const combinators = [];
+  let pendingCombinator = null;
+  tokens.forEach((token) => {
+    if (token === '>') {
+      pendingCombinator = '>';
+      return;
+    }
+    if (compounds.length > 0) {
+      combinators.push(pendingCombinator || ' ');
+    }
+    compounds.push(token);
+    pendingCombinator = null;
+  });
+  function matchesAt(node, index) {
+    if (!node || node.tagName === '#root' || !matchesSimpleSelector(node, compounds[index])) {
+      return false;
+    }
+    if (index === 0) {
+      return true;
+    }
+    if (combinators[index - 1] === '>') {
+      return matchesAt(node.parent, index - 1);
+    }
+    let ancestor = node.parent;
+    while (ancestor && ancestor.tagName !== '#root') {
+      if (matchesAt(ancestor, index - 1)) {
+        return true;
+      }
+      ancestor = ancestor.parent;
+    }
+    return false;
+  }
+  return matchesAt(element, compounds.length - 1);
+}
+
+function buildSplitDomTree(index) {
+  const agentsViewMarkup = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  const headerMarkup = index.match(/<header class="main-header">[\s\S]*?<\/header>/)[0];
+  const dialogMarkup = index.match(/<dialog id="agent-chat-dialog">[\s\S]*?<\/dialog>/)[0];
+  const root = { tagName: '#root', id: '', classes: [], attrs: {}, children: [], parent: null };
+  const main = { tagName: 'main', id: 'app-main', classes: ['agents-split'], attrs: {}, children: [], parent: root };
+  root.children.push(main);
+  const header = parseMarkupFragment(headerMarkup).children[0];
+  header.parent = main;
+  main.children.push(header);
+  const agentsView = parseMarkupFragment(agentsViewMarkup).children[0];
+  agentsView.parent = main;
+  main.children.push(agentsView);
+  const table = findMarkupById(agentsView, 'agent-chats-table');
+  table.classes.push('agents-card-table');
+  const tbody = findMarkupById(agentsView, 'agent-chats');
+  function makeElement(tagName, classes, attrs, children) {
+    return {
+      tagName,
+      id: '',
+      classes: classes || [],
+      attrs: attrs || {},
+      children: children || [],
+      parent: null
+    };
+  }
+  const row = makeElement('tr', ['agent-chat-row', 'selected']);
+  row.parent = tbody;
+  const sessionTitle = makeElement('span', ['agent-chat-session-title']);
+  const sessionButton = makeElement('button', ['agent-chat-session-button']);
+  sessionTitle.children.push(sessionButton);
+  sessionTitle.parent = row;
+  sessionButton.parent = sessionTitle;
+  const sessionCell = makeElement('td', ['cut'], { 'data-label': 'Session' }, [sessionTitle]);
+  const homeCell = makeElement('td', ['cut'], { 'data-label': 'Home' });
+  const statusPill = makeElement('span', ['session-pill']);
+  statusPill.parent = null;
+  const statusCell = makeElement('td', ['agent-chat-status-cell'], { 'data-label': 'Status' }, [statusPill]);
+  statusPill.parent = statusCell;
+  const attachedSpan = makeElement('span', ['agent-chat-attached']);
+  const attachedCell = makeElement('td', ['agent-chat-attached-cell'], { 'data-label': 'Attached' }, [attachedSpan]);
+  attachedSpan.parent = attachedCell;
+  const ticketsCell = makeElement('td', ['cut', 'agent-chat-ticket-titles'], { 'data-label': 'Tickets' });
+  [sessionCell, homeCell, statusCell, attachedCell, ticketsCell].forEach((cell) => {
+    cell.parent = row;
+    row.children.push(cell);
+  });
+  tbody.children.push(row);
+  const dialog = findMarkupById(parseMarkupFragment(dialogMarkup), 'agent-chat-dialog');
+  const panel = findMarkupById(agentsView, 'agent-chat-panel');
+  dialog.parent = panel;
+  panel.children.push(dialog);
+  return { root, main, agentsView, dialog, panel, table, row };
+}
+
+function appliedCss(element, rules) {
+  return rules
+    .filter((rule) => rule.selectors.some((selector) => matchesCssSelector(element, selector)))
+    .map((rule) => rule.body)
+    .join('\n');
 }
 
 function indexCssRule(index, selector) {
@@ -13587,6 +13872,10 @@ function makeAgentChatOpenScrollHarness(index, config) {
       'function renderAgentChatMessages() {',
       'function renderAgentChatForms() {',
       'function updateAgentChatControls() {',
+      'function agentChatNarrow() {',
+      'function agentChatActiveTab() {',
+      'function agentChatSplitVisible(presentation) {',
+      'function currentAgentChatPresentation() {',
       'function openAgentChat(sessionId) {',
       'async function loadAgentChat(sessionId, reset) {',
       'async function loadOlderAgentChat() {',
@@ -14228,28 +14517,28 @@ test('embedded Agent Chat clears an in-flight older-page guard when a latest-pag
 
 test('narrow Agents cards give every field row a uniform minimum height with centered label and value while Tickets text still wraps', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const rules = narrowRules(index);
+  const rules = agentsCardRules(index);
   const fieldRule = rules.find((rule) =>
-    rule.selectors.includes('#agent-chats-table td[data-label]') && /min-height/.test(rule.body)
+    rule.selectors.includes('#agent-chats-table.agents-card-table td[data-label]') && /min-height/.test(rule.body)
   );
-  assert.ok(fieldRule, 'missing narrow Agents field row min-height rule');
+  assert.ok(fieldRule, 'missing shared Agents field row min-height rule');
   assert.match(fieldRule.body, /min-height:\s*22px/);
   assert.match(fieldRule.body, /align-items:\s*center/);
 
-  const rowRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table tbody tr'));
-  assert.ok(rowRule, 'missing narrow Agents card row rule');
+  const rowRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table.agents-card-table tbody tr'));
+  assert.ok(rowRule, 'missing shared Agents card row rule');
   assert.match(rowRule.body, /height:\s*auto/);
   assert.match(rowRule.body, /gap:\s*4px/);
 
-  const ticketsRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td.agent-chat-ticket-titles'));
-  assert.ok(ticketsRule, 'missing narrow Agents Tickets cell rule');
+  const ticketsRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table.agents-card-table td.agent-chat-ticket-titles'));
+  assert.ok(ticketsRule, 'missing shared Agents Tickets cell rule');
   assert.match(ticketsRule.body, /overflow-wrap:\s*anywhere/);
 
-  const tdRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td'));
-  assert.ok(tdRule, 'missing narrow Agents cell rule');
+  const tdRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table.agents-card-table td'));
+  assert.ok(tdRule, 'missing shared Agents cell rule');
   assert.match(tdRule.body, /white-space:\s*normal/);
-  const attachedRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table td[data-label="Attached"]'));
-  assert.ok(attachedRule, 'missing narrow Agents Attached cell hide rule');
+  const attachedRule = rules.find((rule) => rule.selectors.includes('#agent-chats-table.agents-card-table td.agent-chat-attached-cell'));
+  assert.ok(attachedRule, 'missing shared Agents Attached cell hide rule');
   assert.match(attachedRule.body, /display:\s*none/);
   assert.equal(/#agent-chats-table td\.agent-chat-status-cell\s*\{[^}]*(?:height|min-height):/.test(narrowCss(index)), false, 'status cell must use the uniform labelled field row height');
 });
@@ -14683,7 +14972,10 @@ test('embedded Agent Chat context usage CSS maps warning and danger tones to the
 
 test('onAgentChatEvent refresh reloads the opened entry while delta events do not', () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const source = extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {');
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {')
+  ].join('\n\n');
   const loads = [];
   const entryLoads = [];
   const reads = [];
@@ -16967,6 +17259,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
     agentChatsSeq: 0,
     agentChatPagePending: false,
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     openedAgentChatEntry: null,
     showError() {},
     renderAgentChats() {},
@@ -17474,6 +17767,7 @@ function makeAgentChatHarnessBase(options) {
     console: { warn() {} },
     navigator: { maxTouchPoints: 0 },
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     agentChats: null,
     openedAgentChatEntry: null,
     agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
@@ -18259,6 +18553,8 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'async function loadOlderAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {')
@@ -19424,6 +19720,8 @@ function makeAgentChatDraftHarness(indexSource, options) {
   const source = [
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
@@ -19499,12 +19797,12 @@ function makeAgentChatDraftHarness(indexSource, options) {
     },
     navigator: { maxTouchPoints: 0 },
     openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatCommandsSeq: 0,
-    agentChatDraftHome: '',
     agentChats: null,
     agentChatsSeq: 0,
     agentChatState: null,
@@ -20973,6 +21271,8 @@ function makeAgentChatDiffHarness(indexSource, options) {
       }
     },
     state,
+    openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
     agentPage: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
     homeState: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, maxNameLen: 0 },
     TICKET_DIFF_OP_EQ: logic.OP_EQ,
@@ -20987,6 +21287,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
     loadRemoteTab() { return Promise.resolve(); },
     loadHomeOptions() { return Promise.resolve(); },
     refreshAgentChats() { return Promise.resolve(); },
+    loadAgentChat() { return Promise.resolve(); },
     loadList(page) {
       listLoads.push(page);
       return Promise.resolve();
@@ -21445,4 +21746,1080 @@ test('embedded Diff page adds no polling or SSE auto-refresh and hides the heade
   const handlers = index.slice(eventsStart, eventsEnd);
   assert.equal(handlers.includes('loadAgentChatDiff'), false, 'SSE events must not refetch the Diff page');
   assert.equal(handlers.includes('refreshAgentChatDiff'), false, 'SSE events must not refresh the Diff page');
+});
+
+test('agentChatPresentation selects the table, desktop split and narrow dialog modes including drafts', () => {
+  assert.equal(logic.AGENT_CHAT_MODE_TABLE, 'table');
+  assert.equal(logic.AGENT_CHAT_MODE_SPLIT, 'split');
+  assert.equal(logic.AGENT_CHAT_MODE_DIALOG, 'dialog');
+  assert.equal(logic.agentChatPresentation('', '', false), logic.AGENT_CHAT_MODE_TABLE);
+  assert.equal(logic.agentChatPresentation(' ses_a ', '', false), logic.AGENT_CHAT_MODE_SPLIT);
+  assert.equal(logic.agentChatPresentation('', ' Ticketbox ', false), logic.AGENT_CHAT_MODE_SPLIT);
+  assert.equal(logic.agentChatPresentation('ses_a', '', true), logic.AGENT_CHAT_MODE_DIALOG);
+  assert.equal(logic.agentChatPresentation('', 'Ticketbox', true), logic.AGENT_CHAT_MODE_DIALOG);
+  assert.equal(logic.agentChatPresentation('   ', '   ', false), logic.AGENT_CHAT_MODE_TABLE);
+});
+
+test('agentChatSelectionStep replaces the selection with a draft and ignores unknown actions', () => {
+  const empty = { sessionId: '', draftHome: '' };
+  assert.deepEqual(logic.agentChatSelectionState(' ses_a ', ' draft '), { sessionId: 'ses_a', draftHome: '' });
+  assert.deepEqual(logic.agentChatSelectionState('', ' Ticketbox '), { sessionId: '', draftHome: 'Ticketbox' });
+  assert.deepEqual(logic.agentChatSelectionState('   ', '   '), empty);
+  assert.equal(logic.AGENT_CHAT_SELECTION_ACTION_DRAFT, 'draft');
+  const selected = { sessionId: 'ses_a', draftHome: '' };
+  assert.deepEqual(
+    logic.agentChatSelectionStep(selected, { type: logic.AGENT_CHAT_SELECTION_ACTION_DRAFT, home: ' Ticketbox ' }),
+    { sessionId: '', draftHome: 'Ticketbox' }
+  );
+  assert.deepEqual(logic.agentChatSelectionStep(selected, { type: 'unknown' }), selected);
+  assert.deepEqual(logic.agentChatSelectionStep(selected, null), selected);
+  assert.deepEqual(logic.agentChatSelectionStep({ sessionId: '', draftHome: 'Old' }, null), { sessionId: '', draftHome: 'Old' });
+});
+
+test('agentChatSessionSelected compares the normalized selected session without exposing a message chain', () => {
+  assert.equal(logic.agentChatSessionSelected(' ses_a ', 'ses_a'), true);
+  assert.equal(logic.agentChatSessionSelected('ses_a', 'ses_b'), false);
+  assert.equal(logic.agentChatSessionSelected('', 'ses_a'), false);
+  assert.equal(logic.agentChatSessionSelected('ses_a', ''), false);
+  assert.equal(logic.agentChatSessionSelected('ses_a', ' ses_a '), false);
+});
+
+test('Agent Chat read targets require the active Agents tab and a visible document', () => {
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_a', true, logic.TAB_AGENTS), 'ses_a');
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_a', true, logic.TAB_TICKETS), '');
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_a', true, logic.TAB_DIFF), '');
+  assert.equal(logic.agentChatActivityReadTarget('ses_a', 'ses_a', false, logic.TAB_AGENTS), '');
+  assert.equal(
+    logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, 'ses_a', true, logic.TAB_TICKETS),
+    ''
+  );
+  assert.equal(
+    logic.agentChatEventReadTarget({ sessionId: 'ses_a', type: 'refresh' }, 'ses_a', true, logic.TAB_AGENTS),
+    'ses_a'
+  );
+  assert.equal(logic.agentChatVisibilityReadTarget('ses_a', true, logic.TAB_TICKETS), '');
+  assert.equal(logic.agentChatVisibilityReadTarget('ses_a', true, logic.TAB_AGENTS), 'ses_a');
+  assert.equal(logic.agentChatVisibilityReadTarget('ses_a', false, logic.TAB_AGENTS), '');
+  assert.equal(
+    logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: true }, 'ses_a', true, logic.TAB_TICKETS),
+    true
+  );
+  assert.equal(
+    logic.agentChatUnreadDotVisible({ sessionId: 'ses_a', unread: true }, 'ses_a', true, logic.TAB_AGENTS),
+    false
+  );
+});
+
+test('desktop Agents split view markup and CSS contract fills height, scrolls lists internally and pins composer against the actual split DOM', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const agentsView = index.match(/<section id="agents-view"[^>]*>[\s\S]*?<\/section>/)[0];
+  assert.match(agentsView, /<div id="agents-split" class="agents-split">/);
+  assert.match(agentsView, /<div id="agents-list-panel" class="agents-list-panel">/);
+  assert.match(agentsView, /<div id="agents-list-panel" class="agents-list-panel">[\s\S]*?<div class="filters agents-filters">[\s\S]*?<div class="table-wrap">\s*<table id="agent-chats-table">[\s\S]*?<footer class="pager">/);
+  assert.match(agentsView, /<div id="agent-chat-panel" class="agent-chat-panel" role="region" aria-label="Agent Chat" hidden><\/div>/);
+  assert.equal(/#agents-split|#agents-list-panel|#agent-chat-panel/.test(narrowCss(index)), false, 'desktop split geometry must stay outside narrow rules');
+
+  const splitRules = parseCssRules(desktopSplitCss(index));
+  const cardRules = agentsCardRules(index);
+  assert.ok(splitRules.length > 0, 'missing desktop split CSS rules');
+  const tree = buildSplitDomTree(index);
+  const elements = [];
+  (function collect(node) {
+    if (node.tagName !== '#root') {
+      elements.push(node);
+    }
+    node.children.forEach(collect);
+  })(tree.root);
+  splitRules.forEach((rule) => {
+    rule.selectors.forEach((selector) => {
+      assert.ok(elements.some((element) => matchesCssSelector(element, selector)), 'dead desktop split CSS selector: ' + selector);
+    });
+  });
+
+  const allRules = splitRules.concat(cardRules);
+  const byId = (id) => {
+    const element = findMarkupById(tree.root, id);
+    assert.ok(element, 'missing split DOM element #' + id);
+    return element;
+  };
+  const applied = (element) => appliedCss(element, allRules);
+  const requireRule = (label, element, pattern) => {
+    assert.match(applied(element), pattern, label);
+  };
+
+  const main = byId('app-main');
+  requireRule('main split height', main, /height:\s*100dvh/);
+  requireRule('main split layout', main, /display:\s*flex/);
+  requireRule('main split direction', main, /flex-direction:\s*column/);
+  requireRule('main split overflow', main, /overflow:\s*hidden/);
+  requireRule('header fixed', tree.main.children.find((child) => child.tagName === 'header'), /flex:\s*0 0 auto/);
+  const view = byId('agents-view');
+  requireRule('view flex', view, /flex:\s*1 1 auto/);
+  requireRule('view min height', view, /min-height:\s*0/);
+  const split = byId('agents-split');
+  requireRule('split grid', split, /display:\s*grid/);
+  requireRule('split columns', split, /grid-template-columns:\s*22rem\s+minmax\(0,\s*1fr\)/);
+  requireRule('split min height', split, /min-height:\s*0/);
+  const left = byId('agents-list-panel');
+  requireRule('left flex', left, /display:\s*flex/);
+  requireRule('left direction', left, /flex-direction:\s*column/);
+  requireRule('left min height', left, /min-height:\s*0/);
+  requireRule('left overflow', left, /overflow:\s*hidden/);
+  const listWrap = findMarkupByClass(left, 'table-wrap');
+  assert.ok(listWrap, 'missing left list table-wrap');
+  requireRule('left list flex', listWrap, /flex:\s*1 1 auto/);
+  requireRule('left list min height', listWrap, /min-height:\s*0/);
+  requireRule('left list scroll', listWrap, /overflow-y:\s*auto/);
+  requireRule('pager order', findMarkupByClass(left, 'pager'), /order:\s*3/);
+  requireRule('list wrap order', listWrap, /order:\s*4/);
+  const right = byId('agent-chat-panel');
+  requireRule('right flex', right, /display:\s*flex/);
+  requireRule('right direction', right, /flex-direction:\s*column/);
+  requireRule('right min width', right, /min-width:\s*0/);
+  requireRule('right min height', right, /min-height:\s*0/);
+  requireRule('right overflow', right, /overflow:\s*hidden/);
+  const panelDialog = byId('agent-chat-dialog');
+  requireRule('dialog static', panelDialog, /position:\s*static/);
+  requireRule('dialog width', panelDialog, /width:\s*auto/);
+  requireRule('dialog max width', panelDialog, /max-width:\s*none/);
+  requireRule('dialog max height', panelDialog, /max-height:\s*none/);
+  requireRule('dialog shadow', panelDialog, /box-shadow:\s*none/);
+  requireRule('dialog flex', panelDialog, /display:\s*flex/);
+  requireRule('dialog direction', panelDialog, /flex-direction:\s*column/);
+  requireRule('dialog flex grow', panelDialog, /flex:\s*1 1 auto/);
+  requireRule('dialog min height', panelDialog, /min-height:\s*0/);
+  const dialogHeader = panelDialog.children.find((child) => child.tagName === 'header');
+  const dialogFooter = panelDialog.children.find((child) => child.tagName === 'footer');
+  const dialogBody = findMarkupByClass(panelDialog, 'dialog-body');
+  assert.ok(dialogHeader && dialogFooter && dialogBody, 'missing split dialog chrome');
+  requireRule('dialog header fixed', dialogHeader, /flex:\s*0 0 auto/);
+  requireRule('dialog footer fixed', dialogFooter, /flex:\s*0 0 auto/);
+  requireRule('dialog body flex', dialogBody, /flex:\s*1 1 auto/);
+  requireRule('dialog body min height', dialogBody, /min-height:\s*0/);
+  requireRule('dialog body overflow', dialogBody, /overflow:\s*hidden/);
+  const messages = byId('agent-chat-messages');
+  assert.equal(messages.parent, dialogBody, 'message list must be inside the dialog body');
+  requireRule('messages flex', messages, /flex:\s*1 1 auto/);
+  requireRule('messages min height', messages, /min-height:\s*0/);
+  requireRule('messages no viewport cap', messages, /max-height:\s*none/);
+  requireRule('messages scroll', messages, /overflow-y:\s*auto/);
+  const composer = byId('agent-chat-composer');
+  assert.equal(composer.parent, dialogBody, 'composer must be inside the dialog body');
+  requireRule('composer fixed', composer, /flex:\s*0 0 auto/);
+
+  const splitTable = tree.table;
+  requireRule('table min width', splitTable, /min-width:\s*0/);
+  requireRule('table block', splitTable, /display:\s*block/);
+  requireRule('table head hidden', splitTable.children.find((child) => child.tagName === 'thead'), /display:\s*none/);
+  requireRule('table body flex', splitTable.children.find((child) => child.tagName === 'tbody'), /display:\s*flex/);
+  requireRule('card row layout', tree.row, /display:\s*flex/);
+  requireRule('card row direction', tree.row, /flex-direction:\s*column/);
+  requireRule('card row height', tree.row, /height:\s*auto/);
+  requireRule('card label', findMarkupByClass(tree.row, 'agent-chat-status-cell'), /content:\s*attr\(data-label\)/);
+  requireRule('selected card background', tree.row, /background:\s*var\(--accent-bg-soft\)/);
+  requireRule('selected card marker', tree.row, /box-shadow:\s*inset\s+3px\s+0\s+0\s+var\(--accent\)/);
+});
+
+test('narrow Agents card rules are shared with the desktop split and selected-card styling never leaks into narrow mode', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const selectedSelectors = parseCssRules(styleCss(index))
+    .flatMap((rule) => rule.selectors)
+    .filter((selector) => selector.includes('agent-chat-row.selected'));
+  assert.ok(selectedSelectors.length > 0, 'missing selected card styling rule');
+  selectedSelectors.forEach((selector) => {
+    assert.match(selector, /^main\.agents-split\b/, 'selected card styling must be scoped to desktop split: ' + selector);
+  });
+  assert.equal(narrowCss(index).includes('agent-chat-row.selected'), false, 'narrow layout must not style selected rows');
+  assert.equal(/tr\.agent-chat-row\.selected\s*\{[^}]*background/.test(narrowCss(index)), false);
+
+  const cardRules = agentsCardRules(index);
+  const rule = (selector) => {
+    const match = cardRules.find((candidate) => candidate.selectors.some((item) => item === selector));
+    assert.ok(match, 'missing shared card rule for ' + selector);
+    return match.body;
+  };
+  assert.match(rule('#agent-chats-table.agents-card-table'), /display:\s*block/);
+  assert.match(rule('#agent-chats-table.agents-card-table tbody'), /display:\s*flex/);
+  const rowRule = cardRules.find((candidate) =>
+    candidate.selectors.includes('#agent-chats-table.agents-card-table tbody tr')
+  );
+  assert.ok(rowRule, 'missing shared card row rule');
+  assert.match(rowRule.body, /height:\s*auto/);
+  assert.match(rowRule.body, /border-radius:\s*8px/);
+  const attachedRule = cardRules.find((candidate) =>
+    candidate.selectors.some((selector) => selector.includes('td.agent-chat-attached-cell'))
+  );
+  assert.ok(attachedRule, 'missing shared Attached cell hide rule');
+  assert.match(attachedRule.body, /display:\s*none/);
+  assert.equal(narrowCss(index).includes('data-label="Attached"'), false, 'Attached cell hide must not depend on its data-label text');
+
+  const splitRules = parseCssRules(desktopSplitCss(index));
+  assert.equal(
+    splitRules.some((candidate) => candidate.selectors.some((selector) => selector.includes('#agent-chats-table tbody tr') && !selector.includes('.selected'))),
+    false,
+    'desktop split must reuse shared card rules instead of copying them'
+  );
+  assert.equal(
+    narrowRules(index).some((candidate) => candidate.selectors.some((selector) => selector.includes('#agent-chats-table tbody tr'))),
+    false,
+    'narrow breakpoint rules must reuse shared card rules instead of duplicating them'
+  );
+});
+
+// Seam: desktop Agents split view functions run in a VM with fake DOM, dialog and network stubs.
+
+function makeAgentChatSplitHarness(indexSource, options) {
+  const config = options || {};
+  function makeEl(tag, id) {
+    const listeners = {};
+    const classes = new Set();
+    let text = '';
+    const element = {
+      id: id || '',
+      tagName: String(tag || 'div').toUpperCase(),
+      children: [],
+      parentNode: null,
+      attributes: {},
+      hidden: false,
+      open: false,
+      showCalls: 0,
+      closeCalls: 0,
+      className: '',
+      title: '',
+      value: '',
+      disabled: false,
+      focused: false,
+      colSpan: undefined,
+      style: {},
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        contains(name) { return classes.has(name); },
+        toggle(name, force) {
+          const on = force === undefined ? !classes.has(name) : !!force;
+          if (on) {
+            classes.add(name);
+          } else {
+            classes.delete(name);
+          }
+          return on;
+        }
+      },
+      appendChild(child) {
+        if (child.parentNode && child.parentNode !== element) {
+          const siblings = child.parentNode.children;
+          const index = siblings.indexOf(child);
+          if (index !== -1) {
+            siblings.splice(index, 1);
+          }
+        }
+        if (element.children.indexOf(child) === -1) {
+          element.children.push(child);
+        }
+        child.parentNode = element;
+        return child;
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+        if (name === 'open') {
+          element.open = true;
+        }
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      removeAttribute(name) {
+        delete element.attributes[name];
+        if (name === 'open') {
+          element.open = false;
+        }
+      },
+      addEventListener(type, handler) {
+        if (!listeners[type]) {
+          listeners[type] = [];
+        }
+        listeners[type].push(handler);
+      },
+      dispatchEvent(event) {
+        (listeners[event.type] || []).forEach((handler) => handler(event));
+      },
+      focus() {
+        element.focused = true;
+      },
+      getBoundingClientRect() {
+        return { left: 0, top: 0, bottom: 0, right: 0 };
+      }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() { return text; },
+      set(value) {
+        text = String(value);
+        element.children = [];
+      }
+    });
+    if (element.tagName === 'DIALOG') {
+      element.show = function () {
+        element.open = true;
+        element.showCalls++;
+      };
+      element.showModal = function () {
+        element.open = true;
+        element.showCalls++;
+      };
+      element.close = function () {
+        const wasOpen = element.open;
+        element.open = false;
+        element.closeCalls++;
+        if (wasOpen) {
+          element.dispatchEvent({ type: 'close' });
+        }
+      };
+    }
+    return element;
+  }
+
+  const body = makeEl('body', 'body');
+  const elements = {};
+  const makeById = (id, tag) => {
+    const el = makeEl(tag || 'div', id);
+    elements[id] = el;
+    return el;
+  };
+  makeById('app-main', 'main');
+  makeById('tab-tickets', 'button');
+  makeById('tab-deleted', 'button');
+  makeById('tab-homes', 'button');
+  makeById('tab-agents', 'button');
+  makeById('tab-remote', 'button');
+  makeById('refresh', 'button');
+  makeById('agents-discover', 'button');
+  makeById('tickets-view', 'section');
+  makeById('homes-view', 'section');
+  makeById('agents-view', 'section');
+  makeById('remote-view', 'section');
+  makeById('diff-view', 'section');
+  makeById('ticket-table', 'table');
+  makeById('agents-split', 'div');
+  makeById('agents-list-panel', 'div');
+  makeById('agent-chat-panel', 'div').hidden = true;
+  const dialog = makeById('agent-chat-dialog', 'dialog');
+  body.appendChild(dialog);
+  const viewDialog = makeById('view-dialog', 'dialog');
+  body.appendChild(viewDialog);
+  makeById('agent-chats', 'tbody');
+  makeById('agent-chats-table', 'table');
+  makeById('agent-row-menu', 'div').hidden = true;
+  makeById('agent-chat-messages', 'div');
+  makeById('agent-chat-session', 'span');
+  makeById('agent-chat-home', 'span');
+  makeById('agent-chat-status', 'span');
+  makeById('agent-chat-subagent-count', 'span');
+  makeById('agent-chat-error-row', 'div');
+  makeById('agent-chat-error', 'p');
+  makeById('agent-chat-retry', 'button');
+  makeById('agent-chat-context-usage', 'span');
+  makeById('agent-chat-composer', 'div');
+  makeById('agent-chat-input', 'textarea');
+  makeById('agent-chat-image-pick', 'button');
+  makeById('agent-chat-image-file', 'input');
+  makeById('agent-chat-diff', 'button');
+  makeById('agents-page-info', 'span');
+  makeById('agents-prev', 'button');
+  makeById('agents-next', 'button');
+  makeById('agents-error', 'p');
+
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeEl('div', id);
+    }
+    return elements[id];
+  };
+  const documentRef = {
+    body,
+    hidden: false,
+    getElementById: byId,
+    createElement(tag) {
+      return makeEl(tag);
+    },
+    addEventListener(type, handler) {
+      if (!documentListeners[type]) {
+        documentListeners[type] = [];
+      }
+      documentListeners[type].push(handler);
+    }
+  };
+  const state = Object.assign({ tab: logic.TAB_AGENTS, page: 1 }, config.state || {});
+  const narrowMedia = config.narrowMedia || { matches: config.narrow === true };
+  const requests = [];
+  const posts = [];
+  const reads = [];
+  const refreshes = [];
+  const showDialogCalls = [];
+  const closeDialogCalls = [];
+  const chatLoads = [];
+  const renderCalls = [];
+  const warnings = [];
+  const windowListeners = {};
+  const documentListeners = {};
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: documentRef,
+    window: {
+      setTimeout() { return 0; },
+      clearTimeout() {},
+      addEventListener(type, handler) {
+        if (!windowListeners[type]) {
+          windowListeners[type] = [];
+        }
+        windowListeners[type].push(handler);
+      }
+    },
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+      }
+    },
+    narrowMedia,
+    state,
+    agentPage: { page: 1, size: 10, total: 2 },
+    diffState: config.diffState || { sessionId: '', loading: false, errorMessage: '', files: [], selectedFile: '' },
+    agentChatDiffReturnTab: config.returnTab || logic.TAB_TICKETS,
+    agentChatDiffSeq: 0,
+    discoverState: config.discoverState || { loading: false, error: '', attachError: '', pendingSessionId: '', sessions: [] },
+    discoverSeq: 0,
+    agentChats: config.agentChats || {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        { sessionId: 'ses_a', sessionName: 'Chat A', unread: true, running: false, attachedTicketIds: ['t1'] },
+        { sessionId: 'ses_b', sessionName: 'Chat B', unread: false, running: true, attachedTicketIds: [] }
+      ]
+    },
+    agentChatsSeq: 0,
+    agentPagePending: false,
+    agentChatPagePending: false,
+    agentChatClosePending: false,
+    agentChatRemovePending: false,
+    agentChatAttachPending: false,
+    openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
+    openedViewTicket: null,
+    viewCommentsSeq: 0,
+    viewAttachmentSeq: 0,
+    viewFollowUpSeq: 0,
+    viewFollowUpTarget: null,
+    homeOptionPending: false,
+    openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
+    openedAgentChatContextUsage: null,
+    agentChatEntrySeq: 0,
+    agentChatSeq: 0,
+    agentChatCommandsSeq: 0,
+    agentChatState: null,
+    agentChatImages: [],
+    agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
+    agentChatImageFlow: {
+      reset(images) {
+        sandbox.agentChatImages = Array.isArray(images) ? images.slice() : [];
+      }
+    },
+    renderAgentChatPager() {},
+    closeAgentRowTmux() {},
+    removeAgentChat() {},
+    closeHomeOptionMenu() {},
+    stopRemoteTab() {},
+    applyNarrowLayout() { return false; },
+    renderCreateAction() {},
+    renderAgentSummary() {},
+    renderAgentChatDiffPage() {},
+    loadList() { return Promise.resolve(); },
+    loadHomeOptions() { return Promise.resolve(); },
+    loadRemoteTab() { return Promise.resolve(); },
+    startAgentChatDiffLoads() { return Promise.resolve(); },
+    renderDiscoverDialog() { renderCalls.push('discover'); },
+    loadUnknownSessions() { return Promise.resolve(); },
+    openAgentRowMenu() { return false; },
+    renderAgentChatTitle(sessionId) { renderCalls.push('title:' + sessionId); },
+    renderAgentChatHome(sessionId) { renderCalls.push('home:' + sessionId); },
+    renderAgentChatStatus(sessionId) { renderCalls.push('status:' + sessionId); },
+    renderAgentChatSubagentBadge(sessionId) { renderCalls.push('subagent:' + sessionId); },
+    resetAgentChatContextUsage() { sandbox.openedAgentChatContextUsage = null; },
+    renderAgentChatMessages() { renderCalls.push('messages'); },
+    renderAgentChatError() {},
+    renderAgentChatSendError() {},
+    renderAgentChatImages() {},
+    renderAgentChatCompletions() {},
+    syncAgentChatImageControls() {},
+    syncAgentChatAttachButton() {},
+    agentChatKeepAtBottom() {},
+    updateAgentChatControls() {},
+    clearAgentChatCommands() {},
+    clearAgentChatCommandMenu() {},
+    resetAgentChatCompletions() {},
+    dismissAgentChatKeyboard() {},
+    agentChatComposerDisabled() { return false; },
+    agentChatInputBlocked() { return false; },
+    currentAgentChatDraft() {
+      return TicketboxTicketLogic.agentChatDraftState(sandbox.agentChatDraftHome || '');
+    },
+    agentChatEntryView() { return null; },
+    loadOpenedAgentChatEntry() { return Promise.resolve(); },
+    loadAgentChat(id, reset) { chatLoads.push([id, reset]); return Promise.resolve(); },
+    loadAgentChatCommands() { return Promise.resolve(); },
+    refreshAgentChats(quiet) { refreshes.push(quiet); return Promise.resolve(); },
+    markAgentChatRead(id) { reads.push(id); return Promise.resolve(); },
+    showDialog(target) {
+      showDialogCalls.push(target.id);
+      target.open = true;
+    },
+    closeDialogElement(target) {
+      closeDialogCalls.push(target.id);
+      if (target && typeof target.close === 'function') {
+        target.close();
+      } else if (target) {
+        target.open = false;
+      }
+    },
+    requestData(url) {
+      requests.push(url);
+      return Promise.resolve({});
+    },
+    postJson(url, payload) {
+      posts.push({ url, body: payload });
+      return Promise.resolve({});
+    }
+  };
+
+  const functions = [
+    'var agentChatBreakpointTransfer = false;\nvar agentRowLongPressTimer = null;\nvar agentRowMenuReturnFocus = null;\nvar agentSummary = null;\nvar agentSummarySeq = 0;\nvar keywordTimer = null;\nvar homeKeywordTimer = null;',
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDocumentVisible() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
+    extractEmbeddedFunction(indexSource, 'function moveAgentChatDialog(host) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentsSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function showAgentChatPanel(dialog) {'),
+    extractEmbeddedFunction(indexSource, 'function transferAgentChatOnBreakpoint() {'),
+    extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'function newAgentChatDiffState() {'),
+    extractEmbeddedFunction(indexSource, 'function closeView() {'),
+    extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
+    extractEmbeddedFunction(indexSource, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function openTicketAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function newHomeOptionChat(entry) {'),
+    extractEmbeddedFunction(indexSource, 'function backFromAgentChatDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function closeDiscoverDialog() {'),
+    extractEmbeddedFunction(indexSource, 'async function attachUnknownSession(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onNarrowMediaChange() {')
+  ];
+  const closeStart = indexSource.indexOf("byId('agent-chat-dialog').addEventListener('close'");
+  const closeEnd = indexSource.indexOf("byId('discover-dialog').addEventListener('close'", closeStart);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
+  functions.push(indexSource.slice(closeStart, closeEnd));
+  const escapeStart = indexSource.indexOf("window.addEventListener('keydown', function (event) {\n      var topmost = topmostOpenDialog();");
+  const escapeEnd = indexSource.indexOf("document.addEventListener('keydown', function (event) {\n      if (!TicketboxTicketLogic.matchesCtrlJ(event))", escapeStart);
+  assert.ok(escapeStart !== -1 && escapeEnd !== -1, 'missing global Escape handler');
+  functions.push(indexSource.slice(escapeStart, escapeEnd));
+  const visibilityStart = indexSource.indexOf("document.addEventListener('visibilitychange', function () {");
+  const visibilityEnd = indexSource.indexOf("ticketEvents.addEventListener('open'", visibilityStart);
+  assert.ok(visibilityStart !== -1 && visibilityEnd !== -1, 'missing visibilitychange handler');
+  functions.push(indexSource.slice(visibilityStart, visibilityEnd));
+
+  vm.createContext(sandbox);
+  vm.runInContext(functions.join('\n\n'), sandbox, { filename: 'index.htm#agent-chat-split' });
+  sandbox.agentChatState = sandbox.newAgentChatState();
+  sandbox.topmostOpenDialog = function () {
+    return config.topmostDialog || null;
+  };
+  sandbox.dialogBlocksCancel = function () { return false; };
+  sandbox.closeCommentActions = function () {};
+  sandbox.commentActionsEntry = function () { return null; };
+  sandbox.openCommentActionsId = '';
+  sandbox.editingCommentId = '';
+  return {
+    sandbox,
+    elements,
+    body,
+    dialog,
+    viewDialog,
+    documentRef,
+    requests,
+    posts,
+    reads,
+    refreshes,
+    showDialogCalls,
+    closeDialogCalls,
+    chatLoads,
+    renderCalls,
+    warnings,
+    dispatchDocumentEvent(type) {
+      (documentListeners[type] || []).forEach((handler) => handler({ type: type }));
+    },
+    dispatchWindowKeydown(key, options) {
+      const event = Object.assign({
+        key: key,
+        defaultPrevented: false,
+        prevented: false,
+        stopped: false,
+        preventDefault() { event.defaultPrevented = true; event.prevented = true; },
+        stopPropagation() { event.stopped = true; }
+      }, options || {});
+      (windowListeners.keydown || []).forEach((handler) => handler(event));
+      return event;
+    },
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+test('desktop Agents selecting a session opens the split panel non-modally, marks the selected card and does not show a dialog', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChat(' ses_a ');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.dialog.showCalls, 1);
+  assert.deepEqual(harness.showDialogCalls, [], 'desktop split must not open a modal dialog');
+  const tbody = harness.elements['agent-chats'];
+  assert.equal(tbody.children.length, 2);
+  assert.equal(tbody.children[0].className, 'agent-chat-row selected');
+  assert.equal(tbody.children[0].getAttribute('aria-current'), 'true');
+  assert.equal(tbody.children[1].className, 'agent-chat-row');
+  assert.equal(tbody.children[1].getAttribute('aria-current'), null);
+  assert.deepEqual(harness.reads, ['ses_a']);
+  assert.equal(harness.elements['agent-chats'].children[0].children[0].getAttribute('data-label'), 'Session');
+});
+
+test('desktop split swaps the selected session and Close or Escape clears it back to the full-width table', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChat('ses_a');
+  harness.sandbox.openAgentChat('ses_b');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.dialog.showCalls, 1, 'switching chat must keep the open panel');
+  assert.deepEqual(harness.showDialogCalls, []);
+  const tbody = harness.elements['agent-chats'];
+  assert.equal(tbody.children[0].className, 'agent-chat-row');
+  assert.equal(tbody.children[0].getAttribute('aria-current'), null);
+  assert.equal(tbody.children[1].className, 'agent-chat-row selected');
+  assert.equal(tbody.children[1].getAttribute('aria-current'), 'true');
+
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(harness.dialog.open, false);
+  assert.equal(harness.dialog.parentNode, harness.body);
+  assert.equal(
+    harness.elements['agent-chats'].children.some((row) => row.className.includes('selected')),
+    false
+  );
+
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.dialog.open, true);
+  const escape = harness.dispatchWindowKeydown('Escape');
+  assert.equal(escape.prevented, true);
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+
+  harness.sandbox.openAgentChat('ses_a');
+  harness.sandbox.topmostOpenDialog = function () {
+    return { id: 'confirm-dialog', open: true, closeCalls: 0, close() { this.closeCalls++; this.open = false; } };
+  };
+  const priority = harness.dispatchWindowKeydown('Escape');
+  assert.equal(priority.prevented, true);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a', 'another open dialog must handle Escape first');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.dialog.open, true);
+});
+
+test('desktop Agents draft opens in the split panel with no selected card and clearing it returns to the table', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChatDraft(' Ticketbox ');
+  assert.equal(harness.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.deepEqual(harness.showDialogCalls, []);
+  assert.equal(
+    harness.elements['agent-chats'].children.some((row) => row.className.includes('selected')),
+    false
+  );
+  assert.deepEqual(harness.reads, []);
+  assert.equal(harness.elements['agent-chat-input'].focused, true);
+
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatDraftHome, '');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+});
+
+test('desktop Agent Chat selection survives Agents tab switches in memory and starts empty on reload', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  await harness.sandbox.switchTab(logic.TAB_TICKETS);
+  assert.equal(harness.sandbox.state.tab, logic.TAB_TICKETS);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.elements['agents-view'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false, 'split page mode must not apply on other tabs');
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  assert.equal(harness.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.elements['agents-view'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['agent-chats'].children[0].className, 'agent-chat-row selected');
+
+  const reloaded = makeAgentChatSplitHarness(index);
+  assert.equal(reloaded.sandbox.openedAgentChatSessionId, '');
+  assert.equal(reloaded.sandbox.agentChatDraftHome, '');
+  assert.equal(reloaded.elements['agent-chat-panel'].hidden, true);
+  assert.equal(reloaded.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(reloaded.dialog.open, false);
+});
+
+test('crossing the 48rem breakpoint keeps the selected desktop session in the narrow dialog and restores the split on return', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.onNarrowMediaChange();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(harness.dialog.parentNode, harness.body);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['agent-chats'].children[0].className, 'agent-chat-row');
+  assert.equal(harness.elements['agent-chats'].children[0].getAttribute('aria-current'), null);
+  assert.deepEqual(harness.showDialogCalls, ['agent-chat-dialog'], 'narrow layout must show the existing full-screen dialog');
+  assert.deepEqual(harness.reads, ['ses_a'], 'breakpoint transfer must not reopen or clear the selected chat');
+
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.onNarrowMediaChange();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['agent-chats'].children[0].className, 'agent-chat-row selected');
+  assert.equal(harness.elements['agent-chats'].children[0].getAttribute('aria-current'), 'true');
+  assert.deepEqual(harness.showDialogCalls, ['agent-chat-dialog']);
+  assert.deepEqual(harness.reads, ['ses_a']);
+});
+
+test('crossing the 48rem breakpoint from a narrow Ticket View Chat restores the desktop split on Agents and keeps the session', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = makeAgentChatSplitHarness(index, { narrow: true, state: { tab: logic.TAB_TICKETS } });
+  narrow.sandbox.openedViewTicket = { agentChatSessionId: 'ses_a' };
+  narrow.viewDialog.open = true;
+  await narrow.sandbox.openTicketAgentChat();
+  await narrow.settle();
+  assert.equal(narrow.sandbox.state.tab, logic.TAB_TICKETS);
+  assert.equal(narrow.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(narrow.dialog.parentNode, narrow.body);
+  assert.equal(narrow.dialog.open, true);
+  assert.deepEqual(narrow.showDialogCalls, ['agent-chat-dialog']);
+
+  narrow.sandbox.narrowMedia.matches = false;
+  narrow.sandbox.onNarrowMediaChange();
+  await narrow.settle();
+  assert.equal(narrow.sandbox.openedAgentChatSessionId, 'ses_a', 'widening must keep the selected session');
+  assert.equal(narrow.sandbox.state.tab, logic.TAB_AGENTS, 'widening must switch to the Agents tab for the split');
+  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(narrow.elements['agent-chat-panel'].hidden, false);
+  assert.equal(narrow.dialog.parentNode, narrow.elements['agent-chat-panel']);
+  assert.equal(narrow.dialog.open, true);
+  assert.equal(narrow.elements['agent-chats'].children[0].className, 'agent-chat-row selected');
+  assert.equal(narrow.elements['agent-chat-messages'].children.length, 0);
+
+  const desktopModal = makeAgentChatSplitHarness(index, { state: { tab: logic.TAB_TICKETS } });
+  desktopModal.sandbox.openAgentChat('ses_a');
+  assert.equal(desktopModal.dialog.parentNode, desktopModal.body);
+  desktopModal.sandbox.narrowMedia.matches = true;
+  desktopModal.sandbox.onNarrowMediaChange();
+  await desktopModal.settle();
+  assert.equal(desktopModal.sandbox.openedAgentChatSessionId, 'ses_a');
+  desktopModal.sandbox.narrowMedia.matches = false;
+  desktopModal.sandbox.onNarrowMediaChange();
+  await desktopModal.settle();
+  assert.equal(desktopModal.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(desktopModal.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(desktopModal.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(desktopModal.elements['agent-chat-panel'].hidden, false);
+  assert.equal(desktopModal.dialog.parentNode, desktopModal.elements['agent-chat-panel']);
+  assert.equal(desktopModal.dialog.open, true);
+});
+
+test('activating the Agents tab reloads the selected open chat once and entry points do not double-load the old chat', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(harness.chatLoads, [['ses_a', true]]);
+  harness.chatLoads.length = 0;
+  await harness.sandbox.switchTab(logic.TAB_TICKETS);
+  assert.deepEqual(harness.chatLoads, [], 'leaving Agents must not reload the chat');
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  await harness.settle();
+  assert.deepEqual(harness.chatLoads, [['ses_a', false]], 'returning to Agents must reload the selected chat');
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  assert.deepEqual(harness.chatLoads, [['ses_a', false]], 'activating the already active Agents tab must not reload again');
+
+  harness.chatLoads.length = 0;
+  harness.sandbox.state.tab = logic.TAB_TICKETS;
+  harness.sandbox.openedViewTicket = { agentChatSessionId: 'ses_b' };
+  harness.viewDialog.open = true;
+  await harness.sandbox.openTicketAgentChat();
+  await harness.settle();
+  assert.deepEqual(harness.chatLoads, [['ses_b', true]], 'entry point must load only the newly selected chat');
+});
+
+test('Agent Chat mark-read requires the selected chat visible on the active Agents tab and a visible document', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.documentRef.hidden = true;
+  harness.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(harness.reads, [], 'hidden document must not mark read on open');
+
+  harness.documentRef.hidden = false;
+  harness.sandbox.onAgentChatEvent({ data: { sessionId: 'ses_a', type: 'refresh' } });
+  assert.deepEqual(harness.reads, ['ses_a']);
+
+  harness.sandbox.state.tab = logic.TAB_TICKETS;
+  harness.sandbox.onAgentChatEvent({ data: { sessionId: 'ses_a', type: 'refresh' } });
+  assert.deepEqual(harness.reads, ['ses_a'], 'inactive Agents tab must not mark read on refresh events');
+  harness.dispatchDocumentEvent('visibilitychange');
+  assert.deepEqual(harness.reads, ['ses_a'], 'inactive Agents tab must not mark read on visibility changes');
+
+  harness.sandbox.state.tab = logic.TAB_AGENTS;
+  harness.documentRef.hidden = true;
+  harness.sandbox.onAgentChatEvent({ data: { sessionId: 'ses_a', type: 'refresh' } });
+  assert.deepEqual(harness.reads, ['ses_a'], 'hidden document must not mark read on refresh events');
+  harness.dispatchDocumentEvent('visibilitychange');
+  assert.deepEqual(harness.reads, ['ses_a'], 'hidden document must not mark read on visibility changes');
+
+  harness.documentRef.hidden = false;
+  harness.dispatchDocumentEvent('visibilitychange');
+  assert.deepEqual(harness.reads, ['ses_a', 'ses_a'], 'visible selected chat on the active Agents tab marks read on visibility change');
+
+  harness.documentRef.hidden = true;
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.deepEqual(harness.reads, ['ses_a', 'ses_a'], 'hidden document must not mark read on close');
+});
+
+test('narrow Agents keeps the stacked cards and opens Agent Chat in the existing full-screen dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, { narrow: true });
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.deepEqual(harness.showDialogCalls, ['agent-chat-dialog']);
+  assert.equal(harness.dialog.parentNode, harness.body);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(harness.dialog.showCalls, 0, 'narrow must not open the non-modal desktop panel');
+  assert.equal(harness.elements['agent-chats'].children[0].className, 'agent-chat-row');
+  assert.equal(harness.elements['agent-chats'].children[0].getAttribute('aria-current'), null);
+  assert.equal(harness.elements['agent-chats-table'].classList.contains('agents-card-table'), true);
+
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+});
+
+test('Agent Chat open marks read only on the active Agents tab with a visible document', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const tabs = makeAgentChatSplitHarness(index, { state: { tab: logic.TAB_TICKETS } });
+  tabs.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(tabs.reads, [], 'opening from another tab must not mark read');
+  assert.deepEqual(tabs.showDialogCalls, ['agent-chat-dialog']);
+  assert.equal(tabs.dialog.parentNode, tabs.body);
+  assert.equal(tabs.elements['agent-chat-panel'].hidden, true);
+
+  const hidden = makeAgentChatSplitHarness(index);
+  hidden.documentRef.hidden = true;
+  hidden.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(hidden.reads, [], 'opening in a hidden document must not mark read');
+
+  const visible = makeAgentChatSplitHarness(index);
+  visible.sandbox.openAgentChat('ses_a');
+  assert.deepEqual(visible.reads, ['ses_a']);
+});
+
+test('desktop Ticket View Chat closes the view dialog, switches to Agents and selects the session in split; narrow keeps the modal dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = makeAgentChatSplitHarness(index, { state: { tab: logic.TAB_TICKETS } });
+  desktop.sandbox.openedViewTicket = { agentChatSessionId: 'ses_a' };
+  desktop.viewDialog.open = true;
+  await desktop.sandbox.openTicketAgentChat();
+  await desktop.settle();
+  assert.equal(desktop.viewDialog.open, false);
+  assert.equal(desktop.viewDialog.closeCalls, 1);
+  assert.equal(desktop.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(desktop.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(desktop.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(desktop.elements['agent-chat-panel'].hidden, false);
+  assert.equal(desktop.dialog.parentNode, desktop.elements['agent-chat-panel']);
+  assert.equal(desktop.dialog.open, true);
+  assert.deepEqual(desktop.showDialogCalls, []);
+  assert.equal(desktop.elements['agent-chats'].children[0].className, 'agent-chat-row selected');
+
+  const narrow = makeAgentChatSplitHarness(index, { narrow: true, state: { tab: logic.TAB_TICKETS } });
+  narrow.sandbox.openedViewTicket = { agentChatSessionId: 'ses_a' };
+  narrow.viewDialog.open = true;
+  await narrow.sandbox.openTicketAgentChat();
+  await narrow.settle();
+  assert.equal(narrow.viewDialog.open, true);
+  assert.equal(narrow.viewDialog.closeCalls, 0);
+  assert.equal(narrow.sandbox.state.tab, logic.TAB_TICKETS);
+  assert.equal(narrow.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(narrow.elements['agent-chat-panel'].hidden, true);
+  assert.deepEqual(narrow.showDialogCalls, ['agent-chat-dialog']);
+  assert.equal(narrow.dialog.parentNode, narrow.body);
+});
+
+test('desktop Home New Chat switches to Agents and opens the draft in the right panel with no selected card; narrow keeps the modal dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = makeAgentChatSplitHarness(index, { state: { tab: logic.TAB_HOMES } });
+  await desktop.sandbox.newHomeOptionChat({ name: 'Ticketbox', absolutePath: '/tmp/ticketbox' });
+  await desktop.settle();
+  assert.equal(desktop.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(desktop.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(desktop.sandbox.openedAgentChatSessionId, '');
+  assert.equal(desktop.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(desktop.elements['agent-chat-panel'].hidden, false);
+  assert.equal(desktop.dialog.parentNode, desktop.elements['agent-chat-panel']);
+  assert.equal(desktop.dialog.open, true);
+  assert.deepEqual(desktop.showDialogCalls, []);
+  assert.equal(desktop.elements['agent-chats'].children.some((row) => row.className.includes('selected')), false);
+  desktop.sandbox.closeAgentChat();
+  await desktop.settle();
+  assert.equal(desktop.sandbox.agentChatDraftHome, '');
+  assert.equal(desktop.elements['agent-chat-panel'].hidden, true);
+  assert.equal(desktop.elements['app-main'].classList.contains('agents-split'), false);
+
+  const narrow = makeAgentChatSplitHarness(index, { narrow: true, state: { tab: logic.TAB_HOMES } });
+  await narrow.sandbox.newHomeOptionChat({ name: 'Ticketbox', absolutePath: '/tmp/ticketbox' });
+  await narrow.settle();
+  assert.equal(narrow.sandbox.state.tab, logic.TAB_HOMES);
+  assert.equal(narrow.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(narrow.elements['agent-chat-panel'].hidden, true);
+  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
+  assert.deepEqual(narrow.showDialogCalls, ['agent-chat-dialog']);
+  assert.equal(narrow.dialog.parentNode, narrow.body);
+});
+
+test('desktop Diff Back returns to the Agents tab split with the Diff session selected; narrow returns to the previous tab and reopens the dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_DIFF },
+    returnTab: logic.TAB_TICKETS,
+    diffState: { sessionId: 'ses_a', loading: false, errorMessage: '', files: [], selectedFile: '' }
+  });
+  await desktop.sandbox.backFromAgentChatDiff();
+  await desktop.settle();
+  assert.equal(desktop.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(desktop.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(desktop.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(desktop.elements['agent-chat-panel'].hidden, false);
+  assert.equal(desktop.dialog.parentNode, desktop.elements['agent-chat-panel']);
+  assert.equal(desktop.dialog.open, true);
+  assert.deepEqual(desktop.showDialogCalls, []);
+  assert.equal(desktop.elements['agent-chats'].children[0].className, 'agent-chat-row selected');
+
+  const narrow = makeAgentChatSplitHarness(index, {
+    narrow: true,
+    state: { tab: logic.TAB_DIFF },
+    returnTab: logic.TAB_TICKETS,
+    diffState: { sessionId: 'ses_a', loading: false, errorMessage: '', files: [], selectedFile: '' }
+  });
+  await narrow.sandbox.backFromAgentChatDiff();
+  await narrow.settle();
+  assert.equal(narrow.sandbox.state.tab, logic.TAB_TICKETS);
+  assert.equal(narrow.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(narrow.elements['agent-chat-panel'].hidden, true);
+  assert.deepEqual(narrow.showDialogCalls, ['agent-chat-dialog']);
+  assert.equal(narrow.dialog.parentNode, narrow.body);
+});
+
+test('desktop Discover Attach closes the dialog, refreshes and selects the new chat in split; narrow keeps close-and-refresh', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const desktop = makeAgentChatSplitHarness(index, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        { sessionId: 'ses_a', sessionName: 'Chat A', unread: false, running: false, attachedTicketIds: [] },
+        { sessionId: 'ses_c', sessionName: 'Chat C', unread: true, running: true, attachedTicketIds: [] }
+      ]
+    }
+  });
+  await desktop.sandbox.attachUnknownSession(' ses_c ');
+  await desktop.settle();
+  assert.equal(desktop.posts.length, 1);
+  assert.equal(desktop.posts[0].url, '/ticket/agent-chats/unknown/attach');
+  assert.equal(desktop.posts[0].body.sessionId, 'ses_c');
+  assert.equal(desktop.closeDialogCalls.includes('discover-dialog'), true);
+  assert.deepEqual(desktop.refreshes, [false, true]);
+  assert.equal(desktop.sandbox.openedAgentChatSessionId, 'ses_c');
+  assert.equal(desktop.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(desktop.elements['agent-chat-panel'].hidden, false);
+  assert.equal(desktop.dialog.parentNode, desktop.elements['agent-chat-panel']);
+  assert.equal(desktop.dialog.open, true);
+  assert.deepEqual(desktop.showDialogCalls, []);
+  assert.equal(desktop.elements['agent-chats'].children[1].className, 'agent-chat-row selected');
+  assert.deepEqual(desktop.reads, ['ses_c']);
+
+  const narrow = makeAgentChatSplitHarness(index, { narrow: true });
+  await narrow.sandbox.attachUnknownSession('ses_c');
+  await narrow.settle();
+  assert.equal(narrow.closeDialogCalls.includes('discover-dialog'), true);
+  assert.deepEqual(narrow.refreshes, [false]);
+  assert.equal(narrow.sandbox.openedAgentChatSessionId, '');
+  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(narrow.elements['agent-chat-panel'].hidden, true);
+  assert.deepEqual(narrow.showDialogCalls, []);
 });
