@@ -1,7 +1,6 @@
 package spawn
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -55,7 +54,7 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 	if !ok {
 		return AgentChatImageDownload{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	var files []json.RawMessage
+	var images []openCodeDecodedImage
 	if queued {
 		items, err := fetchOpenCodeInbox(endpoint, sessionId)
 		if err != nil {
@@ -63,7 +62,7 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 		}
 		for _, item := range items {
 			if strings.TrimSpace(item.ID) == messageId && item.Type == openCodeMessageTypeUser {
-				files = item.Payload.Files
+				images = decodeOpenCodeFileImages(rail, item.Payload.Files)
 				break
 			}
 		}
@@ -73,14 +72,26 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 			return AgentChatImageDownload{}, err
 		}
 		for _, message := range page.Data {
-			if strings.TrimSpace(message.ID) == messageId && message.Type == openCodeMessageTypeUser {
-				files = message.Files
-				break
+			if strings.TrimSpace(message.ID) != messageId {
+				continue
 			}
+			switch message.Type {
+			case openCodeMessageTypeUser:
+				images = decodeOpenCodeFileImages(rail, message.Files)
+			case openCodeMessageTypeAssistant:
+				content := extractOpenCodeAssistantContent(rail, message, newAgentChatWorkspace(endpoint, sessionId))
+				images = content.images
+			}
+			break
 		}
 	}
-	if download, ok := selectAgentChatImage(rail, files, index); ok {
-		return download, nil
+	if index < len(images) && index < ticket.MaxTicketImages {
+		image := images[index]
+		return AgentChatImageDownload{
+			Filename:    image.filename,
+			ContentType: image.contentType,
+			Data:        image.data,
+		}, nil
 	}
 	return AgentChatImageDownload{}, errs.NewErrfCode(ErrCodeAgentChatImageNotFound, "Agent Chat Image %s[%d] not found", messageId, index)
 }
@@ -111,17 +122,4 @@ func parseAgentChatImageQueued(raw string) (bool, error) {
 	default:
 		return false, codedErr(ErrCodeValidationFailed, "Queued must be true or false")
 	}
-}
-
-func selectAgentChatImage(rail miso.Rail, files []json.RawMessage, index int) (AgentChatImageDownload, bool) {
-	images := decodeOpenCodeFileImages(rail, files)
-	if index >= len(images) || index >= ticket.MaxTicketImages {
-		return AgentChatImageDownload{}, false
-	}
-	image := images[index]
-	return AgentChatImageDownload{
-		Filename:    image.filename,
-		ContentType: image.contentType,
-		Data:        image.data,
-	}, true
 }

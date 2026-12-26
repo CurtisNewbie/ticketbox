@@ -41,6 +41,7 @@ type fakeAgentChatOpenCode struct {
 	requests    []fakeAgentChatOpenCodeRequest
 	status      int
 	body        string
+	sessionDir  string
 	pages       map[string]string
 	inboxBodies map[string]string
 	inboxStatus int
@@ -136,7 +137,13 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		return
 	case strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.HasSuffix(r.URL.Path, "/message"):
 		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
-		_, _ = w.Write([]byte(`{"data":{"id":"` + id + `","location":{"directory":"/work"}}}`))
+		dir := "/work"
+		f.mu.Lock()
+		if f.sessionDir != "" {
+			dir = f.sessionDir
+		}
+		f.mu.Unlock()
+		_, _ = w.Write([]byte(`{"data":{"id":"` + id + `","location":{"directory":"` + dir + `"}}}`))
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)

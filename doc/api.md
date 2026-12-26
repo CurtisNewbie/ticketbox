@@ -722,7 +722,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user and queued messages with relative url to GET /ticket/agent-chats/image; assistant and compaction messages carry empty images[], and message files and image bytes are never returned
+- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], and message files and image bytes are never returned
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -845,7 +845,7 @@
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user and queued messages with relative url to GET /ticket/agent-chats/image; assistant and compaction messages carry empty images[], and message files and image bytes are never returned
+  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], and message files and image bytes are never returned
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1071,11 +1071,11 @@
 
 ## GET /ticket/agent-chats/image
 
-- Description: Download one Agent Chat Image's raw bytes from opencode with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
+- Description: Download one Agent Chat Image or Agent Chat Response Image's raw bytes with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
 - Query Parameter:
   - "sessionId": Agent Chat session id
-  - "messageId": opencode user message id or inbox item id
-  - "index": non-negative 0-based previewable image index
+  - "messageId": opencode user or assistant message id, or queued inbox item id
+  - "index": non-negative 0-based previewable image index for that message
   - "cursor": opencode message page cursor the message was listed from; omit for the latest page
   - "queued": true when the message is a queued inbox item; omit, empty or false for a sent message; any other value returns VALIDATION_FAILED
 - cURL:
@@ -1085,7 +1085,7 @@
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
-  // Download one Agent Chat Image's raw bytes from opencode with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
+  // Download one Agent Chat Image or Agent Chat Response Image's raw bytes with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
   func DownloadAgentChatImage(rail miso.Rail, sessionId string, messageId string, index string, cursor string, queued string) error {
   	var res miso.GnResp[any]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/image", "ticketbox").

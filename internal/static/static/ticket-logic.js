@@ -1594,7 +1594,7 @@
       text: message.text,
       createdAt: createdAt
     };
-    if (message.role === AGENT_CHAT_ROLE_USER) {
+    if (message.role === AGENT_CHAT_ROLE_USER || message.role === AGENT_CHAT_ROLE_ASSISTANT) {
       var images = agentChatImages(message.images);
       if (images.length > 0) {
         view.images = images;

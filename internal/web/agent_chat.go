@@ -175,7 +175,7 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages
-// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user and queued messages with relative url to GET /ticket/agent-chats/image; assistant and compaction messages carry empty images[], and message files and image bytes are never returned
+// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], and message files and image bytes are never returned
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
 	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
 }
@@ -187,10 +187,10 @@ func GetAgentChatDiff(inb *miso.Inbound, req GetAgentChatDiffReq) (spawn.AgentCh
 }
 
 // misoapi-http: GET /ticket/agent-chats/image
-// misoapi-desc: Download one Agent Chat Image's raw bytes from opencode with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
+// misoapi-desc: Download one Agent Chat Image or Agent Chat Response Image's raw bytes with its image Content-Type, Content-Length and inline Content-Disposition filename; failures use the standard JSON envelope. Use the relative url returned in each message's images[] metadata.
 // misoapi-query: sessionId: Agent Chat session id
-// misoapi-query: messageId: opencode user message id or inbox item id
-// misoapi-query: index: non-negative 0-based previewable image index
+// misoapi-query: messageId: opencode user or assistant message id, or queued inbox item id
+// misoapi-query: index: non-negative 0-based previewable image index for that message
 // misoapi-query: cursor: opencode message page cursor the message was listed from; omit for the latest page
 // misoapi-query: queued: true when the message is a queued inbox item; omit, empty or false for a sent message; any other value returns VALIDATION_FAILED
 // misoapi-raw

@@ -134,6 +134,15 @@ text in history; an empty-text user message that carried images keeps showing `I
 the previews below it. The message history response carries the `maxImages` cap.
 _Avoid_: Attachment, Ticket Image, Photo, Screenshot
 
+**Agent Chat Response Image**:
+An image the opencode agent presents in an assistant message of an **Agent Chat**, either as a
+tool-result file attachment or as a workspace markdown image or link. The ticket box does not store
+it; it extracts accepted local links while mapping the message, removes accepted link markdown from
+the displayed text, and shows a thumbnail row below the assistant response in order, capped at 20
+per message. Only files inside the opencode session workspace are accepted; rejected or unreadable
+links stay ordinary markdown.
+_Avoid_: Assistant image, tool image, Agent Chat Image
+
 **Queued Message**:
 A user message in **Agent Chat** that its opencode session has accepted but not yet delivered to its agent. It appears in chat history as a user message marked `QUEUED` instead of a timestamp until delivered, then becomes a normal user message in history.
 _Avoid_: Pending message, inbox item, unsent message

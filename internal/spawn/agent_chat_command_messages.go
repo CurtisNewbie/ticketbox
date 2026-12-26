@@ -25,7 +25,7 @@ type agentChatPageView struct {
 	hasOldest      bool
 }
 
-func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId, cursor string) agentChatPageView {
+func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId, cursor string, workspace *agentChatWorkspace) agentChatPageView {
 	entries := make([]agentChatPageEntry, 0, len(page.Data))
 	for i := len(page.Data) - 1; i >= 0; i-- {
 		raw := page.Data[i]
@@ -33,7 +33,7 @@ func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId,
 			rawId:        strings.TrimSpace(raw.ID),
 			rawCreatedAt: raw.Time.Created,
 		}
-		if message, forms, ok := openCodeMessageView(rail, raw, sessionId, cursor); ok {
+		if message, forms, ok := openCodeMessageView(rail, raw, sessionId, cursor, workspace); ok {
 			entry.visible = true
 			entry.message = message
 			entry.forms = forms
@@ -76,7 +76,7 @@ func assignAgentChatCommandPageByTime(createdAt int64, views []agentChatPageView
 	return len(views) - 1
 }
 
-func mergeAgentChatCommandMessages(rail miso.Rail, pages []openCodeMessagePage, requestedIndex int, sessionId, requestedCursor string, commands []ticket.AgentChatCommandMessage) ([]AgentChatMessage, []AgentChatSettledForm) {
+func mergeAgentChatCommandMessages(rail miso.Rail, pages []openCodeMessagePage, requestedIndex int, sessionId, requestedCursor string, commands []ticket.AgentChatCommandMessage, workspace *agentChatWorkspace) ([]AgentChatMessage, []AgentChatSettledForm) {
 	views := make([]agentChatPageView, len(pages))
 	anchorPage := make(map[string]int)
 	for i, page := range pages {
@@ -84,7 +84,7 @@ func mergeAgentChatCommandMessages(rail miso.Rail, pages []openCodeMessagePage, 
 		if i == requestedIndex {
 			cursor = requestedCursor
 		}
-		views[i] = buildAgentChatPageView(rail, page, sessionId, cursor)
+		views[i] = buildAgentChatPageView(rail, page, sessionId, cursor, workspace)
 		for _, entry := range views[i].entries {
 			if entry.rawId == "" {
 				continue

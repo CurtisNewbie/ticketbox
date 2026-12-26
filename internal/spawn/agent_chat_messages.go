@@ -68,6 +68,7 @@ const (
 	openCodeCompactionTemplateClose  = "</template>"
 	openCodeContentPartTypeText      = "text"
 	openCodeContentPartTypeTool      = "tool"
+	openCodeContentPartTypeFile      = "file"
 	openCodeQuestionToolName         = "question"
 	openCodeToolStatusPending        = "pending"
 	openCodeToolStatusRunning        = "running"
@@ -334,7 +335,8 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		requestedIndex = index
 	}
 	next := pages[requestedIndex].Cursor.Next
-	messages, settledForms := mergeAgentChatCommandMessages(rail, pages, requestedIndex, id, trimmedCursor, commands)
+	workspace := newAgentChatWorkspace(endpoint, id)
+	messages, settledForms := mergeAgentChatCommandMessages(rail, pages, requestedIndex, id, trimmedCursor, commands, workspace)
 	queuedMessages := mapOpenCodeQueuedMessages(rail, inboxItems, messages, id)
 	var nextCursor *string
 	if next != "" {
@@ -504,6 +506,10 @@ type openCodeDecodedImage struct {
 }
 
 func decodeOpenCodeFileImages(rail miso.Rail, files []json.RawMessage) []openCodeDecodedImage {
+	return decodeOpenCodeFileImagesWithLimit(rail, files, 0)
+}
+
+func decodeOpenCodeFileImagesWithLimit(rail miso.Rail, files []json.RawMessage, maxSize int) []openCodeDecodedImage {
 	var images []openCodeDecodedImage
 	for _, raw := range files {
 		var file struct {
@@ -524,6 +530,9 @@ func decodeOpenCodeFileImages(rail miso.Rail, files []json.RawMessage) []openCod
 		data, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
 			rail.Warnf("Failed to decode OpenCode %s image base64: %v", declaredType, err)
+			continue
+		}
+		if maxSize > 0 && len(data) > maxSize {
 			continue
 		}
 		contentType := http.DetectContentType(data)
@@ -585,8 +594,7 @@ func agentChatImageUrl(sessionId, messageId string, index int, cursor string, qu
 	return "/ticket/agent-chats/image?" + values.Encode()
 }
 
-func openCodeMessageImages(rail miso.Rail, sessionId, messageId, cursor string, queued bool, files []json.RawMessage) []AgentChatImage {
-	decoded := decodeOpenCodeFileImages(rail, files)
+func openCodeDecodedImagesMetadata(sessionId, messageId, cursor string, queued bool, decoded []openCodeDecodedImage) []AgentChatImage {
 	if len(decoded) > ticket.MaxTicketImages {
 		decoded = decoded[:ticket.MaxTicketImages]
 	}
@@ -606,7 +614,11 @@ func openCodeMessageImages(rail miso.Rail, sessionId, messageId, cursor string, 
 	return images
 }
 
-func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string) (AgentChatMessage, []AgentChatSettledForm, bool) {
+func openCodeMessageImages(rail miso.Rail, sessionId, messageId, cursor string, queued bool, files []json.RawMessage) []AgentChatImage {
+	return openCodeDecodedImagesMetadata(sessionId, messageId, cursor, queued, decodeOpenCodeFileImages(rail, files))
+}
+
+func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string, workspace *agentChatWorkspace) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
 		text := openCodeUserMessageText(message.Text, message.Files)
@@ -618,37 +630,22 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			Images:    openCodeMessageImages(rail, sessionId, message.ID, cursor, false, message.Files),
 		}, nil, true
 	case openCodeMessageTypeAssistant:
-		textParts := make([]string, 0, len(message.Content))
-		chatParts := make([]AgentChatPart, 0)
-		settledForms := make([]AgentChatSettledForm, 0)
-		seenToolIDs := make(map[string]bool)
-		hasToolPart := false
-		for _, part := range message.Content {
-			if part.Type == openCodeContentPartTypeText && strings.TrimSpace(part.Text) != "" {
-				textParts = append(textParts, part.Text)
-				chatParts = append(chatParts, AgentChatPart{Type: agentChatPartTypeText, Text: part.Text})
-				continue
-			}
-			if form, ok := openCodeQuestionSettledForm(message.ID, part); ok {
-				settledForms = append(settledForms, form)
-			}
-			if toolPart, ok := openCodeToolPart(part); ok {
-				if seenToolIDs[toolPart.ID] {
-					continue
-				}
-				seenToolIDs[toolPart.ID] = true
-				chatParts = append(chatParts, toolPart)
-				hasToolPart = true
-			}
-		}
-		if len(textParts) == 0 && len(settledForms) == 0 && !hasToolPart {
+		content := extractOpenCodeAssistantContent(rail, message, workspace)
+		if len(content.textParts) == 0 && len(content.settledForms) == 0 && !content.hasToolPart && len(content.images) == 0 {
 			return AgentChatMessage{}, nil, false
 		}
 		var parts []AgentChatPart
-		if len(chatParts) > 0 {
-			parts = chatParts
+		if len(content.chatParts) > 0 {
+			parts = content.chatParts
 		}
-		return AgentChatMessage{ID: message.ID, Role: agentChatRoleAssistant, Text: strings.Join(textParts, "\n\n"), CreatedAt: message.Time.Created, Parts: parts}, settledForms, true
+		return AgentChatMessage{
+			ID:        message.ID,
+			Role:      agentChatRoleAssistant,
+			Text:      strings.Join(content.textParts, "\n\n"),
+			CreatedAt: message.Time.Created,
+			Images:    openCodeDecodedImagesMetadata(sessionId, message.ID, cursor, false, content.images),
+			Parts:     parts,
+		}, content.settledForms, true
 	case openCodeMessageTypeCompaction:
 		summary := openCodeCompactionSummaryText(message.Summary)
 		if message.Status != openCodeCompactionStatusComplete || summary == "" {
