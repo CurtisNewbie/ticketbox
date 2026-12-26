@@ -382,39 +382,6 @@
     return agentChatErrorView(err, 'Failed to load diff.').message;
   }
 
-  function agentChatDiffViewLabel(view) {
-    if (!view) {
-      return '';
-    }
-    var parts = [];
-    if (typeof view.home === 'string' && view.home !== '') {
-      parts.push(view.home);
-    }
-    var identity = view.sessionName !== view.sessionId
-      ? view.sessionName + ' (' + view.sessionId + ')'
-      : view.sessionId;
-    parts.push(identity);
-    return parts.join(' \u00b7 ');
-  }
-
-  function agentChatDiffOptionLabel(chat) {
-    return agentChatDiffViewLabel(agentChatView(chat));
-  }
-
-  function agentChatDiffOptions(data, selectedId) {
-    var options = [];
-    var seen = Object.create(null);
-    agentChatListView(data).forEach(function (view) {
-      seen[view.sessionId] = true;
-      options.push({ sessionId: view.sessionId, label: agentChatDiffViewLabel(view) });
-    });
-    var id = typeof selectedId === 'string' ? selectedId.trim() : '';
-    if (id !== '' && !seen[id]) {
-      options.push({ sessionId: id, label: agentChatDiffViewLabel(agentChatView({ sessionId: id })) });
-    }
-    return options;
-  }
-
   function agentChatDiffFileCounts(file) {
     var source = file && typeof file === 'object' ? file : {};
     var additions = nonNegativeCount(source.additions);
@@ -4757,8 +4724,6 @@
     agentChatDiffUrl: agentChatDiffUrl,
     agentChatDiffButtonVisible: agentChatDiffButtonVisible,
     agentChatDiffErrorMessage: agentChatDiffErrorMessage,
-    agentChatDiffOptionLabel: agentChatDiffOptionLabel,
-    agentChatDiffOptions: agentChatDiffOptions,
     agentChatDiffFileCounts: agentChatDiffFileCounts,
     agentChatDiffFiles: agentChatDiffFiles,
     agentChatDiffStatusInitial: agentChatDiffStatusInitial,

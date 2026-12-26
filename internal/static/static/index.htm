@@ -1391,9 +1391,6 @@
   .diff-table tr.ins td.num { background: var(--diff-ins-num-bg); color: var(--diff-ins-num-text); }
   .diff-table tr.hunk td { background: var(--diff-hunk-bg); color: var(--text-muted); padding: 2px 8px; }
   .diff-toolbar { margin-bottom: 12px; }
-  .diff-chat-picker { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
-  .diff-chat-picker label { flex: none; color: var(--text-muted); font-size: 12px; }
-  #diff-chat-select { flex: 1 1 auto; min-width: 12rem; max-width: 100%; }
   #diff-refresh { margin-left: auto; }
   .diff-state { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 12px; }
   .diff-state .hint { margin: 0; }
@@ -1536,18 +1533,10 @@
   .diff-mobile-file-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
   .diff-mobile-file .diff-wrap { border: none; border-radius: 0; }
   @media (max-width: 48rem) {
-    .diff-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-    .diff-toolbar #diff-back { grid-column: 1; grid-row: 1; }
-    .diff-toolbar #diff-refresh { grid-column: 3; grid-row: 1; margin-left: 0; }
-    .diff-toolbar .diff-chat-picker { grid-column: 1 / -1; grid-row: 2; }
-    .diff-toolbar #diff-chat-select { min-width: 0; width: 100%; }
-    .diff-files .diff-table { table-layout: auto; font-size: 13px; line-height: 22px; }
-    .diff-files .diff-table colgroup { display: none; }
-    .diff-files .diff-table td { height: 22px; }
-    .diff-files .diff-table td.old-num { display: none; }
-    .diff-files .diff-table tr.del td.old-num { display: table-cell; }
-    .diff-files .diff-table tr.del td.new-num { display: none; }
-    .diff-files .diff-table td.num { width: 40px; padding: 0 6px; }
+    .diff-toolbar #diff-back { order: 1; }
+    .diff-toolbar #diff-refresh { order: 2; margin-left: auto; }
+    .diff-mobile-file .diff-wrap table.diff-table { font-size: 13px; line-height: 22px; }
+    .diff-mobile-file .diff-wrap table.diff-table td { height: 22px; }
   }
   #edit-dialog.t-review { --dialog-width: min(64rem, 94vw); }
   #edit-dialog.t-review .dialog-body {
@@ -2048,10 +2037,6 @@
   <section id="diff-view" hidden>
     <div class="filters diff-toolbar">
       <button id="diff-back" type="button">Back</button>
-      <div class="diff-chat-picker">
-        <label for="diff-chat-select">Agent Chat</label>
-        <select id="diff-chat-select" aria-label="Agent Chat"></select>
-      </div>
       <button id="diff-refresh" type="button">Refresh</button>
     </div>
     <div id="diff-state" class="diff-state">
@@ -2576,7 +2561,6 @@
   var diffState = newAgentChatDiffState();
   var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;
   var agentChatDiffSeq = 0;
-  var agentChatDiffChatsSeq = 0;
   var expandedAgentChatTools = Object.create(null);
   var discoverState = { loading: false, error: '', sessions: [] };
   var discoverSeq = 0;
@@ -2619,7 +2603,6 @@
       loading: false,
       errorMessage: '',
       files: [],
-      chats: null,
       selectedFile: ''
     };
   }
@@ -3740,7 +3723,6 @@
     }
     if (state.tab === TicketboxTicketLogic.TAB_DIFF && tab !== TicketboxTicketLogic.TAB_DIFF) {
       agentChatDiffSeq++;
-      agentChatDiffChatsSeq++;
       diffState = newAgentChatDiffState();
     }
     state.tab = tab;
@@ -6488,20 +6470,6 @@
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
-  function renderAgentChatDiffSelector() {
-    var select = byId('diff-chat-select');
-    var options = TicketboxTicketLogic.agentChatDiffOptions(diffState.chats, diffState.sessionId);
-    select.textContent = '';
-    options.forEach(function (option) {
-      var node = document.createElement('option');
-      node.value = option.sessionId;
-      node.textContent = option.label;
-      select.appendChild(node);
-    });
-    select.value = diffState.sessionId;
-    select.disabled = options.length === 0;
-  }
-
   function agentChatDiffCardNode(file) {
     var card = document.createElement('article');
     card.className = 'diff-card';
@@ -6666,7 +6634,7 @@
     section.appendChild(head);
     section.appendChild(meta);
     if (file.hasPatch) {
-      section.appendChild(ticketDiffTable(file.rows));
+      section.appendChild(ticketDiffTable(file.rows, true));
     } else {
       var note = document.createElement('p');
       note.className = 'diff-card-note';
@@ -6712,25 +6680,7 @@
   }
 
   function renderAgentChatDiffPage() {
-    renderAgentChatDiffSelector();
     renderAgentChatDiffContent();
-  }
-
-  async function loadAgentChatDiffChats() {
-    var seq = ++agentChatDiffChatsSeq;
-    try {
-      var data = await requestData(TicketboxTicketLogic.agentChatListUrl(1, 200, ''));
-      if (seq !== agentChatDiffChatsSeq) {
-        return;
-      }
-      diffState.chats = data;
-      renderAgentChatDiffSelector();
-    } catch (err) {
-      if (seq !== agentChatDiffChatsSeq) {
-        return;
-      }
-      console.warn('Failed to load Agent Chats for Diff page', err);
-    }
   }
 
   async function loadAgentChatDiff(sessionId) {
@@ -6774,20 +6724,7 @@
 
   function startAgentChatDiffLoads() {
     renderAgentChatDiffPage();
-    var chats = loadAgentChatDiffChats();
-    var diff = diffState.sessionId === '' ? Promise.resolve() : loadAgentChatDiff(diffState.sessionId);
-    return Promise.all([chats, diff]);
-  }
-
-  async function selectAgentChatDiffSession(sessionId) {
-    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
-    if (id === '' || id === diffState.sessionId) {
-      return;
-    }
-    diffState.sessionId = id;
-    diffState.selectedFile = '';
-    renderAgentChatDiffSelector();
-    await loadAgentChatDiff(id);
+    return diffState.sessionId === '' ? Promise.resolve() : loadAgentChatDiff(diffState.sessionId);
   }
 
   function refreshAgentChatDiff() {
@@ -8442,23 +8379,17 @@
     byId('t-diff-toggle').hidden = !TicketboxTicketLogic.diffToggleVisible(editable, hasChanges, ticketReviewOn);
   }
 
-  function ticketDiffRow(op) {
+  function ticketDiffRow(op, singleGutter) {
     var tr = document.createElement('tr');
     if (op.hunk) {
       tr.className = 'hunk';
       var header = document.createElement('td');
-      header.colSpan = 3;
+      header.colSpan = singleGutter ? 2 : 3;
       header.textContent = op.text;
       tr.appendChild(header);
       return tr;
     }
     tr.className = op.type === TICKET_DIFF_OP_EQ ? 'ctx' : op.type;
-    var oldNo = document.createElement('td');
-    oldNo.className = 'num old-num';
-    oldNo.textContent = op.oldNo == null ? '' : String(op.oldNo);
-    var newNo = document.createElement('td');
-    newNo.className = 'num new-num';
-    newNo.textContent = op.newNo == null ? '' : String(op.newNo);
     var code = document.createElement('td');
     code.className = 'code';
     var sign = document.createElement('span');
@@ -8469,13 +8400,28 @@
     text.textContent = op.text;
     code.appendChild(sign);
     code.appendChild(text);
+    if (singleGutter) {
+      var num = document.createElement('td');
+      num.className = 'num';
+      var lineNo = tr.className === 'del' ? op.oldNo : op.newNo;
+      num.textContent = lineNo == null ? '' : String(lineNo);
+      tr.appendChild(num);
+      tr.appendChild(code);
+      return tr;
+    }
+    var oldNo = document.createElement('td');
+    oldNo.className = 'num old-num';
+    oldNo.textContent = op.oldNo == null ? '' : String(op.oldNo);
+    var newNo = document.createElement('td');
+    newNo.className = 'num new-num';
+    newNo.textContent = op.newNo == null ? '' : String(op.newNo);
     tr.appendChild(oldNo);
     tr.appendChild(newNo);
     tr.appendChild(code);
     return tr;
   }
 
-  function ticketDiffTable(rows) {
+  function ticketDiffTable(rows, singleGutter) {
     var wrap = document.createElement('div');
     wrap.className = 'diff-wrap';
     var table = document.createElement('table');
@@ -8483,15 +8429,17 @@
     var colgroup = document.createElement('colgroup');
     var oldCol = document.createElement('col');
     oldCol.className = 'col-num';
-    var newCol = document.createElement('col');
-    newCol.className = 'col-num';
     colgroup.appendChild(oldCol);
-    colgroup.appendChild(newCol);
+    if (!singleGutter) {
+      var newCol = document.createElement('col');
+      newCol.className = 'col-num';
+      colgroup.appendChild(newCol);
+    }
     colgroup.appendChild(document.createElement('col'));
     table.appendChild(colgroup);
     var tbody = document.createElement('tbody');
     rows.forEach(function (row) {
-      tbody.appendChild(ticketDiffRow(row));
+      tbody.appendChild(ticketDiffRow(row, singleGutter));
     });
     table.appendChild(tbody);
     wrap.appendChild(table);
@@ -11625,7 +11573,6 @@
     byId('diff-back').addEventListener('click', function () { backFromAgentChatDiff(); });
     byId('diff-refresh').addEventListener('click', function () { refreshAgentChatDiff(); });
     byId('diff-retry').addEventListener('click', function () { refreshAgentChatDiff(); });
-    byId('diff-chat-select').addEventListener('change', function () { selectAgentChatDiffSession(byId('diff-chat-select').value); });
     byId('agent-chat-retry').addEventListener('click', function () {
       if (agentChatState.attachErrorMessage) {
         attachAgentChat(openedAgentChatSessionId);
