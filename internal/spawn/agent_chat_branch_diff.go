@@ -124,7 +124,7 @@ func GetAgentChatBranchDiff(rail miso.Rail, db *gorm.DB, sessionId, directory, b
 }
 
 func gitBranchDiffFiles(root, baseRef, targetRef string) ([]AgentChatDiffFile, error) {
-	rangeSpec := baseRef + "..." + targetRef
+	rangeSpec := baseRef + ".." + targetRef
 	baseArgs := []string{"-c", "core.quotePath=false", "--literal-pathspecs", "diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"}
 	diffArgs := func(extra ...string) []string {
 		return append(append([]string{}, baseArgs...), extra...)

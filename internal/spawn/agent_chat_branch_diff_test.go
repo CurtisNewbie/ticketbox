@@ -699,7 +699,7 @@ func writeBranchDiffFile(t *testing.T, dir, rel, content string) {
 	}
 }
 
-func TestAgentChatBranchDiffComparesMergeBaseCommittedBranchesWithExistingFileShape(t *testing.T) {
+func TestAgentChatBranchDiffComparesCommittedBaseAndTargetBranchesWithExistingFileShape(t *testing.T) {
 	rail, db := newBranchDiffFixture(t)
 	repo := filepath.Join(t.TempDir(), "project")
 	initBranchDiffRepo(t, repo)
@@ -766,6 +766,7 @@ func TestAgentChatBranchDiffComparesMergeBaseCommittedBranchesWithExistingFileSh
 		t.Fatalf("GetAgentChatBranchDiff: %v", err)
 	}
 	wantOrder := []string{
+		"base-only.txt",
 		"bin.dat",
 		"gone.txt",
 		"new file 文件.txt",
@@ -784,6 +785,10 @@ func TestAgentChatBranchDiffComparesMergeBaseCommittedBranchesWithExistingFileSh
 		byFile[file.File] = file
 	}
 
+	baseOnly := byFile["base-only.txt"]
+	if baseOnly.Additions != 0 || baseOnly.Deletions != 1 || baseOnly.Status != "deleted" || baseOnly.StatusLabel != "Deleted" || !strings.Contains(baseOnly.Patch, "-base only") {
+		t.Fatalf("base-only.txt = %+v, want deleted with deletions 1 and patch", baseOnly)
+	}
 	bin := byFile["bin.dat"]
 	if bin.Patch != "" || bin.Additions != 0 || bin.Deletions != 0 || bin.Status != "modified" || bin.StatusLabel != "Modified" {
 		t.Fatalf("bin.dat = %+v, want empty patch, zero counts and Modified", bin)
@@ -818,9 +823,40 @@ func TestAgentChatBranchDiffComparesMergeBaseCommittedBranchesWithExistingFileSh
 			t.Fatalf("pkg/mod.txt patch = %q, must not contain %q", modFile.Patch, unwanted)
 		}
 	}
-	for _, absent := range []string{"base-only.txt", "untracked.txt"} {
-		if _, ok := byFile[absent]; ok {
-			t.Fatalf("files = %+v, must not contain %q", got.Files, absent)
+	if _, ok := byFile["untracked.txt"]; ok {
+		t.Fatalf("files = %+v, must not contain untracked.txt", got.Files)
+	}
+
+	swapped, err := GetAgentChatBranchDiff(rail, db, "ses_branch_diff", dir, "feature", "main")
+	if err != nil {
+		t.Fatalf("GetAgentChatBranchDiff swapped: %v", err)
+	}
+	if len(swapped.Files) != len(wantOrder) {
+		t.Fatalf("swapped files = %+v, want %d files %v", swapped.Files, len(wantOrder), wantOrder)
+	}
+	swappedByFile := make(map[string]AgentChatDiffFile, len(swapped.Files))
+	for i, file := range swapped.Files {
+		if file.File != wantOrder[i] {
+			t.Fatalf("swapped files[%d].file = %q, want %q (files=%+v)", i, file.File, wantOrder[i], swapped.Files)
+		}
+		swappedByFile[file.File] = file
+	}
+	if f := swappedByFile["base-only.txt"]; f.Additions != 1 || f.Deletions != 0 || f.Status != "added" || !strings.Contains(f.Patch, "+base only") {
+		t.Fatalf("swapped base-only.txt = %+v, want added with additions 1 and patch", f)
+	}
+	if f := swappedByFile["gone.txt"]; f.Additions != 1 || f.Deletions != 0 || f.Status != "added" || !strings.Contains(f.Patch, "+gone") {
+		t.Fatalf("swapped gone.txt = %+v, want added with additions 1 and patch", f)
+	}
+	if f := swappedByFile["new file 文件.txt"]; f.Additions != 0 || f.Deletions != 1 || f.Status != "deleted" || !strings.Contains(f.Patch, "-new") {
+		t.Fatalf("swapped new file = %+v, want deleted with deletions 1 and patch", f)
+	}
+	swappedMod := swappedByFile["pkg/mod.txt"]
+	if swappedMod.Additions != 1 || swappedMod.Deletions != 1 || swappedMod.Status != "modified" {
+		t.Fatalf("swapped pkg/mod.txt = %+v, want modified with 1/1 counts", swappedMod)
+	}
+	for _, want := range []string{"@@ -8,25 +8,25 @@", "+line-20", "-changed-20", " line-08", " line-32"} {
+		if !strings.Contains(swappedMod.Patch, want) {
+			t.Fatalf("swapped pkg/mod.txt patch = %q, want %q", swappedMod.Patch, want)
 		}
 	}
 
