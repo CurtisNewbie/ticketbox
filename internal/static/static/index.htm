@@ -1058,7 +1058,15 @@
     color: var(--text);
     box-shadow: 0 12px 40px var(--shadow-lg);
   }
-  .image-preview-card .dialog-header h2 { min-width: 0; overflow-wrap: anywhere; }
+  .image-preview-card .dialog-header { min-width: 0; }
+  .image-preview-card .dialog-header h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .image-preview-body { align-items: center; }
   .image-preview-image { display: block; max-width: 100%; height: auto; border-radius: 6px; }
   .image-preview-counter {
