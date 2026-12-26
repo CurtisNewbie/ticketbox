@@ -324,6 +324,9 @@ func fetchOpenCodeLocationForms(endpoint openCodeEndpoint, directory string) ([]
 	if resp.StatusCode == http.StatusUnauthorized {
 		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
+	if openCodeResponseIsLocationNotFound(resp) {
+		return []openCodeForm{}, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, codedErr(ErrCodeAgentChatFailed, "OpenCode form list request returned status %d", resp.StatusCode)
 	}

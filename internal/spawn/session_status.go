@@ -3,6 +3,7 @@ package spawn
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -571,6 +572,19 @@ func fetchPendingSessions(oc openCodeClient, path, directory string) (map[string
 	return result, true
 }
 
+func openCodeResponseIsLocationNotFound(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusNotFound {
+		return false
+	}
+	var payload struct {
+		Tag string `json:"_tag"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload); err != nil {
+		return false
+	}
+	return payload.Tag == "LocationNotFoundError"
+}
+
 func (oc openCodeClient) getJSON(path string, query url.Values, out any) bool {
 	_, ok := oc.getJSONStatus(path, query, out)
 	return ok
@@ -598,7 +612,9 @@ func (oc openCodeClient) getJSONStatus(path string, query url.Values, out any) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		oc.rail.Warnf("OpenCode request %s returned status %d", path, resp.StatusCode)
+		if !openCodeResponseIsLocationNotFound(resp) {
+			oc.rail.Warnf("OpenCode request %s returned status %d", path, resp.StatusCode)
+		}
 		return resp.StatusCode, false
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

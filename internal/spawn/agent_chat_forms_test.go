@@ -45,6 +45,7 @@ type fakeAgentChatFormsOpenCode struct {
 	formsByDir    map[string][]map[string]any
 	messagePages  map[string]string
 	formStatus    int
+	formBody      string
 	replyStatus   int
 	cancelStatus  int
 	defaultReply  int
@@ -99,6 +100,7 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 	}
 	messagePage := f.messagePages[req.SessionID]
 	formStatus := f.formStatus
+	formBody := f.formBody
 	replyStatus := f.replyStatus
 	cancelStatus := f.cancelStatus
 	if replyStatus == 0 {
@@ -116,6 +118,9 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 	if r.URL.Path == "/api/form" {
 		if formStatus != 0 && formStatus != http.StatusOK {
 			w.WriteHeader(formStatus)
+			if formBody != "" {
+				_, _ = w.Write([]byte(formBody))
+			}
 			return
 		}
 		dir := r.URL.Query().Get("location[directory]")
@@ -347,6 +352,52 @@ func TestAgentChatMessagesExcludesDescendantFormsInDifferentLocationWhenRootDire
 	want := []string{"frm_root/ses_empty_root", "frm_empty_child/ses_empty_child"}
 	if !reflect.DeepEqual(ids, want) {
 		t.Fatalf("pendingForms = %v, want %v", ids, want)
+	}
+}
+
+func TestAgentChatMessagesTreatsMissingLocationAsNoPendingForms(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_gone_root")
+	oc := newFakeAgentChatFormsOpenCode(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+	oc.set(func(f *fakeAgentChatFormsOpenCode) {
+		f.sessions = map[string]fakeFormOpenCodeSession{
+			"ses_gone_root": {ID: "ses_gone_root", Directory: "/work/gone"},
+		}
+		f.formStatus = http.StatusNotFound
+		f.formBody = `{"_tag":"LocationNotFoundError","location":{"directory":"/work/gone"},"message":"Location not found: /work/gone"}`
+	})
+
+	got, err := GetAgentChatMessages(rail, db, "ses_gone_root", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	if got.PendingForms == nil || len(got.PendingForms) != 0 {
+		t.Fatalf("pendingForms = %#v, want empty array", got.PendingForms)
+	}
+}
+
+func TestAgentChatMessagesStillFailsOnUnexpectedFormListNotFound(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_form_404_root")
+	oc := newFakeAgentChatFormsOpenCode(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+	oc.set(func(f *fakeAgentChatFormsOpenCode) {
+		f.sessions = map[string]fakeFormOpenCodeSession{
+			"ses_form_404_root": {ID: "ses_form_404_root", Directory: "/work/root"},
+		}
+		f.formStatus = http.StatusNotFound
+	})
+
+	_, err := GetAgentChatMessages(rail, db, "ses_form_404_root", "")
+	if got := spawnErrorCode(err); got != ErrCodeAgentChatFailed {
+		t.Fatalf("form list unexpected 404 err = %v (code %q), want %q", err, got, ErrCodeAgentChatFailed)
 	}
 }
 
