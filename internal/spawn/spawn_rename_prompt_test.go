@@ -10,6 +10,8 @@ const singleRenamePromptLine = "Once you have read the ticket content, rename th
 
 const batchRenamePromptLine = "Once you have read the tickets' contents, rename this opencode session to a short meaningful title that you derive from the tickets (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode)."
 
+const wantBuiltinTicketboxPrompt = "This session is initiated by Ticketbox. Follow the ticketbox skill to manage the session conversation. When you create or use a worktree, or modify another repository, report its directory to Ticketbox with the ticketbox skill so Branch diff can include it."
+
 func TestSpawnSinglePromptAsksAgentToRenameSession(t *testing.T) {
 	rail, db, launcher, _ := setupBatchSpawn(t)
 	tk := createReadyTicket(t, rail, db, "ticketbox", "Single title")
@@ -17,7 +19,8 @@ func TestSpawnSinglePromptAsksAgentToRenameSession(t *testing.T) {
 	if _, err := Spawn(rail, db, Param{TicketIds: []string{tk.RecordId}, Agent: AgentOpencode}, launcher); err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
-	wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (Single title)\n" +
+	wantPrompt := wantBuiltinTicketboxPrompt + "\n" +
+		"Load ticketbox skill, work on ticket " + tk.RecordId + " (Single title)\n" +
 		singleRenamePromptLine + "\n" +
 		"Update the ticket as \"followed\" with remark.\n" +
 		"extra line\n" +
@@ -35,7 +38,8 @@ func TestSpawnBatchPromptAsksAgentToRenameSession(t *testing.T) {
 	if _, err := Spawn(rail, db, Param{TicketIds: []string{first.RecordId, second.RecordId}, Agent: AgentOpencode}, launcher); err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
-	wantPrompt := "Load ticketbox skill, work on tickets " +
+	wantPrompt := wantBuiltinTicketboxPrompt + "\n" +
+		"Load ticketbox skill, work on tickets " +
 		first.RecordId + " (Alpha title), " + second.RecordId + " (Beta title)\n" +
 		batchRenamePromptLine + "\n" +
 		"Update all of the tickets as \"followed\" with remark before starting.\n" +

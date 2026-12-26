@@ -91,9 +91,9 @@ func TestNewChatFirstMessageTextLaunchesAndDeliversPromptWithClientMessageId(t *
 	if err := json.Unmarshal([]byte(prompt.Body), &payload); err != nil {
 		t.Fatalf("decode prompt body %q: %v", prompt.Body, err)
 	}
-	if payload["text"] != "Hello first" || payload["id"] != "msg_client_1" ||
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello first" || payload["id"] != "msg_client_1" ||
 		payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
-		t.Fatalf("prompt payload = %#v, want trimmed text with client id, steer and resume", payload)
+		t.Fatalf("prompt payload = %#v, want builtin prefix then trimmed text with client id, steer and resume", payload)
 	}
 	if strings.Contains(prompt.Body, "extra spawn prompt") {
 		t.Fatalf("prompt body = %q, must not send Home Option extra prompt", prompt.Body)
@@ -145,8 +145,8 @@ func TestNewChatFirstMessageImagesUsePromptFilesAndDeleteOnlyAfterDelivery(t *te
 	if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
 		t.Fatalf("decode prompt body %q: %v", req.Body, err)
 	}
-	if payload["text"] != "/compact" || payload["id"] != "msg_img" || payload["delivery"] != "steer" || payload["resume"] != true {
-		t.Fatalf("prompt payload = %#v, want /compact with image prompt semantics", payload)
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n/compact" || payload["id"] != "msg_img" || payload["delivery"] != "steer" || payload["resume"] != true {
+		t.Fatalf("prompt payload = %#v, want builtin prefix then /compact with image prompt semantics", payload)
 	}
 	files, ok := payload["files"].([]any)
 	if !ok || len(files) != 2 {
@@ -172,81 +172,79 @@ func TestNewChatFirstMessageImagesUsePromptFilesAndDeleteOnlyAfterDelivery(t *te
 	}
 }
 
-func TestNewChatFirstMessageSlashCommandsUseCommandOrCompactionSemantics(t *testing.T) {
-	t.Run("command", func(t *testing.T) {
-		rail, db, launcher, oc, _ := newFirstMessageFixture(t)
-		launcher.newWindowID = "@9"
-		launcher.onNewWindow = func() { oc.recordEvent("window") }
-		res, err := NewChat(rail, db, NewChatParam{
-			Home: "ticketbox", Text: "  /review main...dev  ", MessageId: "msg_ignored",
-		}, launcher)
-		if err != nil {
-			t.Fatalf("NewChat command: %v", err)
-		}
-		if res.MessageId != "" || res.MessageErrorCode != "" || res.MessageError != "" {
-			t.Fatalf("result = %+v, want empty messageId and no errors for Command send", res)
-		}
-		requests, events := oc.snapshot()
-		if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "command" {
-			t.Fatalf("events = %q, want create, window then command", events)
-		}
-		if len(requests) != 2 {
-			t.Fatalf("requests = %+v, want session create and command only", requests)
-		}
-		var req newChatOpenCodeRequest
-		for _, candidate := range requests {
-			if candidate.Method == http.MethodPost && strings.HasSuffix(candidate.Path, "/command") {
-				req = candidate
+func TestNewChatFirstMessageSlashCommandTextIsDeliveredAsPrefixedNormalPrompt(t *testing.T) {
+	for _, text := range []string{"/review main...dev", "/compact"} {
+		t.Run(text, func(t *testing.T) {
+			rail, db, launcher, oc, _ := newFirstMessageFixture(t)
+			launcher.newWindowID = "@9"
+			launcher.onNewWindow = func() { oc.recordEvent("window") }
+			res, err := NewChat(rail, db, NewChatParam{
+				Home: "ticketbox", Text: "  " + text + "  ", MessageId: "msg_slash",
+			}, launcher)
+			if err != nil {
+				t.Fatalf("NewChat slash text: %v", err)
 			}
-		}
-		if req.Path != "/api/session/"+res.SessionId+"/command" {
-			t.Fatalf("command request = %+v, want /api/session/%s/command", req, res.SessionId)
-		}
-		var payload map[string]any
-		if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
-			t.Fatalf("decode command body %q: %v", req.Body, err)
-		}
-		if payload["name"] != "review" || payload["text"] != "main...dev" || payload["delivery"] != "steer" || len(payload) != 3 {
-			t.Fatalf("command payload = %#v, want review main...dev steer and no client id", payload)
-		}
-	})
+			if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" {
+				t.Fatalf("result = %+v, want delivered prompt msg_admitted and no errors", res)
+			}
+			requests, events := oc.snapshot()
+			if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
+				t.Fatalf("events = %q, want create, window then prompt", events)
+			}
+			if len(requests) != 2 {
+				t.Fatalf("requests = %+v, want session create and prompt only", requests)
+			}
+			req := requests[1]
+			if req.Path != "/api/session/"+res.SessionId+"/prompt" {
+				t.Fatalf("prompt request = %+v, want /api/session/%s/prompt", req, res.SessionId)
+			}
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
+				t.Fatalf("decode prompt body %q: %v", req.Body, err)
+			}
+			if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n"+text || payload["id"] != "msg_slash" ||
+				payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
+				t.Fatalf("prompt payload = %#v, want builtin prefix then %q with client id, steer and resume", payload, text)
+			}
+		})
+	}
+}
 
-	t.Run("compact", func(t *testing.T) {
-		rail, db, launcher, oc, _ := newFirstMessageFixture(t)
-		launcher.newWindowID = "@10"
-		launcher.onNewWindow = func() { oc.recordEvent("window") }
-		res, err := NewChat(rail, db, NewChatParam{
-			Home: "ticketbox", Text: "  /compact  ", MessageId: "msg_ignored",
-		}, launcher)
-		if err != nil {
-			t.Fatalf("NewChat compact: %v", err)
-		}
-		if res.MessageId != "msg_compacted" || res.MessageErrorCode != "" || res.MessageError != "" {
-			t.Fatalf("result = %+v, want compacted message id msg_compacted and no errors", res)
-		}
-		requests, events := oc.snapshot()
-		if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "compact" {
-			t.Fatalf("events = %q, want create, window then compact", events)
-		}
-		if len(requests) < 2 {
-			t.Fatalf("requests = %+v, want session create plus compact requests", requests)
-		}
-		foundCompact := false
-		for _, req := range requests {
-			if req.Method == http.MethodPost && strings.HasSuffix(req.Path, "/compact") {
-				foundCompact = true
-				if req.Path != "/api/session/"+res.SessionId+"/compact" {
-					t.Fatalf("compact path = %q, want /api/session/%s/compact", req.Path, res.SessionId)
-				}
-				if strings.Contains(req.Body, "msg_ignored") {
-					t.Fatalf("compact body = %q, must ignore client message id", req.Body)
-				}
-			}
-		}
-		if !foundCompact {
-			t.Fatalf("requests = %+v, want a compact request", requests)
-		}
-	})
+func TestNewChatFirstMessageImageOnlyPrependsBuiltinPrompt(t *testing.T) {
+	rail, db, launcher, oc, _ := newFirstMessageFixture(t)
+	launcher.newWindowID = "@14"
+	launcher.onNewWindow = func() { oc.recordEvent("window") }
+	data := append([]byte("\x89PNG\r\n\x1a\n"), []byte("only-image")...)
+	img := uploadAgentChatSendImage(t, rail, db, "only.png", data)
+
+	res, err := NewChat(rail, db, NewChatParam{
+		Home: "ticketbox", ImageIds: []string{img.RecordId},
+	}, launcher)
+	if err != nil {
+		t.Fatalf("NewChat image-only: %v", err)
+	}
+	if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" {
+		t.Fatalf("result = %+v, want delivered image-only prompt msg_admitted without errors", res)
+	}
+	requests, events := oc.snapshot()
+	if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
+		t.Fatalf("events = %q, want create, window then prompt", events)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %+v, want session create and prompt only", requests)
+	}
+	req := requests[1]
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
+		t.Fatalf("decode prompt body %q: %v", req.Body, err)
+	}
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n" {
+		t.Fatalf("prompt text = %#v, want builtin prompt followed by blank line", payload["text"])
+	}
+	files, ok := payload["files"].([]any)
+	if !ok || len(files) != 1 {
+		t.Fatalf("prompt files = %#v, want one image file", payload["files"])
+	}
 }
 
 func TestNewChatFirstMessageValidationFailuresCreateNothingAndKeepStagedImages(t *testing.T) {

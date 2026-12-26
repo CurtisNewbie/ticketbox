@@ -9,6 +9,9 @@
 - [GET /ticket/agent-chats/entry](#get-ticketagent-chatsentry)
 - [GET /ticket/agent-chats/messages](#get-ticketagent-chatsmessages)
 - [GET /ticket/agent-chats/diff](#get-ticketagent-chatsdiff)
+- [GET /ticket/agent-chats/diff/repositories](#get-ticketagent-chatsdiffrepositories)
+- [GET /ticket/agent-chats/diff/branch](#get-ticketagent-chatsdiffbranch)
+- [POST /ticket/agent-chats/repositories](#post-ticketagent-chatsrepositories)
 - [GET /ticket/agent-chats/image](#get-ticketagent-chatsimage)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
@@ -62,7 +65,7 @@
 
 ## POST /ticket/agent-chats/new
 
-- Description: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or a slash command with existing send semantics; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
+- Description: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt with the builtin Ticketbox prompt and a blank line prepended before the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
 - JSON Request:
     - "home": (string) 
     - "text": (string) 
@@ -108,7 +111,7 @@
   	MessageError string `json:"messageError"`
   }
 
-  // Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or a slash command with existing send semantics; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
+  // Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt with the builtin Ticketbox prompt and a blank line prepended before the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
   func NewAgentChat(rail miso.Rail, req NewAgentChatReq) (NewChatResult, error) {
   	var res miso.GnResp[NewChatResult]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/new", "ticketbox").
@@ -1060,6 +1063,321 @@
             return;
           }
           let dat: AgentChatDiff = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/diff/repositories
+
+- Description: List Git repositories associated with an Agent Chat with their local branches; returns the active Home Option repository first when it resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid or disappeared repositories, and never calls OpenCode
+- Query Parameter:
+  - "sessionId": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ListAgentChatDiffRepositoriesRes) response data
+      - "repositories": ([]spawn.AgentChatBranchRepository) 
+        - "directory": (string) 
+        - "name": (string) 
+        - "branches": ([]string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/diff/repositories?sessionId='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ListAgentChatDiffRepositoriesRes struct {
+  	Repositories []AgentChatBranchRepository `json:"repositories"`
+  }
+
+  type AgentChatBranchRepository struct {
+  	Directory string `json:"directory"`
+  	Name string `json:"name"`
+  	Branches []string `json:"branches"`
+  }
+
+  // List Git repositories associated with an Agent Chat with their local branches; returns the active Home Option repository first when it resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid or disappeared repositories, and never calls OpenCode
+  func ListAgentChatDiffRepositories(rail miso.Rail, sessionId string) (ListAgentChatDiffRepositoriesRes, error) {
+  	var res miso.GnResp[ListAgentChatDiffRepositoriesRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/diff/repositories", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat ListAgentChatDiffRepositoriesRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ListAgentChatDiffRepositoriesRes;
+  }
+
+  export interface ListAgentChatDiffRepositoriesRes {
+    repositories?: AgentChatBranchRepository[];
+  }
+
+  export interface AgentChatBranchRepository {
+    directory?: string;
+    name?: string;
+    branches?: string[];
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  listAgentChatDiffRepositories() {
+    let sessionId: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/diff/repositories?sessionId=${sessionId}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ListAgentChatDiffRepositoriesRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/diff/branch
+
+- Description: Get the merge-base committed branch diff for one repository associated with an Agent Chat, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and never calls OpenCode
+- Query Parameter:
+  - "sessionId": 
+  - "directory": 
+  - "base": 
+  - "target": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatDiff) response data
+      - "files": ([]spawn.AgentChatDiffFile) 
+        - "file": (string) 
+        - "patch": (string) 
+        - "additions": (int) 
+        - "deletions": (int) 
+        - "status": (string) 
+        - "statusLabel": (string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/diff/branch?sessionId=&directory=&base=&target='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type AgentChatDiff struct {
+  	Files []AgentChatDiffFile `json:"files"`
+  }
+
+  type AgentChatDiffFile struct {
+  	File string `json:"file"`
+  	Patch string `json:"patch"`
+  	Additions int `json:"additions"`
+  	Deletions int `json:"deletions"`
+  	Status string `json:"status"`
+  	StatusLabel string `json:"statusLabel"`
+  }
+
+  // Get the merge-base committed branch diff for one repository associated with an Agent Chat, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and never calls OpenCode
+  func GetAgentChatBranchDiff(rail miso.Rail, sessionId string, directory string, base string, target string) (AgentChatDiff, error) {
+  	var res miso.GnResp[AgentChatDiff]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/diff/branch", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		AddQuery("directory", directory).
+  		AddQuery("base", base).
+  		AddQuery("target", target).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatDiff
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatDiff;
+  }
+
+  export interface AgentChatDiff {
+    files?: AgentChatDiffFile[];
+  }
+
+  export interface AgentChatDiffFile {
+    file?: string;
+    patch?: string;
+    additions?: number;
+    deletions?: number;
+    status?: string;
+    statusLabel?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  getAgentChatBranchDiff() {
+    let sessionId: any | null = null;
+    let directory: any | null = null;
+    let base: any | null = null;
+    let target: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/diff/branch?sessionId=${sessionId}&directory=${directory}&base=${base}&target=${target}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatDiff = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/repositories
+
+- Description: Report worktree or repository directories for a root Agent Chat; validates all directories before writing, resolves linked worktrees and subdirectories to canonical Git repository roots, deduplicates by Git repository, stores additive idempotent rows, returns repositories ordered by canonical directory ascending in a non-null array, and never calls OpenCode
+- JSON Request:
+    - "sessionId": (string) 
+    - "directories": ([]string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ReportAgentChatRepositoriesRes) response data
+      - "sessionId": (string) 
+      - "repositories": ([]spawn.AgentChatRepository) 
+        - "directory": (string) 
+        - "name": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/repositories' \
+    -H 'Content-Type: application/json' \
+    -d '{"directories":[],"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ReportAgentChatRepositoriesReq struct {
+  	SessionId string `json:"sessionId"`
+  	Directories []string `json:"directories"`
+  }
+
+  type ReportAgentChatRepositoriesRes struct {
+  	SessionId string `json:"sessionId"`
+  	Repositories []AgentChatRepository `json:"repositories"`
+  }
+
+  type AgentChatRepository struct {
+  	Directory string `json:"directory"`
+  	Name string `json:"name"`
+  }
+
+  // Report worktree or repository directories for a root Agent Chat; validates all directories before writing, resolves linked worktrees and subdirectories to canonical Git repository roots, deduplicates by Git repository, stores additive idempotent rows, returns repositories ordered by canonical directory ascending in a non-null array, and never calls OpenCode
+  func ReportAgentChatRepositories(rail miso.Rail, req ReportAgentChatRepositoriesReq) (ReportAgentChatRepositoriesRes, error) {
+  	var res miso.GnResp[ReportAgentChatRepositoriesRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/repositories", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat ReportAgentChatRepositoriesRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface ReportAgentChatRepositoriesReq {
+    sessionId?: string;
+    directories?: string[];
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ReportAgentChatRepositoriesRes;
+  }
+
+  export interface ReportAgentChatRepositoriesRes {
+    sessionId?: string;
+    repositories?: AgentChatRepository[];
+  }
+
+  export interface AgentChatRepository {
+    directory?: string;
+    name?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  reportAgentChatRepositories() {
+    let req: ReportAgentChatRepositoriesReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/repositories`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ReportAgentChatRepositoriesRes = resp.data;
         },
         error: (err) => {
           console.log(err)

@@ -844,7 +844,10 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 		if err := dbquery.NewQuery(rail, tx).Table(TableAgentChat).Eq("session_id", id).DeleteAny(); err != nil {
 			return errs.Wrapf(err, "failed to remove Agent Chat %s", id)
 		}
-		return deleteAgentChatCommandMessages(rail, tx, id)
+		if err := deleteAgentChatCommandMessages(rail, tx, id); err != nil {
+			return err
+		}
+		return deleteAgentChatRepositories(rail, tx, id)
 	}); err != nil {
 		unlock()
 		return RemoveAgentChatResult{}, err

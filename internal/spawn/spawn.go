@@ -35,6 +35,8 @@ const (
 
 	windowTitleMaxRunes        = 30
 	windowTitleTruncatedSuffix = " ..."
+
+	builtinTicketboxPrompt = "This session is initiated by Ticketbox. Follow the ticketbox skill to manage the session conversation. When you create or use a worktree, or modify another repository, report its directory to Ticketbox with the ticketbox skill so Branch diff can include it."
 )
 
 const (
@@ -222,6 +224,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	if err != nil {
 		return NewChatResult{}, err
 	}
+	content = builtinTicketboxPrompt + "\n\n" + content
 	images, err := loadAgentChatImagesForSend(rail, db, p.ImageIds)
 	if err != nil {
 		return NewChatResult{}, err
@@ -477,6 +480,7 @@ func buildPrompt(tickets []ticket.Ticket, extraPrompt string) string {
 		entries[i] = fmt.Sprintf("%s (%s)", t.RecordId, t.Title)
 	}
 	var lines []string
+	lines = append(lines, builtinTicketboxPrompt)
 	if single {
 		lines = append(lines,
 			"Load ticketbox skill, work on ticket "+entries[0],

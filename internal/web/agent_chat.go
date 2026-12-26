@@ -119,7 +119,7 @@ type DismissAgentChatFormReq struct {
 }
 
 // misoapi-http: POST /ticket/agent-chats/new
-// misoapi-desc: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or a slash command with existing send semantics; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
+// misoapi-desc: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt with the builtin Ticketbox prompt and a blank line prepended before the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
 func NewAgentChat(inb *miso.Inbound, req NewAgentChatReq) (spawn.NewChatResult, error) {
 	return spawn.NewChat(inb.Rail(), sqlite.GetDB(), spawn.NewChatParam{
 		Home:      req.Home,
@@ -184,6 +184,57 @@ func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn
 // misoapi-desc: Get the whole-session opencode diff for an Agent Chat since its newest location switch, with bounded context and a non-null files array; validates the session id, requires a known Agent Chat and the OpenCode service, maps failures to existing Agent Chat error codes, and never returns the OpenCode password
 func GetAgentChatDiff(inb *miso.Inbound, req GetAgentChatDiffReq) (spawn.AgentChatDiff, error) {
 	return spawn.GetAgentChatDiff(inb.Rail(), sqlite.GetDB(), req.SessionId)
+}
+
+type ListAgentChatDiffRepositoriesReq struct {
+	SessionId string `json:"sessionId" form:"sessionId"`
+}
+
+type ListAgentChatDiffRepositoriesRes struct {
+	Repositories []spawn.AgentChatBranchRepository `json:"repositories"`
+}
+
+// misoapi-http: GET /ticket/agent-chats/diff/repositories
+// misoapi-desc: List Git repositories associated with an Agent Chat with their local branches; returns the active Home Option repository first when it resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid or disappeared repositories, and never calls OpenCode
+func ListAgentChatDiffRepositories(inb *miso.Inbound, req ListAgentChatDiffRepositoriesReq) (ListAgentChatDiffRepositoriesRes, error) {
+	res, err := spawn.ListAgentChatRepositories(inb.Rail(), sqlite.GetDB(), req.SessionId)
+	if err != nil {
+		return ListAgentChatDiffRepositoriesRes{}, err
+	}
+	return ListAgentChatDiffRepositoriesRes{Repositories: res.Repositories}, nil
+}
+
+type GetAgentChatBranchDiffReq struct {
+	SessionId string `json:"sessionId" form:"sessionId"`
+	Directory string `json:"directory" form:"directory"`
+	Base      string `json:"base" form:"base"`
+	Target    string `json:"target" form:"target"`
+}
+
+// misoapi-http: GET /ticket/agent-chats/diff/branch
+// misoapi-desc: Get the merge-base committed branch diff for one repository associated with an Agent Chat, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and never calls OpenCode
+func GetAgentChatBranchDiff(inb *miso.Inbound, req GetAgentChatBranchDiffReq) (spawn.AgentChatDiff, error) {
+	return spawn.GetAgentChatBranchDiff(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Directory, req.Base, req.Target)
+}
+
+type ReportAgentChatRepositoriesReq struct {
+	SessionId   string   `json:"sessionId"`
+	Directories []string `json:"directories"`
+}
+
+type ReportAgentChatRepositoriesRes struct {
+	SessionId    string                      `json:"sessionId"`
+	Repositories []spawn.AgentChatRepository `json:"repositories"`
+}
+
+// misoapi-http: POST /ticket/agent-chats/repositories
+// misoapi-desc: Report worktree or repository directories for a root Agent Chat; validates all directories before writing, resolves linked worktrees and subdirectories to canonical Git repository roots, deduplicates by Git repository, stores additive idempotent rows, returns repositories ordered by canonical directory ascending in a non-null array, and never calls OpenCode
+func ReportAgentChatRepositories(inb *miso.Inbound, req ReportAgentChatRepositoriesReq) (ReportAgentChatRepositoriesRes, error) {
+	res, err := spawn.ReportAgentChatRepositories(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Directories)
+	if err != nil {
+		return ReportAgentChatRepositoriesRes{}, err
+	}
+	return ReportAgentChatRepositoriesRes{SessionId: res.SessionId, Repositories: res.Repositories}, nil
 }
 
 // misoapi-http: GET /ticket/agent-chats/image

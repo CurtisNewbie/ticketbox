@@ -1531,6 +1531,16 @@
   .diff-table tr.ins td.num { background: var(--diff-ins-num-bg); color: var(--diff-ins-num-text); }
   .diff-table tr.hunk td { background: var(--diff-hunk-bg); color: var(--text-muted); padding: 2px 8px; }
   .diff-toolbar { margin-bottom: 12px; }
+  .diff-mode-switch { display: inline-flex; align-items: center; gap: 4px; }
+  .diff-mode-switch button[aria-pressed="true"] {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .diff-branch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .diff-branch-controls[hidden] { display: none; }
+  .diff-branch-controls label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   #diff-refresh { margin-left: auto; }
   .diff-state { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 12px; }
   .diff-state .hint { margin: 0; }
@@ -1671,7 +1681,9 @@
   .diff-file-view .diff-wrap { border: none; border-radius: 0; }
   @media (max-width: 48rem) {
     .diff-toolbar #diff-back { order: 1; }
-    .diff-toolbar #diff-refresh { order: 2; margin-left: auto; }
+    .diff-toolbar .diff-mode-switch { order: 2; }
+    .diff-toolbar #diff-refresh { order: 3; }
+    .diff-toolbar .diff-branch-controls { order: 4; flex: 1 1 100%; }
     .diff-file-view .diff-wrap table.diff-table { font-size: 13px; line-height: 22px; }
     .diff-file-view .diff-wrap table.diff-table td { height: 22px; }
   }
@@ -2181,12 +2193,29 @@
   <section id="diff-view" hidden>
     <div class="filters diff-toolbar">
       <button id="diff-back" type="button">Back</button>
+      <div class="diff-mode-switch" role="group" aria-label="Diff Mode">
+        <button id="diff-mode-normal" type="button" aria-pressed="true">Normal</button>
+        <button id="diff-mode-branch" type="button" aria-pressed="false">Branch</button>
+      </div>
+      <div id="diff-branch-controls" class="diff-branch-controls" hidden>
+        <label>Repository
+          <select id="diff-branch-repository"></select>
+        </label>
+        <label>Base Branch
+          <select id="diff-branch-base"></select>
+        </label>
+        <label>Target Branch
+          <select id="diff-branch-target"></select>
+        </label>
+      </div>
       <button id="diff-refresh" type="button">Refresh</button>
     </div>
     <div id="diff-state" class="diff-state">
       <p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff.</p>
       <p id="diff-loading" class="hint" hidden>Loading diff...</p>
       <p id="diff-empty" class="hint" hidden>No diff available</p>
+      <p id="diff-branch-no-repos" class="hint" hidden>No Git repositories are available for this Agent Chat.</p>
+      <p id="diff-branch-incomplete" class="hint" hidden>Select a Base Branch and a Target Branch to compare.</p>
       <div id="diff-error-row" class="agent-chat-error-row" hidden>
         <p id="diff-error" class="error"></p>
         <button id="diff-retry" type="button" hidden>Retry</button>
@@ -2710,6 +2739,8 @@
   var diffState = newAgentChatDiffState();
   var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;
   var agentChatDiffSeq = 0;
+  var agentChatRepositoriesSeq = 0;
+  var agentChatBranchDiffSeq = 0;
   var expandedAgentChatTools = Object.create(null);
   var discoverState = { loading: false, error: '', sessions: [] };
   var discoverSeq = 0;
@@ -2749,10 +2780,26 @@
   function newAgentChatDiffState() {
     return {
       sessionId: '',
+      mode: TicketboxTicketLogic.DIFF_MODE_NORMAL,
       loading: false,
+      loaded: false,
       errorMessage: '',
       files: [],
-      selectedFile: ''
+      selectedFile: '',
+      branch: {
+        repositories: [],
+        loadingRepositories: false,
+        repositoriesLoaded: false,
+        repositoriesError: '',
+        repository: '',
+        base: '',
+        target: '',
+        selections: {},
+        diffLoading: false,
+        diffLoaded: false,
+        diffError: '',
+        files: []
+      }
     };
   }
   var NARROW_MEDIA_QUERY = '(max-width: 48rem)';
@@ -6946,21 +6993,107 @@
     return wrap;
   }
 
+  function renderAgentChatDiffToolbar() {
+    var branchMode = diffState.mode === TicketboxTicketLogic.DIFF_MODE_BRANCH;
+    byId('diff-mode-normal').setAttribute('aria-pressed', String(!branchMode));
+    byId('diff-mode-branch').setAttribute('aria-pressed', String(branchMode));
+    if (!branchMode) {
+      byId('diff-branch-controls').hidden = true;
+      return;
+    }
+    var branch = diffState.branch;
+    var repositories = Array.isArray(branch.repositories) ? branch.repositories : [];
+    var selectedRepo = TicketboxTicketLogic.agentChatDiffBranchRepo(repositories, branch.repository);
+    var loadingRepositories = branch.loadingRepositories === true;
+    var repositoriesError = typeof branch.repositoriesError === 'string' ? branch.repositoriesError : '';
+    byId('diff-branch-controls').hidden = loadingRepositories || repositoriesError !== '' ||
+      repositories.length === 0 || selectedRepo === null;
+    var repositorySelect = byId('diff-branch-repository');
+    repositorySelect.textContent = '';
+    repositories.forEach(function (repo) {
+      appendAgentChatDiffOption(repositorySelect, repo.directory, repo.name);
+    });
+    repositorySelect.value = branch.repository;
+    repositorySelect.disabled = loadingRepositories;
+    var branches = selectedRepo ? selectedRepo.branches : [];
+    renderAgentChatBranchSelect('diff-branch-base', branches, branch.base, loadingRepositories || !selectedRepo);
+    renderAgentChatBranchSelect('diff-branch-target', branches, branch.target, loadingRepositories || !selectedRepo);
+  }
+
+  function appendAgentChatDiffOption(select, value, label) {
+    var option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  }
+
+  function renderAgentChatBranchSelect(selectId, branches, selected, disabled) {
+    var select = byId(selectId);
+    var list = Array.isArray(branches) ? branches : [];
+    select.textContent = '';
+    appendAgentChatDiffOption(select, '', 'Select Branch');
+    list.forEach(function (branch) {
+      appendAgentChatDiffOption(select, branch, branch);
+    });
+    select.value = list.indexOf(selected) !== -1 ? selected : '';
+    select.disabled = disabled;
+  }
+
   function renderAgentChatDiffContent() {
     var id = typeof diffState.sessionId === 'string' ? diffState.sessionId : '';
-    var loading = diffState.loading === true;
-    var errorMessage = typeof diffState.errorMessage === 'string' ? diffState.errorMessage : '';
-    var files = Array.isArray(diffState.files) ? diffState.files : [];
+    var branchMode = diffState.mode === TicketboxTicketLogic.DIFF_MODE_BRANCH;
+    var loading = false;
+    var loadingMessage = 'Loading diff...';
+    var errorMessage = '';
+    var files = [];
+    var hasIdle = false;
+    var hasNoRepos = false;
+    var hasIncomplete = false;
+    var isEmpty = false;
+    var hasFiles = false;
+    if (branchMode) {
+      var branch = diffState.branch;
+      var loadingRepositories = branch.loadingRepositories === true;
+      var diffLoading = branch.diffLoading === true;
+      loading = loadingRepositories || diffLoading;
+      loadingMessage = loadingRepositories ? 'Loading repositories...' : 'Loading diff...';
+      errorMessage = branch.repositoriesError !== '' ? branch.repositoriesError : branch.diffError;
+      files = Array.isArray(branch.files) ? branch.files : [];
+      var repositories = Array.isArray(branch.repositories) ? branch.repositories : [];
+      var hasErrorBranch = !loading && errorMessage !== '';
+      var repositoriesLoaded = branch.repositoriesLoaded === true;
+      var selectedRepo = TicketboxTicketLogic.agentChatDiffBranchRepo(repositories, branch.repository);
+      var pair = TicketboxTicketLogic.agentChatDiffBranchPair(branch.base, branch.target);
+      hasIdle = !loading && !hasErrorBranch && id === '';
+      hasNoRepos = !loading && !hasErrorBranch && repositoriesLoaded && repositories.length === 0;
+      hasIncomplete = !loading && !hasErrorBranch && !hasNoRepos && repositoriesLoaded &&
+        repositories.length > 0 && (!selectedRepo || !pair.complete);
+      var branchLoaded = !loading && !hasErrorBranch && !hasNoRepos && !hasIncomplete && selectedRepo && pair.complete;
+      hasFiles = branchLoaded && branch.diffLoaded === true && files.length > 0;
+      isEmpty = branchLoaded && branch.diffLoaded === true && files.length === 0;
+    } else {
+      var normalLoading = diffState.loading === true;
+      var normalError = typeof diffState.errorMessage === 'string' ? diffState.errorMessage : '';
+      loading = normalLoading;
+      errorMessage = normalError;
+      files = Array.isArray(diffState.files) ? diffState.files : [];
+      var hasErrorNormal = !normalLoading && normalError !== '';
+      hasIdle = !normalLoading && !hasErrorNormal && id === '';
+      var normalLoaded = !normalLoading && !hasErrorNormal && id !== '';
+      hasFiles = normalLoaded && files.length > 0;
+      isEmpty = normalLoaded && files.length === 0;
+    }
     var hasError = !loading && errorMessage !== '';
-    var hasIdle = !loading && !hasError && id === '';
-    var hasFiles = !loading && !hasError && id !== '' && files.length > 0;
-    var isEmpty = !loading && !hasError && id !== '' && files.length === 0;
     byId('diff-idle').hidden = !hasIdle;
     byId('diff-loading').hidden = !loading;
+    byId('diff-loading').textContent = loadingMessage;
     byId('diff-empty').hidden = !isEmpty;
+    byId('diff-branch-no-repos').hidden = !hasNoRepos;
+    byId('diff-branch-incomplete').hidden = !hasIncomplete;
     showError('diff-error', hasError ? errorMessage : '');
     byId('diff-error-row').hidden = !hasError;
     byId('diff-retry').hidden = !hasError;
+    byId('diff-retry').disabled = loading || !hasError;
     byId('diff-refresh').disabled = loading || id === '';
     var filesRoot = byId('diff-files');
     filesRoot.textContent = '';
@@ -6981,6 +7114,7 @@
   }
 
   function renderAgentChatDiffPage() {
+    renderAgentChatDiffToolbar();
     renderAgentChatDiffContent();
   }
 
@@ -6988,6 +7122,7 @@
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (id === '') {
       diffState.loading = false;
+      diffState.loaded = false;
       diffState.files = [];
       diffState.errorMessage = '';
       diffState.selectedFile = '';
@@ -6997,12 +7132,14 @@
     var seq = ++agentChatDiffSeq;
     diffState.sessionId = id;
     diffState.loading = true;
+    diffState.loaded = false;
     diffState.files = [];
     diffState.errorMessage = '';
     renderAgentChatDiffContent();
     try {
       var data = await requestData(TicketboxTicketLogic.agentChatDiffUrl(id));
-      if (seq !== agentChatDiffSeq || diffState.sessionId !== id) {
+      if (seq !== agentChatDiffSeq || diffState.sessionId !== id ||
+        diffState.mode !== TicketboxTicketLogic.DIFF_MODE_NORMAL) {
         return;
       }
       diffState.files = TicketboxTicketLogic.agentChatDiffFiles(data);
@@ -7011,14 +7148,17 @@
       }
       diffState.errorMessage = '';
       diffState.loading = false;
+      diffState.loaded = true;
       renderAgentChatDiffContent();
     } catch (err) {
-      if (seq !== agentChatDiffSeq || diffState.sessionId !== id) {
+      if (seq !== agentChatDiffSeq || diffState.sessionId !== id ||
+        diffState.mode !== TicketboxTicketLogic.DIFF_MODE_NORMAL) {
         return;
       }
       diffState.files = [];
       diffState.errorMessage = TicketboxTicketLogic.agentChatDiffErrorMessage(err);
       diffState.loading = false;
+      diffState.loaded = true;
       renderAgentChatDiffContent();
     }
   }
@@ -7029,10 +7169,220 @@
   }
 
   function refreshAgentChatDiff() {
-    if (diffState.loading || diffState.sessionId === '') {
+    var id = typeof diffState.sessionId === 'string' ? diffState.sessionId.trim() : '';
+    if (id === '') {
       return Promise.resolve();
     }
-    return loadAgentChatDiff(diffState.sessionId);
+    if (diffState.mode === TicketboxTicketLogic.DIFF_MODE_BRANCH) {
+      var branch = diffState.branch;
+      if (branch.loadingRepositories || branch.diffLoading) {
+        return Promise.resolve();
+      }
+      return loadAgentChatBranchRepositories(id);
+    }
+    if (diffState.loading) {
+      return Promise.resolve();
+    }
+    return loadAgentChatDiff(id);
+  }
+
+  function retryAgentChatDiff() {
+    if (diffState.mode === TicketboxTicketLogic.DIFF_MODE_BRANCH) {
+      var branch = diffState.branch;
+      if (branch.loadingRepositories || branch.diffLoading) {
+        return Promise.resolve();
+      }
+      if (typeof branch.repositoriesError === 'string' && branch.repositoriesError !== '') {
+        return loadAgentChatBranchRepositories(diffState.sessionId);
+      }
+      if (typeof branch.diffError === 'string' && branch.diffError !== '') {
+        return loadAgentChatBranchDiff(diffState.sessionId, branch.repository, branch.base, branch.target);
+      }
+      return Promise.resolve();
+    }
+    return refreshAgentChatDiff();
+  }
+
+  function setAgentChatDiffMode(mode) {
+    var next = TicketboxTicketLogic.agentChatDiffMode(mode);
+    if (diffState.mode === next) {
+      renderAgentChatDiffToolbar();
+      return Promise.resolve();
+    }
+    if (diffState.mode === TicketboxTicketLogic.DIFF_MODE_BRANCH) {
+      agentChatRepositoriesSeq++;
+      agentChatBranchDiffSeq++;
+      diffState.branch.loadingRepositories = false;
+      diffState.branch.diffLoading = false;
+    } else {
+      agentChatDiffSeq++;
+      diffState.loading = false;
+    }
+    diffState.mode = next;
+    diffState.selectedFile = '';
+    renderAgentChatDiffPage();
+    if (next === TicketboxTicketLogic.DIFF_MODE_BRANCH) {
+      return loadAgentChatBranchRepositories(diffState.sessionId);
+    }
+    if (diffState.sessionId !== '' && !diffState.loaded && !diffState.loading) {
+      return loadAgentChatDiff(diffState.sessionId);
+    }
+    return Promise.resolve();
+  }
+
+  async function loadAgentChatBranchRepositories(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      renderAgentChatDiffPage();
+      return;
+    }
+    var branch = diffState.branch;
+    var seq = ++agentChatRepositoriesSeq;
+    agentChatBranchDiffSeq++;
+    branch.loadingRepositories = true;
+    branch.repositoriesError = '';
+    branch.diffError = '';
+    branch.diffLoading = false;
+    branch.diffLoaded = false;
+    branch.files = [];
+    diffState.selectedFile = '';
+    renderAgentChatDiffPage();
+    try {
+      var data = await requestData(TicketboxTicketLogic.agentChatDiffRepositoriesUrl(id));
+      if (seq !== agentChatRepositoriesSeq || diffState.sessionId !== id ||
+        diffState.mode !== TicketboxTicketLogic.DIFF_MODE_BRANCH) {
+        return;
+      }
+      branch.repositories = TicketboxTicketLogic.agentChatDiffRepositories(data);
+      branch.selections = TicketboxTicketLogic.agentChatDiffReconcileSelections(branch.selections, branch.repositories);
+      branch.repository = TicketboxTicketLogic.agentChatDiffBranchRepo(branch.repositories, branch.repository)
+        ? branch.repository
+        : (branch.repositories.length > 0 ? branch.repositories[0].directory : '');
+      var selection = TicketboxTicketLogic.agentChatDiffBranchSelection(branch.selections, branch.repositories, branch.repository);
+      branch.base = selection.base;
+      branch.target = selection.target;
+      branch.loadingRepositories = false;
+      branch.repositoriesLoaded = true;
+      renderAgentChatDiffPage();
+      var pair = TicketboxTicketLogic.agentChatDiffBranchPair(branch.base, branch.target);
+      if (branch.repository !== '' && pair.complete) {
+        return loadAgentChatBranchDiff(id, branch.repository, branch.base, branch.target);
+      }
+    } catch (err) {
+      if (seq !== agentChatRepositoriesSeq || diffState.sessionId !== id ||
+        diffState.mode !== TicketboxTicketLogic.DIFF_MODE_BRANCH) {
+        return;
+      }
+      branch.loadingRepositories = false;
+      branch.repositoriesError = TicketboxTicketLogic.agentChatDiffErrorMessage(err, 'Failed to load repositories.');
+      renderAgentChatDiffPage();
+    }
+  }
+
+  async function loadAgentChatBranchDiff(sessionId, directory, base, target) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var dir = typeof directory === 'string' ? directory.trim() : '';
+    var pair = TicketboxTicketLogic.agentChatDiffBranchPair(base, target);
+    var url = TicketboxTicketLogic.agentChatDiffBranchUrl(id, dir, pair.base, pair.target);
+    if (url === '') {
+      return;
+    }
+    var branch = diffState.branch;
+    var seq = ++agentChatBranchDiffSeq;
+    branch.diffLoading = true;
+    branch.diffLoaded = false;
+    branch.diffError = '';
+    branch.files = [];
+    diffState.selectedFile = '';
+    renderAgentChatDiffPage();
+    try {
+      var data = await requestData(url);
+      if (seq !== agentChatBranchDiffSeq || diffState.sessionId !== id ||
+        diffState.mode !== TicketboxTicketLogic.DIFF_MODE_BRANCH ||
+        branch.repository !== dir || branch.base !== pair.base || branch.target !== pair.target) {
+        return;
+      }
+      branch.files = TicketboxTicketLogic.agentChatDiffFiles(data);
+      if (diffState.selectedFile !== '' && !TicketboxTicketLogic.agentChatDiffFindFile(branch.files, diffState.selectedFile)) {
+        diffState.selectedFile = '';
+      }
+      branch.diffError = '';
+      branch.diffLoading = false;
+      branch.diffLoaded = true;
+      renderAgentChatDiffPage();
+    } catch (err) {
+      if (seq !== agentChatBranchDiffSeq || diffState.sessionId !== id ||
+        diffState.mode !== TicketboxTicketLogic.DIFF_MODE_BRANCH ||
+        branch.repository !== dir || branch.base !== pair.base || branch.target !== pair.target) {
+        return;
+      }
+      branch.files = [];
+      branch.diffError = TicketboxTicketLogic.agentChatDiffErrorMessage(err, 'Failed to load branch diff.');
+      branch.diffLoading = false;
+      branch.diffLoaded = false;
+      renderAgentChatDiffPage();
+    }
+  }
+
+  function loadSelectedAgentChatBranchDiff() {
+    var branch = diffState.branch;
+    var pair = TicketboxTicketLogic.agentChatDiffBranchPair(branch.base, branch.target);
+    if (branch.repository === '' || !pair.complete) {
+      return Promise.resolve();
+    }
+    return loadAgentChatBranchDiff(diffState.sessionId, branch.repository, branch.base, branch.target);
+  }
+
+  function clearAgentChatBranchDiff() {
+    agentChatBranchDiffSeq++;
+    var branch = diffState.branch;
+    branch.diffLoading = false;
+    branch.diffLoaded = false;
+    branch.diffError = '';
+    branch.files = [];
+    diffState.selectedFile = '';
+  }
+
+  function onAgentChatBranchRepositoryChange() {
+    var branch = diffState.branch;
+    var select = byId('diff-branch-repository');
+    var directory = typeof select.value === 'string' ? select.value.trim() : '';
+    if (!TicketboxTicketLogic.agentChatDiffBranchRepo(branch.repositories, directory)) {
+      directory = '';
+    }
+    clearAgentChatBranchDiff();
+    branch.repository = directory;
+    var selection = TicketboxTicketLogic.agentChatDiffBranchSelection(branch.selections, branch.repositories, directory);
+    branch.base = selection.base;
+    branch.target = selection.target;
+    renderAgentChatDiffPage();
+    return loadSelectedAgentChatBranchDiff();
+  }
+
+  function onAgentChatBranchBaseChange() {
+    return onAgentChatBranchBranchChange('diff-branch-base', true);
+  }
+
+  function onAgentChatBranchTargetChange() {
+    return onAgentChatBranchBranchChange('diff-branch-target', false);
+  }
+
+  function onAgentChatBranchBranchChange(selectId, isBase) {
+    var branch = diffState.branch;
+    var select = byId(selectId);
+    var value = typeof select.value === 'string' ? select.value.trim() : '';
+    var repo = TicketboxTicketLogic.agentChatDiffBranchRepo(branch.repositories, branch.repository);
+    var branches = repo && Array.isArray(repo.branches) ? repo.branches : [];
+    var valid = branches.indexOf(value) !== -1 ? value : '';
+    if (isBase) {
+      branch.base = valid;
+    } else {
+      branch.target = valid;
+    }
+    branch.selections = TicketboxTicketLogic.agentChatDiffStoreSelection(branch.selections, branch.repository, branch.base, branch.target);
+    clearAgentChatBranchDiff();
+    renderAgentChatDiffPage();
+    return loadSelectedAgentChatBranchDiff();
   }
 
   function openAgentChatDiff(sessionId) {
@@ -12116,8 +12466,13 @@
     byId('agent-chat-diff').addEventListener('click', function () { openAgentChatDiff(openedAgentChatSessionId); });
     byId('agent-chat-attach').addEventListener('click', function () { attachAgentChat(openedAgentChatSessionId); });
     byId('diff-back').addEventListener('click', function () { backFromAgentChatDiff(); });
+    byId('diff-mode-normal').addEventListener('click', function () { setAgentChatDiffMode(TicketboxTicketLogic.DIFF_MODE_NORMAL); });
+    byId('diff-mode-branch').addEventListener('click', function () { setAgentChatDiffMode(TicketboxTicketLogic.DIFF_MODE_BRANCH); });
+    byId('diff-branch-repository').addEventListener('change', function () { onAgentChatBranchRepositoryChange(); });
+    byId('diff-branch-base').addEventListener('change', function () { onAgentChatBranchBaseChange(); });
+    byId('diff-branch-target').addEventListener('change', function () { onAgentChatBranchTargetChange(); });
     byId('diff-refresh').addEventListener('click', function () { refreshAgentChatDiff(); });
-    byId('diff-retry').addEventListener('click', function () { refreshAgentChatDiff(); });
+    byId('diff-retry').addEventListener('click', function () { retryAgentChatDiff(); });
     byId('agent-chat-retry').addEventListener('click', function () {
       if (agentChatState.attachErrorMessage) {
         attachAgentChat(openedAgentChatSessionId);

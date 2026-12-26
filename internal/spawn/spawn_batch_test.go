@@ -125,7 +125,8 @@ func TestSpawnBatchCreatesOneWindowWithOrderedIdsAndBatchPrompt(t *testing.T) {
 	if w.WorkDir != workDir || w.WindowName != wantWindowName || w.Session != "dev" {
 		t.Fatalf("window = %+v, want workdir %q, window %q in dev", w, workDir, wantWindowName)
 	}
-	wantPrompt := "Load ticketbox skill, work on tickets " +
+	wantPrompt := wantBuiltinTicketboxPrompt + "\n" +
+		"Load ticketbox skill, work on tickets " +
 		second.RecordId + " (Second title), " + first.RecordId + " (First title), " + third.RecordId + " (Third title)\n" +
 		batchRenamePromptLine + "\n" +
 		"Update all of the tickets as \"followed\" with remark before starting.\n" +
@@ -153,7 +154,8 @@ func TestSpawnBatchOmitsEmptyExtraPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
-	wantPrompt := "Load ticketbox skill, work on tickets " +
+	wantPrompt := wantBuiltinTicketboxPrompt + "\n" +
+		"Load ticketbox skill, work on tickets " +
 		first.RecordId + " (Alpha title), " + second.RecordId + " (Beta title)\n" +
 		batchRenamePromptLine + "\n" +
 		"Update all of the tickets as \"followed\" with remark before starting.\n" +
@@ -249,7 +251,8 @@ func TestSpawnBatchSingleKeepsSingleWindowNameAndPrompt(t *testing.T) {
 	if res.WindowName != "ticketbox-Single title" {
 		t.Fatalf("windowName = %q, want %q", res.WindowName, "ticketbox-Single title")
 	}
-	wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (Single title)\n" +
+	wantPrompt := wantBuiltinTicketboxPrompt + "\n" +
+		"Load ticketbox skill, work on ticket " + tk.RecordId + " (Single title)\n" +
 		singleRenamePromptLine + "\n" +
 		"Update the ticket as \"followed\" with remark.\n" +
 		"extra line\n" +
@@ -289,7 +292,8 @@ func TestSpawnSingleTitleWithMetacharactersStaysLiteralInEnv(t *testing.T) {
 		t.Fatalf("spawn: %v", err)
 	}
 	w := launcher.windows[0]
-	wantPrompt := "Load ticketbox skill, work on ticket " + tk.RecordId + " (" + title + ")\n" +
+	wantPrompt := wantBuiltinTicketboxPrompt + "\n" +
+		"Load ticketbox skill, work on ticket " + tk.RecordId + " (" + title + ")\n" +
 		singleRenamePromptLine + "\n" +
 		"Update the ticket as \"followed\" with remark.\n" +
 		"extra line\n" +

@@ -21061,6 +21061,103 @@ test('agentChatDiffErrorMessage maps Agent Chat error codes to distinct messages
   assert.equal(logic.agentChatDiffErrorMessage({ code: 'AGENT_CHAT_FAILED', message: '   ' }), 'Failed to load diff.');
 });
 
+test('agentChatDiffBranchUrl and agentChatDiffRepositoriesUrl build encoded branch diff URLs and reject incomplete inputs', () => {
+  assert.equal(logic.DIFF_MODE_NORMAL, 'normal');
+  assert.equal(logic.DIFF_MODE_BRANCH, 'branch');
+  assert.equal(logic.agentChatDiffRepositoriesUrl(' ses_a '), '/ticket/agent-chats/diff/repositories?sessionId=ses_a');
+  assert.equal(logic.agentChatDiffRepositoriesUrl('ses a/b'), '/ticket/agent-chats/diff/repositories?sessionId=ses%20a%2Fb');
+  assert.equal(logic.agentChatDiffRepositoriesUrl('   '), '');
+  assert.equal(logic.agentChatDiffRepositoriesUrl(null), '');
+  assert.equal(
+    logic.agentChatDiffBranchUrl(' ses_a ', '/tmp/repo a', 'main', 'feature/x'),
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Ftmp%2Frepo%20a&base=main&target=feature%2Fx'
+  );
+  assert.equal(logic.agentChatDiffBranchUrl('ses_a', '/tmp/repo', '', 'feature'), '');
+  assert.equal(logic.agentChatDiffBranchUrl('ses_a', '/tmp/repo', 'main', '   '), '');
+  assert.equal(logic.agentChatDiffBranchUrl('   ', '/tmp/repo', 'main', 'feature'), '');
+  assert.equal(logic.agentChatDiffBranchUrl('ses_a', '  ', 'main', 'feature'), '');
+});
+
+test('agentChatDiffRepositories normalizes repository entries, keeps returned branch order and falls back names', () => {
+  const repositories = logic.agentChatDiffRepositories({
+    repositories: [
+      {
+        directory: ' /tmp/repo-a ',
+        name: ' repo-a ',
+        branches: ['main', ' feature/x ', 'alpha', 'main', '']
+      },
+      {
+        directory: '/tmp/repo-b',
+        name: '   ',
+        branches: null
+      },
+      {
+        directory: '   ',
+        name: 'blank',
+        branches: ['main']
+      },
+      null,
+      { directory: '/tmp/repo-a', name: 'dup', branches: ['main'] }
+    ]
+  });
+  assert.deepEqual(repositories, [
+    { directory: '/tmp/repo-a', name: 'repo-a', branches: ['main', 'feature/x', 'alpha'] },
+    { directory: '/tmp/repo-b', name: '/tmp/repo-b', branches: [] }
+  ]);
+  assert.deepEqual(logic.agentChatDiffRepositories(null), []);
+  assert.deepEqual(logic.agentChatDiffRepositories({ repositories: null }), []);
+});
+
+test('agentChatDiffBranchSelection remembers per-repository choices and clears branches or repositories that vanished', () => {
+  const repositories = [
+    { directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] },
+    { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+  ];
+  assert.equal(logic.agentChatDiffBranchRepo(repositories, '/repo-a').name, 'repo-a');
+  assert.equal(logic.agentChatDiffBranchRepo(repositories, '/missing'), null);
+  let selections = {};
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-a'), { base: '', target: '' });
+  selections = logic.agentChatDiffStoreSelection(selections, '/repo-a', ' main ', 'feature');
+  selections = logic.agentChatDiffStoreSelection(selections, '/repo-b', 'release', 'main');
+  assert.deepEqual(selections, {
+    '/repo-a': { base: 'main', target: 'feature' },
+    '/repo-b': { base: 'release', target: 'main' }
+  });
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-a'), { base: 'main', target: 'feature' });
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-b'), { base: 'release', target: 'main' });
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/missing'), { base: '', target: '' });
+  const changed = [
+    { directory: '/repo-a', name: 'repo-a', branches: ['main'] },
+    { directory: '/repo-c', name: 'repo-c', branches: ['main', 'dev'] }
+  ];
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, changed, '/repo-a'), { base: 'main', target: '' });
+  assert.deepEqual(logic.agentChatDiffReconcileSelections(selections, changed), {
+    '/repo-a': { base: 'main', target: '' }
+  });
+  assert.deepEqual(logic.agentChatDiffReconcileSelections(null, changed), {});
+  assert.deepEqual(logic.agentChatDiffStoreSelection(null, ' ', 'main', 'feature'), {});
+});
+
+test('agentChatDiffMode, agentChatDiffBranchPair and branch error fallbacks normalize mode, pair completeness and fallback copy', () => {
+  assert.equal(logic.agentChatDiffMode('branch'), 'branch');
+  assert.equal(logic.agentChatDiffMode('normal'), 'normal');
+  assert.equal(logic.agentChatDiffMode('other'), 'normal');
+  assert.equal(logic.agentChatDiffMode(null), 'normal');
+  assert.deepEqual(logic.agentChatDiffBranchPair(' main ', ' feature/x '), { base: 'main', target: 'feature/x', complete: true });
+  assert.deepEqual(logic.agentChatDiffBranchPair('main', '  '), { base: 'main', target: '', complete: false });
+  assert.deepEqual(logic.agentChatDiffBranchPair(null, 'feature'), { base: '', target: 'feature', complete: false });
+  assert.equal(logic.agentChatDiffErrorMessage(null, 'Failed to load repositories.'), 'Failed to load repositories.');
+  assert.equal(
+    logic.agentChatDiffErrorMessage({ code: 'AGENT_CHAT_NOT_FOUND', message: '' }, 'Failed to load branch diff.'),
+    'This Agent Chat is no longer available.'
+  );
+  assert.equal(
+    logic.agentChatDiffErrorMessage({ code: 'AGENT_CHAT_FAILED', message: '' }, 'Failed to load branch diff.'),
+    'Failed to load branch diff.'
+  );
+  assert.equal(logic.agentChatDiffErrorMessage(null), 'Failed to load diff.');
+});
+
 test('embedded Agent Chat Diff button is hidden for a draft chat, shown for a session and wired to open the Diff page', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
@@ -21086,11 +21183,16 @@ test('embedded Diff view markup provides Back, the Agent Chat selector, Refresh 
   const end = index.indexOf('</section>', start);
   const view = index.slice(start, end + '</section>'.length);
   assert.match(view, /^<section id="diff-view" hidden>/);
-  assert.match(view, /<div class="filters diff-toolbar">\s*<button id="diff-back" type="button">Back<\/button>\s*<button id="diff-refresh" type="button">Refresh<\/button>\s*<\/div>/);
+  assert.match(
+    view,
+    /<div class="filters diff-toolbar">\s*<button id="diff-back" type="button">Back<\/button>\s*<div class="diff-mode-switch" role="group" aria-label="Diff Mode">\s*<button id="diff-mode-normal" type="button" aria-pressed="true">Normal<\/button>\s*<button id="diff-mode-branch" type="button" aria-pressed="false">Branch<\/button>\s*<\/div>\s*<div id="diff-branch-controls" class="diff-branch-controls" hidden>\s*<label>Repository\s*<select id="diff-branch-repository"><\/select>\s*<\/label>\s*<label>Base Branch\s*<select id="diff-branch-base"><\/select>\s*<\/label>\s*<label>Target Branch\s*<select id="diff-branch-target"><\/select>\s*<\/label>\s*<\/div>\s*<button id="diff-refresh" type="button">Refresh<\/button>\s*<\/div>/
+  );
   assert.match(view, /<div id="diff-state" class="diff-state">/);
   assert.match(view, /<p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff\.<\/p>/);
   assert.match(view, /<p id="diff-loading" class="hint" hidden>Loading diff\.\.\.<\/p>/);
   assert.match(view, /<p id="diff-empty" class="hint" hidden>No diff available<\/p>/);
+  assert.match(view, /<p id="diff-branch-no-repos" class="hint" hidden>No Git repositories are available for this Agent Chat\.<\/p>/);
+  assert.match(view, /<p id="diff-branch-incomplete" class="hint" hidden>Select a Base Branch and a Target Branch to compare\.<\/p>/);
   assert.match(view, /<div id="diff-error-row" class="agent-chat-error-row" hidden>\s*<p id="diff-error" class="error"><\/p>\s*<button id="diff-retry" type="button" hidden>Retry<\/button>\s*<\/div>/);
   assert.match(view, /<div id="diff-files" class="diff-files"><\/div>/);
 });
@@ -21205,6 +21307,8 @@ function makeAgentChatDiffHarness(indexSource, options) {
     config.narrow === true ? 'var narrowMedia = { matches: true };' : 'var narrowMedia = { matches: false };',
     'var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;',
     'var agentChatDiffSeq = 0;',
+    'var agentChatRepositoriesSeq = 0;',
+    'var agentChatBranchDiffSeq = 0;',
     'var keywordTimer = null;',
     'var homeKeywordTimer = null;',
     'var agentSummary = null;',
@@ -21212,6 +21316,9 @@ function makeAgentChatDiffHarness(indexSource, options) {
     'var agentPage = { page: 1, size: 10, total: 0 };',
     'var homeState = { page: 1, size: 10, total: 0, maxNameLen: 0 };',
     extractEmbeddedFunction(indexSource, 'function newAgentChatDiffState() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffToolbar() {'),
+    extractEmbeddedFunction(indexSource, 'function appendAgentChatDiffOption(select, value, label) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatBranchSelect(selectId, branches, selected, disabled) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffContent() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffPage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatDiffTreeFileRow(file, selectedFile) {'),
@@ -21223,6 +21330,16 @@ function makeAgentChatDiffHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function loadAgentChatDiff(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function startAgentChatDiffLoads() {'),
     extractEmbeddedFunction(indexSource, 'function refreshAgentChatDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function retryAgentChatDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function setAgentChatDiffMode(mode) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatBranchRepositories(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatBranchDiff(sessionId, directory, base, target) {'),
+    extractEmbeddedFunction(indexSource, 'function loadSelectedAgentChatBranchDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function clearAgentChatBranchDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatBranchRepositoryChange() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatBranchBaseChange() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatBranchTargetChange() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatBranchBranchChange(selectId, isBase) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChatDiff(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function backFromAgentChatDiff() {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
@@ -21230,8 +21347,13 @@ function makeAgentChatDiffHarness(indexSource, options) {
   ];
   const wiringPatterns = [
     /byId\('diff-back'\)\.addEventListener\('click', function \(\) \{\s*backFromAgentChatDiff\(\);\s*\}\);/,
+    /byId\('diff-mode-normal'\)\.addEventListener\('click', function \(\) \{\s*setAgentChatDiffMode\(TicketboxTicketLogic\.DIFF_MODE_NORMAL\);\s*\}\);/,
+    /byId\('diff-mode-branch'\)\.addEventListener\('click', function \(\) \{\s*setAgentChatDiffMode\(TicketboxTicketLogic\.DIFF_MODE_BRANCH\);\s*\}\);/,
+    /byId\('diff-branch-repository'\)\.addEventListener\('change', function \(\) \{\s*onAgentChatBranchRepositoryChange\(\);\s*\}\);/,
+    /byId\('diff-branch-base'\)\.addEventListener\('change', function \(\) \{\s*onAgentChatBranchBaseChange\(\);\s*\}\);/,
+    /byId\('diff-branch-target'\)\.addEventListener\('change', function \(\) \{\s*onAgentChatBranchTargetChange\(\);\s*\}\);/,
     /byId\('diff-refresh'\)\.addEventListener\('click', function \(\) \{\s*refreshAgentChatDiff\(\);\s*\}\);/,
-    /byId\('diff-retry'\)\.addEventListener\('click', function \(\) \{\s*refreshAgentChatDiff\(\);\s*\}\);/
+    /byId\('diff-retry'\)\.addEventListener\('click', function \(\) \{\s*retryAgentChatDiff\(\);\s*\}\);/
   ];
   wiringPatterns.forEach((pattern) => {
     const match = indexSource.match(pattern);
@@ -21245,6 +21367,12 @@ function makeAgentChatDiffHarness(indexSource, options) {
       return config.requestData(url, requests.length, sandbox);
     }
     if (url.indexOf('/ticket/agent-chats/diff?') === 0) {
+      return Promise.resolve({ files: [] });
+    }
+    if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+      return Promise.resolve({ repositories: [] });
+    }
+    if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
       return Promise.resolve({ files: [] });
     }
     if (url.indexOf('/ticket/agent-chats?') === 0) {
@@ -21355,6 +21483,972 @@ test('embedded Diff page opens from Agent Chat with the selected chat, loads its
   assert.equal(harness.elements['refresh'].hidden, false);
   assert.equal(harness.elements['app-main'].classList.contains('diff-mode'), false);
   assert.deepEqual(harness.openedChats, ['ses_a'], 'Back must reopen the Agent Chat');
+});
+
+test('embedded Diff page starts in Normal mode, switches to Branch to load repositories and keeps the Normal diff when switching back', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pendingRepositories = deferredPromise();
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return pendingRepositories.promise;
+      }
+      return Promise.resolve({
+        files: [{ file: 'normal.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+normal' }]
+      });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  assert.equal(harness.elements['diff-mode-normal'].getAttribute('aria-pressed'), 'true');
+  assert.equal(harness.elements['diff-mode-branch'].getAttribute('aria-pressed'), 'false');
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true);
+  assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_a']);
+
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  assert.equal(harness.elements['diff-mode-normal'].getAttribute('aria-pressed'), 'false');
+  assert.equal(harness.elements['diff-mode-branch'].getAttribute('aria-pressed'), 'true');
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true, 'controls are hidden while repositories load');
+  assert.equal(harness.requests[1], '/ticket/agent-chats/diff/repositories?sessionId=ses_a');
+  assert.equal(harness.elements['diff-loading'].hidden, false);
+  assert.equal(harness.elements['diff-loading'].textContent, 'Loading repositories...');
+  assert.equal(harness.elements['diff-files'].hidden, true);
+  pendingRepositories.resolve({
+    repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+  });
+  await harness.settle();
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.requests.length, 2, 'incomplete branch pair must not fetch a branch diff');
+
+  harness.elements['diff-mode-normal'].click();
+  await harness.settle();
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true);
+  assert.equal(harness.elements['diff-files'].hidden, false);
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['normal.txt']
+  );
+  assert.equal(harness.requests.length, 2, 'switching back to Normal must reuse the loaded Normal diff');
+});
+
+test('embedded Diff page Branch mode lists repositories with the first selected and leaves Base and Target empty with a hint until both are selected', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [
+            { directory: '/repo-a', name: 'repo-a', branches: ['alpha', 'main'] },
+            { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+          ]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const repository = harness.elements['diff-branch-repository'];
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  assert.equal(repository.value, '/repo-a');
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.deepEqual(
+    repository.children.map((option) => [option.value, option.textContent]),
+    [['/repo-a', 'repo-a'], ['/repo-b', 'repo-b']]
+  );
+  assert.equal(base.value, '');
+  assert.equal(target.value, '');
+  assert.deepEqual(base.children.map((option) => [option.value, option.textContent]), [
+    ['', 'Select Branch'],
+    ['alpha', 'alpha'],
+    ['main', 'main']
+  ]);
+  assert.deepEqual(target.children.map((option) => [option.value, option.textContent]), [
+    ['', 'Select Branch'],
+    ['alpha', 'alpha'],
+    ['main', 'main']
+  ]);
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.elements['diff-branch-no-repos'].hidden, true);
+  assert.equal(harness.requests.length, 2);
+
+  repository.value = '/repo-b';
+  repository.dispatchEvent('change');
+  await harness.settle();
+  assert.deepEqual(base.children.map((option) => [option.value, option.textContent]), [
+    ['', 'Select Branch'],
+    ['main', 'main'],
+    ['release', 'release']
+  ]);
+  assert.equal(base.value, '');
+  assert.equal(target.value, '');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.requests.length, 2);
+
+  base.value = 'release';
+  base.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(target.value, '');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.requests.length, 2, 'selecting only Base Branch must not fetch a branch diff');
+});
+
+test('embedded Diff page Branch mode repository select offers only real repositories and keeps the controls visible with the first selected', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const repository = harness.elements['diff-branch-repository'];
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.equal(repository.value, '/repo-a');
+  assert.deepEqual(repository.children.map((option) => [option.value, option.textContent]), [['/repo-a', 'repo-a']]);
+  assert.equal(repository.children.some((option) => option.value === ''), false);
+});
+
+test('embedded Diff page Branch mode fetches the selected branch pair and renders branch files with the shared desktop workbench', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pendingDiff = deferredPromise();
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo a', name: 'repo a', branches: ['main', 'feature/x'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        return pendingDiff.promise;
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(harness.requests.length, 2, 'Base alone must not fetch a branch diff');
+  target.value = 'feature/x';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(harness.requests.length, 3);
+  assert.equal(
+    harness.requests[2],
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo%20a&base=main&target=feature%2Fx'
+  );
+  assert.equal(harness.elements['diff-loading'].hidden, false);
+  assert.equal(harness.elements['diff-loading'].textContent, 'Loading diff...');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(harness.elements['diff-refresh'].disabled, true);
+  pendingDiff.resolve({
+    files: [
+      {
+        file: 'src/app.js',
+        status: 'modified',
+        statusLabel: 'Modified',
+        additions: 2,
+        deletions: 1,
+        patch: ['@@ -1,1 +1,2 @@', '-old', '+new', '+more'].join('\n')
+      },
+      {
+        file: 'logo.png',
+        status: 'added',
+        statusLabel: 'Added',
+        additions: 0,
+        deletions: 0,
+        patch: ''
+      }
+    ]
+  });
+  await harness.settle();
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(harness.elements['diff-refresh'].disabled, false);
+  const root = harness.elements['diff-files'];
+  assert.equal(root.hidden, false);
+  const workbench = root.children[0];
+  assert.equal(workbench.className, 'diff-workbench');
+  const fileNodes = flattenFakeDom(workbench.children[1]);
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-path').textContent, 'src/app.js');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-status').textContent, 'Modified');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-card-add').textContent, '+2');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-card-del').textContent, '\u22121');
+  const rows = flattenFakeDom(workbench.children[0]).filter((node) => node.className.includes('diff-tree-file'));
+  assert.equal(rows.length, 2);
+  rows[1].click();
+  const nextNodes = flattenFakeDom(root.children[0].children[1]);
+  assert.equal(nextNodes.find((node) => node.className === 'diff-file-path').textContent, 'logo.png');
+  assert.equal(nextNodes.find((node) => node.className === 'diff-card-note').textContent, 'No patch available for this file.');
+});
+
+test('embedded Diff page Branch mode remembers selections per repository while open and resets them when the Diff page is reopened', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [
+            { directory: '/repo-a', name: 'repo-a', branches: ['alpha', 'feature', 'main'] },
+            { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+          ]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const repository = harness.elements['diff-branch-repository'];
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'alpha';
+  base.dispatchEvent('change');
+  target.value = 'main';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(
+    harness.requests[2],
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo-a&base=alpha&target=main'
+  );
+  repository.value = '/repo-b';
+  repository.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(base.value, '');
+  assert.equal(target.value, '');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  base.value = 'release';
+  base.dispatchEvent('change');
+  target.value = 'main';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(
+    harness.requests[harness.requests.length - 1],
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo-b&base=release&target=main'
+  );
+  repository.value = '/repo-a';
+  repository.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(base.value, 'alpha');
+  assert.equal(target.value, 'main');
+  assert.equal(
+    harness.requests[harness.requests.length - 1],
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo-a&base=alpha&target=main'
+  );
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
+
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  await harness.settle();
+  assert.equal(harness.elements['diff-mode-normal'].getAttribute('aria-pressed'), 'true');
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true);
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  assert.equal(harness.elements['diff-branch-repository'].value, '/repo-a');
+  assert.equal(harness.elements['diff-branch-base'].value, '');
+  assert.equal(harness.elements['diff-branch-target'].value, '');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+});
+
+test('embedded Diff page Branch mode Refresh reloads repositories and branches, keeps valid selections and refetches the branch diff', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let repositoriesCalls = 0;
+  let branchCalls = 0;
+  const pendingRepositories = deferredPromise();
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        repositoriesCalls += 1;
+        if (repositoriesCalls === 2) {
+          return pendingRepositories.promise;
+        }
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        return Promise.resolve({
+          files: branchCalls >= 2
+            ? [{ file: 'refreshed.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+x' }]
+            : []
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(harness.elements['diff-empty'].hidden, false);
+
+  harness.elements['diff-refresh'].click();
+  harness.elements['diff-refresh'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 2, 'Refresh must guard against duplicate in-flight reloads');
+  assert.equal(harness.elements['diff-refresh'].disabled, true);
+  assert.equal(harness.elements['diff-loading'].hidden, false);
+  assert.equal(harness.elements['diff-loading'].textContent, 'Loading repositories...');
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true);
+  pendingRepositories.resolve({
+    repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+  });
+  await harness.settle();
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.equal(harness.elements['diff-refresh'].disabled, false);
+  assert.equal(base.value, 'main');
+  assert.equal(target.value, 'feature');
+  assert.equal(repositoriesCalls, 2);
+  assert.equal(branchCalls, 2);
+  assert.equal(harness.elements['diff-files'].hidden, false);
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['refreshed.txt']
+  );
+});
+
+test('embedded Diff page Branch mode Refresh clears vanished branches and repositories and does not fetch an incomplete pair', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let repositoriesCalls = 0;
+  let branchCalls = 0;
+  const initialRepositories = {
+    repositories: [
+      { directory: '/repo-a', name: 'repo-a', branches: ['main', 'old', 'feature'] },
+      { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+    ]
+  };
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        repositoriesCalls += 1;
+        if (repositoriesCalls === 1) {
+          return Promise.resolve(initialRepositories);
+        }
+        if (repositoriesCalls === 2) {
+          return Promise.resolve({
+            repositories: [
+              { directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] },
+              { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+            ]
+          });
+        }
+        if (repositoriesCalls === 3) {
+          return Promise.resolve({
+            repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+          });
+        }
+        return Promise.resolve(initialRepositories);
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        return Promise.resolve({ files: [] });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const repository = harness.elements['diff-branch-repository'];
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'old';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 1);
+
+  harness.elements['diff-refresh'].click();
+  await harness.settle();
+  assert.equal(base.value, 'main');
+  assert.equal(target.value, '');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.elements['diff-branch-no-repos'].hidden, true);
+  assert.equal(branchCalls, 1, 'vanished Target Branch must clear and must not fetch an incomplete pair');
+
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 2);
+  repository.value = '/repo-b';
+  repository.dispatchEvent('change');
+  await harness.settle();
+  base.value = 'release';
+  base.dispatchEvent('change');
+  target.value = 'main';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 3);
+
+  harness.elements['diff-refresh'].click();
+  await harness.settle();
+  assert.equal(repository.value, '/repo-a');
+  assert.equal(base.value, 'main');
+  assert.equal(target.value, 'feature');
+  assert.equal(
+    harness.elements['diff-branch-incomplete'].hidden,
+    true,
+    'selections for the surviving repository stay active'
+  );
+  assert.equal(branchCalls, 4);
+
+  harness.elements['diff-refresh'].click();
+  await harness.settle();
+  const callsAfterRefresh = branchCalls;
+  repository.value = '/repo-b';
+  repository.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(base.value, '');
+  assert.equal(target.value, '');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(branchCalls, callsAfterRefresh, 'a vanished repository loses its remembered selection');
+});
+
+test('embedded Diff page Branch mode shows distinct repository and branch diff errors and Retry retries the failed step', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let repositoriesCalls = 0;
+  let branchCalls = 0;
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        repositoriesCalls += 1;
+        if (repositoriesCalls === 1) {
+          const err = new Error('   ');
+          err.code = 'AGENT_CHAT_FAILED';
+          return Promise.reject(err);
+        }
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        if (branchCalls === 1) {
+          const err = new Error('  ');
+          err.code = 'AGENT_CHAT_FAILED';
+          return Promise.reject(err);
+        }
+        return Promise.resolve({
+          files: [{ file: 'retried.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+x' }]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 1);
+  assert.equal(harness.elements['diff-error-row'].hidden, false);
+  assert.equal(harness.elements['diff-error'].textContent, 'Failed to load repositories.');
+  assert.equal(harness.elements['diff-retry'].hidden, false);
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true);
+  assert.equal(harness.elements['diff-branch-no-repos'].hidden, true);
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(harness.elements['diff-files'].hidden, true);
+
+  harness.elements['diff-retry'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 2);
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 1);
+  assert.equal(harness.elements['diff-error-row'].hidden, false);
+  assert.equal(harness.elements['diff-error'].textContent, 'Failed to load branch diff.');
+  assert.equal(harness.elements['diff-retry'].hidden, false);
+  assert.equal(harness.elements['diff-files'].hidden, true);
+
+  harness.elements['diff-retry'].click();
+  await harness.settle();
+  assert.equal(branchCalls, 2);
+  assert.equal(repositoriesCalls, 2, 'Retry after a branch diff failure must not reload repositories');
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+  assert.equal(harness.elements['diff-files'].hidden, false);
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['retried.txt']
+  );
+});
+
+test('embedded Diff page Branch mode shows the no-repository hint and the neutral empty diff state', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const noRepos = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({ repositories: [] });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await noRepos.sandbox.openAgentChatDiff('ses_a');
+  noRepos.elements['diff-mode-branch'].click();
+  await noRepos.settle();
+  assert.equal(noRepos.elements['diff-branch-no-repos'].hidden, false);
+  assert.equal(noRepos.elements['diff-branch-controls'].hidden, true);
+  assert.equal(noRepos.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(noRepos.elements['diff-empty'].hidden, true);
+  assert.equal(noRepos.elements['diff-files'].hidden, true);
+  assert.equal(noRepos.elements['diff-refresh'].disabled, false);
+  assert.equal(noRepos.requests.length, 2);
+  assert.equal(noRepos.elements['diff-branch-repository'].value, '');
+  assert.equal(noRepos.elements['diff-branch-base'].disabled, true);
+  assert.equal(noRepos.elements['diff-branch-target'].disabled, true);
+
+  const empty = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main'] }]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await empty.sandbox.openAgentChatDiff('ses_a');
+  empty.elements['diff-mode-branch'].click();
+  await empty.settle();
+  const base = empty.elements['diff-branch-base'];
+  const target = empty.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'main';
+  target.dispatchEvent('change');
+  await empty.settle();
+  assert.equal(empty.elements['diff-empty'].hidden, false);
+  assert.equal(empty.elements['diff-files'].hidden, true);
+  assert.equal(empty.elements['diff-branch-no-repos'].hidden, true);
+  assert.equal(empty.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(empty.elements['diff-error-row'].hidden, true);
+});
+
+test('embedded Diff page Branch mode ignores stale diff responses after rapid repository and branch changes', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = {};
+  let branchCalls = 0;
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [
+            { directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] },
+            { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+          ]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        pending[branchCalls] = deferredPromise();
+        return pending[branchCalls].promise;
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const repository = harness.elements['diff-branch-repository'];
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 1);
+  repository.value = '/repo-b';
+  repository.dispatchEvent('change');
+  await harness.settle();
+  base.value = 'release';
+  base.dispatchEvent('change');
+  target.value = 'main';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 2);
+  pending[2].resolve({
+    files: [{ file: 'b.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+b' }]
+  });
+  await harness.settle();
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['b.txt']
+  );
+  pending[1].resolve({
+    files: [{ file: 'a.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+a' }]
+  });
+  await harness.settle();
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['b.txt'],
+    'an earlier repository selection response must not overwrite the latest diff'
+  );
+  assert.equal(harness.elements['diff-loading'].hidden, true);
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+  assert.equal(base.value, 'release');
+  assert.equal(target.value, 'main');
+});
+
+test('embedded Diff page ignores in-flight Normal and Branch responses after mode switches', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = {};
+  let normalCalls = 0;
+  let branchCalls = 0;
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        pending['branch' + branchCalls] = deferredPromise();
+        return pending['branch' + branchCalls].promise;
+      }
+      normalCalls += 1;
+      pending['normal' + normalCalls] = deferredPromise();
+      return pending['normal' + normalCalls].promise;
+    }
+  });
+  const opening = harness.sandbox.openAgentChatDiff('ses_a');
+  await harness.settle();
+  assert.equal(normalCalls, 1);
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  pending.normal1.resolve({
+    files: [{ file: 'stale-normal.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+x' }]
+  });
+  await opening;
+  await harness.settle();
+  assert.equal(harness.elements['diff-files'].hidden, true, 'a late Normal response must not render in Branch mode');
+  assert.equal(harness.elements['diff-mode-branch'].getAttribute('aria-pressed'), 'true');
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 1);
+  harness.elements['diff-mode-normal'].click();
+  await harness.settle();
+  assert.equal(normalCalls, 2, 'switching back to Normal after a dropped response refetches the Normal diff');
+  assert.equal(harness.elements['diff-loading'].hidden, false);
+  pending.branch1.resolve({
+    files: [{ file: 'stale-branch.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+y' }]
+  });
+  await harness.settle();
+  assert.equal(harness.elements['diff-files'].hidden, true, 'a late Branch response must not render in Normal mode');
+  pending.normal2.resolve({
+    files: [{ file: 'fresh-normal.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+z' }]
+  });
+  await harness.settle();
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['fresh-normal.txt']
+  );
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  assert.equal(branchCalls, 2);
+  pending.branch2.resolve({
+    files: [{ file: 'fresh-branch.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+w' }]
+  });
+  await harness.settle();
+  assert.deepEqual(
+    flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent),
+    ['fresh-branch.txt']
+  );
+});
+
+test('embedded Diff page Branch mode Back returns to the Agent Chat and reopens it', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  harness.elements['diff-back'].click();
+  await harness.settle();
+  assert.equal(harness.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(harness.elements['diff-view'].hidden, true);
+  assert.equal(harness.elements['agents-view'].hidden, false);
+  assert.deepEqual(harness.openedChats, ['ses_a'], 'Back from Branch mode must reopen the Agent Chat');
+});
+
+test('embedded Diff page Branch mode narrow flow opens the changed file diff and returns to the tree', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    narrow: true,
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        return Promise.resolve({
+          files: [
+            {
+              file: 'internal/static/static/index.htm',
+              status: 'modified',
+              statusLabel: 'Modified',
+              additions: 12,
+              deletions: 3,
+              patch: ['@@ -1,1 +1,1 @@', '-old', '+new'].join('\n')
+            },
+            {
+              file: 'logo.png',
+              status: 'added',
+              statusLabel: 'Added',
+              additions: 0,
+              deletions: 0,
+              patch: ''
+            }
+          ]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  const root = harness.elements['diff-files'];
+  assert.equal(root.hidden, false);
+  const picker = root.children[0];
+  assert.equal(picker.className, 'diff-tree-picker');
+  const rows = flattenFakeDom(picker).filter((node) => node.className === 'diff-tree-file');
+  assert.equal(rows.length, 2);
+  rows[0].click();
+  const fileNode = root.children[0];
+  assert.equal(fileNode.className, 'diff-file-view');
+  const fileNodes = flattenFakeDom(fileNode);
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-path').textContent, 'internal/static/static/index.htm');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-status').textContent, 'Modified');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-card-add').textContent, '+12');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-card-del').textContent, '\u22123');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-breadcrumb').textContent, 'Changed files \u203a internal/static/static');
+  assert.ok(fileNodes.find((node) => node.className === 'diff-table'));
+  fileNodes.find((node) => node.className === 'diff-file-back').click();
+  assert.equal(root.children[0].className, 'diff-tree-picker');
+  const binaryRow = flattenFakeDom(root.children[0]).filter((node) => node.className === 'diff-tree-file')[1];
+  binaryRow.click();
+  assert.equal(
+    flattenFakeDom(root.children[0]).find((node) => node.className === 'diff-card-note').textContent,
+    'No patch available for this file.'
+  );
+});
+
+test('embedded Diff page Branch mode Retry guards against duplicate in-flight retries', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let repositoriesCalls = 0;
+  let branchCalls = 0;
+  const pendingRepositories = deferredPromise();
+  const pendingDiff = deferredPromise();
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        repositoriesCalls += 1;
+        if (repositoriesCalls === 1) {
+          const err = new Error('failed');
+          err.code = 'AGENT_CHAT_FAILED';
+          return Promise.reject(err);
+        }
+        if (repositoriesCalls === 2) {
+          return pendingRepositories.promise;
+        }
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        if (branchCalls === 1) {
+          const err = new Error('failed');
+          err.code = 'AGENT_CHAT_FAILED';
+          return Promise.reject(err);
+        }
+        if (branchCalls === 2) {
+          return pendingDiff.promise;
+        }
+        return Promise.resolve({ files: [] });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 1);
+  harness.elements['diff-retry'].click();
+  harness.elements['diff-retry'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 2, 'Retry must not send duplicate repository requests');
+  pendingRepositories.resolve({
+    repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+  });
+  await harness.settle();
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 1);
+  harness.elements['diff-retry'].click();
+  harness.elements['diff-retry'].click();
+  await harness.settle();
+  assert.equal(branchCalls, 2, 'Retry must not send duplicate branch diff requests');
+  pendingDiff.resolve({ files: [] });
+  await harness.settle();
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+  assert.equal(harness.elements['diff-empty'].hidden, false);
+});
+
+test('embedded Diff page styles the Normal/Branch switch and branch controls in the toolbar and narrow layout', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.diff-mode-switch \{ display: inline-flex; align-items: center; gap: 4px; \}/);
+  assert.match(
+    index,
+    /\.diff-mode-switch button\[aria-pressed="true"\] \{[^}]*background: var\(--accent-bg\);[^}]*border-color: var\(--accent\);[^}]*color: var\(--accent-text\);[^}]*\}/
+  );
+  assert.match(index, /\.diff-branch-controls \{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; \}/);
+  assert.match(index, /\.diff-branch-controls\[hidden\] \{ display: none; \}/);
+  assert.match(index, /\.diff-branch-controls label \{ display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; \}/);
+  assert.match(
+    index,
+    /@media \(max-width: 48rem\) \{\s*\.diff-toolbar #diff-back \{ order: 1; \}\s*\.diff-toolbar \.diff-mode-switch \{ order: 2; \}\s*\.diff-toolbar #diff-refresh \{ order: 3; \}\s*\.diff-toolbar \.diff-branch-controls \{ order: 4; flex: 1 1 100%; \}/
+  );
+  assert.match(index, /main\.diff-mode \.diff-toolbar \{ flex: 0 0 auto; \}/);
+});
+
+test('embedded Diff page Branch mode Refresh failure shows the repository error with Retry and Refresh still available', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let repositoriesCalls = 0;
+  let branchCalls = 0;
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        repositoriesCalls += 1;
+        if (repositoriesCalls === 2) {
+          const err = new Error('git repository listing failed');
+          err.code = 'AGENT_CHAT_FAILED';
+          return Promise.reject(err);
+        }
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      if (url.indexOf('/ticket/agent-chats/diff/branch?') === 0) {
+        branchCalls += 1;
+        return Promise.resolve({
+          files: [{ file: 'kept.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+x' }]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const base = harness.elements['diff-branch-base'];
+  const target = harness.elements['diff-branch-target'];
+  base.value = 'main';
+  base.dispatchEvent('change');
+  target.value = 'feature';
+  target.dispatchEvent('change');
+  await harness.settle();
+  assert.equal(branchCalls, 1);
+  harness.elements['diff-refresh'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 2);
+  assert.equal(harness.elements['diff-error-row'].hidden, false);
+  assert.equal(harness.elements['diff-error'].textContent, 'git repository listing failed');
+  assert.equal(harness.elements['diff-retry'].hidden, false);
+  assert.equal(harness.elements['diff-refresh'].disabled, false);
+  assert.equal(harness.elements['diff-files'].hidden, true);
+  assert.equal(harness.elements['diff-branch-controls'].hidden, true);
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(harness.elements['diff-branch-no-repos'].hidden, true);
+  harness.elements['diff-retry'].click();
+  await harness.settle();
+  assert.equal(repositoriesCalls, 3);
+  assert.equal(branchCalls, 2);
+  assert.equal(harness.elements['diff-error-row'].hidden, true);
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.equal(harness.elements['diff-files'].hidden, false);
 });
 
 test('embedded Diff page Refresh button refetches the selected chat once', async () => {

@@ -69,6 +69,9 @@ func prepare(t *testing.T) *gorm.DB {
 	if err := testDB.Exec("DELETE FROM " + ticket.TableAgentChatCommandMessage).Error; err != nil {
 		t.Fatalf("clear agent chat command messages: %v", err)
 	}
+	if err := testDB.Exec("DELETE FROM " + ticket.TableAgentChatRepo).Error; err != nil {
+		t.Fatalf("clear agent chat repositories: %v", err)
+	}
 	if err := testDB.Exec("DELETE FROM " + ticket.TableAgentChatTicketLink).Error; err != nil {
 		t.Fatalf("clear agent chat links: %v", err)
 	}

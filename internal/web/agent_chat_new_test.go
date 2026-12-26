@@ -21,6 +21,8 @@ import (
 
 var newAgentChatSessionIdPattern = regexp.MustCompile(`^ses_[a-z2-7]{26}$`)
 
+const wantBuiltinTicketboxPrompt = "This session is initiated by Ticketbox. Follow the ticketbox skill to manage the session conversation. When you create or use a worktree, or modify another repository, report its directory to Ticketbox with the ticketbox skill so Branch diff can include it."
+
 func writeAgentChatServiceFile(t *testing.T, home, url, password string) {
 	t.Helper()
 	path := filepath.Join(home, ".local", "state", "opencode", "service.json")
@@ -109,9 +111,9 @@ func TestAgentChatNewEndpointLaunchesAndProjectsHomeEntry(t *testing.T) {
 	if err := json.Unmarshal(prompt.Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompt.Body), err)
 	}
-	if payload["text"] != "Hello first" || payload["id"] != "msg_client_1" ||
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello first" || payload["id"] != "msg_client_1" ||
 		payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
-		t.Fatalf("prompt payload = %#v, want trimmed text with client id, steer and resume", payload)
+		t.Fatalf("prompt payload = %#v, want builtin prefix then trimmed text with client id, steer and resume", payload)
 	}
 	if strings.Contains(string(prompt.Body), "extra spawn prompt") {
 		t.Fatalf("prompt payload = %q, must not send Home Option extra prompt", string(prompt.Body))
@@ -181,8 +183,8 @@ func TestAgentChatNewEndpointDeliversImageFirstMessageAndDeletesStagedImages(t *
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["text"] != "/compact" || payload["id"] != "msg_img_1" || payload["delivery"] != "steer" || payload["resume"] != true {
-		t.Fatalf("prompt payload = %#v, want /compact normal image prompt with client id", payload)
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n/compact" || payload["id"] != "msg_img_1" || payload["delivery"] != "steer" || payload["resume"] != true {
+		t.Fatalf("prompt payload = %#v, want builtin prefix then /compact normal image prompt with client id", payload)
 	}
 	files, ok := payload["files"].([]any)
 	if !ok || len(files) != 2 {
@@ -209,7 +211,7 @@ func TestAgentChatNewEndpointDeliversImageFirstMessageAndDeletesStagedImages(t *
 	}
 }
 
-func TestAgentChatNewEndpointDeliversSlashCommandAndIgnoresMessageId(t *testing.T) {
+func TestAgentChatNewEndpointDeliversSlashCommandTextAsPrefixedPrompt(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 	launcher := newFakeLauncher()
@@ -224,27 +226,28 @@ func TestAgentChatNewEndpointDeliversSlashCommandAndIgnoresMessageId(t *testing.
 	resp := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new",
 		`{"home":"ticketbox","text":"  /review main...dev  ","messageId":"msg_ignored"}`))
 	if resp.Error {
-		t.Fatalf("POST /ticket/agent-chats/new command: %+v", resp)
+		t.Fatalf("POST /ticket/agent-chats/new slash text: %+v", resp)
 	}
-	if resp.Data.MessageId != "" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" {
-		t.Fatalf("response = %+v, want empty messageId and no errors for Command send", resp.Data)
+	if resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" {
+		t.Fatalf("response = %+v, want delivered prompt msg_web_admitted and no errors", resp.Data)
 	}
 	oc.mu.Lock()
 	commands := append([]webFakeOpenCodePromptRequest(nil), oc.commandRequests...)
-	prompts := len(oc.promptRequests)
 	oc.mu.Unlock()
-	if prompts != 0 {
-		t.Fatalf("prompt requests = %d, want 0 for Command send", prompts)
+	if len(commands) != 0 {
+		t.Fatalf("command requests = %+v, want none for slash-like first message", commands)
 	}
-	if len(commands) != 1 || commands[0].SessionId != resp.Data.SessionId {
-		t.Fatalf("command requests = %+v, want one for %s", commands, resp.Data.SessionId)
+	prompts := promptRequestsForSession(oc, resp.Data.SessionId)
+	if len(prompts) != 1 {
+		t.Fatalf("prompt requests = %+v, want one", prompts)
 	}
 	var payload map[string]any
-	if err := json.Unmarshal(commands[0].Body, &payload); err != nil {
-		t.Fatalf("decode command payload %q: %v", string(commands[0].Body), err)
+	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
+		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["name"] != "review" || payload["text"] != "main...dev" || payload["delivery"] != "steer" || len(payload) != 3 {
-		t.Fatalf("command payload = %#v, want review main...dev steer only", payload)
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n/review main...dev" || payload["id"] != "msg_ignored" ||
+		payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
+		t.Fatalf("prompt payload = %#v, want builtin prefix then slash text with client id, steer and resume", payload)
 	}
 }
 

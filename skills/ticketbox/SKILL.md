@@ -204,6 +204,33 @@ comment lowers total and unread counts; deleting an already-read comment lowers 
 last-read marker, keeping unread equal to total minus last-read and never negative. Comment
 counts stay accurate after edits, and failed requests change nothing.
 
+## Report worktrees and other repositories
+
+When you create or use a Git worktree, or modify another Git repository outside the session's
+active directory, report that directory to Ticketbox so Branch diff can include it. Only the root
+Agent Chat session (the session started by Ticketbox Spawn or New Chat) reports directories;
+subagents must not call this endpoint.
+
+Send `POST /ticket/agent-chats/repositories` with `sessionId` set to `$OPENCODE_SESSION_ID` and a
+`directories` array of absolute directory paths. A directory may be a worktree root, a linked
+worktree or a subdirectory inside a worktree; Ticketbox resolves it to the repository's canonical
+root and deduplicates by Git repository. Reporting is additive and idempotent, so reporting the
+same directory again is safe. All directories in one request are validated before anything is
+stored: a blank, relative, missing, non-directory or non-Git path fails the whole request and
+writes nothing.
+
+```sh
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/agent-chats/repositories' \
+  -H 'Content-Type: application/json' \
+  -d "{\"sessionId\":\"$OPENCODE_SESSION_ID\",\"directories\":[\"/abs/path/to/worktree\",\"/abs/path/to/other-repo\"]}"
+```
+
+The response `data` is `{sessionId, repositories}` where each repository is `{directory, name}`
+with the canonical repository directory and its base name; `repositories` is never null and is
+ordered by canonical directory ascending. Report a worktree after creating it and report another
+repository before or after modifying it, so branch comparisons see every repository the session
+touches.
+
 ## Create draft tickets for the user
 
 Creating a ticket is not part of the pick-up workflow. Do it only when the user explicitly asks you
@@ -260,6 +287,7 @@ curl -sk -X POST 'https://127.0.0.1:7788/ticket/create' \
 | `POST /ticket/comment/delete` `{id, commentId}` | UI-facing permanent comment and comment-image removal; returns `{id, commentCount, unreadCommentCount}` |
 | `POST /ticket/image` (multipart `file`) | upload an unbound Ticket Image (PNG, JPEG, GIF, WebP up to 10 MiB) |
 | `GET /ticket/image?id=<imageId>` | download a Ticket Image's raw bytes, including comment images |
+| `POST /ticket/agent-chats/repositories` `{sessionId, directories}` | report worktree or repository directories for the root Agent Chat so Branch diff includes them; duplicates are safe and subagents do not report |
 
 ## Ticket Images
 
@@ -328,6 +356,11 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
 - `TICKET_IMAGE_NOT_FOUND` — `/ticket/image` was asked for an image id that does not exist,
   `/ticket/comment` or `/ticket/comment/update` named an unknown image id. `/ticket/image` also
   returns `VALIDATION_FAILED` for a missing id.
+- `AGENT_CHAT_NOT_FOUND` — `POST /ticket/agent-chats/repositories` named an unknown session,
+  including a subagent session id; only the root Agent Chat session id is accepted.
+- `AGENT_CHAT_FAILED` — `POST /ticket/agent-chats/repositories` could not run Git to resolve a
+  reported directory. `VALIDATION_FAILED` on the same endpoint means a blank session id, an empty
+  directory list, or a blank, relative, missing, non-directory or non-Git directory.
 
 ## Rules
 

@@ -369,6 +369,9 @@
     return rows;
   }
 
+  var DIFF_MODE_NORMAL = 'normal';
+  var DIFF_MODE_BRANCH = 'branch';
+
   function agentChatDiffUrl(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (id === '') {
@@ -377,13 +380,153 @@
     return '/ticket/agent-chats/diff?sessionId=' + encodeURIComponent(id);
   }
 
+  function agentChatDiffMode(value) {
+    return value === DIFF_MODE_BRANCH ? DIFF_MODE_BRANCH : DIFF_MODE_NORMAL;
+  }
+
+  function agentChatDiffRepositoriesUrl(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id === '') {
+      return '';
+    }
+    return '/ticket/agent-chats/diff/repositories?sessionId=' + encodeURIComponent(id);
+  }
+
+  function agentChatDiffBranchUrl(sessionId, directory, base, target) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var dir = typeof directory === 'string' ? directory.trim() : '';
+    var baseName = typeof base === 'string' ? base.trim() : '';
+    var targetName = typeof target === 'string' ? target.trim() : '';
+    if (id === '' || dir === '' || baseName === '' || targetName === '') {
+      return '';
+    }
+    return '/ticket/agent-chats/diff/branch?sessionId=' + encodeURIComponent(id) +
+      '&directory=' + encodeURIComponent(dir) +
+      '&base=' + encodeURIComponent(baseName) +
+      '&target=' + encodeURIComponent(targetName);
+  }
+
+  function agentChatDiffRepositories(data) {
+    var raw = data && typeof data === 'object' && Array.isArray(data.repositories) ? data.repositories : [];
+    var repositories = [];
+    var seen = Object.create(null);
+    raw.forEach(function (entry) {
+      if (!entry || typeof entry !== 'object') {
+        return;
+      }
+      var directory = typeof entry.directory === 'string' ? entry.directory.trim() : '';
+      if (directory === '' || seen[directory]) {
+        return;
+      }
+      seen[directory] = true;
+      var name = typeof entry.name === 'string' ? entry.name.trim() : '';
+      var branches = [];
+      var seenBranches = Object.create(null);
+      if (Array.isArray(entry.branches)) {
+        entry.branches.forEach(function (branch) {
+          var branchName = typeof branch === 'string' ? branch.trim() : '';
+          if (branchName === '' || seenBranches[branchName]) {
+            return;
+          }
+          seenBranches[branchName] = true;
+          branches.push(branchName);
+        });
+      }
+      repositories.push({
+        directory: directory,
+        name: name !== '' ? name : directory,
+        branches: branches
+      });
+    });
+    return repositories;
+  }
+
+  function agentChatDiffBranchPair(base, target) {
+    var baseName = typeof base === 'string' ? base.trim() : '';
+    var targetName = typeof target === 'string' ? target.trim() : '';
+    return {
+      base: baseName,
+      target: targetName,
+      complete: baseName !== '' && targetName !== ''
+    };
+  }
+
+  function agentChatDiffBranchRepo(repositories, directory) {
+    var target = typeof directory === 'string' ? directory.trim() : '';
+    if (target === '' || !Array.isArray(repositories)) {
+      return null;
+    }
+    for (var i = 0; i < repositories.length; i++) {
+      var repo = repositories[i];
+      if (repo && typeof repo === 'object' && typeof repo.directory === 'string' && repo.directory.trim() === target) {
+        return repo;
+      }
+    }
+    return null;
+  }
+
+  function agentChatDiffBranchSelection(selections, repositories, directory) {
+    var repo = agentChatDiffBranchRepo(repositories, directory);
+    var stored = selections && typeof selections === 'object' && repo &&
+      Object.prototype.hasOwnProperty.call(selections, repo.directory) ? selections[repo.directory] : null;
+    var branches = repo && Array.isArray(repo.branches) ? repo.branches : [];
+    var base = stored && typeof stored.base === 'string' && branches.indexOf(stored.base) !== -1 ? stored.base : '';
+    var target = stored && typeof stored.target === 'string' && branches.indexOf(stored.target) !== -1 ? stored.target : '';
+    return { base: base, target: target };
+  }
+
+  function agentChatDiffStoreSelection(selections, directory, base, target) {
+    var dir = typeof directory === 'string' ? directory.trim() : '';
+    var next = {};
+    if (selections && typeof selections === 'object') {
+      Object.keys(selections).forEach(function (key) {
+        var entry = selections[key];
+        next[key] = {
+          base: entry && typeof entry.base === 'string' ? entry.base : '',
+          target: entry && typeof entry.target === 'string' ? entry.target : ''
+        };
+      });
+    }
+    if (dir === '') {
+      return next;
+    }
+    next[dir] = {
+      base: typeof base === 'string' ? base.trim() : '',
+      target: typeof target === 'string' ? target.trim() : ''
+    };
+    return next;
+  }
+
+  function agentChatDiffReconcileSelections(selections, repositories) {
+    var next = {};
+    if (!selections || typeof selections !== 'object') {
+      return next;
+    }
+    var repos = Array.isArray(repositories) ? repositories : [];
+    repos.forEach(function (repo) {
+      if (!repo || typeof repo !== 'object' || typeof repo.directory !== 'string') {
+        return;
+      }
+      var directory = repo.directory;
+      if (!Object.prototype.hasOwnProperty.call(selections, directory)) {
+        return;
+      }
+      var selected = agentChatDiffBranchSelection(selections, repos, directory);
+      next[directory] = { base: selected.base, target: selected.target };
+    });
+    return next;
+  }
+
   function agentChatDiffButtonVisible(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     return id !== '';
   }
 
-  function agentChatDiffErrorMessage(err) {
-    return agentChatErrorView(err, 'Failed to load diff.').message;
+  function agentChatDiffErrorMessage(err, fallbackMessage) {
+    var fallback = typeof fallbackMessage === 'string' && fallbackMessage.trim() !== ''
+      ? fallbackMessage
+      : 'Failed to load diff.';
+    return agentChatErrorView(err, fallback).message;
   }
 
   function agentChatDiffFileCounts(file) {
@@ -4765,7 +4908,18 @@
     hunks: hunks,
     fieldRows: fieldRows,
     agentChatDiffPatchRows: agentChatDiffPatchRows,
+    DIFF_MODE_NORMAL: DIFF_MODE_NORMAL,
+    DIFF_MODE_BRANCH: DIFF_MODE_BRANCH,
     agentChatDiffUrl: agentChatDiffUrl,
+    agentChatDiffMode: agentChatDiffMode,
+    agentChatDiffRepositoriesUrl: agentChatDiffRepositoriesUrl,
+    agentChatDiffBranchUrl: agentChatDiffBranchUrl,
+    agentChatDiffRepositories: agentChatDiffRepositories,
+    agentChatDiffBranchRepo: agentChatDiffBranchRepo,
+    agentChatDiffBranchPair: agentChatDiffBranchPair,
+    agentChatDiffBranchSelection: agentChatDiffBranchSelection,
+    agentChatDiffStoreSelection: agentChatDiffStoreSelection,
+    agentChatDiffReconcileSelections: agentChatDiffReconcileSelections,
     agentChatDiffButtonVisible: agentChatDiffButtonVisible,
     agentChatDiffErrorMessage: agentChatDiffErrorMessage,
     agentChatDiffFileCounts: agentChatDiffFileCounts,

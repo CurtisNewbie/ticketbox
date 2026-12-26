@@ -17,7 +17,7 @@ import (
 
 const (
 	openCodeMessageTypeLocationSwitched = "location-switched"
-	openCodeDiffContextLines            = "12"
+	agentChatDiffContextLines           = "12"
 	openCodeDiffRequestTimeout          = 30 * time.Second
 	openCodeDiffStatusAdded             = "added"
 	openCodeDiffStatusDeleted           = "deleted"
@@ -107,7 +107,7 @@ func fetchOpenCodeAgentChatDiff(ctx context.Context, endpoint openCodeEndpoint, 
 	defer cancel()
 	query := url.Values{
 		"from":    {fromId},
-		"context": {openCodeDiffContextLines},
+		"context": {agentChatDiffContextLines},
 	}
 	if fromId != toId {
 		query.Set("to", toId)

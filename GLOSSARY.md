@@ -149,6 +149,17 @@ per message. Only files inside the opencode session workspace are accepted; reje
 links stay ordinary markdown.
 _Avoid_: Assistant image, tool image, Agent Chat Image
 
+**Branch Diff**:
+A mode of the Diff page that compares two locally selected branches of a repository associated
+with an **Agent Chat**. The other mode is the normal opencode session diff.
+_Avoid_: Branch comparison, git mode
+
+**Reported Repository**:
+A Git repository an **Agent Chat**'s agent reports to the Ticket box so **Branch Diff** can list it.
+An **Agent Chat**'s Home repository is associated automatically; reported repositories are
+additive and deduplicated by repository.
+_Avoid_: Touched repo, extra repo, worktree
+
 **Queued Message**:
 A user message in **Agent Chat** that its opencode session has accepted but not yet delivered to its agent. It appears in chat history as a user message marked `QUEUED` instead of a timestamp until delivered, then becomes a normal user message in history.
 _Avoid_: Pending message, inbox item, unsent message

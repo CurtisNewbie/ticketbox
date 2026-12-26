@@ -1,0 +1,562 @@
+// Seam: domain branch diff service — exported ListAgentChatRepositories and GetAgentChatBranchDiff
+// against temporary SQLite, real temporary Git repositories and linked worktrees, and Home Options.
+package spawn
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/curtisnewbie/miso/util/atom"
+	"github.com/curtisnewbie/miso/util/idutil"
+)
+
+func initBranchDiffRepo(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir repo %s: %v", dir, err)
+	}
+	runGit(t, dir, "init", "-q", "-b", "main")
+	runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
+}
+
+func TestListAgentChatRepositoriesValidatesSessionAndReturnsEmptyList(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	seedAgentChatRow(t, db, "ses_branch_chat")
+
+	if _, err := ListAgentChatRepositories(rail, db, "  "); spawnErrorCode(err) != ErrCodeValidationFailed {
+		t.Fatalf("blank session err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeValidationFailed)
+	}
+	if _, err := ListAgentChatRepositories(rail, db, "ses_unknown"); spawnErrorCode(err) != ticket.ErrCodeAgentChatNotFound {
+		t.Fatalf("unknown chat err = %v (code %q), want %q", err, spawnErrorCode(err), ticket.ErrCodeAgentChatNotFound)
+	}
+
+	got, err := ListAgentChatRepositories(rail, db, "ses_branch_chat")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories: %v", err)
+	}
+	if got.Repositories == nil || len(got.Repositories) != 0 {
+		t.Fatalf("repositories = %#v, want non-nil empty array", got.Repositories)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal repositories: %v", err)
+	}
+	if string(raw) != `{"repositories":[]}` {
+		t.Fatalf("repositories JSON = %s, want {\"repositories\":[]}", raw)
+	}
+}
+
+func TestListAgentChatRepositoriesListsHomeRepositoryFirstWithSortedLocalBranches(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	repo := filepath.Join(t.TempDir(), "home-repo")
+	initBranchDiffRepo(t, repo)
+	sub := filepath.Join(repo, "pkg", "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("mkdir sub: %v", err)
+	}
+	for _, branch := range []string{"zeta", "alpha", "feature/x"} {
+		runGit(t, repo, "branch", branch)
+	}
+	runGit(t, repo, "tag", "v1")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/remote-only", "HEAD")
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: sub}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_home_list", Home: "workspace"}); err != nil {
+		t.Fatalf("create home chat: %v", err)
+	}
+
+	got, err := ListAgentChatRepositories(rail, db, "ses_home_list")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories: %v", err)
+	}
+	if len(got.Repositories) != 1 {
+		t.Fatalf("repositories = %+v, want home repository only", got.Repositories)
+	}
+	want := AgentChatBranchRepository{
+		Directory: evalPath(t, repo),
+		Name:      "home-repo",
+		Branches:  []string{"alpha", "feature/x", "main", "zeta"},
+	}
+	gotRepo := got.Repositories[0]
+	if gotRepo.Directory != want.Directory || gotRepo.Name != want.Name || !slices.Equal(gotRepo.Branches, want.Branches) {
+		t.Fatalf("home repository = %+v, want %+v", gotRepo, want)
+	}
+}
+
+func TestListAgentChatRepositoriesOrdersReportedRepositoriesByFirstReportTimeThenDirectory(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	seedAgentChatRow(t, db, "ses_reported_order")
+	root := t.TempDir()
+	repos := make(map[string]string)
+	for _, name := range []string{"alpha", "charlie", "delta"} {
+		dir := filepath.Join(root, name)
+		initBranchDiffRepo(t, dir)
+		repos[name] = evalPath(t, dir)
+	}
+	base := time.Now()
+	rows := []struct {
+		name string
+		at   time.Time
+	}{
+		{name: "delta", at: base.Add(1 * time.Second)},
+		{name: "charlie", at: base.Add(1 * time.Second)},
+		{name: "alpha", at: base.Add(2 * time.Second)},
+	}
+	for _, row := range rows {
+		if err := db.Create(&ticket.AgentChatRepo{
+			SessionId: "ses_reported_order",
+			Directory: repos[row.name],
+			CreatedAt: atom.WrapTime(row.at),
+		}).Error; err != nil {
+			t.Fatalf("seed reported repository %s: %v", row.name, err)
+		}
+	}
+
+	got, err := ListAgentChatRepositories(rail, db, "ses_reported_order")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories: %v", err)
+	}
+	wantOrder := []string{"charlie", "delta", "alpha"}
+	if len(got.Repositories) != len(wantOrder) {
+		t.Fatalf("repositories = %+v, want %v", got.Repositories, wantOrder)
+	}
+	for i, name := range wantOrder {
+		want := AgentChatBranchRepository{
+			Directory: repos[name],
+			Name:      name,
+			Branches:  []string{"main"},
+		}
+		if got.Repositories[i].Directory != want.Directory || got.Repositories[i].Name != want.Name ||
+			!slices.Equal(got.Repositories[i].Branches, want.Branches) {
+			t.Fatalf("repositories[%d] = %+v, want %+v", i, got.Repositories[i], want)
+		}
+	}
+}
+
+func TestListAgentChatRepositoriesDeduplicatesHomeAndReportedRepositoriesByRepository(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	root := t.TempDir()
+	homeRepo := filepath.Join(root, "z-home")
+	betaRepo := filepath.Join(root, "beta")
+	initBranchDiffRepo(t, homeRepo)
+	initBranchDiffRepo(t, betaRepo)
+	betaLinked := filepath.Join(root, "beta-linked")
+	runGit(t, betaRepo, "worktree", "add", "-q", betaLinked, "-b", "feature")
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: homeRepo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_dedupe", Home: "workspace"}); err != nil {
+		t.Fatalf("create home chat: %v", err)
+	}
+	base := time.Now()
+	rows := []struct {
+		directory string
+		at        time.Time
+	}{
+		{directory: evalPath(t, homeRepo), at: base.Add(1 * time.Second)},
+		{directory: evalPath(t, betaRepo), at: base.Add(2 * time.Second)},
+		{directory: filepath.Join(root, "beta-linked"), at: base.Add(3 * time.Second)},
+	}
+	for _, row := range rows {
+		if err := db.Create(&ticket.AgentChatRepo{
+			SessionId: "ses_dedupe",
+			Directory: row.directory,
+			CreatedAt: atom.WrapTime(row.at),
+		}).Error; err != nil {
+			t.Fatalf("seed reported repository %s: %v", row.directory, err)
+		}
+	}
+
+	got, err := ListAgentChatRepositories(rail, db, "ses_dedupe")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories: %v", err)
+	}
+	want := []AgentChatBranchRepository{
+		{Directory: evalPath(t, homeRepo), Name: "z-home", Branches: []string{"main"}},
+		{Directory: evalPath(t, betaRepo), Name: "beta", Branches: []string{"feature", "main"}},
+	}
+	if len(got.Repositories) != len(want) {
+		t.Fatalf("repositories = %+v, want %+v", got.Repositories, want)
+	}
+	for i := range want {
+		if got.Repositories[i].Directory != want[i].Directory || got.Repositories[i].Name != want[i].Name ||
+			!slices.Equal(got.Repositories[i].Branches, want[i].Branches) {
+			t.Fatalf("repositories[%d] = %+v, want %+v", i, got.Repositories[i], want[i])
+		}
+	}
+}
+
+func TestListAgentChatRepositoriesOmitsInvalidHomeAndReportedRepositories(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	root := t.TempDir()
+	validRepo := filepath.Join(root, "valid")
+	initBranchDiffRepo(t, validRepo)
+	disappeared := filepath.Join(root, "vanished")
+	initBranchDiffRepo(t, disappeared)
+	if err := os.RemoveAll(disappeared); err != nil {
+		t.Fatalf("remove disappeared repo: %v", err)
+	}
+	nonGit := filepath.Join(root, "plain")
+	if err := os.MkdirAll(nonGit, 0o755); err != nil {
+		t.Fatalf("mkdir plain: %v", err)
+	}
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "broken", AbsolutePath: nonGit}); err != nil {
+		t.Fatalf("create broken home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_omit_invalid", Home: "broken"}); err != nil {
+		t.Fatalf("create chat: %v", err)
+	}
+	base := time.Now()
+	for i, directory := range []string{evalPath(t, validRepo), disappeared, nonGit, filepath.Join(root, "missing")} {
+		if err := db.Create(&ticket.AgentChatRepo{
+			SessionId: "ses_omit_invalid",
+			Directory: directory,
+			CreatedAt: atom.WrapTime(base.Add(time.Duration(i) * time.Second)),
+		}).Error; err != nil {
+			t.Fatalf("seed reported repository %s: %v", directory, err)
+		}
+	}
+
+	got, err := ListAgentChatRepositories(rail, db, "ses_omit_invalid")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories: %v", err)
+	}
+	if len(got.Repositories) != 1 {
+		t.Fatalf("repositories = %+v, want only valid reported repository", got.Repositories)
+	}
+	repo := got.Repositories[0]
+	if repo.Directory != evalPath(t, validRepo) || repo.Name != "valid" || !slices.Equal(repo.Branches, []string{"main"}) {
+		t.Fatalf("repositories[0] = %+v, want valid repo", repo)
+	}
+}
+
+func TestListAgentChatRepositoriesOmitsUnusableHomeOptions(t *testing.T) {
+	root := t.TempDir()
+	validRepo := filepath.Join(root, "valid")
+	initBranchDiffRepo(t, validRepo)
+	nonGit := filepath.Join(root, "plain")
+	if err := os.MkdirAll(nonGit, 0o755); err != nil {
+		t.Fatalf("mkdir plain: %v", err)
+	}
+	file := filepath.Join(root, "file.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	cases := []struct {
+		name       string
+		home       string
+		optionName string
+		optionPath string
+		inactive   bool
+	}{
+		{name: "missing option", home: "missing-option"},
+		{name: "inactive option", home: "inactive", optionName: "inactive", optionPath: validRepo, inactive: true},
+		{name: "blank path", home: "blank", optionName: "blank", optionPath: "   "},
+		{name: "relative path", home: "relative", optionName: "relative", optionPath: "internal/spawn"},
+		{name: "missing path", home: "missing-path", optionName: "missing-path", optionPath: filepath.Join(root, "nope")},
+		{name: "file path", home: "file", optionName: "file", optionPath: file},
+		{name: "non-git path", home: "non-git", optionName: "non-git", optionPath: nonGit},
+		{name: "blank home", home: "   "},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rail, db, _, _ := newAgentSpawnFixture(t)
+			sessionId := "ses_home_case"
+			if c.optionName != "" {
+				opt, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: c.optionName, AbsolutePath: c.optionPath})
+				if err != nil {
+					t.Fatalf("create home option: %v", err)
+				}
+				if c.inactive {
+					if _, err := homeoption.Delete(rail, db, opt.RecordId); err != nil {
+						t.Fatalf("delete home option: %v", err)
+					}
+				}
+			}
+			if err := db.Create(&ticket.AgentChat{
+				RecordId:  idutil.New(),
+				SessionId: sessionId,
+				Agent:     AgentOpencode,
+				Home:      c.home,
+				CreatedAt: atom.Now(),
+			}).Error; err != nil {
+				t.Fatalf("create chat: %v", err)
+			}
+			if err := db.Create(&ticket.AgentChatRepo{
+				SessionId: sessionId,
+				Directory: evalPath(t, validRepo),
+				CreatedAt: atom.WrapTime(time.Now().Add(time.Duration(i) * time.Second)),
+			}).Error; err != nil {
+				t.Fatalf("seed reported repository: %v", err)
+			}
+			got, err := ListAgentChatRepositories(rail, db, sessionId)
+			if err != nil {
+				t.Fatalf("ListAgentChatRepositories: %v", err)
+			}
+			if len(got.Repositories) != 1 || got.Repositories[0].Directory != evalPath(t, validRepo) {
+				t.Fatalf("repositories = %+v, want only valid reported repository", got.Repositories)
+			}
+		})
+	}
+}
+
+func writeBranchDiffFile(t *testing.T, dir, rel, content string) {
+	t.Helper()
+	path := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir for %s: %v", rel, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", rel, err)
+	}
+}
+
+func TestAgentChatBranchDiffComparesMergeBaseCommittedBranchesWithExistingFileShape(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	repo := filepath.Join(t.TempDir(), "project")
+	initBranchDiffRepo(t, repo)
+	var mod strings.Builder
+	for i := 1; i <= 40; i++ {
+		mod.WriteString("line-")
+		if i < 10 {
+			mod.WriteString("0")
+		}
+		mod.WriteString(strconv.Itoa(i))
+		mod.WriteString("\n")
+	}
+	writeBranchDiffFile(t, repo, "pkg/mod.txt", mod.String())
+	writeBranchDiffFile(t, repo, "gone.txt", "gone\n")
+	writeBranchDiffFile(t, repo, "old-name.txt", "same content\n")
+	writeBranchDiffFile(t, repo, "bin.dat", "\x00\x01\x02")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-q", "-m", "base")
+
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+	var featureMod strings.Builder
+	for i := 1; i <= 40; i++ {
+		if i == 20 {
+			featureMod.WriteString("changed-20\n")
+			continue
+		}
+		featureMod.WriteString("line-")
+		if i < 10 {
+			featureMod.WriteString("0")
+		}
+		featureMod.WriteString(strconv.Itoa(i))
+		featureMod.WriteString("\n")
+	}
+	writeBranchDiffFile(t, repo, "pkg/mod.txt", featureMod.String())
+	if err := os.Remove(filepath.Join(repo, "gone.txt")); err != nil {
+		t.Fatalf("remove gone.txt: %v", err)
+	}
+	writeBranchDiffFile(t, repo, "bin.dat", "\x00\x09\x08")
+	runGit(t, repo, "mv", "old-name.txt", "new-name.txt")
+	writeBranchDiffFile(t, repo, "new file 文件.txt", "new\n")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-q", "-m", "feature changes")
+
+	runGit(t, repo, "checkout", "-q", "main")
+	writeBranchDiffFile(t, repo, "base-only.txt", "base only\n")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-q", "-m", "unrelated main change")
+	tagTarget := runGit(t, repo, "rev-parse", "HEAD")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/feature", tagTarget)
+	runGit(t, repo, "tag", "v-main")
+	writeBranchDiffFile(t, repo, "pkg/mod.txt", "working tree edit\n")
+	writeBranchDiffFile(t, repo, "untracked.txt", "untracked\n")
+
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: repo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_branch_diff", Home: "workspace"}); err != nil {
+		t.Fatalf("create chat: %v", err)
+	}
+	dir := evalPath(t, repo)
+
+	got, err := GetAgentChatBranchDiff(rail, db, "ses_branch_diff", "  "+dir+"  ", "  main  ", "  feature  ")
+	if err != nil {
+		t.Fatalf("GetAgentChatBranchDiff: %v", err)
+	}
+	wantOrder := []string{
+		"bin.dat",
+		"gone.txt",
+		"new file 文件.txt",
+		"new-name.txt",
+		"old-name.txt",
+		"pkg/mod.txt",
+	}
+	if len(got.Files) != len(wantOrder) {
+		t.Fatalf("files = %+v, want %d files %v", got.Files, len(wantOrder), wantOrder)
+	}
+	byFile := make(map[string]AgentChatDiffFile, len(got.Files))
+	for i, file := range got.Files {
+		if file.File != wantOrder[i] {
+			t.Fatalf("files[%d].file = %q, want %q (files=%+v)", i, file.File, wantOrder[i], got.Files)
+		}
+		byFile[file.File] = file
+	}
+
+	bin := byFile["bin.dat"]
+	if bin.Patch != "" || bin.Additions != 0 || bin.Deletions != 0 || bin.Status != "modified" || bin.StatusLabel != "Modified" {
+		t.Fatalf("bin.dat = %+v, want empty patch, zero counts and Modified", bin)
+	}
+	gone := byFile["gone.txt"]
+	if gone.Additions != 0 || gone.Deletions != 1 || gone.Status != "deleted" || gone.StatusLabel != "Deleted" || !strings.Contains(gone.Patch, "-gone") {
+		t.Fatalf("gone.txt = %+v, want deleted with deletions 1 and patch", gone)
+	}
+	added := byFile["new file 文件.txt"]
+	if added.Additions != 1 || added.Deletions != 0 || added.Status != "added" || added.StatusLabel != "Added" || !strings.Contains(added.Patch, "+new") {
+		t.Fatalf("new file = %+v, want added with additions 1 and patch", added)
+	}
+	renamedNew := byFile["new-name.txt"]
+	if renamedNew.Additions != 1 || renamedNew.Deletions != 0 || renamedNew.Status != "added" || renamedNew.StatusLabel != "Added" {
+		t.Fatalf("new-name.txt = %+v, want added with no rename detection", renamedNew)
+	}
+	renamedOld := byFile["old-name.txt"]
+	if renamedOld.Additions != 0 || renamedOld.Deletions != 1 || renamedOld.Status != "deleted" || renamedOld.StatusLabel != "Deleted" {
+		t.Fatalf("old-name.txt = %+v, want deleted with no rename detection", renamedOld)
+	}
+	modFile := byFile["pkg/mod.txt"]
+	if modFile.Additions != 1 || modFile.Deletions != 1 || modFile.Status != "modified" || modFile.StatusLabel != "Modified" {
+		t.Fatalf("pkg/mod.txt = %+v, want modified with 1/1 counts", modFile)
+	}
+	for _, want := range []string{"@@ -8,25 +8,25 @@", "-line-20", "+changed-20", " line-08", " line-32"} {
+		if !strings.Contains(modFile.Patch, want) {
+			t.Fatalf("pkg/mod.txt patch = %q, want %q", modFile.Patch, want)
+		}
+	}
+	for _, unwanted := range []string{"\n line-07\n", "\n line-33\n", "working tree edit"} {
+		if strings.Contains(modFile.Patch, unwanted) {
+			t.Fatalf("pkg/mod.txt patch = %q, must not contain %q", modFile.Patch, unwanted)
+		}
+	}
+	for _, absent := range []string{"base-only.txt", "untracked.txt"} {
+		if _, ok := byFile[absent]; ok {
+			t.Fatalf("files = %+v, must not contain %q", got.Files, absent)
+		}
+	}
+
+	same, err := GetAgentChatBranchDiff(rail, db, "ses_branch_diff", dir, "main", "main")
+	if err != nil {
+		t.Fatalf("GetAgentChatBranchDiff base==target: %v", err)
+	}
+	if same.Files == nil || len(same.Files) != 0 {
+		t.Fatalf("base==target files = %#v, want non-nil empty array", same.Files)
+	}
+	sameRaw, err := json.Marshal(same)
+	if err != nil {
+		t.Fatalf("marshal base==target: %v", err)
+	}
+	if string(sameRaw) != `{"files":[]}` {
+		t.Fatalf("base==target JSON = %s, want {\"files\":[]}", sameRaw)
+	}
+}
+
+func TestAgentChatBranchDiffMapsGitExecutionFailureToAgentChatFailed(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	repo := filepath.Join(t.TempDir(), "alpha")
+	initBranchDiffRepo(t, repo)
+	runGit(t, repo, "branch", "feature")
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: repo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_branch_diff_git_fail", Home: "workspace"}); err != nil {
+		t.Fatalf("create chat: %v", err)
+	}
+	t.Setenv("PATH", t.TempDir())
+
+	_, err := GetAgentChatBranchDiff(rail, db, "ses_branch_diff_git_fail", evalPath(t, repo), "main", "feature")
+	if spawnErrorCode(err) != ErrCodeAgentChatFailed {
+		t.Fatalf("err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentChatFailed)
+	}
+}
+
+func TestAgentChatBranchDiffValidatesChatRepositoryAndLocalBranches(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	repo := filepath.Join(t.TempDir(), "alpha")
+	initBranchDiffRepo(t, repo)
+	runGit(t, repo, "branch", "feature")
+	runGit(t, repo, "tag", "v1")
+	runGit(t, repo, "update-ref", "refs/remotes/origin/remote-only", "HEAD")
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: repo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_branch_validate", Home: "workspace"}); err != nil {
+		t.Fatalf("create chat: %v", err)
+	}
+	unassociated := filepath.Join(filepath.Dir(repo), "other")
+	initBranchDiffRepo(t, unassociated)
+	gone := filepath.Join(filepath.Dir(repo), "gone")
+	initBranchDiffRepo(t, gone)
+	goneCanonical := evalPath(t, gone)
+	if err := db.Create(&ticket.AgentChatRepo{
+		SessionId: "ses_branch_validate",
+		Directory: goneCanonical,
+		CreatedAt: atom.Now(),
+	}).Error; err != nil {
+		t.Fatalf("seed gone repo: %v", err)
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatalf("remove gone repo: %v", err)
+	}
+	dir := evalPath(t, repo)
+
+	cases := []struct {
+		name                               string
+		sessionId, directory, base, target string
+	}{
+		{name: "blank session", sessionId: "  ", directory: dir, base: "main", target: "feature"},
+		{name: "unknown chat", sessionId: "ses_missing", directory: dir, base: "main", target: "feature"},
+		{name: "blank directory", sessionId: "ses_branch_validate", directory: "  ", base: "main", target: "feature"},
+		{name: "blank base", sessionId: "ses_branch_validate", directory: dir, base: "  ", target: "feature"},
+		{name: "blank target", sessionId: "ses_branch_validate", directory: dir, base: "main", target: "  "},
+		{name: "unassociated directory", sessionId: "ses_branch_validate", directory: evalPath(t, unassociated), base: "main", target: "feature"},
+		{name: "disappeared reported directory", sessionId: "ses_branch_validate", directory: goneCanonical, base: "main", target: "feature"},
+		{name: "missing base", sessionId: "ses_branch_validate", directory: dir, base: "missing", target: "feature"},
+		{name: "missing target", sessionId: "ses_branch_validate", directory: dir, base: "main", target: "missing"},
+		{name: "remote-only branch", sessionId: "ses_branch_validate", directory: dir, base: "origin/remote-only", target: "main"},
+		{name: "tag as branch", sessionId: "ses_branch_validate", directory: dir, base: "v1", target: "main"},
+		{name: "revision range", sessionId: "ses_branch_validate", directory: dir, base: "main..feature", target: "main"},
+		{name: "head revision", sessionId: "ses_branch_validate", directory: dir, base: "HEAD", target: "main"},
+		{name: "option-like branch", sessionId: "ses_branch_validate", directory: dir, base: "--output=/tmp/out", target: "main"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := GetAgentChatBranchDiff(rail, db, c.sessionId, c.directory, c.base, c.target)
+			wantCode := ErrCodeValidationFailed
+			if c.name == "unknown chat" {
+				wantCode = ticket.ErrCodeAgentChatNotFound
+			}
+			if spawnErrorCode(err) != wantCode {
+				t.Fatalf("err = %v (code %q), want %q", err, spawnErrorCode(err), wantCode)
+			}
+		})
+	}
+}
+
+func TestListAgentChatRepositoriesMapsGitExecutionFailureToAgentChatFailed(t *testing.T) {
+	rail, db, _, _ := newAgentSpawnFixture(t)
+	repo := filepath.Join(t.TempDir(), "home")
+	initBranchDiffRepo(t, repo)
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: repo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_branch_git_fail", Home: "workspace"}); err != nil {
+		t.Fatalf("create chat: %v", err)
+	}
+	t.Setenv("PATH", t.TempDir())
+
+	_, err := ListAgentChatRepositories(rail, db, "ses_branch_git_fail")
+	if spawnErrorCode(err) != ErrCodeAgentChatFailed {
+		t.Fatalf("err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentChatFailed)
+	}
+}
