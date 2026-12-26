@@ -20449,6 +20449,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
   }, config.state || {});
   const source = [
     'var diffState = newAgentChatDiffState();',
+    config.narrow === true ? 'var narrowMedia = { matches: true };' : 'var narrowMedia = { matches: false };',
     'var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;',
     'var agentChatDiffSeq = 0;',
     'var agentChatDiffChatsSeq = 0;',
@@ -20735,6 +20736,66 @@ test('embedded Diff page renders stacked file cards with path, status, counts, p
   assert.equal(byClass(secondNodes, 'diff-card-del').textContent, '\u22120');
   assert.equal(byClass(secondNodes, 'diff-wrap'), undefined);
   assert.equal(byClass(secondNodes, 'diff-card-note').textContent, 'No patch available for this file.');
+});
+
+test('embedded Diff page collapses file cards on narrow screens and expands only the chosen file', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    narrow: true,
+    requestData() {
+      return Promise.resolve({
+        files: [
+          {
+            file: 'src/app.js',
+            status: 'modified',
+            statusLabel: 'Modified',
+            additions: 1,
+            deletions: 1,
+            patch: ['@@ -1,1 +1,1 @@', '-old', '+new'].join('\n')
+          },
+          {
+            file: 'logo.png',
+            status: 'added',
+            statusLabel: 'Added',
+            additions: 0,
+            deletions: 0,
+            patch: ''
+          }
+        ]
+      });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  const root = harness.elements['diff-files'];
+  assert.equal(root.children.length, 2);
+  const firstHeader = root.children[0].children[0];
+  assert.equal(firstHeader.tagName, 'BUTTON');
+  assert.equal(firstHeader.getAttribute('aria-expanded'), 'false');
+  assert.ok(firstHeader.children.some((node) => node.className === 'diff-card-chevron'));
+  assert.equal(root.children[0].children[1].hidden, true);
+  assert.equal(root.children[1].children[1].hidden, true);
+
+  firstHeader.click();
+  assert.equal(root.children[0].children[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(root.children[0].children[1].hidden, false);
+  assert.equal(root.children[1].children[1].hidden, true);
+
+  root.children[1].children[0].click();
+  assert.equal(root.children[0].children[0].getAttribute('aria-expanded'), 'false');
+  assert.equal(root.children[0].children[1].hidden, true);
+  assert.equal(root.children[1].children[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(root.children[1].children[1].hidden, false);
+});
+
+test('embedded Diff page narrow styles use a single line-number gutter and larger readable code type', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.diff-card-header\.diff-card-toggle\s*\{/);
+  assert.match(index, /\.diff-card-chevron\s*\{/);
+  assert.match(index, /\.diff-card \.diff-table colgroup \{ display: none; \}/);
+  assert.match(index, /\.diff-card \.diff-table td\.old-num \{ display: none; \}/);
+  assert.match(index, /\.diff-card \.diff-table tr\.del td\.old-num \{ display: table-cell; \}/);
+  assert.match(index, /\.diff-card \.diff-table tr\.del td\.new-num \{ display: none; \}/);
+  assert.match(index, /\.diff-card \.diff-table \{ table-layout: auto; font-size: 13px; line-height: 22px; \}/);
 });
 
 test('embedded Diff page styles stacked file cards and the toolbar with existing diff classes and theme tokens', () => {
