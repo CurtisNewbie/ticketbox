@@ -40,6 +40,14 @@ type webFakeOpenCodeMessageRequest struct {
 	AuthOK    bool
 }
 
+type webFakeOpenCodeMessageGetRequest struct {
+	SessionId string
+	MessageId string
+	Username  string
+	Password  string
+	AuthOK    bool
+}
+
 type webFakeOpenCodePromptRequest struct {
 	SessionId string
 	Username  string
@@ -99,8 +107,10 @@ type webFakeOpenCode struct {
 	formsByDir           map[string][]map[string]any
 	permissionItems      map[string][]string
 	messagePages         map[string]map[string]string
+	messages             map[string]map[string]string
 	messageStatus        int
 	messageRequests      []webFakeOpenCodeMessageRequest
+	messageGetRequests   []webFakeOpenCodeMessageGetRequest
 	inboxBodies          map[string]string
 	inboxStatus          int
 	inboxRequests        []webFakeOpenCodeReadRequest
@@ -140,6 +150,7 @@ func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 		formsByDir:      map[string][]map[string]any{},
 		permissionItems: map[string][]string{},
 		messagePages:    map[string]map[string]string{},
+		messages:        map[string]map[string]string{},
 		inboxBodies:     map[string]string{},
 		commandsByDir:   map[string][]map[string]any{},
 	}
@@ -214,6 +225,25 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
 	messageStatus := f.messageStatus
 	messagePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
+	parts := []string{}
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") {
+		parts = strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+	}
+	singleMessagePath := len(parts) == 3 && parts[1] == "message"
+	var singleMessageBody string
+	var singleMessageFound bool
+	if singleMessagePath {
+		f.messageGetRequests = append(f.messageGetRequests, webFakeOpenCodeMessageGetRequest{
+			SessionId: parts[0],
+			MessageId: parts[2],
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+		if messages := f.messages[parts[0]]; messages != nil {
+			singleMessageBody, singleMessageFound = messages[parts[2]]
+		}
+	}
 	diffPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/diff")
 	diffStatus := f.diffStatus
 	diffBody := f.diffBody
@@ -458,6 +488,21 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	if singleMessagePath {
+		if messageStatus != 0 && messageStatus != http.StatusOK {
+			w.WriteHeader(messageStatus)
+			return
+		}
+		if !singleMessageFound {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"_tag":"MessageNotFoundError"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":` + singleMessageBody + `}`))
 		return
 	}
 

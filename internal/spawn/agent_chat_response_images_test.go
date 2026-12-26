@@ -3,6 +3,7 @@
 package spawn
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +185,82 @@ func TestAgentChatMessagesRetainsImageOnlyAssistantMessageAndCapsResponseImages(
 	}
 }
 
+func TestGetAgentChatImageDownloadsMessageAbsentFromLatestPage(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	png := testAgentChatPNG("ARCHIVED")
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{"data":[],"cursor":{"previous":"","next":""}}`
+		f.messages["ses_chat"] = map[string]string{
+			"msg_archived": `{"id":"msg_archived","time":{"created":500},"type":"user","text":"","files":[{"data":"` + encodeAgentChatImageTestBytes(png) + `","mime":"image/png","name":"archived.png"}]}`,
+		}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_archived", Index: "0"})
+	if err != nil {
+		t.Fatalf("GetAgentChatImage archived message: %v", err)
+	}
+	if got.Filename != "archived.png" || got.ContentType != ticket.ImageTypePNG || string(got.Data) != string(png) {
+		t.Fatalf("archived image = %+v, want archived.png image/png %q", got, png)
+	}
+	oc.mu.Lock()
+	requests := append([]fakeAgentChatOpenCodeRequest(nil), oc.requests...)
+	oc.mu.Unlock()
+	singleRequests := 0
+	for _, req := range requests {
+		if req.Path == "/api/session/ses_chat/message" {
+			t.Fatalf("unexpected page lookup request: %+v", req)
+		}
+		if req.Path == "/api/session/ses_chat/message/msg_archived" {
+			singleRequests++
+		}
+	}
+	if singleRequests != 1 {
+		t.Fatalf("single message requests = %d, want 1", singleRequests)
+	}
+}
+
+func TestGetAgentChatImageMapsSingleMessageLookupErrors(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.messages["ses_chat"] = map[string]string{}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	_, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_missing", Index: "0"})
+	if spawnErrorCode(err) != ErrCodeAgentChatImageNotFound {
+		t.Fatalf("missing message err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentChatImageNotFound)
+	}
+
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.status = http.StatusNotFound
+		f.body = `{"_tag":"SessionNotFoundError"}`
+	})
+	_, err = GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_missing", Index: "0"})
+	if spawnErrorCode(err) != ErrCodeAgentSessionNotFound {
+		t.Fatalf("session not found err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentSessionNotFound)
+	}
+
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.status = http.StatusNotFound
+		f.body = `{"_tag":"LocationNotFoundError","location":{"directory":"/gone"}}`
+	})
+	_, err = GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_missing", Index: "0"})
+	if spawnErrorCode(err) != ErrCodeAgentSessionLocationNotFound {
+		t.Fatalf("location not found err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentSessionLocationNotFound)
+	}
+}
+
 func TestGetAgentChatImageServesAssistantResponseImagesAndRejectsOutOfWorkspaceLinks(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
@@ -204,8 +281,10 @@ func TestGetAgentChatImageServesAssistantResponseImagesAndRejectsOutOfWorkspaceL
 	}
 	oc.set(func(f *fakeAgentChatOpenCode) {
 		f.sessionDir = workspace
-		f.pages[""] = `{"data":[{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":"![one](shot.png) ![two](second.jpg) ![out](` + outside + `/outside.png)"}]}],"cursor":{"previous":"","next":""}}`
-		f.pages["older"] = `{"data":[{"id":"msg_old","time":{"created":500},"type":"assistant","content":[{"type":"text","text":"![one](shot.png)"}]}],"cursor":{"previous":"","next":""}}`
+		f.messages["ses_chat"] = map[string]string{
+			"msg_a":   `{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":"![one](shot.png) ![two](second.jpg) ![out](` + outside + `/outside.png)"}]}`,
+			"msg_old": `{"id":"msg_old","time":{"created":500},"type":"assistant","content":[{"type":"text","text":"![one](shot.png)"}]}`,
+		}
 	})
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -228,12 +307,12 @@ func TestGetAgentChatImageServesAssistantResponseImagesAndRejectsOutOfWorkspaceL
 	if _, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_a", Index: "2"}); spawnErrorCode(err) != ErrCodeAgentChatImageNotFound {
 		t.Fatalf("outside link err = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentChatImageNotFound)
 	}
-	older, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_old", Index: "0", Cursor: "older"})
+	older, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_old", Index: "0"})
 	if err != nil {
-		t.Fatalf("GetAgentChatImage assistant cursor page: %v", err)
+		t.Fatalf("GetAgentChatImage assistant older message: %v", err)
 	}
 	if older.Filename != "shot.png" || string(older.Data) != string(png) {
-		t.Fatalf("assistant cursor page = %+v, want shot.png", older)
+		t.Fatalf("assistant older message = %+v, want shot.png", older)
 	}
 }
 
@@ -248,7 +327,9 @@ func TestGetAgentChatImageAssistantResponseIgnoresWorkspaceLookupFailure(t *test
 	}
 	oc.set(func(f *fakeAgentChatOpenCode) {
 		f.sessionDir = filepath.Join(workspace, "missing")
-		f.pages[""] = `{"data":[{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":"![one](shot.png)"}]}],"cursor":{"previous":"","next":""}}`
+		f.messages["ses_chat"] = map[string]string{
+			"msg_a": `{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":"![one](shot.png)"}]}`,
+		}
 	})
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -283,11 +364,13 @@ func TestAgentChatMessagesExtractsToolResultResponseImagesInOrder(t *testing.T) 
 	]`
 	oc.set(func(f *fakeAgentChatOpenCode) {
 		f.sessionDir = workspace
-		f.pages[""] = `{"data":[{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[
+		message := `{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[
 			{"type":"text","text":"Linked ![linked](linked.png)"},
 			{"type":"tool","id":"call_read","name":"read","state":{"status":"completed","input":{"path":"linked.png"},"content":` + toolContent + `}},
 			{"type":"text","text":"After"}
-		]}],"cursor":{"previous":"","next":""}}`
+		]}`
+		f.pages[""] = `{"data":[` + message + `],"cursor":{"previous":"","next":""}}`
+		f.messages["ses_chat"] = map[string]string{"msg_a": message}
 	})
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -357,12 +440,14 @@ func TestAgentChatMessagesToolImagesWorkWhenWorkspaceUnavailable(t *testing.T) {
 	}
 	oc.set(func(f *fakeAgentChatOpenCode) {
 		f.sessionDir = filepath.Join(workspace, "missing")
-		f.pages[""] = `{"data":[{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[
+		message := `{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[
 			{"type":"text","text":"![linked](linked.png)"},
 			{"type":"tool","id":"call_read","name":"read","state":{"status":"completed","content":[
 				{"type":"file","uri":"data:image/png;base64,` + encodeAgentChatImageTestBytes(toolPNG) + `","name":"tool.png"}
 			]}}
-		]}],"cursor":{"previous":"","next":""}}`
+		]}`
+		f.pages[""] = `{"data":[` + message + `],"cursor":{"previous":"","next":""}}`
+		f.messages["ses_chat"] = map[string]string{"msg_a": message}
 	})
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -28,25 +28,15 @@ func TestDownloadAgentChatImageEndpointReturnsRawBytesAndHeaders(t *testing.T) {
 	queuedPNG := testPNG()
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_image", Directory: "/dir-agent-chat"}}
-		f.messagePages["ses_web_image"] = map[string]string{
-			"": `{
-				"data": [
-					{"id":"msg_img","time":{"created":2000},"type":"user","text":"[image1] [image2]","files":[
+		f.messages["ses_web_image"] = map[string]string{
+			"msg_img": `{"id":"msg_img","time":{"created":2000},"type":"user","text":"[image1] [image2]","files":[
 						{"data":"` + encode(sentPNG) + `","mime":"image/png","name":"shot.png"},
 						{"data":"` + encode([]byte("PDF")) + `","mime":"application/pdf","name":"doc.pdf"},
 						{"data":"` + encode(sentJPEG) + `","mime":"image/jpeg","filename":"photo.jpg"}
-					]}
-				],
-				"cursor": {"previous":"","next":"older_page"}
-			}`,
-			"older_page": `{
-				"data": [
-					{"id":"msg_old","time":{"created":1000},"type":"user","text":"","files":[
+					]}`,
+			"msg_old": `{"id":"msg_old","time":{"created":1000},"type":"user","text":"","files":[
 						{"uri":"data:image/webp;base64,` + encode(oldWebP) + `","name":"old.webp"}
-					]}
-				],
-				"cursor": {"previous":"","next":""}
-			}`,
+					]}`,
 		}
 		f.inboxBodies["ses_web_image"] = `{
 			"data": [
@@ -79,7 +69,7 @@ func TestDownloadAgentChatImageEndpointReturnsRawBytesAndHeaders(t *testing.T) {
 			wantType:     ticket.ImageTypeJPEG,
 		},
 		{
-			name:         "sent cursor page image",
+			name:         "sent image with cursor query",
 			path:         "/ticket/agent-chats/image?sessionId=ses_web_image&messageId=msg_old&index=0&cursor=older_page",
 			wantBody:     string(oldWebP),
 			wantFilename: "old.webp",
@@ -116,17 +106,21 @@ func TestDownloadAgentChatImageEndpointReturnsRawBytesAndHeaders(t *testing.T) {
 	}
 
 	oc.mu.Lock()
-	requests := append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
+	pageRequests := append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
+	getRequests := append([]webFakeOpenCodeMessageGetRequest(nil), oc.messageGetRequests...)
 	oc.mu.Unlock()
-	foundCursors := map[string]bool{}
-	for _, req := range requests {
-		if req.SessionId != "ses_web_image" {
-			t.Fatalf("message request = %+v, want session ses_web_image", req)
-		}
-		foundCursors[req.Cursor] = true
+	if len(pageRequests) != 0 {
+		t.Fatalf("message page requests = %+v, want none for image downloads", pageRequests)
 	}
-	if !foundCursors[""] || !foundCursors["older_page"] {
-		t.Fatalf("message request cursors = %v, want latest and older_page fetches", foundCursors)
+	requested := map[string]bool{}
+	for _, req := range getRequests {
+		if req.SessionId != "ses_web_image" {
+			t.Fatalf("single message request = %+v, want session ses_web_image", req)
+		}
+		requested[req.MessageId] = true
+	}
+	if !requested["msg_img"] || !requested["msg_old"] {
+		t.Fatalf("single message requests = %+v, want msg_img and msg_old", getRequests)
 	}
 }
 
@@ -141,15 +135,10 @@ func TestDownloadAgentChatImageEndpointErrorsUseJSONEnvelope(t *testing.T) {
 	}
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_image_err", Directory: "/dir-agent-chat"}}
-		f.messagePages["ses_web_image_err"] = map[string]string{
-			"": `{
-				"data": [
-					{"id":"msg_img","time":{"created":2000},"type":"user","text":"[image1]","files":[
+		f.messages["ses_web_image_err"] = map[string]string{
+			"msg_img": `{"id":"msg_img","time":{"created":2000},"type":"user","text":"[image1]","files":[
 						{"data":"` + encode(testPNG()) + `","mime":"image/png","name":"shot.png"}
-					]}
-				],
-				"cursor": {"previous":"","next":""}
-			}`,
+					]}`,
 		}
 		f.inboxBodies["ses_web_image_err"] = `{
 			"data": [
@@ -195,13 +184,13 @@ func TestDownloadAgentChatImageEndpointErrorsUseJSONEnvelope(t *testing.T) {
 		{name: "auth rejected", setup: func(f *webFakeOpenCode) { f.messageStatus = http.StatusUnauthorized }, code: spawn.ErrCodeAgentServiceUnavailable},
 		{name: "session missing", setup: func(f *webFakeOpenCode) { f.messageStatus = http.StatusNotFound }, code: spawn.ErrCodeAgentSessionNotFound},
 		{name: "unexpected status", setup: func(f *webFakeOpenCode) { f.messageStatus = http.StatusInternalServerError }, code: spawn.ErrCodeAgentChatFailed},
-		{name: "malformed json", setup: func(f *webFakeOpenCode) { f.messagePages["ses_web_image_err"][""] = "{not json" }, code: spawn.ErrCodeAgentChatFailed},
+		{name: "malformed json", setup: func(f *webFakeOpenCode) { f.messages["ses_web_image_err"]["msg_img"] = "{not json" }, code: spawn.ErrCodeAgentChatFailed},
 	}
 	for _, c := range sentCases {
 		t.Run("sent "+c.name, func(t *testing.T) {
 			oc.set(func(f *webFakeOpenCode) {
 				f.messageStatus = 0
-				f.messagePages["ses_web_image_err"][""] = `{"data":[{"id":"msg_img","time":{"created":2000},"type":"user","text":"[image1]","files":[{"data":"` + encode(testPNG()) + `","mime":"image/png","name":"shot.png"}]}],"cursor":{"previous":"","next":""}}`
+				f.messages["ses_web_image_err"]["msg_img"] = `{"id":"msg_img","time":{"created":2000},"type":"user","text":"[image1]","files":[{"data":"` + encode(testPNG()) + `","mime":"image/png","name":"shot.png"}]}`
 				c.setup(f)
 			})
 			assertError(t, c.name, base, c.code)

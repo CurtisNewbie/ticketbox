@@ -1,6 +1,8 @@
 package spawn
 
 import (
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -16,7 +18,6 @@ type AgentChatImageParam struct {
 	SessionId string
 	MessageId string
 	Index     string
-	Cursor    string
 	Queued    string
 }
 
@@ -67,22 +68,16 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 			}
 		}
 	} else {
-		page, err := fetchOpenCodeMessagePage(endpoint, sessionId, strings.TrimSpace(p.Cursor))
+		message, err := fetchOpenCodeMessage(endpoint, sessionId, messageId)
 		if err != nil {
 			return AgentChatImageDownload{}, err
 		}
-		for _, message := range page.Data {
-			if strings.TrimSpace(message.ID) != messageId {
-				continue
-			}
-			switch message.Type {
-			case openCodeMessageTypeUser:
-				images = decodeOpenCodeFileImages(rail, message.Files)
-			case openCodeMessageTypeAssistant:
-				content := extractOpenCodeAssistantContent(rail, message, newAgentChatWorkspace(endpoint, sessionId))
-				images = content.images
-			}
-			break
+		switch message.Type {
+		case openCodeMessageTypeUser:
+			images = decodeOpenCodeFileImages(rail, message.Files)
+		case openCodeMessageTypeAssistant:
+			content := extractOpenCodeAssistantContent(rail, message, newAgentChatWorkspace(endpoint, sessionId))
+			images = content.images
 		}
 	}
 	if index < len(images) && index < ticket.MaxTicketImages {
@@ -94,6 +89,28 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 		}, nil
 	}
 	return AgentChatImageDownload{}, errs.NewErrfCode(ErrCodeAgentChatImageNotFound, "Agent Chat Image %s[%d] not found", messageId, index)
+}
+
+func fetchOpenCodeMessage(endpoint openCodeEndpoint, sessionId, messageId string) (openCodeMessage, error) {
+	var response struct {
+		Data openCodeMessage `json:"data"`
+	}
+	err := openCodeGetJSON(endpoint, openCodeGetSpec{
+		path:      "/api/session/" + url.PathEscape(sessionId) + "/message/" + url.PathEscape(messageId),
+		name:      "message",
+		errorCode: ErrCodeAgentChatFailed,
+		notFound: func(resp *http.Response) error {
+			payload := readOpenCodeErrorResponse(resp)
+			if payload.Tag == openCodeErrorTagMessageNotFound {
+				return errs.NewErrfCode(ErrCodeAgentChatImageNotFound, "Agent Chat Image %s not found", messageId)
+			}
+			return openCodeNotFoundFailure(payload, sessionId)
+		},
+	}, &response)
+	if err != nil {
+		return openCodeMessage{}, err
+	}
+	return response.Data, nil
 }
 
 func parseAgentChatImageIndex(raw string) (int, error) {

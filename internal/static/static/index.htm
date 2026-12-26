@@ -1034,9 +1034,38 @@
     line-height: 1;
     font-size: 14px;
   }
-  #image-preview-dialog { width: min(70rem, 94vw); }
+  .image-preview-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, .35);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .image-preview-card {
+    display: flex;
+    flex-direction: column;
+    width: min(70rem, 94vw);
+    max-height: 90vh;
+    max-height: 90svh;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 12px 40px var(--shadow-lg);
+  }
   .image-preview-body { align-items: center; }
   .image-preview-image { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+  .image-preview-counter {
+    margin-right: auto;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
   .detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
   .detail dt { color: var(--text-muted); font-weight: 500; }
   .detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -1742,6 +1771,8 @@
     html,
     body { touch-action: manipulation; }
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .image-preview-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .image-preview-body { touch-action: pan-y; }
     main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
@@ -2381,15 +2412,20 @@
   </div>
 </dialog>
 
-<dialog id="image-preview-dialog">
-  <header class="dialog-header"><h2 id="image-preview-title">Image Preview</h2></header>
-  <div class="dialog-body image-preview-body">
-    <img id="image-preview-image" class="image-preview-image" alt="">
+<div id="image-preview-overlay" class="image-preview-overlay" hidden>
+  <div class="image-preview-card">
+    <header class="dialog-header"><h2 id="image-preview-title">Image Preview</h2></header>
+    <div id="image-preview-body" class="dialog-body image-preview-body">
+      <img id="image-preview-image" class="image-preview-image" alt="">
+    </div>
+    <footer class="dialog-footer">
+      <span id="image-preview-counter" class="image-preview-counter" hidden></span>
+      <button id="image-preview-prev" type="button" aria-label="Previous image" hidden>Prev</button>
+      <button id="image-preview-next" type="button" aria-label="Next image" hidden>Next</button>
+      <button id="image-preview-close" type="button">Close</button>
+    </footer>
   </div>
-  <footer class="dialog-footer">
-    <button id="image-preview-close" type="button">Close</button>
-  </footer>
-</dialog>
+</div>
 
 <dialog id="confirm-dialog">
   <header class="dialog-header"><h2 id="confirm-title"></h2></header>
@@ -2841,6 +2877,9 @@
   var HOME_OPTION_DEBOUNCE_MS = 300;
   var VIEW_COPY_FEEDBACK_MS = 1500;
   var AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+  var IMAGE_PREVIEW_SWIPE_MIN_PX = 40;
+  var imagePreviewState = null;
+  var imagePreviewTouchStart = null;
   var TICKET_DIFF_OP_EQ = TicketboxTicketLogic.OP_EQ;
   var TICKET_DIFF_OP_DEL = TicketboxTicketLogic.OP_DEL;
   var TICKET_DIFF_OP_INS = TicketboxTicketLogic.OP_INS;
@@ -4685,8 +4724,8 @@
   function agentChatMessageImagesNode(images) {
     var row = document.createElement('div');
     row.className = 'agent-chat-message-images image-thumbnails';
-    images.forEach(function (image) {
-      row.appendChild(imageThumbOpenNode(image, 'Agent Chat Image'));
+    images.forEach(function (image, index) {
+      row.appendChild(imageThumbOpenNode(image, 'Agent Chat Image', { images: images, index: index }));
     });
     return row;
   }
@@ -9908,8 +9947,8 @@
         if (item.images.length > 0) {
           var images = document.createElement('div');
           images.className = 'comment-images image-thumbnails';
-          item.images.forEach(function (image) {
-            images.appendChild(imageThumbNode(image, image.filename || 'Ticket Image', null));
+          item.images.forEach(function (image, index) {
+            images.appendChild(imageThumbNode(image, image.filename || 'Ticket Image', null, { images: item.images, index: index }));
           });
           entry.appendChild(images);
         }
@@ -10647,7 +10686,7 @@
     node.hidden = !message;
   }
 
-  function imageThumbOpenNode(image, fallbackLabel) {
+  function imageThumbOpenNode(image, fallbackLabel, selection) {
     var open = document.createElement('button');
     open.type = 'button';
     open.className = 'image-thumb-open';
@@ -10658,15 +10697,15 @@
     img.alt = image.filename || fallbackLabel;
     open.appendChild(img);
     open.addEventListener('click', function () {
-      openImagePreview(image);
+      openImagePreview(selection, open);
     });
     return open;
   }
 
-  function imageThumbNode(image, label, onRemove) {
+  function imageThumbNode(image, label, onRemove, selection) {
     var wrap = document.createElement('div');
     wrap.className = 'image-thumb';
-    wrap.appendChild(imageThumbOpenNode(image, 'Ticket Image'));
+    wrap.appendChild(imageThumbOpenNode(image, 'Ticket Image', selection));
     var labelNode = document.createElement('span');
     labelNode.className = 'image-thumb-label';
     labelNode.textContent = label;
@@ -10686,20 +10725,221 @@
     return wrap;
   }
 
-  function openImagePreview(image) {
-    if (!image || !image.url) {
-      return;
-    }
-    byId('image-preview-title').textContent = image.filename || 'Image Preview';
-    var img = byId('image-preview-image');
-    img.src = image.url;
-    img.alt = image.filename || 'Ticket Image';
-    var dialog = byId('image-preview-dialog');
-    showDialog(dialog);
+  function setImagePreviewInert(host, overlay) {
+    var inertSiblings = [];
+    var siblings = host && host.children ? host.children : [];
+    Array.prototype.forEach.call(siblings, function (node) {
+      if (!node || node === overlay) {
+        return;
+      }
+      inertSiblings.push({ node: node, inert: !!node.inert });
+      node.inert = true;
+    });
+    return inertSiblings;
   }
 
-  function closeImagePreview() {
-    closeDialogElement(byId('image-preview-dialog'));
+  function restoreImagePreviewInert(inertSiblings) {
+    if (!inertSiblings) {
+      return;
+    }
+    inertSiblings.forEach(function (entry) {
+      entry.node.inert = entry.inert;
+    });
+  }
+
+  function openImagePreview(selection, trigger) {
+    if (!selection || !Array.isArray(selection.images) || selection.images.length === 0) {
+      return;
+    }
+    var list = selection.images.slice();
+    var start = selection.index;
+    if (typeof start !== 'number' || start < 0 || start >= list.length || !list[start] || !list[start].url) {
+      return;
+    }
+    if (imagePreviewState) {
+      closeImagePreview(false);
+    }
+    var overlay = byId('image-preview-overlay');
+    if (!overlay) {
+      return;
+    }
+    var host = topmostOpenDialog() || document.body;
+    imagePreviewState = {
+      images: list,
+      index: start,
+      host: host,
+      trigger: trigger || document.activeElement || null,
+      inertSiblings: []
+    };
+    imagePreviewTouchStart = null;
+    host.appendChild(overlay);
+    imagePreviewState.inertSiblings = setImagePreviewInert(host, overlay);
+    overlay.hidden = false;
+    renderImagePreview();
+    var close = byId('image-preview-close');
+    if (close && typeof close.focus === 'function') {
+      close.focus();
+    }
+  }
+
+  function renderImagePreview() {
+    var state = imagePreviewState;
+    if (!state) {
+      return;
+    }
+    var image = state.images[state.index];
+    var title = byId('image-preview-title');
+    if (title) {
+      title.textContent = image.filename || 'Image Preview';
+    }
+    var img = byId('image-preview-image');
+    if (img) {
+      img.src = image.url;
+      img.alt = image.filename || 'Ticket Image';
+    }
+    var multi = state.images.length > 1;
+    var counter = byId('image-preview-counter');
+    if (counter) {
+      counter.hidden = !multi;
+      counter.textContent = (state.index + 1) + ' / ' + state.images.length;
+    }
+    var prev = byId('image-preview-prev');
+    if (prev) {
+      prev.hidden = !multi;
+      prev.disabled = !multi || state.index <= 0;
+    }
+    var next = byId('image-preview-next');
+    if (next) {
+      next.hidden = !multi;
+      next.disabled = !multi || state.index >= state.images.length - 1;
+    }
+  }
+
+  function stepImagePreview(delta) {
+    var state = imagePreviewState;
+    if (!state || !delta) {
+      return false;
+    }
+    var next = state.index + delta;
+    if (next < 0 || next >= state.images.length) {
+      return false;
+    }
+    state.index = next;
+    renderImagePreview();
+    return true;
+  }
+
+  function closeImagePreview(restoreFocus) {
+    var state = imagePreviewState;
+    if (!state) {
+      return;
+    }
+    imagePreviewState = null;
+    imagePreviewTouchStart = null;
+    restoreImagePreviewInert(state.inertSiblings);
+    var overlay = byId('image-preview-overlay');
+    if (overlay) {
+      overlay.hidden = true;
+      if (document.body && overlay.parentNode && overlay.parentNode !== document.body) {
+        document.body.appendChild(overlay);
+      }
+    }
+    var img = byId('image-preview-image');
+    if (img) {
+      img.removeAttribute('src');
+      img.alt = '';
+    }
+    if (restoreFocus !== false && state.trigger && typeof state.trigger.focus === 'function') {
+      state.trigger.focus();
+    }
+  }
+
+  function closeImagePreviewForHost(host) {
+    if (imagePreviewState && imagePreviewState.host === host) {
+      closeImagePreview(false);
+    }
+  }
+
+  function bindImagePreviewControls() {
+    window.addEventListener('keydown', function (event) {
+      handleImagePreviewKey(event);
+    });
+    byId('image-preview-close').addEventListener('click', function () {
+      closeImagePreview();
+    });
+    byId('image-preview-prev').addEventListener('click', function () {
+      stepImagePreview(-1);
+    });
+    byId('image-preview-next').addEventListener('click', function () {
+      stepImagePreview(1);
+    });
+    var body = byId('image-preview-body');
+    body.addEventListener('touchstart', onImagePreviewTouchStart);
+    body.addEventListener('touchend', onImagePreviewTouchEnd);
+    body.addEventListener('touchcancel', onImagePreviewTouchCancel);
+    Array.prototype.forEach.call(document.querySelectorAll('dialog'), function (dialog) {
+      dialog.addEventListener('close', function () {
+        closeImagePreviewForHost(dialog);
+      });
+    });
+  }
+
+  function handleImagePreviewKey(event) {
+    if (!imagePreviewState) {
+      return false;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (event.stopPropagation) {
+        event.stopPropagation();
+      }
+      closeImagePreview();
+      return true;
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (imagePreviewState.images.length <= 1) {
+        return false;
+      }
+      event.preventDefault();
+      stepImagePreview(event.key === 'ArrowLeft' ? -1 : 1);
+      return true;
+    }
+    return false;
+  }
+
+  function onImagePreviewTouchStart(event) {
+    if (!imagePreviewState) {
+      imagePreviewTouchStart = null;
+      return;
+    }
+    var touches = event && event.touches ? event.touches : null;
+    if (!touches || touches.length !== 1) {
+      imagePreviewTouchStart = null;
+      return;
+    }
+    imagePreviewTouchStart = { x: touches[0].clientX, y: touches[0].clientY };
+  }
+
+  function onImagePreviewTouchEnd(event) {
+    var start = imagePreviewTouchStart;
+    imagePreviewTouchStart = null;
+    if (!imagePreviewState || !start) {
+      return;
+    }
+    var touches = event && event.changedTouches ? event.changedTouches : null;
+    if (!touches || touches.length === 0) {
+      return;
+    }
+    var dx = touches[0].clientX - start.x;
+    var dy = touches[0].clientY - start.y;
+    if (Math.abs(dx) < IMAGE_PREVIEW_SWIPE_MIN_PX || Math.abs(dx) <= Math.abs(dy)) {
+      return;
+    }
+    stepImagePreview(dx < 0 ? 1 : -1);
+  }
+
+  function onImagePreviewTouchCancel() {
+    imagePreviewTouchStart = null;
   }
 
   function renderViewImages(images) {
@@ -10711,7 +10951,7 @@
     var labels = TicketboxTicketLogic.imagePlaceholderLabels(list);
     container.textContent = '';
     list.forEach(function (image, index) {
-      container.appendChild(imageThumbNode(image, labels[index], null));
+      container.appendChild(imageThumbNode(image, labels[index], null, { images: list, index: index }));
     });
     container.hidden = list.length === 0;
   }
@@ -10745,7 +10985,7 @@
         config.setImages(updated.images);
         config.render();
         config.onRemoved();
-      } : null));
+      } : null, { images: images, index: index }));
     });
     container.hidden = images.length === 0;
   }
@@ -11292,6 +11532,7 @@
     });
     window.addEventListener('scroll', closeAgentRowMenu, true);
     window.addEventListener('scroll', closeHomeOptionMenu, true);
+    bindImagePreviewControls();
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
       var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(
@@ -11490,12 +11731,6 @@
       if (canComment()) {
         onImageDrop(event, commentImageFlow, commentInput);
       }
-    });
-    byId('image-preview-close').addEventListener('click', closeImagePreview);
-    byId('image-preview-dialog').addEventListener('close', function () {
-      var img = byId('image-preview-image');
-      img.removeAttribute('src');
-      img.alt = '';
     });
     byId('t-edit-form').addEventListener('input', function (event) {
       if (event.target && event.target.id === 't-status-select') {

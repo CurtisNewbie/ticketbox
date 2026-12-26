@@ -1076,7 +1076,7 @@
   - "sessionId": Agent Chat session id
   - "messageId": opencode user or assistant message id, or queued inbox item id
   - "index": non-negative 0-based previewable image index for that message
-  - "cursor": opencode message page cursor the message was listed from; omit for the latest page
+  - "cursor": accepted for compatibility and ignored; message lookup resolves by messageId
   - "queued": true when the message is a queued inbox item; omit, empty or false for a sent message; any other value returns VALIDATION_FAILED
 - cURL:
   ```sh

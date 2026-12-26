@@ -36,27 +36,29 @@ func TestAgentChatResponseImagesMessagesAndEndpointServeBytes(t *testing.T) {
 	}
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_response", Directory: workspace}}
-		f.messagePages["ses_web_response"] = map[string]string{
-			"": `{
-				"data": [
-					{"id":"msg_assistant","time":{"created":2000},"type":"assistant","content":[
+		assistant := `{"id":"msg_assistant","time":{"created":2000},"type":"assistant","content":[
 						{"type":"text","text":"See ![linked](linked.png)"},
 						{"type":"tool","id":"call_read","name":"read","state":{"status":"completed","content":[
 							{"type":"file","uri":"data:image/jpeg;base64,` + encode(toolJPEG) + `","name":"tool.jpg"}
 						]}}
-					]}
-				],
-				"cursor": {"previous":"","next":"older_page"}
-			}`,
-			"older_page": `{
-				"data": [
-					{"id":"msg_old","time":{"created":1000},"type":"assistant","content":[
+					]}`
+		older := `{"id":"msg_old","time":{"created":1000},"type":"assistant","content":[
 						{"type":"text","text":"![linked](linked.png)"},
 						{"type":"tool","id":"call_old","name":"read","state":{"status":"completed","content":[
 							{"type":"file","uri":"data:image/webp;base64,` + encode(olderToolWebP) + `","name":"old-tool.webp"}
 						]}}
-					]}
-				],
+					]}`
+		f.messages["ses_web_response"] = map[string]string{
+			"msg_assistant": assistant,
+			"msg_old":       older,
+		}
+		f.messagePages["ses_web_response"] = map[string]string{
+			"": `{
+				"data": [` + assistant + `],
+				"cursor": {"previous":"","next":"older_page"}
+			}`,
+			"older_page": `{
+				"data": [` + older + `],
 				"cursor": {"previous":"","next":""}
 			}`,
 		}

@@ -46,6 +46,7 @@ type fakeAgentChatOpenCode struct {
 	body        string
 	sessionDir  string
 	pages       map[string]string
+	messages    map[string]map[string]string
 	inboxBodies map[string]string
 	inboxStatus int
 	inboxBody   string
@@ -61,7 +62,7 @@ type fakeAgentChatOpenCode struct {
 
 func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
 	t.Helper()
-	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}, inboxBodies: map[string]string{}}
+	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}, messages: map[string]map[string]string{}, inboxBodies: map[string]string{}}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
 	return f
@@ -103,6 +104,26 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	status := f.status
 	bodyText := f.body
 	page := ""
+	singleMessage := ""
+	singleMessagePath := false
+	singleMessageSessionId := ""
+	singleMessageId := ""
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") {
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+		if len(parts) == 3 && parts[1] == "message" {
+			singleMessagePath = true
+			singleMessageSessionId = parts[0]
+			singleMessageId = parts[2]
+		}
+	}
+	if singleMessagePath && status == 0 && bodyText == "" {
+		if messageBody := f.messages[singleMessageSessionId][singleMessageId]; messageBody != "" {
+			singleMessage = `{"data":` + messageBody + `}`
+		} else {
+			status = http.StatusNotFound
+			bodyText = `{"_tag":"MessageNotFoundError"}`
+		}
+	}
 	inboxBody := ""
 	inboxPath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/inbox")
 	inboxDeletePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.Contains(r.URL.Path, "/inbox/")
@@ -160,6 +181,10 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		_, _ = w.Write([]byte(page))
 		return
 	}
+	if singleMessage != "" {
+		_, _ = w.Write([]byte(singleMessage))
+		return
+	}
 	if inboxPath {
 		_, _ = w.Write([]byte(inboxBody))
 		return
@@ -174,7 +199,7 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	case r.URL.Path == "/api/form":
 		_, _ = w.Write([]byte(`{"location":{"directory":"/work"},"data":[]}`))
 		return
-	case strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.HasSuffix(r.URL.Path, "/message"):
+	case strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.HasSuffix(r.URL.Path, "/message") && !singleMessagePath:
 		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
 		dir := "/work"
 		f.mu.Lock()
@@ -801,17 +826,14 @@ func TestGetAgentChatImageFetchesIndexedPreviewableImageFromSentMessage(t *testi
 	firstPNG := testAgentChatPNG("FIRST-PNG")
 	secondJPEG := testAgentChatJPEG("SECOND-JPEG")
 	oc.set(func(f *fakeAgentChatOpenCode) {
-		f.pages[""] = `{
-			"data": [
-				{"id":"msg_user","time":{"created":1000},"type":"user","text":"[image1] [image2]","files":[
+		f.messages["ses_chat"] = map[string]string{
+			"msg_user": `{"id":"msg_user","time":{"created":1000},"type":"user","text":"[image1] [image2]","files":[
 					{"data":"` + encodeAgentChatImageTestBytes(firstPNG) + `","mime":"image/png","name":"first.png"},
 					{"data":"!!!broken","mime":"image/png","name":"broken.png"},
 					{"data":"` + encode("PDF") + `","mime":"application/pdf","name":"doc.pdf"},
 					{"data":"` + encodeAgentChatImageTestBytes(secondJPEG) + `","mime":"image/jpeg","filename":"second.jpg"}
-				]}
-			],
-			"cursor": {"previous":"","next":""}
-		}`
+				]}`,
+		}
 	})
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -835,16 +857,20 @@ func TestGetAgentChatImageFetchesIndexedPreviewableImageFromSentMessage(t *testi
 	requests := append([]fakeAgentChatOpenCodeRequest(nil), oc.requests...)
 	oc.mu.Unlock()
 	messageRequests := 0
+	pageRequests := 0
 	for _, req := range requests {
-		if req.Path == "/api/session/ses_chat/message" {
+		if req.Path == "/api/session/ses_chat/message/msg_user" {
 			messageRequests++
-			if req.Cursor != "" {
-				t.Fatalf("message request cursor = %q, want empty", req.Cursor)
-			}
+		}
+		if req.Path == "/api/session/ses_chat/message" {
+			pageRequests++
 		}
 	}
 	if messageRequests != 2 {
-		t.Fatalf("message requests = %d, want one per image fetch", messageRequests)
+		t.Fatalf("single message requests = %d, want one per image fetch", messageRequests)
+	}
+	if pageRequests != 0 {
+		t.Fatalf("message page requests = %d, want 0", pageRequests)
 	}
 }
 
@@ -892,48 +918,6 @@ func TestGetAgentChatImageFetchesIndexedImageFromQueuedInboxItem(t *testing.T) {
 	}
 }
 
-func TestGetAgentChatImageFetchesSentImageFromRequestedCursorPage(t *testing.T) {
-	db := newSpawnTestDB(t)
-	rail := miso.EmptyRail()
-	seedAgentChatRow(t, db, "ses_chat")
-	oc := newFakeAgentChatOpenCode(t)
-	oldPNG := testAgentChatPNG("OLD-PNG")
-	oc.set(func(f *fakeAgentChatOpenCode) {
-		f.pages[""] = `{"data":[],"cursor":{"previous":"","next":"older-token"}}`
-		f.pages["older-token"] = `{
-			"data": [
-				{"id":"msg_old","time":{"created":1000},"type":"user","text":"","files":[
-					{"data":"` + encodeAgentChatImageTestBytes(oldPNG) + `","mime":"image/png","name":"old.png"}
-				]}
-			],
-			"cursor": {"previous":"","next":""}
-		}`
-	})
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	writeServiceFile(t, home, oc.server.URL, oc.password)
-
-	got, err := GetAgentChatImage(rail, db, AgentChatImageParam{SessionId: "ses_chat", MessageId: "msg_old", Index: "0", Cursor: "older-token"})
-	if err != nil {
-		t.Fatalf("GetAgentChatImage cursor page: %v", err)
-	}
-	if got.Filename != "old.png" || got.ContentType != ticket.ImageTypePNG || string(got.Data) != string(oldPNG) {
-		t.Fatalf("cursor page image = %+v, want old.png image/png %q", got, oldPNG)
-	}
-	oc.mu.Lock()
-	requests := append([]fakeAgentChatOpenCodeRequest(nil), oc.requests...)
-	oc.mu.Unlock()
-	found := false
-	for _, req := range requests {
-		if req.Path == "/api/session/ses_chat/message" && req.Cursor == "older-token" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("message requests = %+v, want cursor older-token", requests)
-	}
-}
-
 func TestGetAgentChatImageMapsValidationChatMessageAndOpencodeErrors(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
@@ -941,14 +925,11 @@ func TestGetAgentChatImageMapsValidationChatMessageAndOpencodeErrors(t *testing.
 	oc := newFakeAgentChatOpenCode(t)
 	validPNG := testAgentChatPNG("PNG")
 	oc.set(func(f *fakeAgentChatOpenCode) {
-		f.pages[""] = `{
-			"data": [
-				{"id":"msg_user","time":{"created":1000},"type":"user","text":"[image1]","files":[
+		f.messages["ses_chat"] = map[string]string{
+			"msg_user": `{"id":"msg_user","time":{"created":1000},"type":"user","text":"[image1]","files":[
 					{"data":"` + encodeAgentChatImageTestBytes(validPNG) + `","mime":"image/png","name":"shot.png"}
-				]}
-			],
-			"cursor": {"previous":"","next":""}
-		}`
+				]}`,
+		}
 		f.inboxBodies["ses_chat"] = `{
 			"data": [
 				{"id":"inq_img","type":"user","time":{"created":1000},"payload":{"text":"","files":[

@@ -20,6 +20,7 @@ import (
 const (
 	openCodeErrorTagCommandNotFound  = "CommandNotFoundError"
 	openCodeErrorTagLocationNotFound = "LocationNotFoundError"
+	openCodeErrorTagMessageNotFound  = "MessageNotFoundError"
 )
 
 const (
@@ -368,34 +369,63 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 	})
 }
 
-func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCodeInboxItem, error) {
+type openCodeGetSpec struct {
+	path      string
+	name      string
+	errorCode string
+	notFound  func(*http.Response) error
+	decodeErr func(error) error
+}
+
+func openCodeGetJSON(endpoint openCodeEndpoint, spec openCodeGetSpec, out any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
-	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/inbox"
+	target := endpoint.baseURL + spec.path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to build OpenCode inbox request")
+		return codedWrapErr(spec.errorCode, err, "Failed to build OpenCode %s request", spec.name)
 	}
 	req.SetBasicAuth("opencode", endpoint.password)
 	resp, err := openCodeHTTPClient.Do(req)
 	if err != nil {
-		return nil, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to reach OpenCode service")
+		return codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to reach OpenCode service")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
+		return codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, openCodeResponseNotFoundFailure(resp, sessionId)
+		return spec.notFound(resp)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode inbox request returned status %d", resp.StatusCode)
+		return codedErr(spec.errorCode, "OpenCode %s request returned status %d", spec.name, resp.StatusCode)
 	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		if spec.decodeErr != nil {
+			return spec.decodeErr(err)
+		}
+		return codedWrapErr(spec.errorCode, err, "Failed to decode OpenCode %s response", spec.name)
+	}
+	return nil
+}
+
+func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCodeInboxItem, error) {
 	var response struct {
 		Data []openCodeInboxItem `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, codedErr(ErrCodeAgentServiceUnavailable, "Failed to decode OpenCode inbox response")
+	err := openCodeGetJSON(endpoint, openCodeGetSpec{
+		path:      "/api/session/" + url.PathEscape(sessionId) + "/inbox",
+		name:      "inbox",
+		errorCode: ErrCodeAgentServiceUnavailable,
+		notFound: func(resp *http.Response) error {
+			return openCodeResponseNotFoundFailure(resp, sessionId)
+		},
+		decodeErr: func(_ error) error {
+			return codedErr(ErrCodeAgentServiceUnavailable, "Failed to decode OpenCode inbox response")
+		},
+	}, &response)
+	if err != nil {
+		return nil, err
 	}
 	return response.Data, nil
 }
@@ -427,34 +457,21 @@ func mapOpenCodeQueuedMessages(rail miso.Rail, items []openCodeInboxItem, messag
 }
 
 func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor string) (openCodeMessagePage, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
-	defer cancel()
-	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/message"
+	target := "/api/session/" + url.PathEscape(sessionId) + "/message"
 	if cursor != "" {
 		target += "?" + url.Values{"cursor": {cursor}}.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return openCodeMessagePage{}, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode message request")
-	}
-	req.SetBasicAuth("opencode", endpoint.password)
-	resp, err := openCodeHTTPClient.Do(req)
-	if err != nil {
-		return openCodeMessagePage{}, codedWrapErr(ErrCodeAgentServiceUnavailable, err, "Failed to reach OpenCode service")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return openCodeMessagePage{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return openCodeMessagePage{}, openCodeResponseNotFoundFailure(resp, sessionId)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return openCodeMessagePage{}, codedErr(ErrCodeAgentChatFailed, "OpenCode message request returned status %d", resp.StatusCode)
-	}
 	var page openCodeMessagePage
-	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
-		return openCodeMessagePage{}, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to decode OpenCode message response")
+	err := openCodeGetJSON(endpoint, openCodeGetSpec{
+		path:      target,
+		name:      "message",
+		errorCode: ErrCodeAgentChatFailed,
+		notFound: func(resp *http.Response) error {
+			return openCodeResponseNotFoundFailure(resp, sessionId)
+		},
+	}, &page)
+	if err != nil {
+		return openCodeMessagePage{}, err
 	}
 	return page, nil
 }

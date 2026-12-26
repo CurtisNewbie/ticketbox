@@ -191,7 +191,7 @@ func GetAgentChatDiff(inb *miso.Inbound, req GetAgentChatDiffReq) (spawn.AgentCh
 // misoapi-query: sessionId: Agent Chat session id
 // misoapi-query: messageId: opencode user or assistant message id, or queued inbox item id
 // misoapi-query: index: non-negative 0-based previewable image index for that message
-// misoapi-query: cursor: opencode message page cursor the message was listed from; omit for the latest page
+// misoapi-query: cursor: accepted for compatibility and ignored; message lookup resolves by messageId
 // misoapi-query: queued: true when the message is a queued inbox item; omit, empty or false for a sent message; any other value returns VALIDATION_FAILED
 // misoapi-raw
 func DownloadAgentChatImage(inb *miso.Inbound) {
@@ -201,7 +201,6 @@ func DownloadAgentChatImage(inb *miso.Inbound) {
 		SessionId: inb.Query("sessionId"),
 		MessageId: inb.Query("messageId"),
 		Index:     indexRaw,
-		Cursor:    inb.Query("cursor"),
 		Queued:    inb.Query("queued"),
 	})
 	if err != nil {

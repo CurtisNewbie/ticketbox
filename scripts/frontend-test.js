@@ -414,8 +414,8 @@ test('frontend comment composer reuses image attach controls, staged thumbnails 
   assert.match(index, /badge\.textContent = item\.badge/);
   assert.match(index, /onImagePaste\(event, commentImageFlow\)/);
   assert.match(index, /onImageDrop\(event, commentImageFlow, commentInput\)/);
-  assert.match(index, /function renderViewComments\(comments\) \{[\s\S]*?item\.images\.forEach\([\s\S]*?imageThumbNode\([\s\S]*?\}/);
-  assert.match(index, /imageThumbNode\(image, image\.filename \|\| 'Ticket Image', null\)/);
+  assert.match(index, /function renderViewComments\(comments\) \{[\s\S]*?item\.images\.forEach\(function \(image, index\) \{[\s\S]*?imageThumbNode\([\s\S]*?\}/);
+  assert.match(index, /imageThumbNode\(image, image\.filename \|\| 'Ticket Image', null, \{ images: item\.images, index: index \}\)/);
 });
 
 test('frontend comments expose Edit and Delete actions, inline edit composer, confirmation, refetch and edited tooltip', () => {
@@ -1372,7 +1372,6 @@ test('dialogBlocksCancel blocks only pending Home Option, Create, Edit and View 
   assert.equal(logic.dialogBlocksCancel('view-dialog', pending), true);
   assert.equal(logic.dialogBlocksCancel('confirm-dialog', pending), false);
   assert.equal(logic.dialogBlocksCancel('new-picker-dialog', pending), false);
-  assert.equal(logic.dialogBlocksCancel('image-preview-dialog', pending), false);
   assert.equal(logic.dialogBlocksCancel('unknown-dialog', pending), false);
   assert.equal(logic.dialogBlocksCancel(null, pending), false);
 });
@@ -8055,8 +8054,8 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function restoreDescriptionFocus(textarea, insertion, enqueueFocus) {'),
     extractEmbeddedFunction(indexSource, 'function insertUploadedImagePlaceholder(config, number, task) {'),
     extractEmbeddedFunction(indexSource, 'function setImageInputsDisabled(textareaId, pickId, fileId, disabled) {'),
-    extractEmbeddedFunction(indexSource, 'function imageThumbOpenNode(image, fallbackLabel) {'),
-    extractEmbeddedFunction(indexSource, 'function imageThumbNode(image, label, onRemove) {'),
+    extractEmbeddedFunction(indexSource, 'function imageThumbOpenNode(image, fallbackLabel, selection) {'),
+    extractEmbeddedFunction(indexSource, 'function imageThumbNode(image, label, onRemove, selection) {'),
     extractEmbeddedFunction(indexSource, 'function renderStagedImages(config) {'),
     extractEmbeddedFunction(indexSource, 'function enqueueImageFiles(flow, files) {'),
     extractEmbeddedFunction(indexSource, 'async function pumpImageUploads(flow, gen) {'),
@@ -8256,8 +8255,8 @@ function makeAgentChatImageHarness(indexSource, options) {
     },
     clearAgentChatCommands() {},
     autoGrowTextarea() {},
-    openImagePreview(image) {
-      previewCalls.push(image.id);
+    openImagePreview(selection) {
+      previewCalls.push({ ids: selection.images.map((entry) => entry.id), index: selection.index });
     },
     agentChats: null,
     agentChatsSeq: 0,
@@ -8739,7 +8738,7 @@ test('embedded Agent Chat composer stages pasted and dropped images, previews an
   assert.equal(firstThumb.children[1].textContent, '[image1]');
   assert.equal(harness.input.value, '[image1]');
   firstThumb.children[0].dispatchEvent({ type: 'click' });
-  assert.deepEqual(harness.previewCalls, ['img-a']);
+  assert.deepEqual(harness.previewCalls, [{ ids: ['img-a'], index: 0 }]);
 
   let dropPrevented = false;
   harness.sandbox.onImageDrop({
@@ -12012,7 +12011,6 @@ test('narrow full-screen selector list covers ticket dialogs and their modes but
   [
     '#confirm-dialog',
     '#home-option-dialog',
-    '#image-preview-dialog',
     '#new-picker-dialog'
   ].forEach((selector) => {
     assert.equal(geometry.selectors.includes(selector), false, 'full-screen selector list must not include ' + selector);
@@ -14812,48 +14810,466 @@ test('embedded Agent Chat shows local HH:mm inward of the role label with full d
   assert.ok(flattenFakeDom(compaction).some((node) => node.className === 'agent-chat-compaction-card'));
 });
 
-function renderAgentChatMessageNodeWithPreview(index, message) {
+function makeImagePreviewHarness(indexSource, options) {
+  const config = options || {};
+  const extraFunctions = config.extraFunctions || [];
+  const swipeThreshold = indexSource.match(/var IMAGE_PREVIEW_SWIPE_MIN_PX = \d+;/);
+  assert.ok(swipeThreshold, 'missing IMAGE_PREVIEW_SWIPE_MIN_PX declaration');
   const source = [
-    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
-    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
-    extractEmbeddedFunction(index, 'function agentChatMessageImagesNode(images) {'),
-    extractEmbeddedFunction(index, 'function imageThumbOpenNode(image, fallbackLabel) {'),
-    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {'),
-    extractEmbeddedFunction(index, 'function openImagePreview(image) {')
-  ].join('\n\n');
-  const previewTitle = makeQuestionFormNode('h2');
-  const previewImage = makeQuestionFormNode('img');
-  const previewDialog = makeQuestionFormNode('dialog');
-  const elements = {
-    'image-preview-title': previewTitle,
-    'image-preview-image': previewImage,
-    'image-preview-dialog': previewDialog
+    'var imagePreviewState = null;',
+    'var imagePreviewTouchStart = null;',
+    swipeThreshold[0],
+    extractEmbeddedFunction(indexSource, 'function setImagePreviewInert(host, overlay) {'),
+    extractEmbeddedFunction(indexSource, 'function restoreImagePreviewInert(inertSiblings) {'),
+    extractEmbeddedFunction(indexSource, 'function openImagePreview(selection, trigger) {'),
+    extractEmbeddedFunction(indexSource, 'function renderImagePreview() {'),
+    extractEmbeddedFunction(indexSource, 'function stepImagePreview(delta) {'),
+    extractEmbeddedFunction(indexSource, 'function closeImagePreview(restoreFocus) {'),
+    extractEmbeddedFunction(indexSource, 'function closeImagePreviewForHost(host) {'),
+    extractEmbeddedFunction(indexSource, 'function bindImagePreviewControls() {'),
+    extractEmbeddedFunction(indexSource, 'function handleImagePreviewKey(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onImagePreviewTouchStart(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onImagePreviewTouchEnd(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onImagePreviewTouchCancel() {'),
+    extractEmbeddedFunction(indexSource, 'function imageThumbOpenNode(image, fallbackLabel, selection) {'),
+    extractEmbeddedFunction(indexSource, 'function imageThumbNode(image, label, onRemove, selection) {')
+  ].concat(extraFunctions.map((signature) => extractEmbeddedFunction(indexSource, signature))).join('\n\n');
+
+  const elements = {};
+  const focusCalls = [];
+  const closedDialogs = [];
+  let dialogs = [];
+  const documentRef = {
+    body: null,
+    activeElement: config.activeElement || null,
+    createElement(tagName) {
+      return makeNode(tagName);
+    },
+    querySelectorAll(selector) {
+      if (selector === 'dialog') {
+        return dialogs;
+      }
+      return [];
+    }
   };
-  const openedDialogs = [];
-  const sandbox = {
+  function makeNode(tagName, id) {
+    const node = makeQuestionFormNode(tagName);
+    node.id = id || '';
+    node.hidden = false;
+    node.disabled = false;
+    node.inert = false;
+    node.src = '';
+    node.alt = '';
+    node.focused = false;
+    node.classList = { toggle() {}, add() {}, remove() {}, contains() { return false; } };
+    node.removeAttribute = function (name) {
+      delete node.attributes[name];
+      if (name === 'src') {
+        node.src = '';
+      }
+    };
+    node.focus = function () {
+      node.focused = true;
+      documentRef.activeElement = node;
+      focusCalls.push(node);
+    };
+    node.contains = function (child) {
+      let current = child;
+      while (current) {
+        if (current === node) {
+          return true;
+        }
+        current = current.parentNode;
+      }
+      return false;
+    };
+    return node;
+  }
+  documentRef.body = makeNode('body');
+  [
+    ['image-preview-overlay', 'div'],
+    ['image-preview-title', 'h2'],
+    ['image-preview-body', 'div'],
+    ['image-preview-image', 'img'],
+    ['image-preview-counter', 'span'],
+    ['image-preview-prev', 'button'],
+    ['image-preview-next', 'button'],
+    ['image-preview-close', 'button']
+  ].forEach(([id, tag]) => {
+    elements[id] = makeNode(tag, id);
+  });
+  elements['image-preview-overlay'].hidden = true;
+  elements['image-preview-counter'].hidden = true;
+  elements['image-preview-prev'].hidden = true;
+  elements['image-preview-next'].hidden = true;
+  documentRef.body.appendChild(elements['image-preview-overlay']);
+  const dialog = config.dialog === null ? null : (config.dialog || makeNode('dialog', 'agent-chat-dialog'));
+  const hostSibling = makeNode('button', 'host-control');
+  hostSibling.inert = config.hostSiblingInert === true;
+  if (dialog) {
+    dialog.open = true;
+    dialog.appendChild(hostSibling);
+  }
+  dialogs = config.dialogs || (dialog ? [dialog] : []);
+  const topmostOpenDialog = config.topmostOpenDialog || function () {
+    return dialog;
+  };
+  const windowListeners = {};
+  const windowRef = {
+    addEventListener(type, handler) {
+      if (!windowListeners[type]) {
+        windowListeners[type] = [];
+      }
+      windowListeners[type].push(handler);
+    },
+    dispatchEvent(event) {
+      const evt = event || {};
+      (windowListeners[evt.type] || []).forEach((handler) => handler(evt));
+      return true;
+    }
+  };
+  const sandbox = Object.assign({
     TicketboxTicketLogic: logic,
-    document: { createElement: makeQuestionFormNode },
-    window: {},
     byId(id) {
       return elements[id] || null;
     },
-    showDialog(dialog) {
-      openedDialogs.push(dialog);
-    }
-  };
+    document: documentRef,
+    window: windowRef,
+    topmostOpenDialog,
+    closeDialogElement(target) {
+      closedDialogs.push(target);
+    },
+    console: { warn() {} }
+  }, config.globals || {});
   vm.createContext(sandbox);
-  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-message-images' });
+  vm.runInContext(source, sandbox, { filename: 'index.htm#image-preview' });
+  sandbox.bindImagePreviewControls();
   return {
-    node: sandbox.agentChatMessageNode(message),
     sandbox,
-    previewTitle,
-    previewImage,
-    previewDialog,
-    openedDialogs
+    window: windowRef,
+    elements,
+    dialog,
+    hostSibling,
+    documentRef,
+    focusCalls,
+    closedDialogs,
+    overlay: elements['image-preview-overlay'],
+    title: elements['image-preview-title'],
+    body: elements['image-preview-body'],
+    image: elements['image-preview-image'],
+    counter: elements['image-preview-counter'],
+    prev: elements['image-preview-prev'],
+    next: elements['image-preview-next'],
+    closeButton: elements['image-preview-close']
   };
 }
 
-test('embedded Agent Chat renders image thumbnails below user, queued and assistant responses and opens the preview dialog', () => {
+function imagePreviewKeyEvent(key) {
+  const event = {
+    type: 'keydown',
+    key: key,
+    defaultPrevented: false,
+    stopped: false,
+    preventDefault() { event.defaultPrevented = true; },
+    stopPropagation() { event.stopped = true; }
+  };
+  return event;
+}
+
+function renderAgentChatMessageNodeWithPreview(index, message) {
+  const harness = makeImagePreviewHarness(index, {
+    extraFunctions: [
+      'function agentChatSettledFormNode(form) {',
+      'function agentChatCompactionNode(message) {',
+      'function agentChatMessageImagesNode(images) {',
+      'function agentChatMessageNode(message) {'
+    ]
+  });
+  const previewTitle = harness.title;
+  const previewImage = harness.image;
+  return {
+    node: harness.sandbox.agentChatMessageNode(message),
+    sandbox: harness.sandbox,
+    previewTitle,
+    previewImage,
+    previewOverlay: harness.overlay,
+    previewCounter: harness.counter,
+    previewPrev: harness.prev,
+    previewNext: harness.next,
+    dialog: harness.dialog,
+    closedDialogs: harness.closedDialogs,
+    focusCalls: harness.focusCalls
+  };
+}
+
+test('embedded Image Preview overlay renders in the active dialog or body fallback, restores focus, cleans up and closes with its host', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const shot = { id: 'a:0', filename: 'shot.png', url: '/ticket/image?id=a' };
+  const second = { id: 'a:1', filename: 'second.jpg', url: '/ticket/image?id=b' };
+  const harness = makeImagePreviewHarness(index);
+  const trigger = harness.sandbox.document.createElement('button');
+  harness.sandbox.openImagePreview({ images: [shot, second], index: 1 }, trigger);
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.overlay.parentNode, harness.dialog);
+  assert.equal(harness.title.textContent, 'second.jpg');
+  assert.equal(harness.image.src, second.url);
+  assert.equal(harness.image.alt, 'second.jpg');
+  assert.equal(harness.documentRef.activeElement, harness.closeButton, 'opening must move focus into the preview');
+
+  harness.closeButton.click();
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(harness.overlay.parentNode, harness.documentRef.body);
+  assert.equal(harness.image.src, '');
+  assert.equal(harness.image.alt, '');
+  assert.equal(harness.documentRef.activeElement, trigger, 'closing must restore focus to the triggering thumbnail');
+
+  const fallback = makeImagePreviewHarness(index, { dialog: null });
+  fallback.sandbox.openImagePreview({ images: [shot], index: 0 });
+  assert.equal(fallback.overlay.hidden, false);
+  assert.equal(fallback.overlay.parentNode, fallback.documentRef.body, 'body is used only when no dialog is open');
+
+  const hostClose = makeImagePreviewHarness(index);
+  hostClose.sandbox.openImagePreview({ images: [shot, second], index: 0 });
+  hostClose.dialog.dispatchEvent({ type: 'close' });
+  assert.equal(hostClose.overlay.hidden, true, 'closing the host dialog must close the preview');
+  assert.equal(hostClose.image.src, '');
+  assert.equal(hostClose.image.alt, '');
+});
+
+test('embedded Image Preview makes host siblings inert while open and restores their prior state on close and host close', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const images = [
+    { id: 'a:0', filename: 'one.png', url: '/ticket/image?id=one' },
+    { id: 'a:1', filename: 'two.jpg', url: '/ticket/image?id=two' }
+  ];
+  const harness = makeImagePreviewHarness(index);
+  assert.equal(harness.hostSibling.inert, false);
+  harness.sandbox.openImagePreview({ images: images, index: 0 });
+  assert.equal(harness.hostSibling.inert, true, 'host sibling controls must be inert while the preview is open');
+  harness.closeButton.click();
+  assert.equal(harness.hostSibling.inert, false, 'closing the preview must restore host sibling inert state');
+
+  const priorInert = makeImagePreviewHarness(index, { hostSiblingInert: true });
+  priorInert.sandbox.openImagePreview({ images: images, index: 0 });
+  assert.equal(priorInert.hostSibling.inert, true);
+  priorInert.dialog.dispatchEvent({ type: 'close' });
+  assert.equal(priorInert.hostSibling.inert, true, 'host close must restore the prior inert state');
+});
+
+test('embedded Image Preview navigation updates title, image, counter and disabled button states in place and stops at the ends', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const images = [
+    { id: 'a:0', filename: 'one.png', url: '/ticket/image?id=one' },
+    { id: 'a:1', filename: 'two.jpg', url: '/ticket/image?id=two' },
+    { id: 'a:2', filename: 'three.webp', url: '/ticket/image?id=three' }
+  ];
+  const harness = makeImagePreviewHarness(index);
+  harness.sandbox.openImagePreview({ images: images, index: 0 });
+  assert.equal(harness.counter.hidden, false);
+  assert.equal(harness.counter.textContent, '1 / 3');
+  assert.equal(harness.prev.hidden, false);
+  assert.equal(harness.next.hidden, false);
+  assert.equal(harness.prev.disabled, true);
+  assert.equal(harness.next.disabled, false);
+  harness.prev.click();
+  assert.equal(harness.title.textContent, 'one.png');
+  harness.next.click();
+  assert.equal(harness.title.textContent, 'two.jpg');
+  assert.equal(harness.image.src, images[1].url);
+  assert.equal(harness.image.alt, 'two.jpg');
+  assert.equal(harness.counter.textContent, '2 / 3');
+  assert.equal(harness.prev.disabled, false);
+  assert.equal(harness.next.disabled, false);
+  harness.next.click();
+  assert.equal(harness.title.textContent, 'three.webp');
+  assert.equal(harness.counter.textContent, '3 / 3');
+  assert.equal(harness.prev.disabled, false);
+  assert.equal(harness.next.disabled, true);
+  harness.next.click();
+  assert.equal(harness.title.textContent, 'three.webp');
+
+  harness.sandbox.openImagePreview({ images: [images[0]], index: 0 });
+  assert.equal(harness.counter.hidden, true);
+  assert.equal(harness.prev.hidden, true);
+  assert.equal(harness.next.hidden, true);
+  harness.next.click();
+  assert.equal(harness.title.textContent, 'one.png');
+});
+
+test('embedded Image Preview handles Left and Right keys and Escape closes only the preview before the host dialog', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const images = [
+    { id: 'a:0', filename: 'one.png', url: '/ticket/image?id=one' },
+    { id: 'a:1', filename: 'two.jpg', url: '/ticket/image?id=two' },
+    { id: 'a:2', filename: 'three.webp', url: '/ticket/image?id=three' }
+  ];
+  const harness = makeImagePreviewHarness(index);
+  const trigger = harness.sandbox.document.createElement('button');
+  harness.sandbox.openImagePreview({ images: images, index: 1 }, trigger);
+  let event = imagePreviewKeyEvent('ArrowRight');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.title.textContent, 'three.webp');
+  assert.equal(harness.counter.textContent, '3 / 3');
+  event = imagePreviewKeyEvent('ArrowRight');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.title.textContent, 'three.webp');
+  event = imagePreviewKeyEvent('ArrowLeft');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.title.textContent, 'two.jpg');
+  event = imagePreviewKeyEvent('ArrowLeft');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.title.textContent, 'one.png');
+  event = imagePreviewKeyEvent('ArrowLeft');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.title.textContent, 'one.png');
+
+  event = imagePreviewKeyEvent('Escape');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(event.stopped, true);
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(harness.image.src, '');
+  assert.equal(harness.documentRef.activeElement, trigger);
+  assert.deepEqual(harness.closedDialogs, [], 'Escape while preview is open must not close the host dialog');
+  const fallthrough = imagePreviewKeyEvent('Escape');
+  harness.window.dispatchEvent(fallthrough);
+  assert.equal(fallthrough.defaultPrevented, false, 'Escape must fall through after the preview closes');
+});
+
+test('embedded Image Preview single-image preview does not swallow Left or Right arrow keys', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const image = { id: 'a:0', filename: 'one.png', url: '/ticket/image?id=one' };
+  const harness = makeImagePreviewHarness(index);
+  harness.sandbox.openImagePreview({ images: [image], index: 0 });
+  let event = imagePreviewKeyEvent('ArrowRight');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+  event = imagePreviewKeyEvent('ArrowLeft');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(harness.title.textContent, 'one.png');
+  event = imagePreviewKeyEvent('Escape');
+  harness.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(harness.overlay.hidden, true);
+});
+
+test('embedded Image Preview touch swipe changes image only past the horizontal threshold and ignores short or vertical movement', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const images = [
+    { id: 'a:0', filename: 'one.png', url: '/ticket/image?id=one' },
+    { id: 'a:1', filename: 'two.jpg', url: '/ticket/image?id=two' },
+    { id: 'a:2', filename: 'three.webp', url: '/ticket/image?id=three' }
+  ];
+  const harness = makeImagePreviewHarness(index);
+  harness.sandbox.openImagePreview({ images: images, index: 1 });
+  const swipe = (startX, startY, endX, endY) => {
+    harness.body.dispatchEvent({ type: 'touchstart', touches: [{ clientX: startX, clientY: startY }] });
+    harness.body.dispatchEvent({ type: 'touchend', changedTouches: [{ clientX: endX, clientY: endY }] });
+  };
+  swipe(100, 100, 61, 100);
+  assert.equal(harness.title.textContent, 'two.jpg', '39px horizontal movement is below the threshold');
+  swipe(100, 100, 100, 140);
+  assert.equal(harness.title.textContent, 'two.jpg', 'vertical movement must be ignored');
+  swipe(100, 100, 60, 160);
+  assert.equal(harness.title.textContent, 'two.jpg', 'mostly vertical movement must be ignored');
+  swipe(100, 100, 60, 95);
+  assert.equal(harness.title.textContent, 'three.webp', '40px left swipe moves to the next image');
+  swipe(100, 100, 10, 100);
+  assert.equal(harness.title.textContent, 'three.webp', 'left swipe stops at the last image');
+  swipe(100, 100, 150, 100);
+  assert.equal(harness.title.textContent, 'two.jpg', 'right swipe moves to the previous image');
+  swipe(100, 100, 140, 100);
+  assert.equal(harness.title.textContent, 'one.png', '40px right swipe moves to the previous image');
+  swipe(100, 100, 200, 100);
+  assert.equal(harness.title.textContent, 'one.png', 'right swipe stops at the first image');
+  harness.body.dispatchEvent({ type: 'touchstart', touches: [{ clientX: 100, clientY: 100 }] });
+  harness.body.dispatchEvent({ type: 'touchcancel' });
+  harness.body.dispatchEvent({ type: 'touchend', changedTouches: [{ clientX: 200, clientY: 100 }] });
+  assert.equal(harness.title.textContent, 'one.png', 'a canceled touch must not leave stale swipe start state');
+});
+
+test('embedded Image Preview receives the full row list and clicked index for ticket, comment and staged images without mutating staged state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const images = [
+    { id: 'img:0', filename: 'one.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=one' },
+    { id: 'img:1', filename: 'two.jpg', contentType: 'image/jpeg', size: 2, url: '/ticket/image?id=two' }
+  ];
+  const buttonsIn = (root) => flattenFakeDom(root).filter((node) => node.tagName === 'BUTTON' && node.className === 'image-thumb-open');
+
+  const ticketHarness = makeImagePreviewHarness(index, {
+    extraFunctions: ['function renderViewImages(images) {']
+  });
+  ticketHarness.elements['v-images'] = ticketHarness.sandbox.document.createElement('div');
+  ticketHarness.sandbox.renderViewImages(images);
+  const ticketButtons = buttonsIn(ticketHarness.elements['v-images']);
+  assert.equal(ticketButtons.length, 2);
+  ticketButtons[1].click();
+  assert.equal(ticketHarness.title.textContent, 'two.jpg');
+  assert.equal(ticketHarness.image.src, images[1].url);
+  assert.equal(ticketHarness.counter.textContent, '2 / 2');
+  assert.equal(ticketHarness.counter.hidden, false);
+
+  const commentHarness = makeImagePreviewHarness(index, {
+    extraFunctions: ['function renderViewComments(comments) {'],
+    globals: {
+      currentViewComments: [],
+      openedViewTicket: { restorable: false },
+      openCommentActionsId: '',
+      editingCommentId: '',
+      commentMutationPending() { return false; },
+      applyCommentActionsEntryOpen() {},
+      setupCommentEditForm() {},
+      renderCommentEditImages() {},
+      autoGrowDescription() {}
+    }
+  });
+  ['v-comment-form', 'v-comments-list', 'v-comments', 'view-dialog'].forEach((id) => {
+    commentHarness.elements[id] = commentHarness.sandbox.document.createElement('div');
+  });
+  commentHarness.sandbox.renderViewComments([{
+    id: 'c1',
+    source: 'user',
+    sourceLabel: 'User',
+    time: 1,
+    content: 'posted',
+    images: images
+  }]);
+  const commentButtons = buttonsIn(commentHarness.elements['v-comments-list']);
+  assert.equal(commentButtons.length, 2);
+  commentButtons[1].click();
+  assert.equal(commentHarness.title.textContent, 'two.jpg');
+  assert.equal(commentHarness.counter.textContent, '2 / 2');
+  assert.equal(commentHarness.counter.hidden, false);
+
+  const stagedHarness = makeImagePreviewHarness(index, {
+    extraFunctions: ['function renderStagedImages(config) {']
+  });
+  stagedHarness.elements['stage-images'] = stagedHarness.sandbox.document.createElement('div');
+  let staged = images.slice();
+  stagedHarness.sandbox.renderStagedImages({
+    containerId: 'stage-images',
+    getImages() { return staged; },
+    setImages(next) { staged = next.slice(); },
+    render() {},
+    onRemoved() {}
+  });
+  const stagedButtons = buttonsIn(stagedHarness.elements['stage-images']);
+  assert.equal(stagedButtons.length, 2);
+  stagedButtons[1].click();
+  assert.equal(stagedHarness.title.textContent, 'two.jpg');
+  assert.equal(stagedHarness.counter.textContent, '2 / 2');
+  assert.equal(stagedHarness.counter.hidden, false);
+  stagedHarness.closeButton.click();
+  assert.deepEqual(staged.map((image) => image.id), ['img:0', 'img:1'], 'preview must not mutate staged state');
+});
+
+test('embedded Agent Chat renders image thumbnails below user, queued and assistant responses and opens the preview overlay', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const shot = {
     id: 'm1:0',
@@ -14899,11 +15315,23 @@ test('embedded Agent Chat renders image thumbnails below user, queued and assist
   assert.equal(buttons[1].children.find((node) => node.tagName === 'IMG').alt, 'second.jpg');
 
   buttons[0].click();
-  assert.equal(user.openedDialogs.length, 1);
-  assert.equal(user.openedDialogs[0], user.previewDialog);
+  assert.equal(user.previewOverlay.hidden, false);
+  assert.equal(user.previewOverlay.parentNode, user.dialog, 'preview overlay must render inside the active dialog');
   assert.equal(user.previewTitle.textContent, 'shot.png');
   assert.equal(user.previewImage.src, shot.url);
   assert.equal(user.previewImage.alt, 'shot.png');
+  assert.equal(user.previewCounter.hidden, false);
+  assert.equal(user.previewCounter.textContent, '1 / 2', 'preview must receive the full message row');
+  assert.equal(user.previewPrev.disabled, true);
+  assert.equal(user.previewNext.disabled, false);
+  assert.deepEqual(user.closedDialogs, []);
+  buttons[1].click();
+  assert.equal(user.previewTitle.textContent, 'second.jpg');
+  assert.equal(user.previewImage.src, second.url);
+  assert.equal(user.previewImage.alt, 'second.jpg');
+  assert.equal(user.previewCounter.textContent, '2 / 2');
+  assert.equal(user.previewPrev.disabled, false);
+  assert.equal(user.previewNext.disabled, true);
 
   const queued = renderAgentChatMessageNodeWithPreview(index, {
     id: 'q1',
@@ -14934,9 +15362,13 @@ test('embedded Agent Chat renders image thumbnails below user, queued and assist
   const assistantButtons = assistantRow.children.filter((node) => node.tagName === 'BUTTON' && node.className === 'image-thumb-open');
   assert.equal(assistantButtons.length, 1);
   assistantButtons[0].click();
-  assert.equal(assistant.openedDialogs.length, 1);
+  assert.equal(assistant.previewOverlay.hidden, false);
   assert.equal(assistant.previewTitle.textContent, 'shot.png');
   assert.equal(assistant.previewImage.src, shot.url);
+  assert.equal(assistant.previewCounter.hidden, true);
+  assert.equal(assistant.previewPrev.hidden, true);
+  assert.equal(assistant.previewNext.hidden, true);
+  assert.deepEqual(assistant.closedDialogs, []);
 
   const compaction = renderAgentChatMessageNodeWithPreview(index, {
     id: 'm3',

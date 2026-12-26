@@ -203,6 +203,12 @@ A token in a **Ticket**'s description naming a **Ticket Image**, or in an **Agen
 naming an **Agent Chat Image**, by its 1-based order, written `[image1]`, `[image2]`, and so on.
 _Avoid_: Image marker, image reference, image slot
 
+**Image Preview**:
+A centered overlay opened from an image thumbnail, showing the selected image and, when its
+thumbnail row has several images, a counter and Previous/Next navigation through that row in order.
+Navigation stops at the row's first and last image and never crosses into another row or message.
+_Avoid_: Lightbox, image modal, fullscreen viewer
+
 **Local access**:
 A request to the single HTTPS listener of the Ticket box server whose TCP peer is loopback. It needs no
 credentials.
