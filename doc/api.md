@@ -1110,7 +1110,7 @@
 
 ## GET /ticket/agent-chats/diff/repositories
 
-- Description: List Git repositories associated with an Agent Chat with their local branches; returns the active Home Option repository first when it resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid or disappeared repositories, and never calls OpenCode
+- Description: List Git repositories associated with an Agent Chat with their local branches; returns the Current Repository first, resolved from the active Home Option of the Agent Chat Home snapshot or attached ticket Homes, or from the OpenCode session location directory when no Home resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid, disappeared, or unresolvable fallback repositories, and calls OpenCode only for the session location fallback
 - Query Parameter:
   - "sessionId": 
 - JSON Response:
@@ -1139,7 +1139,7 @@
   	Branches []string `json:"branches"`
   }
 
-  // List Git repositories associated with an Agent Chat with their local branches; returns the active Home Option repository first when it resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid or disappeared repositories, and never calls OpenCode
+  // List Git repositories associated with an Agent Chat with their local branches; returns the Current Repository first, resolved from the active Home Option of the Agent Chat Home snapshot or attached ticket Homes, or from the OpenCode session location directory when no Home resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid, disappeared, or unresolvable fallback repositories, and calls OpenCode only for the session location fallback
   func ListAgentChatDiffRepositories(rail miso.Rail, sessionId string) (ListAgentChatDiffRepositoriesRes, error) {
   	var res miso.GnResp[ListAgentChatDiffRepositoriesRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/diff/repositories", "ticketbox").
@@ -1205,7 +1205,7 @@
 
 ## GET /ticket/agent-chats/diff/branch
 
-- Description: Get the merge-base committed branch diff for one repository associated with an Agent Chat, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and never calls OpenCode
+- Description: Get the merge-base committed branch diff for one repository associated with an Agent Chat, accepting the Current Repository resolved from Home Options or the OpenCode session location fallback as well as reported repositories, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and calls OpenCode only for the session location fallback when no Home resolves to Git
 - Query Parameter:
   - "sessionId": 
   - "directory": 
@@ -1243,7 +1243,7 @@
   	StatusLabel string `json:"statusLabel"`
   }
 
-  // Get the merge-base committed branch diff for one repository associated with an Agent Chat, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and never calls OpenCode
+  // Get the merge-base committed branch diff for one repository associated with an Agent Chat, accepting the Current Repository resolved from Home Options or the OpenCode session location fallback as well as reported repositories, comparing an explicit local Base branch and Target branch with no renames, 12 context lines and a non-null files array in the normal diff file shape with worktree-root-relative paths and existing status labels; validates the session id, associated repository and local branches, returns an empty file list when Base equals Target, excludes working-tree, untracked, remote, tag and unrelated Base changes, maps invalid input and unassociated repositories or branches to VALIDATION_FAILED, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, and calls OpenCode only for the session location fallback when no Home resolves to Git
   func GetAgentChatBranchDiff(rail miso.Rail, sessionId string, directory string, base string, target string) (AgentChatDiff, error) {
   	var res miso.GnResp[AgentChatDiff]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/diff/branch", "ticketbox").

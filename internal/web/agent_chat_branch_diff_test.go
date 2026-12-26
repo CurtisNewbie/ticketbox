@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
 	"github.com/curtisnewbie/miso/util/atom"
@@ -102,6 +103,103 @@ func TestAgentChatDiffRepositoriesEndpointReturnsHomeAndReportedRepositoriesAndV
 	}
 	if resp := decodeResp[any](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats/diff/repositories?sessionId=ses_unknown", "")); !resp.Error || resp.ErrorCode != ticket.ErrCodeAgentChatNotFound {
 		t.Fatalf("unknown chat = %+v, want %s", resp, ticket.ErrCodeAgentChatNotFound)
+	}
+}
+
+func TestAgentChatDiffRepositoriesEndpointIncludesAttachedTicketHomeWithoutReport(t *testing.T) {
+	db := prepare(t)
+	t.Setenv("HOME", t.TempDir())
+	engine := newRouter()
+	rail := miso.EmptyRail()
+	root := t.TempDir()
+	repo := filepath.Join(root, "ticket-repo")
+	webInitGitRepo(t, repo)
+	webRunGit(t, repo, "branch", "-M", "main")
+	webRunGit(t, repo, "branch", "feature")
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: repo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	sessionId := "ses_web_attached_home"
+	if err := ticket.CreateAttachedAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: sessionId}); err != nil {
+		t.Fatalf("create attached chat: %v", err)
+	}
+	attached, err := ticket.Create(rail, db, ticket.CreateParam{Title: "attached", Home: "workspace", Description: "d", Status: ticket.StatusReady})
+	if err != nil {
+		t.Fatalf("create attached ticket: %v", err)
+	}
+	if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
+		TicketIds: []string{attached.RecordId}, Agent: spawn.AgentOpencode, SessionId: sessionId,
+		TmuxSession: "dev", TmuxWindowId: "@1", TmuxWindowName: "window",
+	}); err != nil {
+		t.Fatalf("record attachment: %v", err)
+	}
+
+	raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/diff/repositories?sessionId="+sessionId, "")
+	resp := decodeResp[agentChatDiffRepositoriesData](t, raw)
+	if resp.Error {
+		t.Fatalf("GET /ticket/agent-chats/diff/repositories: %+v", resp)
+	}
+	dir := webEvalPath(t, repo)
+	if len(resp.Data.Repositories) != 1 {
+		t.Fatalf("repositories = %+v, want attached ticket Home repository only", resp.Data.Repositories)
+	}
+	first := resp.Data.Repositories[0]
+	if first.Directory != dir || first.Name != "ticket-repo" || !slices.Equal(first.Branches, []string{"feature", "main"}) {
+		t.Fatalf("repositories[0] = %+v, want canonical attached ticket Home repository", first)
+	}
+	branchPath := webBranchDiffPath("/ticket/agent-chats/diff/branch", map[string]string{
+		"sessionId": sessionId,
+		"directory": dir,
+		"base":      "main",
+		"target":    "feature",
+	})
+	branchResp := decodeResp[agentChatDiffData](t, serve(t, engine, http.MethodGet, branchPath, ""))
+	if branchResp.Error {
+		t.Fatalf("GET /ticket/agent-chats/diff/branch on attached ticket Home repository: %+v", branchResp)
+	}
+}
+
+func TestAgentChatDiffRepositoriesEndpointFallsBackToOpenCodeSessionLocation(t *testing.T) {
+	db := prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	rail := miso.EmptyRail()
+	root := t.TempDir()
+	repo := filepath.Join(root, "opencode-repo")
+	webInitGitRepo(t, repo)
+	webRunGit(t, repo, "branch", "-M", "main")
+	webRunGit(t, repo, "branch", "feature")
+	sessionId := "ses_web_opencode_location"
+	if err := ticket.CreateAttachedAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: sessionId}); err != nil {
+		t.Fatalf("create attached chat: %v", err)
+	}
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: repo}}
+	})
+
+	raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/diff/repositories?sessionId="+sessionId, "")
+	resp := decodeResp[agentChatDiffRepositoriesData](t, raw)
+	if resp.Error {
+		t.Fatalf("GET /ticket/agent-chats/diff/repositories: %+v", resp)
+	}
+	dir := webEvalPath(t, repo)
+	if len(resp.Data.Repositories) != 1 {
+		t.Fatalf("repositories = %+v, want OpenCode session location repository only", resp.Data.Repositories)
+	}
+	first := resp.Data.Repositories[0]
+	if first.Directory != dir || first.Name != "opencode-repo" || !slices.Equal(first.Branches, []string{"feature", "main"}) {
+		t.Fatalf("repositories[0] = %+v, want canonical OpenCode session location repository", first)
+	}
+	branchPath := webBranchDiffPath("/ticket/agent-chats/diff/branch", map[string]string{
+		"sessionId": sessionId,
+		"directory": dir,
+		"base":      "main",
+		"target":    "feature",
+	})
+	branchResp := decodeResp[agentChatDiffData](t, serve(t, engine, http.MethodGet, branchPath, ""))
+	if branchResp.Error {
+		t.Fatalf("GET /ticket/agent-chats/diff/branch on OpenCode session location repository: %+v", branchResp)
 	}
 }
 

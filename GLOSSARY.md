@@ -154,10 +154,15 @@ A mode of the Diff page that compares two locally selected branches of a reposit
 with an **Agent Chat**. The other mode is the normal opencode session diff.
 _Avoid_: Branch comparison, git mode
 
+**Current Repository**:
+The Git repository automatically associated with an **Agent Chat** for **Branch Diff**: the chat's
+Home repository resolved from its own Home or attached tickets' Home, or the opencode session's
+location directory when no Home resolves to Git. Listed first, without any report.
+_Avoid_: Default repo, home repo only, active repo
+
 **Reported Repository**:
 A Git repository an **Agent Chat**'s agent reports to the Ticket box so **Branch Diff** can list it.
-An **Agent Chat**'s Home repository is associated automatically; reported repositories are
-additive and deduplicated by repository.
+Reported repositories are additive and deduplicated by repository, after the **Current Repository**.
 _Avoid_: Touched repo, extra repo, worktree
 
 **Queued Message**:

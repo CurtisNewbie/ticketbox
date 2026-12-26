@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -48,15 +47,7 @@ func resolveAgentChatRecoveryDirectory(rail miso.Rail, db *gorm.DB, sessionId st
 	if err != nil {
 		return "", err
 	}
-	candidates := make([]string, 0, 1+len(entry.AttachedTickets))
-	if home := strings.TrimSpace(entry.Home); home != "" {
-		candidates = append(candidates, home)
-	}
-	for _, attached := range entry.AttachedTickets {
-		if home := strings.TrimSpace(attached.Home); home != "" {
-			candidates = append(candidates, home)
-		}
-	}
+	candidates := agentChatHomeCandidates(entry)
 	for _, home := range candidates {
 		directory, err := resolveHomeOptionDirectory(rail, db, home)
 		if err != nil {

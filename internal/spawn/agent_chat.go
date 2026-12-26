@@ -23,6 +23,25 @@ type AgentChatListResult struct {
 	Chats []ticket.AgentChatEntry
 }
 
+func agentChatHomeCandidates(entry ticket.AgentChatEntry) []string {
+	candidates := make([]string, 0, 1+len(entry.AttachedTickets))
+	seen := make(map[string]bool)
+	add := func(raw string) {
+		name := strings.TrimSpace(raw)
+		key := strings.ToLower(name)
+		if name == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		candidates = append(candidates, name)
+	}
+	add(entry.Home)
+	for _, attachedTicket := range entry.AttachedTickets {
+		add(attachedTicket.Home)
+	}
+	return candidates
+}
+
 type agentChatSessionMetadata struct {
 	title           string
 	updatedAtMillis int64

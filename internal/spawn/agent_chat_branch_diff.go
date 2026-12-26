@@ -41,18 +41,15 @@ func requireAgentChatSessionId(sessionId string) (string, error) {
 }
 
 func agentChatRepositoryDirectoriesForSession(rail miso.Rail, db *gorm.DB, id string) ([]string, error) {
-	chat, found, err := ticket.FindAgentChatRow(rail, db, id)
+	entry, err := ticket.LoadAgentChatEntry(rail, db, id)
 	if err != nil {
 		return nil, err
-	}
-	if !found {
-		return nil, errs.NewErrfCode(ticket.ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
 	}
 	rows, err := ticket.ListAgentChatRepos(rail, db, id)
 	if err != nil {
 		return nil, err
 	}
-	return agentChatRepositoryDirectories(rail, db, chat, rows)
+	return agentChatRepositoryDirectories(rail, db, entry, rows)
 }
 
 func ListAgentChatRepositories(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatBranchRepositories, error) {
@@ -224,7 +221,7 @@ func branchDiffStatus(code string) string {
 	}
 }
 
-func agentChatRepositoryDirectories(rail miso.Rail, db *gorm.DB, chat ticket.AgentChat, rows []ticket.AgentChatRepo) ([]string, error) {
+func agentChatRepositoryDirectories(rail miso.Rail, db *gorm.DB, entry ticket.AgentChatEntry, rows []ticket.AgentChatRepo) ([]string, error) {
 	directories := make([]string, 0)
 	seen := make(map[string]bool)
 	add := func(directory string) {
@@ -234,12 +231,12 @@ func agentChatRepositoryDirectories(rail miso.Rail, db *gorm.DB, chat ticket.Age
 		seen[directory] = true
 		directories = append(directories, directory)
 	}
-	home, ok, err := resolveHomeRepository(rail, db, chat.Home)
+	current, ok, err := resolveCurrentRepository(rail, db, entry)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
-		add(home)
+		add(current)
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if !rows[i].CreatedAt.Time.Equal(rows[j].CreatedAt.Time) {
@@ -248,17 +245,65 @@ func agentChatRepositoryDirectories(rail miso.Rail, db *gorm.DB, chat ticket.Age
 		return rows[i].Directory < rows[j].Directory
 	})
 	for _, row := range rows {
-		directory, _, err := resolveReportedRepository(strings.TrimSpace(row.Directory))
+		directory, ok, err := resolveRepositoryOrOmit(rail, row.Directory, "reported repository for Agent Chat "+entry.SessionId)
 		if err != nil {
-			if errorCode(err) == ErrCodeAgentChatFailed {
-				return nil, err
-			}
-			rail.Warnf("Omitting reported repository %q for Agent Chat %s: %v", row.Directory, chat.SessionId, err)
-			continue
+			return nil, err
 		}
-		add(directory)
+		if ok {
+			add(directory)
+		}
 	}
 	return directories, nil
+}
+
+func resolveCurrentRepository(rail miso.Rail, db *gorm.DB, entry ticket.AgentChatEntry) (string, bool, error) {
+	directory, ok, err := resolveCurrentHomeRepository(rail, db, entry)
+	if err != nil || ok {
+		return directory, ok, err
+	}
+	return resolveOpenCodeSessionRepository(rail, entry.SessionId)
+}
+
+func resolveCurrentHomeRepository(rail miso.Rail, db *gorm.DB, entry ticket.AgentChatEntry) (string, bool, error) {
+	for _, name := range agentChatHomeCandidates(entry) {
+		directory, ok, err := resolveHomeRepository(rail, db, name)
+		if err != nil {
+			return "", false, err
+		}
+		if ok {
+			return directory, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func resolveOpenCodeSessionRepository(rail miso.Rail, sessionId string) (string, bool, error) {
+	endpoint, ok := readOpenCodeEndpoint(rail)
+	if !ok {
+		return "", false, nil
+	}
+	session, err := fetchOpenCodeSession(endpoint, sessionId)
+	if err != nil {
+		rail.Warnf("Omitting OpenCode session location repository for Agent Chat %s: %v", sessionId, err)
+		return "", false, nil
+	}
+	directory, ok, err := resolveRepositoryOrOmit(rail, session.Location.Directory, "OpenCode session location repository for Agent Chat "+sessionId)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	return directory, true, nil
+}
+
+func resolveRepositoryOrOmit(rail miso.Rail, directory, label string) (string, bool, error) {
+	root, _, err := resolveReportedRepository(strings.TrimSpace(directory))
+	if err == nil {
+		return root, true, nil
+	}
+	if errorCode(err) == ErrCodeAgentChatFailed {
+		return "", false, err
+	}
+	rail.Warnf("Omitting %s %q: %v", label, directory, err)
+	return "", false, nil
 }
 
 func resolveHomeRepository(rail miso.Rail, db *gorm.DB, home string) (string, bool, error) {
@@ -274,13 +319,9 @@ func resolveHomeRepository(rail miso.Rail, db *gorm.DB, home string) (string, bo
 	if !found {
 		return "", false, nil
 	}
-	directory, _, err := resolveReportedRepository(strings.TrimSpace(option.AbsolutePath))
-	if err != nil {
-		if errorCode(err) == ErrCodeAgentChatFailed {
-			return "", false, err
-		}
-		rail.Warnf("Omitting Home repository %q for Home Option %q: %v", option.AbsolutePath, name, err)
-		return "", false, nil
+	directory, ok, err := resolveRepositoryOrOmit(rail, option.AbsolutePath, "Home repository for Home Option "+name)
+	if err != nil || !ok {
+		return "", false, err
 	}
 	return directory, true, nil
 }
