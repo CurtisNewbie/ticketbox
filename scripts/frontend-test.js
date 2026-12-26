@@ -6909,6 +6909,18 @@ test('agentChatHasPendingQuestions accepts only a non-empty pending Question For
   assert.equal(logic.agentChatHasPendingQuestions({ length: 1 }), false);
 });
 
+test('agentChatKeyboardDismiss dismisses only with a coarse pointer match or positive touch points', () => {
+  assert.equal(logic.agentChatKeyboardDismiss(true, 0), true);
+  assert.equal(logic.agentChatKeyboardDismiss(false, 5), true);
+  assert.equal(logic.agentChatKeyboardDismiss(true, 5), true);
+  assert.equal(logic.agentChatKeyboardDismiss(false, 0), false);
+  assert.equal(logic.agentChatKeyboardDismiss(false, undefined), false);
+  assert.equal(logic.agentChatKeyboardDismiss(undefined, undefined), false);
+  assert.equal(logic.agentChatKeyboardDismiss(null, null), false);
+  assert.equal(logic.agentChatKeyboardDismiss(false, -1), false);
+  assert.equal(logic.agentChatKeyboardDismiss('true', '5'), false);
+});
+
 test('agentChatInputDisabled blocks while history is unavailable, a send is in flight or any pending Question Form exists', () => {
   assert.equal(logic.agentChatInputDisabled(true, false, false), false);
   assert.equal(logic.agentChatInputDisabled(true, false, true), true);
@@ -7095,6 +7107,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function onAgentChatInputBlur() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatInputKeydown(event) {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
+    extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
@@ -7102,6 +7115,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
   ].join('\n\n');
   const scrollCalls = [];
   const focusCalls = [];
+  const blurCalls = [];
   const elements = {};
   const listeners = {};
   const timers = [];
@@ -7147,6 +7161,13 @@ function makeAgentChatCommandsHarness(indexSource, options) {
         documentRef.activeElement = element;
         element.focused = true;
         focusCalls.push(element.id);
+      },
+      blur() {
+        if (documentRef.activeElement === element) {
+          documentRef.activeElement = null;
+        }
+        element.focused = false;
+        blurCalls.push(element.id);
       },
       scrollIntoView() {
         scrollCalls.push(element.id);
@@ -7271,6 +7292,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     openedAgentChatTitle: '',
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
+    navigator: { maxTouchPoints: 0 },
     agentChatCommandsSeq: 0,
     agentChatState: null
   };
@@ -7309,6 +7331,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     renderCalls,
     scrollCalls,
     focusCalls,
+    blurCalls,
     keyEvent,
     flushTimers() {
       const pending = timers.splice(0);
@@ -7770,6 +7793,120 @@ test('embedded Agent Chat command autocomplete closes on delayed blur and disabl
   assert.equal(failing.posts.length, 1);
 });
 
+test('embedded Agent Chat Enter send blurs the composer on touch devices only after success', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const touch = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  touch.sandbox.navigator.maxTouchPoints = 5;
+  touch.sandbox.openAgentChat('ses_a');
+  await touch.settle();
+  touch.enableComposer();
+  touch.input.value = 'hello';
+  touch.input.focus();
+  const focusBefore = touch.focusCalls.length;
+  const enter = touch.keyEvent('Enter');
+  touch.sandbox.onAgentChatInputKeydown(enter);
+  await touch.settle();
+  assert.equal(enter.prevented, true);
+  assert.equal(touch.posts.length, 1);
+  assert.equal(touch.sandbox.document.activeElement, null);
+  assert.equal(touch.input.focused, false);
+  assert.deepEqual(touch.blurCalls, ['agent-chat-input']);
+  assert.equal(touch.focusCalls.length, focusBefore, 'dismissal must not focus another control');
+
+  const coarse = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  coarse.sandbox.window.matchMedia = function (query) {
+    return { matches: query === '(pointer: coarse)' };
+  };
+  coarse.sandbox.openAgentChat('ses_a');
+  await coarse.settle();
+  coarse.enableComposer();
+  coarse.input.value = 'hello';
+  coarse.input.focus();
+  await coarse.sandbox.sendAgentChatMessage();
+  assert.equal(coarse.posts.length, 1);
+  assert.equal(coarse.sandbox.document.activeElement, null);
+
+  const desktop = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  desktop.sandbox.openAgentChat('ses_a');
+  await desktop.settle();
+  desktop.enableComposer();
+  desktop.input.value = 'hello';
+  desktop.input.focus();
+  await desktop.sandbox.sendAgentChatMessage();
+  assert.equal(desktop.posts.length, 1);
+  assert.equal(desktop.sandbox.document.activeElement, desktop.input);
+  assert.deepEqual(desktop.blurCalls, []);
+
+  const invalid = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  invalid.sandbox.navigator.maxTouchPoints = 5;
+  invalid.sandbox.openAgentChat('ses_a');
+  await invalid.settle();
+  invalid.enableComposer();
+  invalid.input.value = '';
+  invalid.input.focus();
+  await invalid.sandbox.sendAgentChatMessage();
+  assert.equal(invalid.posts.length, 0);
+  assert.equal(invalid.sandbox.document.activeElement, invalid.input);
+  assert.deepEqual(invalid.blurCalls, []);
+
+  const desktopInvalid = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  desktopInvalid.sandbox.openAgentChat('ses_a');
+  await desktopInvalid.settle();
+  desktopInvalid.enableComposer();
+  desktopInvalid.input.value = '';
+  desktopInvalid.input.focus();
+  await desktopInvalid.sandbox.sendAgentChatMessage();
+  assert.equal(desktopInvalid.posts.length, 0);
+  assert.equal(desktopInvalid.sandbox.document.activeElement, desktopInvalid.input);
+  assert.deepEqual(desktopInvalid.blurCalls, []);
+
+  const ignored = makeAgentChatCommandsHarness(indexSource, { commands: [] });
+  ignored.sandbox.navigator.maxTouchPoints = 5;
+  ignored.sandbox.openAgentChat('ses_a');
+  await ignored.settle();
+  ignored.enableComposer();
+  ignored.input.value = 'hello';
+  ignored.input.focus();
+  ignored.sandbox.agentChatState.sending = true;
+  await ignored.sandbox.sendAgentChatMessage();
+  assert.equal(ignored.posts.length, 0);
+  assert.equal(ignored.sandbox.document.activeElement, ignored.input);
+  assert.deepEqual(ignored.blurCalls, []);
+
+  const failed = makeAgentChatCommandsHarness(indexSource, {
+    commands: [],
+    postJson() {
+      return Promise.reject(new Error('OpenCode service is offline'));
+    }
+  });
+  failed.sandbox.navigator.maxTouchPoints = 5;
+  failed.sandbox.openAgentChat('ses_a');
+  await failed.settle();
+  failed.enableComposer();
+  failed.input.value = 'hello';
+  failed.input.focus();
+  await failed.sandbox.sendAgentChatMessage();
+  assert.equal(failed.posts.length, 1);
+  assert.equal(failed.sandbox.document.activeElement, failed.input);
+  assert.deepEqual(failed.blurCalls, []);
+
+  const desktopFailed = makeAgentChatCommandsHarness(indexSource, {
+    commands: [],
+    postJson() {
+      return Promise.reject(new Error('OpenCode service is offline'));
+    }
+  });
+  desktopFailed.sandbox.openAgentChat('ses_a');
+  await desktopFailed.settle();
+  desktopFailed.enableComposer();
+  desktopFailed.input.value = 'hello';
+  desktopFailed.input.focus();
+  await desktopFailed.sandbox.sendAgentChatMessage();
+  assert.equal(desktopFailed.posts.length, 1);
+  assert.equal(desktopFailed.sandbox.document.activeElement, desktopFailed.input);
+  assert.deepEqual(desktopFailed.blurCalls, []);
+});
+
 test('embedded Agent Chat composer clears selected text on Ctrl+C without sending, keeps focus and ignores modified copy shortcuts', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatCommandsHarness(indexSource, {
@@ -7855,6 +7992,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function renderAgentChatError(err) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSendError(message) {'),
     extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
+    extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
@@ -9463,6 +9601,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
+    extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
@@ -16636,6 +16775,7 @@ function makeAgentChatHarnessBase(options) {
   const elements = {};
   const documentRef = { activeElement: null, hidden: false };
   const focusCalls = [];
+  const blurCalls = [];
   const posts = [];
   const makeElement = (tagName, id) => {
     let textContent = '';
@@ -16708,6 +16848,12 @@ function makeAgentChatHarnessBase(options) {
         documentRef.activeElement = element;
         focusCalls.push(element.id);
       },
+      blur() {
+        if (documentRef.activeElement === element) {
+          documentRef.activeElement = null;
+        }
+        blurCalls.push(element.id);
+      },
       setSelectionRange(start, end) {
         element.selectionStart = start;
         element.selectionEnd = end;
@@ -16773,6 +16919,7 @@ function makeAgentChatHarnessBase(options) {
       return Promise.resolve({});
     },
     console: { warn() {} },
+    navigator: { maxTouchPoints: 0 },
     openedAgentChatSessionId: '',
     agentChats: null,
     openedAgentChatEntry: null,
@@ -16788,7 +16935,7 @@ function makeAgentChatHarnessBase(options) {
   vm.createContext(sandbox);
   vm.runInContext(config.source, sandbox, { filename: config.filename });
   sandbox.agentChatState = sandbox.newAgentChatState();
-  return { sandbox, byId, input, list, composer, host, posts, focusCalls, makeElement };
+  return { sandbox, byId, input, list, composer, host, posts, focusCalls, blurCalls, makeElement };
 }
 
 function makeAgentChatCompletionsHarness(indexSource, options) {
@@ -16968,6 +17115,99 @@ test('embedded Agent Chat hides suggestion chips while the composer has text and
   harness.sandbox.onAgentChatInput();
   assert.equal(harness.host.hidden, false);
   assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
+});
+
+test('embedded Agent Chat suggestion send blurs the composer on touch devices only after every step succeeds', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Confirm spec and these seams?', createdAt: 1 }
+  ]);
+  const pending = deferredPromise();
+  const touch = makeAgentChatCompletionLifecycleHarness(indexSource, {
+    pages: [page],
+    postJson() {
+      return pending.promise;
+    }
+  });
+  touch.sandbox.navigator.maxTouchPoints = 5;
+  touch.sandbox.openAgentChat('ses_a');
+  await touch.settle();
+  touch.input.focus();
+  const touchFocusBefore = touch.focusCalls.length;
+  touch.host.children[0].dispatchEvent({ type: 'click' });
+  assert.equal(touch.posts.length, 1);
+  assert.equal(touch.sandbox.document.activeElement, touch.input, 'composer stays focused while a suggestion send is in flight');
+  pending.resolve({});
+  await touch.settle();
+  assert.equal(touch.sandbox.document.activeElement, null);
+  assert.deepEqual(touch.blurCalls, ['agent-chat-input']);
+  assert.equal(touch.focusCalls.length, touchFocusBefore, 'dismissal must not focus another control');
+
+  const desktop = makeAgentChatCompletionLifecycleHarness(indexSource, { pages: [page] });
+  desktop.sandbox.openAgentChat('ses_a');
+  await desktop.settle();
+  desktop.input.focus();
+  desktop.host.children[0].dispatchEvent({ type: 'click' });
+  await desktop.settle();
+  assert.equal(desktop.posts.length, 1);
+  assert.equal(desktop.sandbox.document.activeElement, desktop.input);
+  assert.deepEqual(desktop.blurCalls, []);
+
+  const failed = makeAgentChatCompletionLifecycleHarness(indexSource, {
+    pages: [page],
+    postJson() {
+      return Promise.reject(new Error('OpenCode service is offline'));
+    }
+  });
+  failed.sandbox.navigator.maxTouchPoints = 5;
+  failed.sandbox.openAgentChat('ses_a');
+  await failed.settle();
+  failed.input.focus();
+  failed.host.children[0].dispatchEvent({ type: 'click' });
+  await failed.settle();
+  assert.equal(failed.posts.length, 1);
+  assert.equal(failed.input.value, 'confirm spec');
+  assert.equal(failed.sandbox.document.activeElement, failed.input);
+  assert.deepEqual(failed.blurCalls, []);
+
+  const multiPage = agentChatCompletionPage([
+    { id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', createdAt: 1 }
+  ]);
+  const multi = makeAgentChatCompletionLifecycleHarness(indexSource, {
+    pages: [multiPage],
+    postJson() {
+      return Promise.resolve({});
+    }
+  });
+  multi.sandbox.navigator.maxTouchPoints = 5;
+  multi.sandbox.openAgentChat('ses_a');
+  await multi.settle();
+  multi.input.focus();
+  const multiFocusBefore = multi.focusCalls.length;
+  await multi.sandbox.sendAgentChatSuggestion('compact and impl');
+  await multi.settle();
+  assert.equal(multi.posts.length, 2);
+  assert.equal(multi.sandbox.document.activeElement, null);
+  assert.deepEqual(multi.blurCalls, ['agent-chat-input']);
+  assert.equal(multi.focusCalls.length, multiFocusBefore, 'dismissal must not focus another control');
+
+  let stepCalls = 0;
+  const stepFailed = makeAgentChatCompletionLifecycleHarness(indexSource, {
+    pages: [multiPage],
+    postJson() {
+      stepCalls += 1;
+      return stepCalls === 1 ? Promise.resolve({}) : Promise.reject(new Error('OpenCode service is offline'));
+    }
+  });
+  stepFailed.sandbox.navigator.maxTouchPoints = 5;
+  stepFailed.sandbox.openAgentChat('ses_a');
+  await stepFailed.settle();
+  stepFailed.input.focus();
+  await stepFailed.sandbox.sendAgentChatSuggestion('compact and impl');
+  await stepFailed.settle();
+  assert.equal(stepFailed.posts.length, 2);
+  assert.equal(stepFailed.sandbox.document.activeElement, stepFailed.input);
+  assert.deepEqual(stepFailed.blurCalls, []);
 });
 
 test('embedded Agent Chat /compact chip sends text-only immediately with an empty composer and clears staged images only on success', async () => {
@@ -17455,6 +17695,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function acceptAgentChatSuggestion(text) {'),
+    extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSuggestion(name) {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
@@ -17563,6 +17804,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     requests,
     posts: harness.posts,
     focusCalls: harness.focusCalls,
+    blurCalls: harness.blurCalls,
     async settle() {
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
@@ -17935,6 +18177,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
+    extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
@@ -18631,6 +18874,7 @@ function makeAgentChatDraftHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {'),
@@ -18651,6 +18895,8 @@ function makeAgentChatDraftHarness(indexSource, options) {
   const homeRenders = [];
   const sendErrors = [];
   const focusCalls = [];
+  const blurCalls = [];
+  const documentRef = { activeElement: null };
   const makeElement = (tagName, id) => ({
     tagName: String(tagName || 'DIV').toUpperCase(),
     id: id || '',
@@ -18670,8 +18916,16 @@ function makeAgentChatDraftHarness(indexSource, options) {
       listeners[id][type] = handler;
     },
     focus() {
+      documentRef.activeElement = this;
       this.focused = true;
       focusCalls.push(id);
+    },
+    blur() {
+      if (documentRef.activeElement === this) {
+        documentRef.activeElement = null;
+      }
+      this.focused = false;
+      blurCalls.push(id);
     }
   });
   const byId = (id) => {
@@ -18684,7 +18938,13 @@ function makeAgentChatDraftHarness(indexSource, options) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     byId,
-    document: { createElement: (tagName) => makeElement(tagName) },
+    document: {
+      get activeElement() {
+        return documentRef.activeElement;
+      },
+      createElement: (tagName) => makeElement(tagName)
+    },
+    navigator: { maxTouchPoints: 0 },
     openedAgentChatSessionId: '',
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
@@ -18795,6 +19055,7 @@ function makeAgentChatDraftHarness(indexSource, options) {
     homeRenders,
     sendErrors,
     focusCalls,
+    blurCalls,
     async settle() {
       await new Promise((resolve) => setImmediate(resolve));
     }
@@ -18855,6 +19116,100 @@ function sandboxOpenDraft(harness, home) {
   harness.sandbox.agentChatDraftHome = '';
   harness.sandbox.openAgentChatDraft(home);
 }
+
+test('embedded Agent Chat draft first send blurs the composer on touch devices only after the new chat message succeeds', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const successResponse = {
+    sessionId: 'ses_new',
+    agent: 'opencode',
+    home: 'Ticketbox',
+    tmuxSession: 'dev',
+    windowName: 'Ticketbox-12345678',
+    messageId: 'msg_server',
+    messageErrorCode: '',
+    messageError: ''
+  };
+  const touch = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return Promise.resolve(successResponse);
+    }
+  });
+  touch.sandbox.navigator.maxTouchPoints = 5;
+  sandboxOpenDraft(touch, 'Ticketbox');
+  const touchFocusBefore = touch.focusCalls.length;
+  touch.input.value = 'hello';
+  await touch.sandbox.sendAgentChatMessage();
+  assert.equal(touch.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(touch.sandbox.document.activeElement, null);
+  assert.equal(touch.input.focused, false);
+  assert.deepEqual(touch.blurCalls, ['agent-chat-input']);
+  assert.equal(touch.focusCalls.length, touchFocusBefore, 'dismissal must not focus another control');
+
+  const desktop = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return Promise.resolve(successResponse);
+    }
+  });
+  sandboxOpenDraft(desktop, 'Ticketbox');
+  desktop.input.value = 'hello';
+  await desktop.sandbox.sendAgentChatMessage();
+  assert.equal(desktop.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(desktop.sandbox.document.activeElement, desktop.input);
+  assert.equal(desktop.input.focused, true);
+  assert.deepEqual(desktop.blurCalls, []);
+
+  const launchFailed = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return Promise.reject(new Error('SPAWN_HOME_NOT_FOUND'));
+    }
+  });
+  launchFailed.sandbox.navigator.maxTouchPoints = 5;
+  sandboxOpenDraft(launchFailed, 'Ticketbox');
+  launchFailed.input.value = 'hello';
+  await launchFailed.sandbox.sendAgentChatMessage();
+  assert.equal(launchFailed.sandbox.openedAgentChatSessionId, '');
+  assert.equal(launchFailed.sandbox.document.activeElement, launchFailed.input);
+  assert.equal(launchFailed.input.focused, true);
+  assert.deepEqual(launchFailed.blurCalls, []);
+
+  const deliveryFailed = makeAgentChatDraftHarness(indexSource, {
+    postJson() {
+      return Promise.resolve({
+        sessionId: 'ses_new',
+        agent: 'opencode',
+        home: 'Ticketbox',
+        tmuxSession: 'dev',
+        windowName: 'Ticketbox-12345678',
+        messageId: '',
+        messageErrorCode: 'AGENT_SEND_FAILED',
+        messageError: 'OpenCode prompt request returned status 500'
+      });
+    }
+  });
+  deliveryFailed.sandbox.navigator.maxTouchPoints = 5;
+  sandboxOpenDraft(deliveryFailed, 'Ticketbox');
+  deliveryFailed.input.value = 'hello';
+  await deliveryFailed.sandbox.sendAgentChatMessage();
+  assert.equal(deliveryFailed.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(deliveryFailed.sandbox.document.activeElement, deliveryFailed.input);
+  assert.deepEqual(deliveryFailed.blurCalls, []);
+
+  const invalid = makeAgentChatDraftHarness(indexSource);
+  invalid.sandbox.navigator.maxTouchPoints = 5;
+  sandboxOpenDraft(invalid, 'Ticketbox');
+  await invalid.sandbox.sendAgentChatMessage();
+  assert.equal(invalid.posts.length, 0);
+  assert.equal(invalid.sandbox.document.activeElement, invalid.input);
+  assert.deepEqual(invalid.blurCalls, []);
+
+  const exitIgnored = makeAgentChatDraftHarness(indexSource);
+  exitIgnored.sandbox.navigator.maxTouchPoints = 5;
+  sandboxOpenDraft(exitIgnored, 'Ticketbox');
+  exitIgnored.input.value = ' EXIT ';
+  await exitIgnored.sandbox.sendAgentChatMessage();
+  assert.equal(exitIgnored.sandbox.document.activeElement, exitIgnored.input);
+  assert.deepEqual(exitIgnored.blurCalls, []);
+});
 
 test('embedded Agent Chat draft first send posts one first-message request and stays draft with text, images and error on launch failure', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');

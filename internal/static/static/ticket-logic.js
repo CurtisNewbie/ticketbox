@@ -2035,6 +2035,10 @@
     return { text: '', error: '' };
   }
 
+  function agentChatKeyboardDismiss(coarsePointer, maxTouchPoints) {
+    return coarsePointer === true || (typeof maxTouchPoints === 'number' && maxTouchPoints > 0);
+  }
+
   function agentChatComposerKeyAction(event) {
     if (!event || typeof event !== 'object') {
       return 'ignore';
@@ -4762,6 +4766,7 @@
     agentChatSendState: agentChatSendState,
     agentChatComposerResult: agentChatComposerResult,
     agentChatComposerKeyAction: agentChatComposerKeyAction,
+    agentChatKeyboardDismiss: agentChatKeyboardDismiss,
     agentChatCommandsUrl: agentChatCommandsUrl,
     agentChatCommandsData: agentChatCommandsData,
     agentChatCommandQuery: agentChatCommandQuery,

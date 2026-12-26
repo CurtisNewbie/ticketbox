@@ -5641,6 +5641,20 @@
     sendAgentChatSuggestion(typeof text === 'string' ? text : '');
   }
 
+  function dismissAgentChatKeyboard(textarea) {
+    if (!textarea || typeof document === 'undefined' || document.activeElement !== textarea) {
+      return;
+    }
+    var COARSE_POINTER_MEDIA_QUERY = '(pointer: coarse)';
+    var coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(COARSE_POINTER_MEDIA_QUERY).matches === true
+      : false;
+    var maxTouchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0;
+    if (TicketboxTicketLogic.agentChatKeyboardDismiss(coarsePointer, maxTouchPoints)) {
+      textarea.blur();
+    }
+  }
+
   async function sendAgentChatSingle(id, state, typed, images, draftHome) {
     var sendId = '';
     if (TicketboxTicketLogic.agentChatSendIsPrompt(typed, images)) {
@@ -5752,6 +5766,7 @@
       resetAgentChatCompletions(true);
       state.followBottom = true;
       loadAgentChat(id, false);
+      dismissAgentChatKeyboard(textarea);
     } finally {
       if (state === agentChatState && openedAgentChatSessionId === id) {
         state.sending = false;
@@ -5995,6 +6010,7 @@
       resetAgentChatCompletions(true);
       agentChatState.followBottom = true;
       loadAgentChat(id, false);
+      dismissAgentChatKeyboard(textarea);
     } finally {
       if (state === agentChatState && openedAgentChatSessionId === id) {
         agentChatState.sending = false;
@@ -6059,6 +6075,9 @@
     var outcome = TicketboxTicketLogic.agentChatFirstMessageOutcome(result, err, typed, images);
     if (!outcome.draft) {
       openAgentChat(outcome.sessionId, { text: outcome.text, images: outcome.images, error: outcome.error });
+      if (outcome.error === '') {
+        dismissAgentChatKeyboard(textarea);
+      }
       return;
     }
     if (sendId !== '' && Array.isArray(state.pendingSends)) {
