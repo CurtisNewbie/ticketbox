@@ -1433,54 +1433,17 @@
   .diff-state { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 12px; }
   .diff-state .hint { margin: 0; }
   .diff-files { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .diff-card {
+  .diff-workbench {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr);
+    gap: 12px;
+    align-items: start;
     min-width: 0;
-    border: 1px solid var(--border-soft);
-    border-radius: 8px;
-    background: var(--surface);
-    overflow: hidden;
   }
-  .diff-card-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border-inner);
-    background: var(--surface-muted);
-  }
-  .diff-card-path {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-    font-size: 12px;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .diff-card-status {
-    flex: 0 0 auto;
-    padding: 1px 6px;
-    border: 1px solid var(--border-soft);
-    border-radius: 4px;
-    background: var(--surface-alt);
-    color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .diff-card-counts {
-    display: inline-flex;
-    flex: 0 0 auto;
-    gap: 6px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
+  .diff-sidebar { min-width: 0; }
+  .diff-pane { min-width: 0; }
   .diff-card-add { color: var(--diff-ins-num-text); }
   .diff-card-del { color: var(--diff-del-num-text); }
-  .diff-card .diff-wrap { border: none; border-radius: 0; }
   .diff-card-note {
     margin: 0;
     padding: 10px 12px;
@@ -1525,6 +1488,8 @@
   }
   .diff-tree-file:hover { background: var(--surface-muted); }
   .diff-tree-file:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .diff-tree-file.selected { background: var(--surface-muted); box-shadow: inset 2px 0 0 var(--accent); }
+  .diff-tree-file.selected .diff-tree-go { color: var(--accent); }
   .diff-tree-status {
     display: inline-flex;
     flex: none;
@@ -1554,10 +1519,10 @@
   }
   .diff-tree-counts { display: inline-flex; flex: none; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; white-space: nowrap; }
   .diff-tree-go { flex: none; color: var(--text-faint); font-size: 12px; }
-  .diff-mobile-file { min-width: 0; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); overflow: hidden; }
-  .diff-mobile-file-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 10px; border-bottom: 1px solid var(--border-inner); background: var(--surface-muted); }
-  .diff-files-back { flex: none; padding: 5px 8px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px; }
-  .diff-mobile-file-path {
+  .diff-file-view { min-width: 0; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); overflow: hidden; }
+  .diff-file-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 10px; border-bottom: 1px solid var(--border-inner); background: var(--surface-muted); }
+  .diff-file-back { flex: none; padding: 5px 8px; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px; }
+  .diff-file-path {
     flex: 1;
     min-width: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -1565,16 +1530,16 @@
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .diff-mobile-file-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border-inner); color: var(--text-muted); font-size: 12px; }
-  .diff-mobile-file-status { padding: 1px 6px; border: 1px solid var(--border-soft); border-radius: 4px; background: var(--surface-alt); color: var(--text-muted); font-size: 11px; font-weight: 600; }
-  .diff-mobile-file-counts { display: inline-flex; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
-  .diff-mobile-file-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
-  .diff-mobile-file .diff-wrap { border: none; border-radius: 0; }
+  .diff-file-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border-inner); color: var(--text-muted); font-size: 12px; }
+  .diff-file-status { padding: 1px 6px; border: 1px solid var(--border-soft); border-radius: 4px; background: var(--surface-alt); color: var(--text-muted); font-size: 11px; font-weight: 600; }
+  .diff-file-counts { display: inline-flex; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+  .diff-file-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
+  .diff-file-view .diff-wrap { border: none; border-radius: 0; }
   @media (max-width: 48rem) {
     .diff-toolbar #diff-back { order: 1; }
     .diff-toolbar #diff-refresh { order: 2; margin-left: auto; }
-    .diff-mobile-file .diff-wrap table.diff-table { font-size: 13px; line-height: 22px; }
-    .diff-mobile-file .diff-wrap table.diff-table td { height: 22px; }
+    .diff-file-view .diff-wrap table.diff-table { font-size: 13px; line-height: 22px; }
+    .diff-file-view .diff-wrap table.diff-table td { height: 22px; }
   }
   #edit-dialog.t-review { --dialog-width: min(64rem, 94vw); }
   #edit-dialog.t-review .dialog-body {
@@ -6518,47 +6483,13 @@
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
-  function agentChatDiffCardNode(file) {
-    var card = document.createElement('article');
-    card.className = 'diff-card';
-    var header = document.createElement('header');
-    header.className = 'diff-card-header';
-    var path = document.createElement('span');
-    path.className = 'diff-card-path';
-    path.textContent = file.file;
-    path.title = file.file;
-    var status = document.createElement('span');
-    status.className = 'diff-card-status';
-    status.textContent = file.statusLabel;
-    var counts = document.createElement('span');
-    counts.className = 'diff-card-counts';
-    var add = document.createElement('span');
-    add.className = 'diff-card-add';
-    add.textContent = file.additionLabel;
-    var del = document.createElement('span');
-    del.className = 'diff-card-del';
-    del.textContent = file.deletionLabel;
-    counts.appendChild(add);
-    counts.appendChild(del);
-    header.appendChild(path);
-    header.appendChild(status);
-    header.appendChild(counts);
-    card.appendChild(header);
-    if (file.hasPatch) {
-      card.appendChild(ticketDiffTable(file.rows));
-    } else {
-      var note = document.createElement('p');
-      note.className = 'diff-card-note';
-      note.textContent = 'No patch available for this file.';
-      card.appendChild(note);
-    }
-    return card;
-  }
-
-  function agentChatDiffTreeFileRow(file) {
+  function agentChatDiffTreeFileRow(file, selectedFile) {
     var row = document.createElement('button');
     row.type = 'button';
-    row.className = 'diff-tree-file';
+    row.className = 'diff-tree-file' + (file.file === selectedFile ? ' selected' : '');
+    if (file.file === selectedFile) {
+      row.setAttribute('aria-current', 'true');
+    }
     var status = document.createElement('span');
     status.className = 'diff-tree-status ' + TicketboxTicketLogic.agentChatDiffStatusClass(file.status);
     status.textContent = file.statusInitial;
@@ -6590,7 +6521,7 @@
     return row;
   }
 
-  function agentChatDiffTreePickerNode(files) {
+  function agentChatDiffTreePickerNode(files, selectedFile) {
     var wrap = document.createElement('section');
     wrap.className = 'diff-tree-picker';
     var title = document.createElement('h2');
@@ -6630,39 +6561,41 @@
       dir.appendChild(counts);
       tree.appendChild(dir);
       group.files.forEach(function (file) {
-        tree.appendChild(agentChatDiffTreeFileRow(file));
+        tree.appendChild(agentChatDiffTreeFileRow(file, selectedFile || ''));
       });
     });
     wrap.appendChild(tree);
     return wrap;
   }
 
-  function agentChatDiffMobileFileNode(file) {
+  function agentChatDiffFileNode(file, showBack) {
     var section = document.createElement('section');
-    section.className = 'diff-mobile-file';
+    section.className = 'diff-file-view';
     var head = document.createElement('div');
-    head.className = 'diff-mobile-file-head';
-    var back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'diff-files-back';
-    back.textContent = '\u2039 Files';
-    back.addEventListener('click', function () {
-      diffState.selectedFile = '';
-      renderAgentChatDiffContent();
-    });
+    head.className = 'diff-file-head';
+    if (showBack) {
+      var back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'diff-file-back';
+      back.textContent = '\u2039 Files';
+      back.addEventListener('click', function () {
+        diffState.selectedFile = '';
+        renderAgentChatDiffContent();
+      });
+      head.appendChild(back);
+    }
     var path = document.createElement('span');
-    path.className = 'diff-mobile-file-path';
+    path.className = 'diff-file-path';
     path.textContent = file.file;
     path.title = file.file;
-    head.appendChild(back);
     head.appendChild(path);
     var meta = document.createElement('div');
-    meta.className = 'diff-mobile-file-meta';
+    meta.className = 'diff-file-meta';
     var status = document.createElement('span');
-    status.className = 'diff-mobile-file-status';
+    status.className = 'diff-file-status';
     status.textContent = file.statusLabel;
     var counts = document.createElement('span');
-    counts.className = 'diff-mobile-file-counts';
+    counts.className = 'diff-file-counts';
     var add = document.createElement('span');
     add.className = 'diff-card-add';
     add.textContent = file.additionLabel;
@@ -6671,18 +6604,20 @@
     del.textContent = file.deletionLabel;
     counts.appendChild(add);
     counts.appendChild(del);
-    var breadcrumb = document.createElement('span');
-    breadcrumb.className = 'diff-mobile-file-breadcrumb';
-    var slash = file.file.lastIndexOf('/');
-    var dir = slash > 0 ? file.file.slice(0, slash) : '';
-    breadcrumb.textContent = dir === '' ? 'Changed files' : 'Changed files \u203a ' + dir;
     meta.appendChild(status);
     meta.appendChild(counts);
-    meta.appendChild(breadcrumb);
+    if (showBack) {
+      var breadcrumb = document.createElement('span');
+      breadcrumb.className = 'diff-file-breadcrumb';
+      var slash = file.file.lastIndexOf('/');
+      var dir = slash > 0 ? file.file.slice(0, slash) : '';
+      breadcrumb.textContent = dir === '' ? 'Changed files' : 'Changed files \u203a ' + dir;
+      meta.appendChild(breadcrumb);
+    }
     section.appendChild(head);
     section.appendChild(meta);
     if (file.hasPatch) {
-      section.appendChild(ticketDiffTable(file.rows, true));
+      section.appendChild(ticketDiffTable(file.rows, showBack));
     } else {
       var note = document.createElement('p');
       note.className = 'diff-card-note';
@@ -6690,6 +6625,27 @@
       section.appendChild(note);
     }
     return section;
+  }
+
+  function agentChatDiffWorkbenchNode(files, selected) {
+    var wrap = document.createElement('div');
+    wrap.className = 'diff-workbench';
+    var sidebar = document.createElement('aside');
+    sidebar.className = 'diff-sidebar';
+    sidebar.appendChild(agentChatDiffTreePickerNode(files, selected ? selected.file : ''));
+    var pane = document.createElement('div');
+    pane.className = 'diff-pane';
+    if (selected) {
+      pane.appendChild(agentChatDiffFileNode(selected, false));
+    } else {
+      var hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'Select a changed file to view its diff.';
+      pane.appendChild(hint);
+    }
+    wrap.appendChild(sidebar);
+    wrap.appendChild(pane);
+    return wrap;
   }
 
   function renderAgentChatDiffContent() {
@@ -6715,14 +6671,13 @@
       if (narrowMedia.matches) {
         var selected = TicketboxTicketLogic.agentChatDiffFindFile(files, diffState.selectedFile);
         if (selected) {
-          filesRoot.appendChild(agentChatDiffMobileFileNode(selected));
+          filesRoot.appendChild(agentChatDiffFileNode(selected, true));
         } else {
-          filesRoot.appendChild(agentChatDiffTreePickerNode(files));
+          filesRoot.appendChild(agentChatDiffTreePickerNode(files, ''));
         }
       } else {
-        files.forEach(function (file) {
-          filesRoot.appendChild(agentChatDiffCardNode(file));
-        });
+        var desktopSelected = TicketboxTicketLogic.agentChatDiffFindFile(files, diffState.selectedFile) || files[0];
+        filesRoot.appendChild(agentChatDiffWorkbenchNode(files, desktopSelected));
       }
     }
   }

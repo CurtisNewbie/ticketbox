@@ -20916,10 +20916,10 @@ function makeAgentChatDiffHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function newAgentChatDiffState() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffContent() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffPage() {'),
-    extractEmbeddedFunction(indexSource, 'function agentChatDiffCardNode(file) {'),
-    extractEmbeddedFunction(indexSource, 'function agentChatDiffTreeFileRow(file) {'),
-    extractEmbeddedFunction(indexSource, 'function agentChatDiffTreePickerNode(files) {'),
-    extractEmbeddedFunction(indexSource, 'function agentChatDiffMobileFileNode(file) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffTreeFileRow(file, selectedFile) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffTreePickerNode(files, selectedFile) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffFileNode(file, showBack) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffWorkbenchNode(files, selected) {'),
     extractEmbeddedFunction(indexSource, 'function ticketDiffRow(op, singleGutter) {'),
     extractEmbeddedFunction(indexSource, 'function ticketDiffTable(rows, singleGutter) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChatDiff(sessionId) {'),
@@ -21070,18 +21070,10 @@ test('embedded Diff page Refresh button refetches the selected chat once', async
   assert.equal(harness.requests.length, 1, 'Refresh must refetch only the selected chat once');
 });
 
-test('embedded Diff page renders stacked file cards with path, status, counts, parsed patch table and the empty-patch note', async () => {
+test('embedded Diff page renders a desktop workbench with the changed-file tree and selected file diff pane', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatDiffHarness(index, {
-    requestData(url) {
-      if (url.indexOf('/ticket/agent-chats?') === 0) {
-        return Promise.resolve({
-          page: 1,
-          size: 200,
-          total: 1,
-          chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', home: 'home-a', running: true }]
-        });
-      }
+    requestData() {
       return Promise.resolve({
         files: [
           {
@@ -21115,18 +21107,35 @@ test('embedded Diff page renders stacked file cards with path, status, counts, p
   await harness.sandbox.openAgentChatDiff('ses_a');
   const root = harness.elements['diff-files'];
   assert.equal(root.hidden, false);
-  assert.equal(root.children.length, 2);
-  const firstCard = root.children[0];
-  assert.equal(firstCard.className, 'diff-card');
-  assert.equal(firstCard.tagName, 'ARTICLE');
-  const firstNodes = flattenFakeDom(firstCard);
+  assert.equal(root.children.length, 1);
+  const workbench = root.children[0];
+  assert.equal(workbench.className, 'diff-workbench');
+  assert.equal(workbench.children.length, 2);
+  const sidebar = workbench.children[0];
+  assert.equal(sidebar.className, 'diff-sidebar');
+  assert.equal(sidebar.children[0].className, 'diff-tree-picker');
+  const rows = flattenFakeDom(sidebar).filter((node) => node.className.includes('diff-tree-file'));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].className, 'diff-tree-file selected');
+  assert.equal(rows[0].getAttribute('aria-current'), 'true');
+  assert.equal(rows[1].className, 'diff-tree-file');
+  assert.equal(rows[1].getAttribute('aria-current'), null);
+
+  const pane = workbench.children[1];
+  assert.equal(pane.className, 'diff-pane');
+  assert.equal(pane.children.length, 1);
+  const fileView = pane.children[0];
+  assert.equal(fileView.className, 'diff-file-view');
+  const fileNodes = flattenFakeDom(fileView);
   const byClass = (nodes, className) => nodes.find((node) => node.className === className);
-  assert.equal(byClass(firstNodes, 'diff-card-path').textContent, 'src/app.js');
-  assert.equal(byClass(firstNodes, 'diff-card-path').title, 'src/app.js');
-  assert.equal(byClass(firstNodes, 'diff-card-status').textContent, 'Modified');
-  assert.equal(byClass(firstNodes, 'diff-card-add').textContent, '+2');
-  assert.equal(byClass(firstNodes, 'diff-card-del').textContent, '\u22121');
-  const wrap = byClass(firstNodes, 'diff-wrap');
+  assert.equal(byClass(fileNodes, 'diff-file-path').textContent, 'src/app.js');
+  assert.equal(byClass(fileNodes, 'diff-file-path').title, 'src/app.js');
+  assert.equal(byClass(fileNodes, 'diff-file-status').textContent, 'Modified');
+  assert.equal(byClass(fileNodes, 'diff-card-add').textContent, '+2');
+  assert.equal(byClass(fileNodes, 'diff-card-del').textContent, '\u22121');
+  assert.equal(byClass(fileNodes, 'diff-file-back'), undefined, 'desktop file view must not show the mobile Files back button');
+  assert.equal(byClass(fileNodes, 'diff-file-breadcrumb'), undefined, 'desktop file view must not show the mobile breadcrumb');
+  const wrap = byClass(fileNodes, 'diff-wrap');
   assert.ok(wrap, 'missing existing diff-wrap table container');
   const table = byClass(flattenFakeDom(wrap), 'diff-table');
   assert.ok(table, 'missing existing diff-table class');
@@ -21142,15 +21151,18 @@ test('embedded Diff page renders stacked file cards with path, status, counts, p
   assert.equal(tbody.children[3].className, 'ins');
   assert.deepEqual(tbody.children[3].children.map((cell) => cell.textContent), ['', '2', '+more']);
 
-  const secondCard = root.children[1];
-  assert.equal(secondCard.className, 'diff-card');
-  const secondNodes = flattenFakeDom(secondCard);
-  assert.equal(byClass(secondNodes, 'diff-card-path').textContent, 'logo.png');
-  assert.equal(byClass(secondNodes, 'diff-card-status').textContent, 'Added');
-  assert.equal(byClass(secondNodes, 'diff-card-add').textContent, '+0');
-  assert.equal(byClass(secondNodes, 'diff-card-del').textContent, '\u22120');
-  assert.equal(byClass(secondNodes, 'diff-wrap'), undefined);
-  assert.equal(byClass(secondNodes, 'diff-card-note').textContent, 'No patch available for this file.');
+  rows[1].click();
+  const nextPane = root.children[0].children[1];
+  const nextNodes = flattenFakeDom(nextPane.children[0]);
+  assert.equal(byClass(nextNodes, 'diff-file-path').textContent, 'logo.png');
+  assert.equal(byClass(nextNodes, 'diff-file-status').textContent, 'Added');
+  assert.equal(byClass(nextNodes, 'diff-card-add').textContent, '+0');
+  assert.equal(byClass(nextNodes, 'diff-card-del').textContent, '\u22120');
+  assert.equal(byClass(nextNodes, 'diff-wrap'), undefined);
+  assert.equal(byClass(nextNodes, 'diff-card-note').textContent, 'No patch available for this file.');
+  const selectedRows = flattenFakeDom(root.children[0].children[0]).filter((node) => node.className.includes('diff-tree-file'));
+  assert.equal(selectedRows[0].className, 'diff-tree-file');
+  assert.equal(selectedRows[1].className, 'diff-tree-file selected');
 });
 
 test('embedded Diff page narrow flow shows the changed file tree, opens the selected file diff and returns to the tree', async () => {
@@ -21207,11 +21219,11 @@ test('embedded Diff page narrow flow shows the changed file tree, opens the sele
 
   rows[0].click();
   const fileNode = root.children[0];
-  assert.equal(fileNode.className, 'diff-mobile-file');
+  assert.equal(fileNode.className, 'diff-file-view');
   const fileNodes = flattenFakeDom(fileNode);
-  assert.equal(fileNodes.find((node) => node.className === 'diff-mobile-file-path').textContent, 'internal/spawn/agent_chat_diff.go');
-  assert.equal(fileNodes.find((node) => node.className === 'diff-mobile-file-status').textContent, 'Modified');
-  assert.equal(fileNodes.find((node) => node.className === 'diff-mobile-file-breadcrumb').textContent, 'Changed files \u203a internal/spawn');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-path').textContent, 'internal/spawn/agent_chat_diff.go');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-status').textContent, 'Modified');
+  assert.equal(fileNodes.find((node) => node.className === 'diff-file-breadcrumb').textContent, 'Changed files \u203a internal/spawn');
   const table = fileNodes.find((node) => node.className === 'diff-table');
   assert.ok(table);
   const tbody = table.children.find((node) => node.tagName === 'TBODY');
@@ -21220,7 +21232,7 @@ test('embedded Diff page narrow flow shows the changed file tree, opens the sele
   assert.deepEqual(tbody.children[1].children.map((cell) => cell.textContent), ['1', '-old']);
   assert.deepEqual(tbody.children[2].children.map((cell) => cell.textContent), ['1', '+new']);
 
-  fileNodes.find((node) => node.className === 'diff-files-back').click();
+  fileNodes.find((node) => node.className === 'diff-file-back').click();
   assert.equal(root.children[0].className, 'diff-tree-picker');
 
   const logoRow = flattenFakeDom(root.children[0]).filter((node) => node.className === 'diff-tree-file')[2];
@@ -21233,12 +21245,12 @@ test('embedded Diff page narrow styles use the tree picker and mobile diff table
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /\.diff-tree-title\s*\{/);
   assert.match(index, /\.diff-tree-file\s*\{/);
-  assert.match(index, /\.diff-mobile-file\s*\{/);
-  assert.match(index, /\.diff-mobile-file \.diff-wrap table\.diff-table \{ font-size: 13px; line-height: 22px; \}/);
-  assert.match(index, /ticketDiffTable\(file\.rows, true\)/);
+  assert.match(index, /\.diff-file-view\s*\{/);
+  assert.match(index, /\.diff-file-view \.diff-wrap table\.diff-table \{ font-size: 13px; line-height: 22px; \}/);
+  assert.match(index, /ticketDiffTable\(file\.rows, showBack\)/);
 });
 
-test('embedded Diff page styles stacked file cards and the toolbar with existing diff classes and theme tokens', () => {
+test('embedded Diff page styles the desktop workbench and file view with existing diff classes and theme tokens', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const desktop = desktopCss(index);
   const rule = (selector) => {
@@ -21254,38 +21266,45 @@ test('embedded Diff page styles stacked file cards and the toolbar with existing
   assert.match(rule('.diff-files'), /flex-direction:\s*column/);
   assert.match(rule('.diff-files'), /gap:\s*12px/);
   assert.match(rule('.diff-files'), /min-width:\s*0/);
-  const card = rule('.diff-card');
-  assert.match(card, /min-width:\s*0/);
-  assert.match(card, /border:\s*1px solid var\(--border-soft\)/);
-  assert.match(card, /border-radius:\s*8px/);
-  assert.match(card, /background:\s*var\(--surface\)/);
-  assert.match(card, /overflow:\s*hidden/);
-  const header = rule('.diff-card-header');
+  const workbench = rule('.diff-workbench');
+  assert.match(workbench, /display:\s*grid/);
+  assert.match(workbench, /grid-template-columns:\s*minmax\(220px, 1fr\) minmax\(0, 3fr\)/);
+  assert.match(workbench, /gap:\s*12px/);
+  assert.match(workbench, /align-items:\s*start/);
+  assert.match(rule('.diff-sidebar'), /min-width:\s*0/);
+  assert.match(rule('.diff-pane'), /min-width:\s*0/);
+  const fileView = rule('.diff-file-view');
+  assert.match(fileView, /min-width:\s*0/);
+  assert.match(fileView, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(fileView, /border-radius:\s*8px/);
+  assert.match(fileView, /background:\s*var\(--surface\)/);
+  assert.match(fileView, /overflow:\s*hidden/);
+  const header = rule('.diff-file-head');
   assert.match(header, /display:\s*flex/);
-  assert.match(header, /flex-wrap:\s*wrap/);
   assert.match(header, /align-items:\s*center/);
   assert.match(header, /gap:\s*8px/);
   assert.match(header, /min-width:\s*0/);
-  const pathRule = rule('.diff-card-path');
-  assert.match(pathRule, /flex:\s*1 1 auto/);
+  const pathRule = rule('.diff-file-path');
+  assert.match(pathRule, /flex:\s*1/);
   assert.match(pathRule, /min-width:\s*0/);
   assert.match(pathRule, /font-family:[^;]*monospace/);
   assert.match(pathRule, /overflow-wrap:\s*anywhere/);
-  assert.match(rule('.diff-card-status'), /white-space:\s*nowrap/);
-  assert.match(rule('.diff-card-counts'), /display:\s*inline-flex/);
-  assert.match(rule('.diff-card-counts'), /gap:\s*6px/);
+  assert.match(rule('.diff-file-meta'), /display:\s*flex/);
+  assert.match(rule('.diff-file-status'), /font-weight:\s*600/);
+  assert.match(rule('.diff-file-counts'), /display:\s*inline-flex/);
+  assert.match(rule('.diff-file-counts'), /gap:\s*6px/);
   assert.match(rule('.diff-card-add'), /color:\s*var\(--diff-ins-num-text\)/);
   assert.match(rule('.diff-card-del'), /color:\s*var\(--diff-del-num-text\)/);
   const note = rule('.diff-card-note');
   assert.match(note, /margin:\s*0/);
   assert.match(note, /color:\s*var\(--text-muted\)/);
-  assert.match(rule('.diff-card .diff-wrap'), /border:\s*none/);
+  assert.match(rule('.diff-file-view .diff-wrap'), /border:\s*none/);
   assert.match(rule('#diff-refresh'), /margin-left:\s*auto/);
-  assert.equal(/\.diff-card\s+table\.diff-table\s*\{/.test(desktop), false, 'cards must reuse the existing diff-table styling');
+  assert.equal(/\.diff-file-view\s+table\.diff-table\s*\{/.test(desktop), false, 'file view must reuse the existing diff-table styling');
   assert.match(rule('.diff-wrap table.diff-table'), /font-family:[^;]*monospace/);
 });
 
-test('embedded Diff page ignores stale diff responses from an earlier selection and shows the latest selection cards', async () => {
+test('embedded Diff page ignores stale diff responses from an earlier selection and shows the latest selected file diff', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const pending = {};
   const harness = makeAgentChatDiffHarness(index, {
@@ -21308,13 +21327,13 @@ test('embedded Diff page ignores stale diff responses from an earlier selection 
   await harness.settle();
   assert.equal(harness.elements['diff-loading'].hidden, true);
   assert.equal(harness.elements['diff-files'].hidden, false);
-  assert.deepEqual(flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-card-path').map((node) => node.textContent), ['b.txt']);
+  assert.deepEqual(flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent), ['b.txt']);
   pending.ses_a.resolve({
     files: [{ file: 'a.txt', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+a' }]
   });
   await opening;
   await harness.settle();
-  assert.deepEqual(flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-card-path').map((node) => node.textContent), ['b.txt']);
+  assert.deepEqual(flattenFakeDom(harness.elements['diff-files']).filter((node) => node.className === 'diff-file-path').map((node) => node.textContent), ['b.txt']);
   assert.equal(harness.sandbox.diffState.sessionId, 'ses_b');
   assert.equal(harness.elements['diff-error-row'].hidden, true);
 });
@@ -21395,7 +21414,7 @@ test('embedded Diff page shows idle, loading, neutral empty and distinct error s
 test('embedded Diff page adds no polling or SSE auto-refresh and hides the header Refresh on the Diff view', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.equal(logic.headerRefreshVisible(logic.TAB_DIFF), false);
-  const start = index.indexOf('function agentChatDiffCardNode(file) {');
+  const start = index.indexOf('function agentChatDiffFileNode(file, showBack) {');
   const end = index.indexOf('function onAgentChatEvent(event) {', start);
   assert.ok(start !== -1 && end !== -1, 'missing Diff page functions');
   const diffCode = index.slice(start, end);
