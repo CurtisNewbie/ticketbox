@@ -21871,6 +21871,7 @@ test('desktop Agents split view markup and CSS contract fills height, scrolls li
   requireRule('left list min height', listWrap, /min-height:\s*0/);
   requireRule('left list scroll', listWrap, /overflow-y:\s*auto/);
   requireRule('pager order', findMarkupByClass(left, 'pager'), /order:\s*3/);
+  requireRule('pager bottom spacing', findMarkupByClass(left, 'pager'), /margin-bottom:\s*12px/);
   requireRule('list wrap order', listWrap, /order:\s*4/);
   const right = byId('agent-chat-panel');
   requireRule('right flex', right, /display:\s*flex/);
