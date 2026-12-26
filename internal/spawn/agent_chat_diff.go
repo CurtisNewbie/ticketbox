@@ -129,7 +129,7 @@ func fetchOpenCodeAgentChatDiff(ctx context.Context, endpoint openCodeEndpoint, 
 	case http.StatusUnauthorized:
 		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	case http.StatusNotFound:
-		return nil, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return nil, openCodeResponseNotFoundFailure(resp, sessionId)
 	default:
 		return nil, codedErr(ErrCodeAgentChatFailed, "OpenCode diff request returned status %d", resp.StatusCode)
 	}

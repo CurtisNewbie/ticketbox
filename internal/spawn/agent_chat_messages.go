@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -17,10 +18,46 @@ import (
 )
 
 const (
-	ErrCodeAgentServiceUnavailable = "AGENT_SERVICE_UNAVAILABLE"
-	ErrCodeAgentSessionNotFound    = "AGENT_SESSION_NOT_FOUND"
-	ErrCodeAgentChatFailed         = "AGENT_CHAT_FAILED"
+	openCodeErrorTagCommandNotFound  = "CommandNotFoundError"
+	openCodeErrorTagLocationNotFound = "LocationNotFoundError"
 )
+
+const (
+	ErrCodeAgentServiceUnavailable      = "AGENT_SERVICE_UNAVAILABLE"
+	ErrCodeAgentSessionNotFound         = "AGENT_SESSION_NOT_FOUND"
+	ErrCodeAgentSessionLocationNotFound = "AGENT_SESSION_LOCATION_NOT_FOUND"
+	ErrCodeAgentChatFailed              = "AGENT_CHAT_FAILED"
+)
+
+type openCodeLocation struct {
+	Directory string `json:"directory"`
+}
+
+type openCodeErrorResponse struct {
+	Tag      string           `json:"_tag"`
+	Location openCodeLocation `json:"location"`
+}
+
+func readOpenCodeErrorResponse(resp *http.Response) openCodeErrorResponse {
+	var payload openCodeErrorResponse
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload)
+	return payload
+}
+
+func openCodeNotFoundFailure(payload openCodeErrorResponse, sessionId string) error {
+	if payload.Tag == openCodeErrorTagLocationNotFound {
+		directory := strings.TrimSpace(payload.Location.Directory)
+		if directory != "" {
+			return codedErr(ErrCodeAgentSessionLocationNotFound, "OpenCode session location %s not found", directory)
+		}
+		return codedErr(ErrCodeAgentSessionLocationNotFound, "OpenCode session location not found")
+	}
+	return codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+}
+
+func openCodeResponseNotFoundFailure(resp *http.Response, sessionId string) error {
+	return openCodeNotFoundFailure(readOpenCodeErrorResponse(resp), sessionId)
+}
 
 const (
 	openCodeMessageTypeUser          = "user"
@@ -346,7 +383,7 @@ func fetchOpenCodeInbox(endpoint openCodeEndpoint, sessionId string) ([]openCode
 		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return nil, openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode inbox request returned status %d", resp.StatusCode)
@@ -407,7 +444,7 @@ func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor strin
 		return openCodeMessagePage{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return openCodeMessagePage{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return openCodeMessagePage{}, openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return openCodeMessagePage{}, codedErr(ErrCodeAgentChatFailed, "OpenCode message request returned status %d", resp.StatusCode)

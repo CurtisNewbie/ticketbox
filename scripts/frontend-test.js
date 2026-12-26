@@ -6152,6 +6152,16 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     retryVisible: true,
     message: 'The opencode session is no longer available.'
   });
+  assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_SESSION_LOCATION_NOT_FOUND', message: 'OpenCode session location /work/gone not found' }), {
+    unavailable: true,
+    retryVisible: true,
+    message: 'OpenCode session location /work/gone not found'
+  });
+  assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_SESSION_LOCATION_NOT_FOUND', message: '   ' }), {
+    unavailable: true,
+    retryVisible: true,
+    message: "The session's working directory is no longer available."
+  });
   assert.deepEqual(logic.agentChatErrorView({ code: 'AGENT_CHAT_NOT_FOUND', message: 'x' }), {
     unavailable: true,
     retryVisible: true,
@@ -6897,6 +6907,26 @@ test('agentChatComposerResult keeps typed text and reports send failure while cl
   });
   assert.equal(logic.agentChatSendErrorMessage({ message: 'nope' }), 'nope');
   assert.equal(logic.agentChatSendErrorMessage(null), 'Failed to send message.');
+  assert.equal(
+    logic.agentChatSendErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'raw backend' }),
+    'OpenCode service is offline. Retry when the service is running.'
+  );
+  assert.equal(
+    logic.agentChatSendErrorMessage({ code: 'AGENT_SESSION_NOT_FOUND', message: 'OpenCode session ses_a not found' }),
+    'The opencode session is no longer available.'
+  );
+  assert.equal(
+    logic.agentChatSendErrorMessage({ code: 'AGENT_SESSION_LOCATION_NOT_FOUND', message: 'OpenCode session location /work/gone not found' }),
+    'OpenCode session location /work/gone not found'
+  );
+  assert.equal(
+    logic.agentChatSendErrorMessage({ code: 'AGENT_SESSION_LOCATION_NOT_FOUND', message: '   ' }),
+    "The session's working directory is no longer available."
+  );
+  assert.equal(
+    logic.agentChatSendErrorMessage({ code: 'SOME_UNKNOWN_CODE', message: 'upstream raw' }),
+    'upstream raw'
+  );
 });
 
 test('agentChatHasPendingQuestions accepts only a non-empty pending Question Form array', () => {
@@ -10190,6 +10220,58 @@ test('failed Agent Chat send keeps the text and send error for the same open ses
   assert.equal(harness.composer.value, '  retry me  ');
   assert.equal(state.sendErrorMessage, 'OpenCode service is offline');
   assert.equal(state.sending, false);
+});
+
+test('embedded Agent Chat send failure with session location code shows mapped error in the dialog error row', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const pending = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    postJson(url, body) {
+      const deferred = deferredPromise();
+      pending.push({ url, body, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  harness.composer.value = '  retry me  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  const err = new Error('');
+  err.code = 'AGENT_SESSION_LOCATION_NOT_FOUND';
+  pending[0].reject(err);
+  await send;
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.composer.value, '  retry me  ');
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, "The session's working directory is no longer available.");
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+});
+
+test('embedded Agent Chat send failure with session location message shows the exact location in the dialog error row', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const pending = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    postJson(url, body) {
+      const deferred = deferredPromise();
+      pending.push({ url, body, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  harness.composer.value = '  retry me  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  const err = new Error('OpenCode session location /work/gone not found');
+  err.code = 'AGENT_SESSION_LOCATION_NOT_FOUND';
+  pending[0].reject(err);
+  await send;
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.composer.value, '  retry me  ');
+  assert.equal(harness.sandbox.agentChatState.sendErrorMessage, 'OpenCode session location /work/gone not found');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
 });
 
 test('agentChatEventPayload parses delta and refresh events and matches only the active session', () => {

@@ -101,7 +101,7 @@ func deleteOpenCodeInboxItem(endpoint openCodeEndpoint, sessionId, messageId str
 		return codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusNoContent {
 		return codedErr(ErrCodeAgentChatFailed, "OpenCode inbox cancel request returned status %d", resp.StatusCode)

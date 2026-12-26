@@ -22,14 +22,12 @@ const (
 )
 
 type openCodeSessionSummary struct {
-	ID       string `json:"id"`
-	ParentID string `json:"parentID"`
-	Title    string `json:"title"`
-	Outcome  string `json:"outcome"`
-	Location struct {
-		Directory string `json:"directory"`
-	} `json:"location"`
-	Time struct {
+	ID       string           `json:"id"`
+	ParentID string           `json:"parentID"`
+	Title    string           `json:"title"`
+	Outcome  string           `json:"outcome"`
+	Location openCodeLocation `json:"location"`
+	Time     struct {
 		Updated int64 `json:"updated"`
 	} `json:"time"`
 }
@@ -255,7 +253,7 @@ func fetchOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (openCode
 		return openCodeSessionSummary{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return openCodeSessionSummary{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return openCodeSessionSummary{}, openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return openCodeSessionSummary{}, codedErr(ErrCodeAgentChatFailed, "OpenCode session request returned status %d", resp.StatusCode)

@@ -3,7 +3,6 @@ package spawn
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -576,13 +575,7 @@ func openCodeResponseIsLocationNotFound(resp *http.Response) bool {
 	if resp.StatusCode != http.StatusNotFound {
 		return false
 	}
-	var payload struct {
-		Tag string `json:"_tag"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload); err != nil {
-		return false
-	}
-	return payload.Tag == "LocationNotFoundError"
+	return readOpenCodeErrorResponse(resp).Tag == openCodeErrorTagLocationNotFound
 }
 
 func (oc openCodeClient) getJSON(path string, query url.Values, out any) bool {

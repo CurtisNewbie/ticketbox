@@ -217,7 +217,7 @@ func compactOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (AgentC
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return AgentChatSendResult{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return AgentChatSendResult{}, openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentSendFailed, "OpenCode compact request returned status %d", resp.StatusCode)
@@ -259,14 +259,11 @@ func runOpenCodeCommand(endpoint openCodeEndpoint, sessionId, name, args string)
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		var detail struct {
-			Tag string `json:"_tag"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&detail)
-		if detail.Tag == "CommandNotFoundError" {
+		payload := readOpenCodeErrorResponse(resp)
+		if payload.Tag == openCodeErrorTagCommandNotFound {
 			return AgentChatSendResult{}, codedErr(ErrCodeAgentCommandNotFound, "OpenCode command %q was not found", name)
 		}
-		return AgentChatSendResult{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return AgentChatSendResult{}, openCodeNotFoundFailure(payload, sessionId)
 	}
 	if resp.StatusCode != http.StatusNoContent {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentSendFailed, "OpenCode command %q returned status %d", name, resp.StatusCode)
@@ -303,7 +300,7 @@ func promptOpenCodeSession(endpoint openCodeEndpoint, sessionId, text, messageId
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return AgentChatSendResult{}, codedErr(ErrCodeAgentSessionNotFound, "OpenCode session %s not found", sessionId)
+		return AgentChatSendResult{}, openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentSendFailed, "OpenCode prompt request returned status %d", resp.StatusCode)

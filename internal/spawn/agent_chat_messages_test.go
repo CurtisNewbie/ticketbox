@@ -45,6 +45,9 @@ type fakeAgentChatOpenCode struct {
 	inboxBodies map[string]string
 	inboxStatus int
 	inboxBody   string
+
+	inboxDeleteStatus int
+	inboxDeleteBody   string
 }
 
 func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
@@ -71,6 +74,7 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	page := ""
 	inboxBody := ""
 	inboxPath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/inbox")
+	inboxDeletePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.Contains(r.URL.Path, "/inbox/")
 	if inboxPath {
 		if f.inboxStatus != 0 {
 			status = f.inboxStatus
@@ -84,6 +88,14 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 			inboxBody = `{"data":[]}`
 		}
 	}
+	if inboxDeletePath {
+		if f.inboxDeleteStatus != 0 {
+			status = f.inboxDeleteStatus
+		}
+		if f.inboxDeleteBody != "" {
+			body = f.inboxDeleteBody
+		}
+	}
 	if strings.HasSuffix(r.URL.Path, "/message") {
 		page = f.pages[r.URL.Query().Get("cursor")]
 		if page == "" && r.URL.Query().Get("cursor") == "" {
@@ -93,6 +105,13 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	f.mu.Unlock()
 	if status != 0 && status != http.StatusOK {
 		w.WriteHeader(status)
+		if body != "" {
+			_, _ = w.Write([]byte(body))
+		}
+		return
+	}
+	if inboxDeletePath {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

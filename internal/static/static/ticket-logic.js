@@ -2021,10 +2021,7 @@
   }
 
   function agentChatSendErrorMessage(err) {
-    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') {
-      return err.message;
-    }
-    return AGENT_CHAT_SEND_ERROR_FALLBACK;
+    return agentChatErrorView(err, AGENT_CHAT_SEND_ERROR_FALLBACK).message;
   }
 
   function agentChatComposerResult(typedText, err) {
@@ -2660,6 +2657,7 @@
 
   function agentChatErrorView(err, fallbackMessage) {
     var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
+    var message = err && typeof err === 'object' && typeof err.message === 'string' ? err.message : '';
     if (code === 'AGENT_SERVICE_UNAVAILABLE') {
       return {
         unavailable: true,
@@ -2674,6 +2672,13 @@
         message: 'The opencode session is no longer available.'
       };
     }
+    if (code === 'AGENT_SESSION_LOCATION_NOT_FOUND') {
+      return {
+        unavailable: true,
+        retryVisible: true,
+        message: message.trim() !== '' ? message : 'The session\'s working directory is no longer available.'
+      };
+    }
     if (code === 'AGENT_CHAT_NOT_FOUND') {
       return {
         unavailable: true,
@@ -2681,7 +2686,6 @@
         message: 'This Agent Chat is no longer available.'
       };
     }
-    var message = err && typeof err === 'object' && typeof err.message === 'string' ? err.message : '';
     if (message.trim() !== '') {
       return { unavailable: true, retryVisible: true, message: message };
     }

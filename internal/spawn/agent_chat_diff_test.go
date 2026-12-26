@@ -95,6 +95,9 @@ func (f *fakeAgentChatDiffOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 		}
 		if diffStatus != 0 && diffStatus != http.StatusOK {
 			w.WriteHeader(diffStatus)
+			if diffBody != "" {
+				_, _ = w.Write([]byte(diffBody))
+			}
 			return
 		}
 		if diffBody == "" {
