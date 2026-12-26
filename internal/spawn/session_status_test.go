@@ -60,6 +60,9 @@ type fakeOpenCode struct {
 	requests           []fakeOpenCodeRequest
 	contextUsageStatus int
 	contextUsageBody   string
+	messageStatus      int
+	messageBody        string
+	messagePages       map[string]string
 	sessionsNoData     bool
 	activeNoData       bool
 	hang               bool
@@ -105,6 +108,12 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	hanging := f.hang
 	contextUsageStatus := f.contextUsageStatus
 	contextUsageBody := f.contextUsageBody
+	messageStatus := f.messageStatus
+	messageBody := f.messageBody
+	var messagePage string
+	if f.messagePages != nil {
+		messagePage = f.messagePages[r.URL.Query().Get("cursor")]
+	}
 	var status int
 	switch r.URL.Path {
 	case "/api/info":
@@ -148,6 +157,23 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(contextUsageBody))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message") {
+		if messageStatus != 0 && messageStatus != http.StatusOK {
+			w.WriteHeader(messageStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if messageBody != "" {
+			_, _ = w.Write([]byte(messageBody))
+			return
+		}
+		if messagePage == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(messagePage))
 		return
 	}
 	if status != 0 && status != http.StatusOK {

@@ -1022,6 +1022,27 @@
     return typeof value === 'number' && isFinite(value) && value > 0 && Math.floor(value) === value;
   }
 
+  function agentChatResponseDuration(durationMs) {
+    if (!positiveInteger(durationMs)) {
+      return '';
+    }
+    var seconds = Math.max(1, Math.round(durationMs / 1000));
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor((seconds % 3600) / 60);
+    var secs = seconds % 60;
+    var parts = [];
+    if (hours > 0) {
+      parts.push(hours + 'h');
+    }
+    if (minutes > 0) {
+      parts.push(minutes + 'm');
+    }
+    if (secs > 0) {
+      parts.push(secs + 's');
+    }
+    return parts.join(' ');
+  }
+
   function agentChatSubagentBadgeView(count) {
     if (!positiveInteger(count)) {
       return null;
@@ -1089,6 +1110,102 @@
       text: text,
       tooltip: tooltip,
       tone: tone
+    };
+  }
+
+  function agentChatResponseSpeed(outputTokens, durationMs) {
+    if (!positiveInteger(outputTokens) || !positiveInteger(durationMs)) {
+      return '';
+    }
+    return (outputTokens / (durationMs / 1000)).toFixed(1) + ' tok/s';
+  }
+
+  function normalizeLastResponse(lastResponse) {
+    if (!lastResponse || typeof lastResponse !== 'object') {
+      return null;
+    }
+    var normalized = {};
+    var modelId = typeof lastResponse.modelId === 'string' ? lastResponse.modelId.trim() : '';
+    if (modelId !== '') {
+      normalized.modelId = modelId;
+    }
+    if (positiveInteger(lastResponse.durationMs)) {
+      normalized.durationMs = lastResponse.durationMs;
+    }
+    if (positiveInteger(lastResponse.outputTokens)) {
+      normalized.outputTokens = lastResponse.outputTokens;
+    }
+    if (Object.keys(normalized).length === 0) {
+      return null;
+    }
+    return normalized;
+  }
+
+  function agentChatLastResponseUpdate(current, chat, requestFailed) {
+    var previous = normalizeLastResponse(current);
+    if (requestFailed === true) {
+      return previous;
+    }
+    if (!chat || typeof chat !== 'object') {
+      return null;
+    }
+    if (chat.contextUsageError === true) {
+      return normalizeLastResponse(chat.lastResponse) || previous;
+    }
+    return normalizeLastResponse(chat.lastResponse);
+  }
+
+  function agentChatLastResponseView(lastResponse) {
+    var normalized = normalizeLastResponse(lastResponse);
+    if (!normalized) {
+      return null;
+    }
+    var textParts = [];
+    var tooltipParts = [];
+    if (normalized.modelId !== undefined) {
+      textParts.push(normalized.modelId);
+      tooltipParts.push('Model: ' + normalized.modelId);
+    }
+    var duration = agentChatResponseDuration(normalized.durationMs);
+    if (duration !== '') {
+      textParts.push(duration);
+      tooltipParts.push('Response time: ' + duration);
+    }
+    var speed = agentChatResponseSpeed(normalized.outputTokens, normalized.durationMs);
+    if (speed !== '') {
+      textParts.push(speed);
+      tooltipParts.push('Output speed: ' + speed + ' (' + formatExactTokenCount(normalized.outputTokens) +
+        ' output+reasoning tokens in ' + (normalized.durationMs / 1000).toFixed(1) + 's)');
+    }
+    if (textParts.length === 0) {
+      return null;
+    }
+    return {
+      text: textParts.join(' \u00b7 '),
+      tooltip: tooltipParts.join(' \u00b7 ')
+    };
+  }
+
+  function agentChatFooterLabelView(usage, lastResponse, narrow) {
+    var usageView = agentChatContextUsageView(usage);
+    var responseView = narrow === true ? null : agentChatLastResponseView(lastResponse);
+    if (!usageView && !responseView) {
+      return null;
+    }
+    var textParts = [];
+    var tooltipParts = [];
+    if (usageView) {
+      textParts.push(usageView.text);
+      tooltipParts.push(usageView.tooltip);
+    }
+    if (responseView) {
+      textParts.push(responseView.text);
+      tooltipParts.push(responseView.tooltip);
+    }
+    return {
+      text: textParts.join(' \u00b7 '),
+      tooltip: tooltipParts.join(' \u00b7 '),
+      tone: usageView ? usageView.tone : 'default'
     };
   }
 
@@ -4984,6 +5101,10 @@
     unknownSessionAttachState: unknownSessionAttachState,
     unknownSessionAttachErrorMessage: unknownSessionAttachErrorMessage,
     formatTokenCount: formatTokenCount,
+    agentChatResponseDuration: agentChatResponseDuration,
+    agentChatLastResponseUpdate: agentChatLastResponseUpdate,
+    agentChatLastResponseView: agentChatLastResponseView,
+    agentChatFooterLabelView: agentChatFooterLabelView,
     agentChatContextUsageView: agentChatContextUsageView,
     agentChatContextUsageUpdate: agentChatContextUsageUpdate,
     agentChatSubagentBadgeView: agentChatSubagentBadgeView,

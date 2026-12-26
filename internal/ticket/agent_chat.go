@@ -53,6 +53,12 @@ type AgentChatContextUsage struct {
 	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
 }
 
+type AgentChatLastResponse struct {
+	ModelId      string `json:"modelId,omitempty"`
+	DurationMs   int64  `json:"durationMs,omitempty"`
+	OutputTokens int64  `json:"outputTokens,omitempty"`
+}
+
 type AgentChatEntry struct {
 	SessionId            string                    `json:"sessionId"`
 	SessionName          string                    `json:"sessionName"`
@@ -69,6 +75,7 @@ type AgentChatEntry struct {
 	RunningSubagentCount int                       `json:"runningSubagentCount,omitempty"`
 	ContextUsage         *AgentChatContextUsage    `json:"contextUsage,omitempty"`
 	ContextUsageError    bool                      `json:"contextUsageError,omitempty"`
+	LastResponse         *AgentChatLastResponse    `json:"lastResponse,omitempty"`
 	CreatedAt            atom.Time                 `json:"createdAt"`
 }
 

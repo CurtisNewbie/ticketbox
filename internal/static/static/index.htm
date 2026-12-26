@@ -2732,6 +2732,7 @@
   var openedAgentChatTitle = '';
   var agentChatDraftHome = '';
   var openedAgentChatContextUsage = null;
+  var openedAgentChatLastResponse = null;
   var agentChatEntrySeq = 0;
   var agentChatSeq = 0;
   var agentChatCommandsSeq = 0;
@@ -4831,6 +4832,11 @@
         openedAgentChatEntry,
         false
       );
+      openedAgentChatLastResponse = TicketboxTicketLogic.agentChatLastResponseUpdate(
+        openedAgentChatLastResponse,
+        openedAgentChatEntry,
+        false
+      );
       renderAgentChatContextUsage();
       renderAgentChatTitle(id);
       renderAgentChatHome(id);
@@ -4847,6 +4853,11 @@
         null,
         true
       );
+      openedAgentChatLastResponse = TicketboxTicketLogic.agentChatLastResponseUpdate(
+        openedAgentChatLastResponse,
+        null,
+        true
+      );
       renderAgentChatContextUsage();
       renderAgentChatHome(id);
       renderAgentChatStatus(id);
@@ -4856,7 +4867,11 @@
 
   function renderAgentChatContextUsage() {
     var host = byId('agent-chat-context-usage');
-    var view = TicketboxTicketLogic.agentChatContextUsageView(openedAgentChatContextUsage);
+    var view = TicketboxTicketLogic.agentChatFooterLabelView(
+      openedAgentChatContextUsage,
+      openedAgentChatLastResponse,
+      agentChatNarrow()
+    );
     host.hidden = !view;
     host.textContent = view ? view.text : '';
     host.title = view ? view.tooltip : '';
@@ -4867,6 +4882,7 @@
 
   function resetAgentChatContextUsage() {
     openedAgentChatContextUsage = null;
+    openedAgentChatLastResponse = null;
     renderAgentChatContextUsage();
   }
 
@@ -7715,6 +7731,7 @@
       renderAgentChatDiffContent();
     }
     transferAgentChatOnBreakpoint();
+    renderAgentChatContextUsage();
   }
 
   function renderNarrowList(tickets) {

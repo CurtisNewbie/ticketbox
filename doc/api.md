@@ -221,6 +221,10 @@
           - "cacheReadTokens": (*int64) 
           - "cacheWriteTokens": (*int64) 
         - "contextUsageError": (bool) 
+        - "lastResponse": (*ticket.AgentChatLastResponse) 
+          - "modelId": (string) 
+          - "durationMs": (int64) 
+          - "outputTokens": (int64) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -252,6 +256,7 @@
   	RunningSubagentCount int `json:"runningSubagentCount,omitempty"`
   	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
   	ContextUsageError bool `json:"contextUsageError,omitempty"`
+  	LastResponse *AgentChatLastResponse `json:"lastResponse,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -267,6 +272,12 @@
   	InputTokens *int64 `json:"inputTokens,omitempty"`
   	CacheReadTokens *int64 `json:"cacheReadTokens,omitempty"`
   	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
+  }
+
+  type AgentChatLastResponse struct {
+  	ModelId string `json:"modelId,omitempty"`
+  	DurationMs int64 `json:"durationMs,omitempty"`
+  	OutputTokens int64 `json:"outputTokens,omitempty"`
   }
 
   // List Agent Chats, paged, with current attachments and cached agent status
@@ -318,6 +329,7 @@
     runningSubagentCount?: number;
     contextUsage?: AgentChatContextUsage;
     contextUsageError?: boolean;
+    lastResponse?: AgentChatLastResponse;
     createdAt?: number;
   }
 
@@ -333,6 +345,12 @@
     inputTokens?: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+  }
+
+  export interface AgentChatLastResponse {
+    modelId?: string;
+    durationMs?: number;
+    outputTokens?: number;
   }
   ```
 
@@ -587,6 +605,10 @@
           - "cacheReadTokens": (*int64) 
           - "cacheWriteTokens": (*int64) 
         - "contextUsageError": (bool) 
+        - "lastResponse": (*ticket.AgentChatLastResponse) 
+          - "modelId": (string) 
+          - "durationMs": (int64) 
+          - "outputTokens": (int64) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -615,6 +637,7 @@
   	RunningSubagentCount int `json:"runningSubagentCount,omitempty"`
   	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
   	ContextUsageError bool `json:"contextUsageError,omitempty"`
+  	LastResponse *AgentChatLastResponse `json:"lastResponse,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -630,6 +653,12 @@
   	InputTokens *int64 `json:"inputTokens,omitempty"`
   	CacheReadTokens *int64 `json:"cacheReadTokens,omitempty"`
   	CacheWriteTokens *int64 `json:"cacheWriteTokens,omitempty"`
+  }
+
+  type AgentChatLastResponse struct {
+  	ModelId string `json:"modelId,omitempty"`
+  	DurationMs int64 `json:"durationMs,omitempty"`
+  	OutputTokens int64 `json:"outputTokens,omitempty"`
   }
 
   // Get one Agent Chat with current attachments and cached agent status
@@ -676,6 +705,7 @@
     runningSubagentCount?: number;
     contextUsage?: AgentChatContextUsage;
     contextUsageError?: boolean;
+    lastResponse?: AgentChatLastResponse;
     createdAt?: number;
   }
 
@@ -691,6 +721,12 @@
     inputTokens?: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+  }
+
+  export interface AgentChatLastResponse {
+    modelId?: string;
+    durationMs?: number;
+    outputTokens?: number;
   }
   ```
 

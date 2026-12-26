@@ -9676,6 +9676,7 @@ function makeRemoteQrHarness(indexSource, options) {
 function makeAgentChatOpenHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
@@ -9830,6 +9831,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     requestData,
     console: { warn() {} },
     agentPage,
+    narrowMedia: { matches: config.narrow === true },
     agentChats: config.agentChats || null,
     agentChatsSeq: 0,
     openedAgentChatSessionId: '',
@@ -9837,6 +9839,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
     openedAgentChatContextUsage: null,
+    openedAgentChatLastResponse: null,
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatState: null
@@ -9850,6 +9853,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     home,
     badge,
     contextUsage,
+    narrowMedia: sandbox.narrowMedia,
     renderValues,
     showDialogValues,
     dialogIds,
@@ -14556,6 +14560,119 @@ test('formatTokenCount formats raw, k and M token counts', () => {
   assert.equal(logic.formatTokenCount(2500000), '2.5M');
 });
 
+test('agentChatResponseDuration formats compact rounded units with a one second minimum', () => {
+  assert.equal(logic.agentChatResponseDuration(45000), '45s');
+  assert.equal(logic.agentChatResponseDuration(120000), '2m');
+  assert.equal(logic.agentChatResponseDuration(91000), '1m 31s');
+  assert.equal(logic.agentChatResponseDuration(3600000), '1h');
+  assert.equal(logic.agentChatResponseDuration(3720000), '1h 2m');
+  assert.equal(logic.agentChatResponseDuration(3725000), '1h 2m 5s');
+  assert.equal(logic.agentChatResponseDuration(400), '1s');
+  assert.equal(logic.agentChatResponseDuration(1500), '2s');
+  assert.equal(logic.agentChatResponseDuration(1499), '1s');
+  assert.equal(logic.agentChatResponseDuration(59600), '1m');
+  assert.equal(logic.agentChatResponseDuration(59999), '1m');
+  [0, -1, null, undefined, '5000', NaN, Infinity].forEach((value) => {
+    assert.equal(logic.agentChatResponseDuration(value), '', String(value));
+  });
+});
+
+test('agentChatLastResponseView formats model, duration, speed and tooltip detail', () => {
+  assert.deepEqual(logic.agentChatLastResponseView({
+    modelId: 'deepseek-v4.1-flash-1214',
+    durationMs: 91100,
+    outputTokens: 15268
+  }), {
+    text: 'deepseek-v4.1-flash-1214 · 1m 31s · 167.6 tok/s',
+    tooltip: 'Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s)'
+  });
+  assert.equal(logic.agentChatLastResponseView({ modelId: 'm', durationMs: 45000, outputTokens: 100 }).text, 'm · 45s · 2.2 tok/s');
+  assert.equal(
+    logic.agentChatLastResponseView({ modelId: 'm', durationMs: 91123, outputTokens: 100 }).tooltip,
+    'Model: m · Response time: 1m 31s · Output speed: 1.1 tok/s (100 output+reasoning tokens in 91.1s)'
+  );
+});
+
+test('agentChatFooterLabelView appends the response group after token and cache text on desktop', () => {
+  assert.deepEqual(logic.agentChatFooterLabelView({
+    usedTokens: 243900,
+    limitTokens: 1000000,
+    inputTokens: 0,
+    cacheReadTokens: 100,
+    cacheWriteTokens: 0
+  }, {
+    modelId: 'deepseek-v4.1-flash-1214',
+    durationMs: 91100,
+    outputTokens: 15268
+  }, false), {
+    text: '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 tok/s',
+    tooltip: 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens) · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s)',
+    tone: 'warning'
+  });
+});
+
+test('agentChatLastResponseUpdate replaces, retains on failed requests or contextUsageError and clears on success without lastResponse', () => {
+  const first = { modelId: 'm', durationMs: 1000, outputTokens: 4 };
+  const second = { modelId: 'm2', durationMs: 2000, outputTokens: 8 };
+  assert.deepEqual(logic.agentChatLastResponseUpdate(null, { lastResponse: first }, false), first);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { lastResponse: second }, false), second);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, null, true), first);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(null, null, true), null);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, {}, false), null);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { lastResponse: null }, false), null);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { lastResponse: { modelId: '  ', durationMs: 0, outputTokens: 0 } }, false), null);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(null, { lastResponse: { modelId: 'm', durationMs: 0, outputTokens: 0 } }, false), { modelId: 'm' });
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { contextUsageError: true }, false), first);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { contextUsageError: true, lastResponse: second }, false), second);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { contextUsageError: true, lastResponse: { modelId: '  ', durationMs: 0, outputTokens: 0 } }, false), first);
+  assert.deepEqual(logic.agentChatLastResponseUpdate(first, { contextUsage: { usedTokens: 100, limitTokens: 1000 } }, false), null);
+});
+
+test('agentChatFooterLabelView handles partial response figures, response-only display and narrow visibility', () => {
+  const usage = {
+    usedTokens: 243900,
+    limitTokens: 1000000,
+    inputTokens: 0,
+    cacheReadTokens: 100,
+    cacheWriteTokens: 0
+  };
+  const response = {
+    modelId: 'deepseek-v4.1-flash-1214',
+    durationMs: 45000,
+    outputTokens: 100
+  };
+  const usageView = logic.agentChatContextUsageView(usage);
+
+  assert.deepEqual(logic.agentChatFooterLabelView(null, response, false), {
+    text: 'deepseek-v4.1-flash-1214 · 45s · 2.2 tok/s',
+    tooltip: 'Model: deepseek-v4.1-flash-1214 · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)',
+    tone: 'default'
+  });
+  assert.deepEqual(logic.agentChatFooterLabelView(null, response, true), null);
+  assert.deepEqual(logic.agentChatFooterLabelView(usage, response, true), usageView);
+  assert.deepEqual(logic.agentChatFooterLabelView(usage, null, false), usageView);
+  assert.deepEqual(logic.agentChatFooterLabelView(null, null, false), null);
+
+  assert.deepEqual(logic.agentChatLastResponseView({ modelId: 'model-x', durationMs: 0, outputTokens: 1000 }), {
+    text: 'model-x',
+    tooltip: 'Model: model-x'
+  });
+  assert.deepEqual(logic.agentChatLastResponseView({ modelId: '  ', durationMs: 45000, outputTokens: 0 }), {
+    text: '45s',
+    tooltip: 'Response time: 45s'
+  });
+  assert.deepEqual(logic.agentChatLastResponseView({ modelId: 'model-x', durationMs: 45000, outputTokens: 0 }), {
+    text: 'model-x · 45s',
+    tooltip: 'Model: model-x · Response time: 45s'
+  });
+  assert.deepEqual(logic.agentChatLastResponseView({ modelId: 'model-x', durationMs: -1, outputTokens: 1000 }), {
+    text: 'model-x',
+    tooltip: 'Model: model-x'
+  });
+  assert.equal(logic.agentChatLastResponseView({ modelId: ' ', durationMs: 0, outputTokens: 0 }), null);
+  assert.equal(logic.agentChatLastResponseView(null), null);
+});
+
 test('agentChatContextUsageView formats compact text, exact tooltip and hides non-positive usage', () => {
   assert.deepEqual(logic.agentChatContextUsageView({ usedTokens: 172738, limitTokens: 1000000 }), {
     text: '172.7k / 1.0M',
@@ -14907,6 +15024,170 @@ test('embedded Agent Chat context usage updates from entry loads, retains transi
   assert.equal(usage.textContent, '');
   assert.equal(harness.sandbox.openedAgentChatContextUsage, null);
   assert.equal(usage.className, 'agent-chat-context-usage', 'closing the Agent Chat must reset the tone class');
+});
+
+test('embedded Agent Chat footer appends last response figures on desktop, retains them on failed refresh and clears them on success without lastResponse', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: false, attachedTicketIds: [] }]
+    },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  const usage = harness.contextUsage;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const contextUsage = {
+    usedTokens: 243900,
+    limitTokens: 1000000,
+    inputTokens: 0,
+    cacheReadTokens: 100,
+    cacheWriteTokens: 0
+  };
+  const lastResponse = {
+    modelId: 'deepseek-v4.1-flash-1214',
+    durationMs: 91100,
+    outputTokens: 15268
+  };
+  const usageText = '243.9k / 1.0M · 100% Cache';
+  const usageTooltip = 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens)';
+  const desktopText = usageText + ' · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 tok/s';
+  const desktopTooltip = usageTooltip +
+    ' · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s)';
+
+  harness.sandbox.openAgentChat('ses_a');
+  requests[0].resolve({ chat: { sessionId: 'ses_a', contextUsage, lastResponse } });
+  await settle();
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, desktopText);
+  assert.equal(usage.title, desktopTooltip);
+  assert.equal(usage.getAttribute('aria-label'), desktopTooltip);
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning');
+  assert.deepEqual(harness.sandbox.openedAgentChatLastResponse, lastResponse);
+
+  const failed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[1].reject(new Error('offline'));
+  await failed;
+  assert.equal(usage.hidden, false, 'failed refresh must retain response figures');
+  assert.equal(usage.textContent, desktopText);
+  assert.equal(usage.title, desktopTooltip);
+  assert.deepEqual(harness.sandbox.openedAgentChatLastResponse, lastResponse);
+
+  const transient = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[2].resolve({ chat: { sessionId: 'ses_a', contextUsageError: true } });
+  await transient;
+  assert.equal(usage.hidden, false, 'contextUsageError retains context usage');
+  assert.equal(usage.textContent, desktopText, 'contextUsageError retains response figures');
+  assert.equal(usage.title, desktopTooltip, 'contextUsageError retains response tooltip detail');
+  assert.deepEqual(harness.sandbox.openedAgentChatLastResponse, lastResponse, 'contextUsageError retains response figures');
+
+  const updated = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[3].resolve({
+    chat: {
+      sessionId: 'ses_a',
+      contextUsageError: true,
+      lastResponse: { modelId: 'model-b', durationMs: 45000, outputTokens: 100 }
+    }
+  });
+  await updated;
+  assert.equal(usage.textContent, usageText + ' · model-b · 45s · 2.2 tok/s', 'fresh lastResponse wins on contextUsageError');
+  assert.equal(
+    usage.title,
+    usageTooltip + ' · Model: model-b · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)'
+  );
+  assert.deepEqual(harness.sandbox.openedAgentChatLastResponse, { modelId: 'model-b', durationMs: 45000, outputTokens: 100 });
+
+  const clearedResponse = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[4].resolve({ chat: { sessionId: 'ses_a', contextUsage } });
+  await clearedResponse;
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, usageText, 'successful entry without lastResponse clears response group');
+  assert.equal(usage.title, usageTooltip);
+  assert.equal(harness.sandbox.openedAgentChatLastResponse, null, 'successful entry without lastResponse clears response group');
+
+  const restored = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[5].resolve({
+    chat: {
+      sessionId: 'ses_a',
+      contextUsage,
+      lastResponse: { modelId: 'model-b', durationMs: 45000, outputTokens: 100 }
+    }
+  });
+  await restored;
+  assert.equal(usage.textContent, usageText + ' · model-b · 45s · 2.2 tok/s');
+
+  harness.narrowMedia.matches = true;
+  harness.sandbox.renderAgentChatContextUsage();
+  assert.equal(usage.textContent, usageText, 'narrow layout hides trailing response group');
+  assert.equal(usage.title, usageTooltip, 'narrow layout hides response tooltip detail');
+  assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning');
+  harness.narrowMedia.matches = false;
+  harness.sandbox.renderAgentChatContextUsage();
+  assert.equal(usage.textContent, usageText + ' · model-b · 45s · 2.2 tok/s');
+  assert.equal(
+    usage.title,
+    usageTooltip + ' · Model: model-b · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)'
+  );
+
+  const cleared = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[6].resolve({ chat: { sessionId: 'ses_a' } });
+  await cleared;
+  assert.equal(usage.hidden, true, 'neither context usage nor response figures hides label');
+  assert.equal(usage.textContent, '');
+  assert.equal(usage.title, '');
+  assert.equal(harness.sandbox.openedAgentChatLastResponse, null);
+});
+
+test('embedded Agent Chat footer shows the response group alone on desktop and hides it on narrow without context usage', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const requests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: false, attachedTicketIds: [] }]
+    },
+    requestData(url) {
+      const deferred = deferredPromise();
+      requests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  const usage = harness.contextUsage;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  harness.sandbox.openAgentChat('ses_a');
+  requests[0].resolve({
+    chat: {
+      sessionId: 'ses_a',
+      lastResponse: { modelId: 'deepseek-v4.1-flash-1214', durationMs: 45000, outputTokens: 100 }
+    }
+  });
+  await settle();
+  assert.equal(usage.hidden, false, 'response-only entry must show the footer label on desktop');
+  assert.equal(usage.textContent, 'deepseek-v4.1-flash-1214 · 45s · 2.2 tok/s');
+  assert.equal(
+    usage.title,
+    'Model: deepseek-v4.1-flash-1214 · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)'
+  );
+  assert.equal(usage.className, 'agent-chat-context-usage');
+
+  harness.narrowMedia.matches = true;
+  harness.sandbox.renderAgentChatContextUsage();
+  assert.equal(usage.hidden, true, 'narrow layout must hide the response-only label');
+  assert.equal(usage.textContent, '');
+  assert.equal(usage.title, '');
+  harness.narrowMedia.matches = false;
+  harness.sandbox.renderAgentChatContextUsage();
+  assert.equal(usage.hidden, false);
+  assert.equal(usage.textContent, 'deepseek-v4.1-flash-1214 · 45s · 2.2 tok/s');
 });
 
 test('embedded Agent Chat context usage renders cache suffix and tooltip and retains them on transient failures', async () => {
@@ -23314,6 +23595,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     openedAgentChatEntry: null,
     openedAgentChatTitle: '',
     openedAgentChatContextUsage: null,
+    openedAgentChatLastResponse: null,
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatCommandsSeq: 0,
@@ -23345,7 +23627,10 @@ function makeAgentChatSplitHarness(indexSource, options) {
     renderAgentChatHome(sessionId) { renderCalls.push('home:' + sessionId); },
     renderAgentChatStatus(sessionId) { renderCalls.push('status:' + sessionId); },
     renderAgentChatSubagentBadge(sessionId) { renderCalls.push('subagent:' + sessionId); },
-    resetAgentChatContextUsage() { sandbox.openedAgentChatContextUsage = null; },
+    resetAgentChatContextUsage() {
+      sandbox.openedAgentChatContextUsage = null;
+      sandbox.openedAgentChatLastResponse = null;
+    },
     renderAgentChatMessages() { renderCalls.push('messages'); },
     renderAgentChatError() {},
     renderAgentChatSendError() {},
@@ -23425,6 +23710,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function attachUnknownSession(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function onNarrowMediaChange() {')
   ];
   const closeStart = indexSource.indexOf("byId('agent-chat-dialog').addEventListener('close'");
@@ -23610,6 +23896,43 @@ test('desktop Agent Chat selection survives Agents tab switches in memory and st
   assert.equal(reloaded.elements['agent-chat-panel'].hidden, true);
   assert.equal(reloaded.elements['app-main'].classList.contains('agents-split'), false);
   assert.equal(reloaded.dialog.open, false);
+});
+
+test('crossing the 48rem Agent Chat breakpoint re-renders the footer label for narrow and desktop', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  const usage = harness.elements['agent-chat-context-usage'];
+  const usageText = '243.9k / 1.0M · 100% Cache';
+  const usageTooltip = 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens)';
+  const desktopText = usageText + ' · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 tok/s';
+  harness.sandbox.openedAgentChatContextUsage = {
+    usedTokens: 243900,
+    limitTokens: 1000000,
+    inputTokens: 0,
+    cacheReadTokens: 100,
+    cacheWriteTokens: 0
+  };
+  harness.sandbox.openedAgentChatLastResponse = {
+    modelId: 'deepseek-v4.1-flash-1214',
+    durationMs: 91100,
+    outputTokens: 15268
+  };
+  harness.sandbox.renderAgentChatContextUsage();
+  assert.equal(usage.textContent, desktopText);
+
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.onNarrowMediaChange();
+  assert.equal(usage.textContent, usageText, 'narrow breakpoint must re-render the label without the response group');
+  assert.equal(usage.title, usageTooltip);
+
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.onNarrowMediaChange();
+  assert.equal(usage.textContent, desktopText, 'desktop breakpoint must re-render the label with the response group');
+
+  assert.match(index, /var NARROW_MEDIA_QUERY = '\(max-width: 48rem\)';/);
+  assert.match(index, /@media \(max-width: 48rem\) \{/);
+  assert.match(index, /@media \(min-width: 48\.0625rem\) \{/);
+  assert.match(extractEmbeddedFunction(index, 'function renderAgentChatContextUsage() {'), /agentChatNarrow\(\)/);
 });
 
 test('crossing the 48rem breakpoint keeps the selected desktop session in the narrow dialog and restores the split on return', async () => {

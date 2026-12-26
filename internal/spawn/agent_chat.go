@@ -105,6 +105,7 @@ func GetAgentChatEntry(rail miso.Rail, db *gorm.DB, checker *Checker, sessionId 
 	usageResult := fetchOpenCodeContextUsage(rail, entry.SessionId)
 	entry.ContextUsage = usageResult.Usage
 	entry.ContextUsageError = usageResult.TransientError
+	entry.LastResponse = fetchOpenCodeLastResponse(rail, entry.SessionId)
 	return entry, nil
 }
 
