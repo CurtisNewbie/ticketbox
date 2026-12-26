@@ -15269,6 +15269,14 @@ test('embedded Image Preview receives the full row list and clicked index for ti
   assert.deepEqual(staged.map((image) => image.id), ['img:0', 'img:1'], 'preview must not mutate staged state');
 });
 
+test('embedded Image Preview title wraps long filenames inside the card header', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const title = index.match(/\.image-preview-card \.dialog-header h2\s*\{([^}]*)\}/);
+  assert.ok(title, 'missing image preview title rule');
+  assert.match(title[1], /min-width:\s*0/);
+  assert.match(title[1], /overflow-wrap:\s*anywhere/);
+});
+
 test('embedded Agent Chat renders image thumbnails below user, queued and assistant responses and opens the preview overlay', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const shot = {
