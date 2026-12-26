@@ -20447,6 +20447,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
   const warnings = [];
   const errors = [];
   const closedChat = [];
+  const openedChats = [];
   const listLoads = [];
   const state = Object.assign({
     tab: logic.TAB_TICKETS,
@@ -20556,6 +20557,9 @@ function makeAgentChatDiffHarness(indexSource, options) {
     closeAgentChat() {
       closedChat.push(true);
     },
+    openAgentChat(sessionId) {
+      openedChats.push(sessionId);
+    },
     requestData,
     console
   };
@@ -20569,6 +20573,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
     warnings,
     errors,
     closedChat,
+    openedChats,
     listLoads,
     async settle() {
       await new Promise((resolve) => setImmediate(resolve));
@@ -20577,7 +20582,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
   };
 }
 
-test('embedded Diff page opens from Agent Chat with the selected chat, loads its diff once and Back returns to the previous tab', async () => {
+test('embedded Diff page opens from Agent Chat with the selected chat, loads its diff once and Back returns to the previous tab and reopens the chat', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatDiffHarness(index, {
     state: { tab: logic.TAB_AGENTS },
@@ -20603,6 +20608,7 @@ test('embedded Diff page opens from Agent Chat with the selected chat, loads its
   assert.equal(harness.elements['diff-view'].hidden, true);
   assert.equal(harness.elements['agents-view'].hidden, false);
   assert.equal(harness.elements['refresh'].hidden, false);
+  assert.deepEqual(harness.openedChats, ['ses_a'], 'Back must reopen the Agent Chat');
 });
 
 test('embedded Diff page Refresh button refetches the selected chat once', async () => {

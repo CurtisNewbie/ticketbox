@@ -6752,11 +6752,18 @@
   }
 
   function backFromAgentChatDiff() {
+    var sessionId = typeof diffState.sessionId === 'string' ? diffState.sessionId.trim() : '';
     var tab = agentChatDiffReturnTab;
     if (tab === '' || tab === TicketboxTicketLogic.TAB_DIFF) {
       tab = TicketboxTicketLogic.TAB_TICKETS;
     }
-    return switchTab(tab);
+    var switching = switchTab(tab);
+    if (sessionId === '') {
+      return switching;
+    }
+    return Promise.resolve(switching).then(function () {
+      openAgentChat(sessionId);
+    });
   }
 
   function onAgentChatEvent(event) {
