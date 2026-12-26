@@ -21872,7 +21872,11 @@ test('desktop Agents split view markup and CSS contract fills height, scrolls li
   requireRule('left list scroll', listWrap, /overflow-y:\s*auto/);
   requireRule('pager order', findMarkupByClass(left, 'pager'), /order:\s*3/);
   requireRule('pager bottom spacing', findMarkupByClass(left, 'pager'), /margin-bottom:\s*12px/);
-  requireRule('filters left spacing', findMarkupByClass(left, 'agents-filters'), /margin-left:\s*4px/);
+  const filters = findMarkupByClass(left, 'agents-filters');
+  requireRule('filters left spacing', filters, /margin-left:\s*4px/);
+  requireRule('filters top spacing', filters, /margin-top:\s*4px/);
+  requireRule('filters select height', byId('agents-filter-home'), /height:\s*32px/);
+  requireRule('filters reset height', byId('agents-filter-reset'), /height:\s*32px/);
   requireRule('list wrap order', listWrap, /order:\s*4/);
   const right = byId('agent-chat-panel');
   requireRule('right flex', right, /display:\s*flex/);
