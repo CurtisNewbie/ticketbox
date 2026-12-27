@@ -22,6 +22,8 @@
 - [POST /ticket/agent-chats/remove](#post-ticketagent-chatsremove)
 - [POST /ticket/agent-chats/tmux/close](#post-ticketagent-chatstmuxclose)
 - [POST /ticket/agent-chats/tmux/attach](#post-ticketagent-chatstmuxattach)
+- [POST /ticket/artifact](#post-ticketartifact)
+- [GET /ticket/artifact](#get-ticketartifact)
 - [POST /edit-draft/ticket/save](#post-edit-draftticketsave)
 - [GET /edit-draft/ticket](#get-edit-draftticket)
 - [POST /edit-draft/ticket/discard](#post-edit-draftticketdiscard)
@@ -761,7 +763,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], and message files and image bytes are never returned
+- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, and message files and image bytes are never returned
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -772,6 +774,13 @@
     - "data": (AgentChatMessages) response data
       - "sessionId": (string) 
       - "maxImages": (int) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "messages": ([]spawn.AgentChatMessage) 
         - "id": (string) 
         - "role": (string) 
@@ -823,11 +832,21 @@
   type AgentChatMessages struct {
   	SessionId string `json:"sessionId"`
   	MaxImages int `json:"maxImages"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	Messages []AgentChatMessage `json:"messages"`
   	QueuedMessages []AgentChatMessage `json:"queuedMessages"`
   	NextCursor *string `json:"nextCursor"`
   	PendingForms []AgentChatPendingForm `json:"pendingForms"`
   	SettledForms []AgentChatSettledForm `json:"settledForms"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentChatMessage struct {
@@ -884,7 +903,7 @@
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], and message files and image bytes are never returned
+  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, and message files and image bytes are never returned
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -912,11 +931,21 @@
   export interface AgentChatMessages {
     sessionId?: string;
     maxImages?: number;
+    artifacts?: TicketArtifact[];
     messages?: AgentChatMessage[];
     queuedMessages?: AgentChatMessage[];
     nextCursor?: string;
     pendingForms?: AgentChatPendingForm[];
     settledForms?: AgentChatSettledForm[];
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentChatMessage {
@@ -2069,7 +2098,7 @@
 
 ## POST /ticket/agent-chats/remove
 
-- Description: Remove a detached Agent Chat row without touching the opencode session
+- Description: Remove a detached Agent Chat row without touching the opencode session; deletes Ticket Artifacts attached only to that chat with their files and clears the chat session id on artifacts still bound to a ticket or comment while keeping their rows and files
 - JSON Request:
     - "sessionId": (string) 
 - JSON Response:
@@ -2095,7 +2124,7 @@
   	SessionId string `json:"sessionId"`
   }
 
-  // Remove a detached Agent Chat row without touching the opencode session
+  // Remove a detached Agent Chat row without touching the opencode session; deletes Ticket Artifacts attached only to that chat with their files and clears the chat session id on artifacts still bound to a ticket or comment while keeping their rows and files
   func RemoveAgentChat(rail miso.Rail, req RemoveAgentChatReq) (RemoveAgentChatRes, error) {
   	var res miso.GnResp[RemoveAgentChatRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/remove", "ticketbox").
@@ -2325,6 +2354,134 @@
             return;
           }
           let dat: AttachAgentChatTmuxResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/artifact
+
+- Description: Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML up to 10 MiB); optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
+- Multipart Form:
+  - "file": Ticket Artifact HTML file
+- JSON Response:
+    - "id": (string) 
+    - "filename": (string) 
+    - "contentType": (string) 
+    - "size": (int64) 
+    - "url": (string) 
+    - "createdAt": (int64) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/artifact' \
+    -F 'file=@<path>'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
+  }
+
+  // Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML up to 10 MiB); optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
+  func UploadTicketArtifact(rail miso.Rail) (TicketArtifact, error) {
+  	var res miso.GnResp[TicketArtifact]
+  	err := miso.NewDynClient(rail, "/ticket/artifact", "ticketbox").
+  		Post(nil).
+  		Json(&res)
+  	if err != nil {
+  		var dat TicketArtifact
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  uploadTicketArtifact() {
+    this.http.post<TicketArtifact>(`/ticketbox/ticket/artifact`, null)
+      .subscribe({
+        next: (resp) => {
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/artifact
+
+- Description: Download a Ticket Artifact's exact uploaded HTML bytes as text/html; charset=utf-8 with Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff, Referrer-Policy no-referrer and the sandbox Content-Security-Policy that isolates previews and direct navigation; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
+- Query Parameter:
+  - "id": Ticket Artifact id
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/artifact?id='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  // Download a Ticket Artifact's exact uploaded HTML bytes as text/html; charset=utf-8 with Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff, Referrer-Policy no-referrer and the sandbox Content-Security-Policy that isolates previews and direct navigation; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
+  func DownloadTicketArtifact(rail miso.Rail, id string) error {
+  	var res miso.GnResp[any]
+  	err := miso.NewDynClient(rail, "/ticket/artifact", "ticketbox").
+  		AddQuery("id", id).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		return err
+  	}
+  	return nil
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  downloadTicketArtifact() {
+    let id: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/artifact?id=${id}`)
+      .subscribe({
+        next: () => {
         },
         error: (err) => {
           console.log(err)
@@ -4758,13 +4915,14 @@
 
 ## POST /ticket/create
 
-- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
+- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional artifactIds binds ordered unbound Ticket Artifacts (at most 20)
 - JSON Request:
     - "title": (string) 
     - "home": (string) 
     - "description": (string) 
     - "status": (string) 
     - "imageIds": ([]string) 
+    - "artifactIds": ([]string) 
     - "followUpOf": (string) 
 - JSON Response:
     - "errorCode": (string) error code
@@ -4791,6 +4949,13 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "unreadCommentCount": (int) 
       - "agentAttachment": (*ticket.AgentAttachment) 
         - "agent": (string) 
@@ -4806,7 +4971,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/create' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","followUpOf":"","home":"","imageIds":[],"status":"","title":""}'
+    -d '{"artifactIds":[],"description":"","followUpOf":"","home":"","imageIds":[],"status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -4817,6 +4982,7 @@
   	Description string `json:"description"`
   	Status string `json:"status"`
   	ImageIds []string `json:"imageIds"`
+  	ArtifactIds []string `json:"artifactIds"`
   	FollowUpOf string `json:"followUpOf"`
   }
 
@@ -4836,6 +5002,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -4849,6 +5016,15 @@
   	Url string `json:"url"`
   }
 
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
+  }
+
   type AgentAttachment struct {
   	Agent string `json:"agent"`
   	TmuxSession string `json:"tmuxSession"`
@@ -4860,7 +5036,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
+  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional artifactIds binds ordered unbound Ticket Artifacts (at most 20)
   func CreateTicket(rail miso.Rail, req CreateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/create", "ticketbox").
@@ -4882,6 +5058,7 @@
     description?: string;
     status?: string;
     imageIds?: string[];
+    artifactIds?: string[];
     followUpOf?: string;
   }
 
@@ -4908,6 +5085,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -4919,6 +5097,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -4992,6 +5179,13 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "unreadCommentCount": (int) 
       - "agentAttachment": (*ticket.AgentAttachment) 
         - "agent": (string) 
@@ -5026,6 +5220,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -5037,6 +5232,15 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentAttachment struct {
@@ -5090,6 +5294,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -5101,6 +5306,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -5176,6 +5390,13 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "unreadCommentCount": (int) 
       - "agentAttachment": (*ticket.AgentAttachment) 
         - "agent": (string) 
@@ -5218,6 +5439,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -5229,6 +5451,15 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentAttachment struct {
@@ -5287,6 +5518,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -5298,6 +5530,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -5343,13 +5584,14 @@
 
 ## POST /ticket/update
 
-- Description: Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+- Description: Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
 - JSON Request:
     - "id": (string) 
     - "title": (string) 
     - "home": (string) 
     - "description": (string) 
     - "imageIds": ([]string) 
+    - "artifactIds": ([]string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -5375,6 +5617,13 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "unreadCommentCount": (int) 
       - "agentAttachment": (*ticket.AgentAttachment) 
         - "agent": (string) 
@@ -5390,7 +5639,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/update' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","home":"","id":"","imageIds":[],"title":""}'
+    -d '{"artifactIds":[],"description":"","home":"","id":"","imageIds":[],"title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -5401,6 +5650,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	ImageIds []string `json:"imageIds"`
+  	ArtifactIds []string `json:"artifactIds"`
   }
 
   type Entry struct {
@@ -5419,6 +5669,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -5432,6 +5683,15 @@
   	Url string `json:"url"`
   }
 
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
+  }
+
   type AgentAttachment struct {
   	Agent string `json:"agent"`
   	TmuxSession string `json:"tmuxSession"`
@@ -5443,7 +5703,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+  // Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
   func UpdateTicket(rail miso.Rail, req UpdateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/update", "ticketbox").
@@ -5465,6 +5725,7 @@
     home?: string;
     description?: string;
     imageIds?: string[];
+    artifactIds?: string[];
   }
 
   export interface Resp {
@@ -5490,6 +5751,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -5501,6 +5763,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -5546,12 +5817,13 @@
 
 ## POST /ticket/comment
 
-- Description: Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images (at most 20); content may be empty only when imageIds is non-empty; response includes the created comment with sourceLabel and ordered images[] metadata
+- Description: Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images and optional artifactIds binds ordered unbound Ticket Artifacts (at most 20 each); content may be empty only when imageIds or artifactIds is non-empty; response includes the created comment with sourceLabel and ordered images[] and artifacts[] metadata
 - JSON Request:
     - "id": (string) 
     - "content": (string) 
     - "source": (string) 
     - "imageIds": ([]string) 
+    - "artifactIds": ([]string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -5569,11 +5841,18 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/comment' \
     -H 'Content-Type: application/json' \
-    -d '{"content":"","id":"","imageIds":[],"source":""}'
+    -d '{"artifactIds":[],"content":"","id":"","imageIds":[],"source":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -5583,6 +5862,7 @@
   	Content string `json:"content"`
   	Source string `json:"source"`
   	ImageIds []string `json:"imageIds"`
+  	ArtifactIds []string `json:"artifactIds"`
   }
 
   type Comment struct {
@@ -5593,6 +5873,7 @@
   	SourceLabel string `json:"sourceLabel"`
   	EditedAt *atom.Time `json:"editedAt,omitempty"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   }
 
   type TicketImage struct {
@@ -5603,7 +5884,16 @@
   	Url string `json:"url"`
   }
 
-  // Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images (at most 20); content may be empty only when imageIds is non-empty; response includes the created comment with sourceLabel and ordered images[] metadata
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
+  }
+
+  // Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images and optional artifactIds binds ordered unbound Ticket Artifacts (at most 20 each); content may be empty only when imageIds or artifactIds is non-empty; response includes the created comment with sourceLabel and ordered images[] and artifacts[] metadata
   func CommentTicket(rail miso.Rail, req CommentTicketReq) (Comment, error) {
   	var res miso.GnResp[Comment]
   	err := miso.NewDynClient(rail, "/ticket/comment", "ticketbox").
@@ -5624,6 +5914,7 @@
     content?: string;
     source?: string;
     imageIds?: string[];
+    artifactIds?: string[];
   }
 
   export interface Resp {
@@ -5641,6 +5932,7 @@
     sourceLabel?: string;
     editedAt?: number;
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
   }
 
   export interface TicketImage {
@@ -5649,6 +5941,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
   ```
 
@@ -5683,12 +5984,13 @@
 
 ## POST /ticket/comment/update
 
-- Description: Edit a comment's content and images; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images is rejected
+- Description: Edit a comment's content, images and artifacts; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; artifactIds omitted or null keeps attached comment Ticket Artifacts, [] detaches them leaving rows and files unbound for the unbound sweep, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images and no artifacts is rejected
 - JSON Request:
     - "id": (string) 
     - "commentId": (string) 
     - "content": (string) 
     - "imageIds": ([]string) 
+    - "artifactIds": ([]string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -5706,11 +6008,18 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/comment/update' \
     -H 'Content-Type: application/json' \
-    -d '{"commentId":"","content":"","id":"","imageIds":[]}'
+    -d '{"artifactIds":[],"commentId":"","content":"","id":"","imageIds":[]}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -5720,6 +6029,7 @@
   	CommentId string `json:"commentId"`
   	Content string `json:"content"`
   	ImageIds []string `json:"imageIds"`
+  	ArtifactIds []string `json:"artifactIds"`
   }
 
   type Comment struct {
@@ -5730,6 +6040,7 @@
   	SourceLabel string `json:"sourceLabel"`
   	EditedAt *atom.Time `json:"editedAt,omitempty"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   }
 
   type TicketImage struct {
@@ -5740,7 +6051,16 @@
   	Url string `json:"url"`
   }
 
-  // Edit a comment's content and images; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images is rejected
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
+  }
+
+  // Edit a comment's content, images and artifacts; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; artifactIds omitted or null keeps attached comment Ticket Artifacts, [] detaches them leaving rows and files unbound for the unbound sweep, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images and no artifacts is rejected
   func UpdateComment(rail miso.Rail, req UpdateCommentReq) (Comment, error) {
   	var res miso.GnResp[Comment]
   	err := miso.NewDynClient(rail, "/ticket/comment/update", "ticketbox").
@@ -5761,6 +6081,7 @@
     commentId?: string;
     content?: string;
     imageIds?: string[];
+    artifactIds?: string[];
   }
 
   export interface Resp {
@@ -5778,6 +6099,7 @@
     sourceLabel?: string;
     editedAt?: number;
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
   }
 
   export interface TicketImage {
@@ -5786,6 +6108,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
   ```
 
@@ -5820,7 +6151,7 @@
 
 ## POST /ticket/comment/delete
 
-- Description: Permanently delete a comment and its images; returns id, commentCount and unreadCommentCount
+- Description: Permanently delete a comment and its images and artifacts; returns id, commentCount and unreadCommentCount
 - JSON Request:
     - "id": (string) 
     - "commentId": (string) 
@@ -5852,7 +6183,7 @@
   	UnreadCommentCount int `json:"unreadCommentCount"`
   }
 
-  // Permanently delete a comment and its images; returns id, commentCount and unreadCommentCount
+  // Permanently delete a comment and its images and artifacts; returns id, commentCount and unreadCommentCount
   func DeleteComment(rail miso.Rail, req DeleteCommentReq) (DeleteCommentRes, error) {
   	var res miso.GnResp[DeleteCommentRes]
   	err := miso.NewDynClient(rail, "/ticket/comment/delete", "ticketbox").
@@ -5918,7 +6249,7 @@
 
 ## GET /ticket/comments
 
-- Description: List a ticket's comments, newest first, with the per-comment image cap in maxImages; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId>
+- Description: List a ticket's comments, newest first, with the per-comment image and artifact caps in maxImages and maxArtifacts; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] and artifacts[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId> and comment artifacts through GET /ticket/artifact?id=<artifactId>
 - Query Parameter:
   - "id": 
 - JSON Response:
@@ -5939,7 +6270,15 @@
           - "contentType": (string) 
           - "size": (int64) 
           - "url": (string) 
+        - "artifacts": ([]ticket.TicketArtifact) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
+          - "createdAt": (int64) 
       - "maxImages": (int) 
+      - "maxArtifacts": (int) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/comments?id='
@@ -5950,6 +6289,7 @@
   type ListTicketCommentsRes struct {
   	Comments []Comment `json:"comments"`
   	MaxImages int `json:"maxImages"`
+  	MaxArtifacts int `json:"maxArtifacts"`
   }
 
   type Comment struct {
@@ -5960,6 +6300,7 @@
   	SourceLabel string `json:"sourceLabel"`
   	EditedAt *atom.Time `json:"editedAt,omitempty"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   }
 
   type TicketImage struct {
@@ -5970,7 +6311,16 @@
   	Url string `json:"url"`
   }
 
-  // List a ticket's comments, newest first, with the per-comment image cap in maxImages; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId>
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
+  }
+
+  // List a ticket's comments, newest first, with the per-comment image and artifact caps in maxImages and maxArtifacts; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] and artifacts[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId> and comment artifacts through GET /ticket/artifact?id=<artifactId>
   func ListTicketComments(rail miso.Rail, id string) (ListTicketCommentsRes, error) {
   	var res miso.GnResp[ListTicketCommentsRes]
   	err := miso.NewDynClient(rail, "/ticket/comments", "ticketbox").
@@ -5997,6 +6347,7 @@
   export interface ListTicketCommentsRes {
     comments?: Comment[];
     maxImages?: number;
+    maxArtifacts?: number;
   }
 
   export interface Comment {
@@ -6007,6 +6358,7 @@
     sourceLabel?: string;
     editedAt?: number;
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
   }
 
   export interface TicketImage {
@@ -6015,6 +6367,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
   ```
 
@@ -6298,6 +6659,13 @@
           - "contentType": (string) 
           - "size": (int64) 
           - "url": (string) 
+        - "artifacts": ([]ticket.TicketArtifact) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
+          - "createdAt": (int64) 
         - "unreadCommentCount": (int) 
         - "agentAttachment": (*ticket.AgentAttachment) 
           - "agent": (string) 
@@ -6350,6 +6718,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -6361,6 +6730,15 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentAttachment struct {
@@ -6436,6 +6814,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -6447,6 +6826,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -6540,6 +6928,13 @@
           - "contentType": (string) 
           - "size": (int64) 
           - "url": (string) 
+        - "artifacts": ([]ticket.TicketArtifact) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
+          - "createdAt": (int64) 
         - "unreadCommentCount": (int) 
         - "agentAttachment": (*ticket.AgentAttachment) 
           - "agent": (string) 
@@ -6592,6 +6987,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -6603,6 +6999,15 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentAttachment struct {
@@ -6678,6 +7083,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -6689,6 +7095,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -6766,6 +7181,13 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "unreadCommentCount": (int) 
       - "agentAttachment": (*ticket.AgentAttachment) 
         - "agent": (string) 
@@ -6806,6 +7228,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -6817,6 +7240,15 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentAttachment struct {
@@ -6873,6 +7305,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -6884,6 +7317,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {
@@ -6957,6 +7399,13 @@
         - "contentType": (string) 
         - "size": (int64) 
         - "url": (string) 
+      - "artifacts": ([]ticket.TicketArtifact) 
+        - "id": (string) 
+        - "filename": (string) 
+        - "contentType": (string) 
+        - "size": (int64) 
+        - "url": (string) 
+        - "createdAt": (int64) 
       - "unreadCommentCount": (int) 
       - "agentAttachment": (*ticket.AgentAttachment) 
         - "agent": (string) 
@@ -6997,6 +7446,7 @@
   	Restorable bool `json:"restorable"`
   	NextStatuses []string `json:"nextStatuses"`
   	Images []TicketImage `json:"images"`
+  	Artifacts []TicketArtifact `json:"artifacts"`
   	UnreadCommentCount int `json:"unreadCommentCount"`
   	AgentAttachment *AgentAttachment `json:"agentAttachment"`
   	AgentChatSessionId string `json:"agentChatSessionId"`
@@ -7008,6 +7458,15 @@
   	ContentType string `json:"contentType"`
   	Size int64 `json:"size"`
   	Url string `json:"url"`
+  }
+
+  type TicketArtifact struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
   type AgentAttachment struct {
@@ -7064,6 +7523,7 @@
     restorable?: boolean;
     nextStatuses?: string[];
     images?: TicketImage[];
+    artifacts?: TicketArtifact[];
     unreadCommentCount?: number;
     agentAttachment?: AgentAttachment;
     agentChatSessionId?: string;
@@ -7075,6 +7535,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface TicketArtifact {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    createdAt?: number;
   }
 
   export interface AgentAttachment {

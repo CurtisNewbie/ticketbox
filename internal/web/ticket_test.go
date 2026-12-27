@@ -78,6 +78,15 @@ func prepare(t *testing.T) *gorm.DB {
 	if err := testDB.Exec("DELETE FROM " + ticket.TableTicketImage).Error; err != nil {
 		t.Fatalf("clear ticket images: %v", err)
 	}
+	if err := testDB.Exec("DELETE FROM " + ticket.TableTicketArtifact).Error; err != nil {
+		t.Fatalf("clear ticket artifacts: %v", err)
+	}
+	if err := os.RemoveAll(ticket.ArtifactDir()); err != nil {
+		t.Fatalf("clear ticket artifact files: %v", err)
+	}
+	if err := ticket.EnsureArtifactDir(); err != nil {
+		t.Fatalf("create ticket artifact dir: %v", err)
+	}
 	if err := testDB.Exec("DELETE FROM " + editdraft.TableTicketEdit).Error; err != nil {
 		t.Fatalf("clear ticket edits: %v", err)
 	}

@@ -19,6 +19,7 @@ type CreateTicketReq struct {
 	Description string   `json:"description"`
 	Status      string   `json:"status"`
 	ImageIds    []string `json:"imageIds"`
+	ArtifactIds []string `json:"artifactIds"`
 	FollowUpOf  string   `json:"followUpOf"`
 }
 
@@ -52,6 +53,7 @@ type UpdateTicketReq struct {
 	Home        string   `json:"home"`
 	Description string   `json:"description"`
 	ImageIds    []string `json:"imageIds"`
+	ArtifactIds []string `json:"artifactIds"`
 }
 
 type TicketIDReq struct {
@@ -63,17 +65,19 @@ type GetTicketReq struct {
 }
 
 type CommentTicketReq struct {
-	RecordId string   `json:"id"`
-	Content  string   `json:"content"`
-	Source   string   `json:"source"`
-	ImageIds []string `json:"imageIds"`
+	RecordId    string   `json:"id"`
+	Content     string   `json:"content"`
+	Source      string   `json:"source"`
+	ImageIds    []string `json:"imageIds"`
+	ArtifactIds []string `json:"artifactIds"`
 }
 
 type UpdateCommentReq struct {
-	RecordId  string   `json:"id"`
-	CommentId string   `json:"commentId"`
-	Content   string   `json:"content"`
-	ImageIds  []string `json:"imageIds"`
+	RecordId    string   `json:"id"`
+	CommentId   string   `json:"commentId"`
+	Content     string   `json:"content"`
+	ImageIds    []string `json:"imageIds"`
+	ArtifactIds []string `json:"artifactIds"`
 }
 
 type DeleteCommentReq struct {
@@ -101,8 +105,9 @@ type TicketAttachmentRes struct {
 }
 
 type ListTicketCommentsRes struct {
-	Comments  []ticket.Comment `json:"comments"`
-	MaxImages int              `json:"maxImages"`
+	Comments     []ticket.Comment `json:"comments"`
+	MaxImages    int              `json:"maxImages"`
+	MaxArtifacts int              `json:"maxArtifacts"`
 }
 
 type MarkCommentsReadRes struct {
@@ -288,7 +293,7 @@ func watchRemoteSession(rail miso.Rail, r *http.Request) <-chan struct{} {
 }
 
 // misoapi-http: POST /ticket/create
-// misoapi-desc: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
+// misoapi-desc: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional artifactIds binds ordered unbound Ticket Artifacts (at most 20)
 func CreateTicket(inb *miso.Inbound, req CreateTicketReq) (ticket.Entry, error) {
 	return ticket.Create(inb.Rail(), sqlite.GetDB(), ticket.CreateParam{
 		Title:       req.Title,
@@ -296,6 +301,7 @@ func CreateTicket(inb *miso.Inbound, req CreateTicketReq) (ticket.Entry, error) 
 		Description: req.Description,
 		Status:      req.Status,
 		ImageIds:    req.ImageIds,
+		ArtifactIds: req.ArtifactIds,
 		FollowUpOf:  req.FollowUpOf,
 	})
 }
@@ -313,7 +319,7 @@ func StatusTicket(inb *miso.Inbound, req StatusTicketReq) (ticket.Entry, error) 
 }
 
 // misoapi-http: POST /ticket/update
-// misoapi-desc: Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+// misoapi-desc: Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
 func UpdateTicket(inb *miso.Inbound, req UpdateTicketReq) (ticket.Entry, error) {
 	return ticket.Update(inb.Rail(), sqlite.GetDB(), ticket.UpdateParam{
 		RecordId:    req.RecordId,
@@ -321,17 +327,19 @@ func UpdateTicket(inb *miso.Inbound, req UpdateTicketReq) (ticket.Entry, error) 
 		Home:        req.Home,
 		Description: req.Description,
 		ImageIds:    req.ImageIds,
+		ArtifactIds: req.ArtifactIds,
 	})
 }
 
 // misoapi-http: POST /ticket/comment
-// misoapi-desc: Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images (at most 20); content may be empty only when imageIds is non-empty; response includes the created comment with sourceLabel and ordered images[] metadata
+// misoapi-desc: Append a comment to a ticket; optional source is agent (default) or user; optional imageIds binds ordered unbound Ticket Images and optional artifactIds binds ordered unbound Ticket Artifacts (at most 20 each); content may be empty only when imageIds or artifactIds is non-empty; response includes the created comment with sourceLabel and ordered images[] and artifacts[] metadata
 func CommentTicket(inb *miso.Inbound, req CommentTicketReq) (ticket.Comment, error) {
 	comment, err := ticket.AppendCommentWithImages(inb.Rail(), sqlite.GetDB(), ticket.AppendCommentParam{
-		RecordId: req.RecordId,
-		Content:  req.Content,
-		Source:   req.Source,
-		ImageIds: req.ImageIds,
+		RecordId:    req.RecordId,
+		Content:     req.Content,
+		Source:      req.Source,
+		ImageIds:    req.ImageIds,
+		ArtifactIds: req.ArtifactIds,
 	})
 	if err != nil {
 		return ticket.Comment{}, err
@@ -343,18 +351,19 @@ func CommentTicket(inb *miso.Inbound, req CommentTicketReq) (ticket.Comment, err
 }
 
 // misoapi-http: POST /ticket/comment/update
-// misoapi-desc: Edit a comment's content and images; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images is rejected
+// misoapi-desc: Edit a comment's content, images and artifacts; imageIds omitted or null keeps attached comment Ticket Images, [] removes all, a list replaces the ordered set; artifactIds omitted or null keeps attached comment Ticket Artifacts, [] detaches them leaving rows and files unbound for the unbound sweep, a list replaces the ordered set; keeps source, sourceLabel and original time and sets editedAt to server now; resulting empty content with no images and no artifacts is rejected
 func UpdateComment(inb *miso.Inbound, req UpdateCommentReq) (ticket.Comment, error) {
 	return ticket.UpdateComment(inb.Rail(), sqlite.GetDB(), ticket.UpdateCommentParam{
-		RecordId:  req.RecordId,
-		CommentId: req.CommentId,
-		Content:   req.Content,
-		ImageIds:  req.ImageIds,
+		RecordId:    req.RecordId,
+		CommentId:   req.CommentId,
+		Content:     req.Content,
+		ImageIds:    req.ImageIds,
+		ArtifactIds: req.ArtifactIds,
 	})
 }
 
 // misoapi-http: POST /ticket/comment/delete
-// misoapi-desc: Permanently delete a comment and its images; returns id, commentCount and unreadCommentCount
+// misoapi-desc: Permanently delete a comment and its images and artifacts; returns id, commentCount and unreadCommentCount
 func DeleteComment(inb *miso.Inbound, req DeleteCommentReq) (DeleteCommentRes, error) {
 	res, err := ticket.DeleteComment(inb.Rail(), sqlite.GetDB(), ticket.DeleteCommentParam{
 		RecordId:  req.RecordId,
@@ -371,13 +380,13 @@ func DeleteComment(inb *miso.Inbound, req DeleteCommentReq) (DeleteCommentRes, e
 }
 
 // misoapi-http: GET /ticket/comments
-// misoapi-desc: List a ticket's comments, newest first, with the per-comment image cap in maxImages; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId>
+// misoapi-desc: List a ticket's comments, newest first, with the per-comment image and artifact caps in maxImages and maxArtifacts; each comment includes id, content, time, source, sourceLabel, optional editedAt and ordered images[] and artifacts[] metadata {id, filename, contentType, size, url} with [] when none; editedAt is omitted until the comment is edited; comment images download through GET /ticket/image?id=<imageId> and comment artifacts through GET /ticket/artifact?id=<artifactId>
 func ListTicketComments(inb *miso.Inbound, req ListTicketCommentsReq) (ListTicketCommentsRes, error) {
 	comments, err := ticket.ListComments(inb.Rail(), sqlite.GetDB(), req.RecordId)
 	if err != nil {
 		return ListTicketCommentsRes{}, err
 	}
-	return ListTicketCommentsRes{Comments: comments, MaxImages: ticket.MaxTicketImages}, nil
+	return ListTicketCommentsRes{Comments: comments, MaxImages: ticket.MaxTicketImages, MaxArtifacts: ticket.MaxTicketArtifacts}, nil
 }
 
 // misoapi-http: POST /ticket/comments/read

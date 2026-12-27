@@ -175,7 +175,7 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages
-// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], and message files and image bytes are never returned
+// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, and message files and image bytes are never returned
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
 	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
 }
@@ -318,7 +318,7 @@ func MarkAgentChatRead(inb *miso.Inbound, req MarkAgentChatReadReq) (MarkAgentCh
 }
 
 // misoapi-http: POST /ticket/agent-chats/remove
-// misoapi-desc: Remove a detached Agent Chat row without touching the opencode session
+// misoapi-desc: Remove a detached Agent Chat row without touching the opencode session; deletes Ticket Artifacts attached only to that chat with their files and clears the chat session id on artifacts still bound to a ticket or comment while keeping their rows and files
 func RemoveAgentChat(inb *miso.Inbound, req RemoveAgentChatReq) (RemoveAgentChatRes, error) {
 	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
 		return RemoveAgentChatRes{}, err

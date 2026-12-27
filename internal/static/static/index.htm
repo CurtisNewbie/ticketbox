@@ -353,6 +353,8 @@
   }
   #agent-chat-dialog { width: min(64rem, 94vw); }
   #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
+  #agent-chat-prototypes-dialog { width: min(34rem, 92vw); }
+  #agent-chat-prototypes-list { max-height: min(60vh, 32rem); overflow-y: auto; }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; flex-shrink: 0; }
   .agent-chat-subagent-badge {
@@ -389,6 +391,21 @@
     align-items: center;
     flex: 0 0 auto;
     gap: 8px;
+  }
+  .agent-chat-prototypes-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    margin-left: 2px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent-text);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
   }
   .agent-chat-error-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent-chat-error-row .error { margin: 0; }
@@ -1177,6 +1194,78 @@
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
+  .artifact-cards { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .artifact-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+  .artifact-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-inner);
+  }
+  .artifact-card-filename {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .artifact-card-preview {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #fff;
+  }
+  .artifact-card-preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .artifact-preview-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, .35);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .artifact-preview-card {
+    display: flex;
+    flex-direction: column;
+    width: 96vw;
+    height: 92vh;
+    height: 92dvh;
+    max-width: 96vw;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 12px 40px var(--shadow-lg);
+  }
+  .artifact-preview-card .dialog-header { flex: 0 0 auto; min-width: 0; }
+  .artifact-preview-card .dialog-header h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .artifact-preview-body { flex: 1 1 auto; min-height: 0; padding: 0; display: flex; }
+  .artifact-preview-iframe { display: block; flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; }
   .detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
   .detail dt { color: var(--text-muted); font-weight: 500; }
   .detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -1880,6 +1969,10 @@
       width: 20px;
       height: 20px;
     }
+    #agent-chat-prototypes-dialog .picker-row {
+      min-height: 44px;
+      align-items: center;
+    }
     #view-dialog .dialog-footer {
       padding: 12px calc(8px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
     }
@@ -1893,6 +1986,28 @@
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
     .image-preview-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
     .image-preview-body { touch-action: pan-y; }
+    .artifact-preview-overlay {
+      padding: 0;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .artifact-preview-card {
+      width: 100vw;
+      max-width: none;
+      height: 100vh;
+      height: 100dvh;
+      max-height: none;
+      border-radius: 0;
+    }
+    .artifact-preview-card .dialog-header {
+      padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 12px calc(16px + env(safe-area-inset-left, 0px));
+    }
+    #artifact-preview-close {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .artifact-card-preview { cursor: zoom-in; }
+    .artifact-card-preview iframe { pointer-events: none; }
     main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
@@ -2376,6 +2491,7 @@
           <textarea id="v-description" rows="1" readonly autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
         </label>
         <div id="v-images" class="image-thumbnails" hidden></div>
+        <div id="v-artifacts" class="artifact-cards" hidden></div>
       </div>
       <div id="v-agent-attachment" class="agent-attachment" hidden>
         <dl class="detail">
@@ -2476,6 +2592,10 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
       </button>
       <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
+      <button id="agent-chat-prototypes" class="copy-icon-button" type="button" aria-label="Prototypes" title="Prototypes" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" rx="2"></rect><path d="M8 21h8"></path><path d="M12 18v3"></path></svg>
+        <span id="agent-chat-prototypes-count" class="agent-chat-prototypes-count" aria-hidden="true" hidden></span>
+      </button>
       <button id="agent-chat-diff" class="copy-icon-button" type="button" aria-label="Diff" title="Diff" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><path d="M11 18H8a2 2 0 0 1-2-2V9"></path></svg>
       </button>
@@ -2483,6 +2603,17 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
     </div>
+  </footer>
+</dialog>
+
+<dialog id="agent-chat-prototypes-dialog">
+  <header class="dialog-header"><h2>Prototypes</h2></header>
+  <div class="dialog-body">
+    <div id="agent-chat-prototypes-list" class="picker-list" role="listbox" aria-label="Prototypes"></div>
+    <p id="agent-chat-prototypes-empty" class="picker-empty" hidden>No prototypes.</p>
+  </div>
+  <footer class="dialog-footer">
+    <button id="agent-chat-prototypes-close" type="button">Close</button>
   </footer>
 </dialog>
 
@@ -2566,6 +2697,18 @@
       <button id="image-preview-next" type="button" aria-label="Next image" hidden>Next</button>
       <button id="image-preview-close" type="button">Close</button>
     </footer>
+  </div>
+</div>
+
+<div id="artifact-preview-overlay" class="artifact-preview-overlay" hidden>
+  <div class="artifact-preview-card">
+    <header class="dialog-header">
+      <h2 id="artifact-preview-title">Artifact Preview</h2>
+      <button id="artifact-preview-close" type="button">Close</button>
+    </header>
+    <div id="artifact-preview-body" class="artifact-preview-body">
+      <iframe id="artifact-preview-frame" class="artifact-preview-iframe" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Ticket Artifact"></iframe>
+    </div>
   </div>
 </div>
 
@@ -2749,6 +2892,7 @@
 
   function newAgentChatState() {
     return {
+      artifacts: [],
       messages: [],
       queuedMessages: [],
       pendingSends: [],
@@ -3162,6 +3306,7 @@
   var IMAGE_PREVIEW_SWIPE_MIN_PX = 40;
   var imagePreviewState = null;
   var imagePreviewTouchStart = null;
+  var artifactPreviewState = null;
   var TICKET_DIFF_OP_EQ = TicketboxTicketLogic.OP_EQ;
   var TICKET_DIFF_OP_DEL = TicketboxTicketLogic.OP_DEL;
   var TICKET_DIFF_OP_INS = TicketboxTicketLogic.OP_INS;
@@ -6373,6 +6518,22 @@
     if (diffButton) {
       diffButton.hidden = !TicketboxTicketLogic.agentChatDiffButtonVisible(openedAgentChatSessionId);
     }
+    var prototypesButton = byId('agent-chat-prototypes');
+    if (prototypesButton) {
+      var prototypesView = TicketboxTicketLogic.agentChatPrototypesButtonView(agentChatState.artifacts);
+      prototypesButton.hidden = !prototypesView.visible;
+      prototypesButton.setAttribute('aria-label', prototypesView.visible ? prototypesView.label : 'Prototypes');
+      prototypesButton.title = prototypesView.visible ? prototypesView.label : 'Prototypes';
+      var prototypesCount = byId('agent-chat-prototypes-count');
+      if (prototypesCount) {
+        prototypesCount.textContent = prototypesView.visible ? String(prototypesView.count) : '';
+        prototypesCount.hidden = !prototypesView.visible;
+      }
+    }
+    var prototypesDialog = byId('agent-chat-prototypes-dialog');
+    if (prototypesDialog && prototypesDialog.open) {
+      renderAgentChatPrototypes();
+    }
     syncAgentChatAttachButton();
     renderAgentChatImages();
     renderAgentChatCompletions();
@@ -6719,6 +6880,7 @@
     var seq = ++agentChatSeq;
     agentChatState.loadingOlder = false;
     if (reset) {
+      agentChatState.artifacts = [];
       agentChatState.messages = [];
       agentChatState.queuedMessages = [];
       agentChatState.pendingSends = [];
@@ -6739,6 +6901,7 @@
         return;
       }
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
+      agentChatState.artifacts = page.artifacts;
       agentChatState.messages = page.messages;
       agentChatState.queuedMessages = page.queuedMessages;
       agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(
@@ -6813,6 +6976,7 @@
       var container = byId('agent-chat-messages');
       var anchor = captureAgentChatScrollAnchor(container);
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
+      agentChatState.artifacts = page.artifacts;
       agentChatState.messages = TicketboxTicketLogic.agentChatMergeMessages(agentChatState.messages, page.messages);
       agentChatState.queuedMessages = TicketboxTicketLogic.agentChatPruneQueuedMessages(agentChatState.queuedMessages, page.messages);
       agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(agentChatState.pendingSends, page.messages);
@@ -6837,6 +7001,49 @@
     }
   }
 
+  function renderAgentChatPrototypes() {
+    var list = byId('agent-chat-prototypes-list');
+    if (!list) {
+      return;
+    }
+    var rows = TicketboxTicketLogic.agentChatArtifactRows(agentChatState.artifacts);
+    list.textContent = '';
+    rows.forEach(function (row) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'picker-row';
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', 'false');
+      button.setAttribute('data-artifact-id', row.id);
+      var filename = document.createElement('span');
+      filename.className = 'picker-row-title';
+      filename.textContent = row.filename;
+      filename.title = row.tooltip;
+      var time = document.createElement('span');
+      time.className = 'picker-row-time';
+      time.textContent = row.time;
+      button.appendChild(filename);
+      button.appendChild(time);
+      button.addEventListener('click', function () {
+        openArtifactPreview(row.artifact, button);
+      });
+      list.appendChild(button);
+    });
+    var empty = byId('agent-chat-prototypes-empty');
+    if (empty) {
+      empty.hidden = rows.length > 0;
+    }
+  }
+
+  function openAgentChatPrototypes() {
+    renderAgentChatPrototypes();
+    showDialog(byId('agent-chat-prototypes-dialog'));
+  }
+
+  function closeAgentChatPrototypes() {
+    closeDialogElement(byId('agent-chat-prototypes-dialog'));
+  }
+
   function closeAgentChat() {
     clearAgentChatCommands();
     resetAgentChatCompletions(false);
@@ -6844,6 +7051,10 @@
     resetAgentChatContextUsage();
     agentChatDraftHome = '';
     agentChatState.exitClosePending = false;
+    var prototypesDialog = byId('agent-chat-prototypes-dialog');
+    if (prototypesDialog && prototypesDialog.open) {
+      closeDialogElement(prototypesDialog);
+    }
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
@@ -10601,6 +10812,19 @@
           });
           entry.appendChild(images);
         }
+        if (item.artifacts.length > 0) {
+          var artifacts = document.createElement('div');
+          artifacts.className = 'comment-artifacts artifact-cards';
+          item.artifacts.forEach(function (artifact) {
+            var card = artifactCardNode(artifact);
+            if (card) {
+              artifacts.appendChild(card);
+            }
+          });
+          if (artifacts.children.length > 0) {
+            entry.appendChild(artifacts);
+          }
+        }
       }
       list.appendChild(entry);
       if (editing) {
@@ -10895,6 +11119,7 @@
     byId('v-done-remark').textContent = ticket.doneRemark || '';
     setDetailRow('v-done-remark', !!ticket.doneRemark);
     renderViewImages(ticket.images);
+    renderViewArtifacts(ticket.artifacts);
     renderViewAgentAttachment(ticket.agentAttachment);
     syncAgentChatButton(ticket);
   }
@@ -11512,6 +11737,184 @@
     if (imagePreviewState && imagePreviewState.host === host) {
       closeImagePreview(false);
     }
+  }
+
+  function artifactIframeNode(artifact) {
+    var frame = document.createElement('iframe');
+    frame.className = 'artifact-card-frame';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.src = artifact.url;
+    frame.title = artifact.filename || 'Ticket Artifact';
+    return frame;
+  }
+
+  function artifactCardNode(artifact) {
+    var normalized = TicketboxTicketLogic.normalizeTicketArtifact(artifact);
+    if (!normalized) {
+      return null;
+    }
+    var card = document.createElement('div');
+    card.className = 'artifact-card';
+    card.setAttribute('data-artifact-id', normalized.id);
+    var header = document.createElement('div');
+    header.className = 'artifact-card-header';
+    var filename = document.createElement('span');
+    filename.className = 'artifact-card-filename';
+    filename.textContent = normalized.filename || 'Ticket Artifact';
+    filename.title = normalized.filename || 'Ticket Artifact';
+    var expand = document.createElement('button');
+    expand.type = 'button';
+    expand.className = 'copy-icon-button artifact-card-expand';
+    expand.setAttribute('aria-label', 'Expand Artifact Preview');
+    expand.title = 'Expand Artifact Preview';
+    expand.textContent = '\u26f6';
+    expand.addEventListener('click', function () {
+      openArtifactPreview(normalized, expand);
+    });
+    header.appendChild(filename);
+    header.appendChild(expand);
+    var preview = document.createElement('div');
+    preview.className = 'artifact-card-preview';
+    var frame = artifactIframeNode(normalized);
+    preview.appendChild(frame);
+    preview.addEventListener('click', function () {
+      openArtifactPreview(normalized, expand);
+    });
+    card.appendChild(header);
+    card.appendChild(preview);
+    return card;
+  }
+
+  function renderViewArtifacts(artifacts) {
+    var container = byId('v-artifacts');
+    if (!container) {
+      return;
+    }
+    var list = TicketboxTicketLogic.ticketArtifacts(artifacts);
+    container.textContent = '';
+    list.forEach(function (artifact) {
+      var card = artifactCardNode(artifact);
+      if (card) {
+        container.appendChild(card);
+      }
+    });
+    container.hidden = list.length === 0;
+  }
+
+  function openArtifactPreview(artifact, trigger) {
+    var normalized = TicketboxTicketLogic.normalizeTicketArtifact(artifact);
+    if (!normalized) {
+      return;
+    }
+    if (artifactPreviewState) {
+      closeArtifactPreview(false);
+    }
+    var overlay = byId('artifact-preview-overlay');
+    if (!overlay) {
+      return;
+    }
+    var host = topmostOpenDialog() || document.body;
+    artifactPreviewState = {
+      artifact: normalized,
+      host: host,
+      trigger: trigger || document.activeElement || null,
+      inertSiblings: []
+    };
+    host.appendChild(overlay);
+    artifactPreviewState.inertSiblings = setImagePreviewInert(host, overlay);
+    overlay.hidden = false;
+    renderArtifactPreview();
+    var close = byId('artifact-preview-close');
+    if (close && typeof close.focus === 'function') {
+      close.focus();
+    }
+  }
+
+  function renderArtifactPreview() {
+    var state = artifactPreviewState;
+    if (!state) {
+      return;
+    }
+    var title = byId('artifact-preview-title');
+    if (title) {
+      title.textContent = state.artifact.filename || 'Artifact Preview';
+    }
+    var frame = byId('artifact-preview-frame');
+    if (frame) {
+      frame.src = state.artifact.url;
+      frame.title = state.artifact.filename || 'Ticket Artifact';
+    }
+  }
+
+  function closeArtifactPreview(restoreFocus) {
+    var state = artifactPreviewState;
+    if (!state) {
+      return;
+    }
+    artifactPreviewState = null;
+    restoreImagePreviewInert(state.inertSiblings);
+    var overlay = byId('artifact-preview-overlay');
+    if (overlay) {
+      overlay.hidden = true;
+      if (document.body && overlay.parentNode && overlay.parentNode !== document.body) {
+        document.body.appendChild(overlay);
+      }
+    }
+    var frame = byId('artifact-preview-frame');
+    if (frame) {
+      frame.removeAttribute('src');
+      frame.title = '';
+    }
+    if (restoreFocus !== false && state.trigger && typeof state.trigger.focus === 'function') {
+      state.trigger.focus();
+    }
+  }
+
+  function closeArtifactPreviewForHost(host) {
+    if (artifactPreviewState && artifactPreviewState.host === host) {
+      closeArtifactPreview(false);
+    }
+  }
+
+  function bindArtifactPreviewControls() {
+    window.addEventListener('keydown', function (event) {
+      handleArtifactPreviewKey(event);
+    });
+    var close = byId('artifact-preview-close');
+    if (close) {
+      close.addEventListener('click', function () {
+        closeArtifactPreview();
+      });
+    }
+    var overlay = byId('artifact-preview-overlay');
+    if (overlay) {
+      overlay.addEventListener('click', function (event) {
+        if (event.target === overlay) {
+          closeArtifactPreview();
+        }
+      });
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('dialog'), function (dialog) {
+      dialog.addEventListener('close', function () {
+        closeArtifactPreviewForHost(dialog);
+      });
+    });
+  }
+
+  function handleArtifactPreviewKey(event) {
+    if (!artifactPreviewState) {
+      return false;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (event.stopPropagation) {
+        event.stopPropagation();
+      }
+      closeArtifactPreview();
+      return true;
+    }
+    return false;
   }
 
   function bindImagePreviewControls() {
@@ -12188,6 +12591,7 @@
     window.addEventListener('scroll', closeAgentRowMenu, true);
     window.addEventListener('scroll', closeHomeOptionMenu, true);
     bindImagePreviewControls();
+    bindArtifactPreviewControls();
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
       var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(
@@ -12284,6 +12688,7 @@
     bindBackdropClose('create-dialog', closeDialog);
     bindBackdropClose('view-dialog', closeView);
     bindBackdropClose('agent-chat-dialog', closeAgentChat);
+    bindBackdropClose('agent-chat-prototypes-dialog', closeAgentChatPrototypes);
     bindBackdropClose('discover-dialog', closeDiscoverDialog);
     bindBackdropClose('edit-dialog', closeEdit);
     bindBackdropClose('home-option-dialog', closeHomeOptionDialog, function () {
@@ -12495,6 +12900,8 @@
     byId('discover-close').addEventListener('click', closeDiscoverDialog);
     byId('discover-retry').addEventListener('click', loadUnknownSessions);
     byId('agent-chat-close').addEventListener('click', closeAgentChat);
+    byId('agent-chat-prototypes').addEventListener('click', openAgentChatPrototypes);
+    byId('agent-chat-prototypes-close').addEventListener('click', closeAgentChatPrototypes);
     byId('agent-chat-diff').addEventListener('click', function () { openAgentChatDiff(openedAgentChatSessionId); });
     byId('agent-chat-attach').addEventListener('click', function () { attachAgentChat(openedAgentChatSessionId); });
     byId('diff-back').addEventListener('click', function () { backFromAgentChatDiff(); });

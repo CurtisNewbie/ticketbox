@@ -21,7 +21,7 @@ func seedTicketEntry(t *testing.T, db *gorm.DB, tk Ticket) Entry {
 	if err := db.Create(&tk).Error; err != nil {
 		t.Fatalf("seed ticket in status %q: %v", tk.Status, err)
 	}
-	return toEntry(tk, nil)
+	return toEntry(tk, nil, nil)
 }
 
 

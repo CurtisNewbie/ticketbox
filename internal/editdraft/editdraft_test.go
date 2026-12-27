@@ -47,7 +47,9 @@ func errorCode(err error) string {
 
 func newDB(t *testing.T) (*gorm.DB, miso.Rail) {
 	t.Helper()
-	db, err := sqlite.NewConn(filepath.Join(t.TempDir(), "ticketbox.db"), false)
+	dbPath := filepath.Join(t.TempDir(), "ticketbox.db")
+	miso.SetProp(sqlite.PropSqliteFile, dbPath)
+	db, err := sqlite.NewConn(dbPath, false)
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}

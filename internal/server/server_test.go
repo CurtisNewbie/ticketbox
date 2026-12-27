@@ -17,9 +17,19 @@ import (
 	"gorm.io/gorm"
 )
 
+func serverErrorCode(err error) string {
+	var misoErr *errs.MisoErr
+	if errors.As(err, &misoErr) {
+		return misoErr.Code()
+	}
+	return ""
+}
+
 func newServerTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := sqlite.NewConn(filepath.Join(t.TempDir(), "ticketbox.db"), false)
+	dbPath := filepath.Join(t.TempDir(), "ticketbox.db")
+	miso.SetProp(sqlite.PropSqliteFile, dbPath)
+	db, err := sqlite.NewConn(dbPath, false)
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -119,6 +129,72 @@ func TestRegisterAbandonedImageSweepReturnsScheduleError(t *testing.T) {
 	if posts != 0 {
 		t.Fatalf("startup sweep hooks registered = %d after schedule error, want 0", posts)
 	}
+}
+
+func TestRegisterAbandonedImageSweepSweepsExpiredArtifactsHourlyAndOnStartup(t *testing.T) {
+	db := newServerTestDB(t)
+	rail := miso.EmptyRail()
+	now := int64(2_000_000_000_000)
+	expiredAt := now - editdraft.RetentionMillis - 1
+
+	jobs := 0
+	posts := 0
+	var job miso.Job
+	var post func(miso.Rail) error
+	err := registerAbandonedImageSweep(
+		func() *gorm.DB { return db },
+		func() int64 { return now },
+		func(j miso.Job) error {
+			jobs++
+			job = j
+			return nil
+		},
+		func(cbs ...func(miso.Rail) error) {
+			posts += len(cbs)
+			post = cbs[0]
+		},
+	)
+	if err != nil {
+		t.Fatalf("registerAbandonedImageSweep: %v", err)
+	}
+	if jobs != 1 || posts != 1 {
+		t.Fatalf("registered cron=%d startup=%d, want 1 and 1", jobs, posts)
+	}
+
+	uploadArtifact := func(filename string) ticket.TicketArtifact {
+		t.Helper()
+		artifact, err := ticket.UploadArtifact(rail, db, ticket.UploadArtifactParam{
+			Filename: filename,
+			Data:     []byte("<!DOCTYPE html><html><body>" + filename + "</body></html>"),
+		})
+		if err != nil {
+			t.Fatalf("upload artifact %q: %v", filename, err)
+		}
+		if err := db.Table(ticket.TableTicketArtifact).
+			Where("record_id = ?", artifact.RecordId).
+			Update("created_at", atom.WrapTime(time.UnixMilli(expiredAt))).Error; err != nil {
+			t.Fatalf("age artifact %s: %v", artifact.RecordId, err)
+		}
+		return artifact
+	}
+	assertDeleted := func(id string) {
+		t.Helper()
+		if _, err := ticket.DownloadArtifact(rail, db, id); serverErrorCode(err) != ticket.ErrCodeTicketArtifactNotFound {
+			t.Fatalf("artifact %s err = %v (code %q), want %s", id, err, serverErrorCode(err), ticket.ErrCodeTicketArtifactNotFound)
+		}
+	}
+
+	hourly := uploadArtifact("hourly.html")
+	if err := job.Run(rail); err != nil {
+		t.Fatalf("hourly sweep: %v", err)
+	}
+	assertDeleted(hourly.RecordId)
+
+	startup := uploadArtifact("startup.html")
+	if err := post(rail); err != nil {
+		t.Fatalf("startup sweep: %v", err)
+	}
+	assertDeleted(startup.RecordId)
 }
 
 func TestOpenURLUsesHTTPS(t *testing.T) {

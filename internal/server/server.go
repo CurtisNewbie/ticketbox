@@ -44,7 +44,10 @@ func init() {
 			if err := homeoption.AutoMigrate(sqlite.GetDB()); err != nil {
 				return err
 			}
-			return remote.AutoMigrate(sqlite.GetDB())
+			if err := remote.AutoMigrate(sqlite.GetDB()); err != nil {
+				return err
+			}
+			return ticket.EnsureArtifactDir()
 		},
 		Condition: func(rail miso.Rail) (bool, error) {
 			return miso.GetPropStr(sqlite.PropSqliteFile) != "", nil

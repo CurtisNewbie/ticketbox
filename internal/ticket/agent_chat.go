@@ -847,18 +847,32 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 		unlock()
 		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatAttached, "Agent Chat %s is still attached to tickets", id)
 	}
-	if err := db.Transaction(func(tx *gorm.DB) error {
+	var removedArtifacts []string
+	unlockImages := LockImageLifecycle()
+	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := dbquery.NewQuery(rail, tx).Table(TableAgentChat).Eq("session_id", id).DeleteAny(); err != nil {
 			return errs.Wrapf(err, "failed to remove Agent Chat %s", id)
 		}
 		if err := deleteAgentChatCommandMessages(rail, tx, id); err != nil {
 			return err
 		}
-		return deleteAgentChatRepositories(rail, tx, id)
-	}); err != nil {
+		if err := deleteAgentChatRepositories(rail, tx, id); err != nil {
+			return err
+		}
+		removed, err := RemoveAgentChatArtifactsBeforeTx(rail, tx, id)
+		if err != nil {
+			return err
+		}
+		removedArtifacts = removed
+		return nil
+	})
+	if err != nil {
+		unlockImages()
 		unlock()
 		return RemoveAgentChatResult{}, err
 	}
+	RemoveArtifactFiles(rail, removedArtifacts)
+	unlockImages()
 	unlock()
 	NotifyAgentChatsChanged([]string{id})
 	return RemoveAgentChatResult{SessionId: id}, nil

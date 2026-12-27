@@ -250,9 +250,9 @@ test('commentPanel keeps server newest-first order, including equal timestamps',
     visible: true,
     composerVisible: true,
     items: [
-      { id: 'c1', time: newer, content: 'later append', source: 'agent', badge: 'Agent', images: [] },
-      { id: 'c2', time: newer, content: 'earlier append', source: 'agent', badge: 'Agent', images: [] },
-      { id: 'c3', time: older, content: 'older', source: 'agent', badge: 'Agent', images: [] }
+      { id: 'c1', time: newer, content: 'later append', source: 'agent', badge: 'Agent', images: [], artifacts: [] },
+      { id: 'c2', time: newer, content: 'earlier append', source: 'agent', badge: 'Agent', images: [], artifacts: [] },
+      { id: 'c3', time: older, content: 'older', source: 'agent', badge: 'Agent', images: [], artifacts: [] }
     ]
   });
 });
@@ -268,8 +268,8 @@ test('commentPanel preserves the order returned by the server', () => {
     visible: true,
     composerVisible: true,
     items: [
-      { id: 'first-id', time: first, content: 'first', source: 'user', badge: 'User', images: [] },
-      { id: 'second-id', time: second, content: 'second', source: 'agent', badge: 'Agent', images: [] }
+      { id: 'first-id', time: first, content: 'first', source: 'user', badge: 'User', images: [], artifacts: [] },
+      { id: 'second-id', time: second, content: 'second', source: 'agent', badge: 'Agent', images: [], artifacts: [] }
     ]
   });
 });
@@ -300,9 +300,43 @@ test('commentPanel maps ordered comment images into thumbnails and returns an em
       images: [
         { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 2, url: '/ticket/image?id=img-b' },
         { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' }
+      ],
+      artifacts: []
+    },
+    { id: 'c2', time, content: 'plain', source: 'agent', badge: 'Agent', images: [], artifacts: [] }
+  ]);
+});
+
+test('commentPanel maps ordered comment artifacts and returns an empty array when absent', () => {
+  const time = new Date(1700000000000).toLocaleString();
+  const panel = logic.commentPanel([
+    {
+      id: 'c1',
+      content: 'with artifacts',
+      time: 1700000000000,
+      source: 'user',
+      sourceLabel: 'User',
+      artifacts: [
+        { id: 'art-b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=art-b' },
+        { id: 'art-a' }
       ]
     },
-    { id: 'c2', time, content: 'plain', source: 'agent', badge: 'Agent', images: [] }
+    { id: 'c2', content: 'plain', time: 1700000000000, source: 'agent', sourceLabel: 'Agent' }
+  ]);
+  assert.deepEqual(panel.items, [
+    {
+      id: 'c1',
+      time,
+      content: 'with artifacts',
+      source: 'user',
+      badge: 'User',
+      images: [],
+      artifacts: [
+        { id: 'art-b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=art-b' },
+        { id: 'art-a', filename: '', contentType: '', size: 0, url: '/ticket/artifact?id=art-a' }
+      ]
+    },
+    { id: 'c2', time, content: 'plain', source: 'agent', badge: 'Agent', images: [], artifacts: [] }
   ]);
 });
 
@@ -316,11 +350,11 @@ test('commentPanel renders server sourceLabel and falls back to the raw source',
     { content: 'legacy', time: 1700000000000 }
   ]);
   assert.deepEqual(panel.items, [
-    { id: 'u1', time, content: 'from user', source: 'user', badge: 'User', images: [] },
-    { id: 'a1', time, content: 'from agent', source: 'agent', badge: 'Agent', images: [] },
-    { id: 'x1', time, content: 'custom label', source: 'agent', badge: 'Helper', images: [] },
-    { id: 'b1', time, content: 'unknown source', source: 'bot', badge: 'bot', images: [] },
-    { id: '', time, content: 'legacy', source: '', badge: '', images: [] }
+    { id: 'u1', time, content: 'from user', source: 'user', badge: 'User', images: [], artifacts: [] },
+    { id: 'a1', time, content: 'from agent', source: 'agent', badge: 'Agent', images: [], artifacts: [] },
+    { id: 'x1', time, content: 'custom label', source: 'agent', badge: 'Helper', images: [], artifacts: [] },
+    { id: 'b1', time, content: 'unknown source', source: 'bot', badge: 'bot', images: [], artifacts: [] },
+    { id: '', time, content: 'legacy', source: '', badge: '', images: [], artifacts: [] }
   ]);
 });
 
@@ -639,11 +673,12 @@ test('commentPanel maps an editedAt into an Edited label with formatted edit tim
       source: 'user',
       badge: 'User',
       images: [],
+      artifacts: [],
       edited: true,
       editedLabel: 'Edited',
       editedAt: edited
     },
-    { id: 'c2', time, content: 'plain text', source: 'agent', badge: 'Agent', images: [] }
+    { id: 'c2', time, content: 'plain text', source: 'agent', badge: 'Agent', images: [], artifacts: [] }
   ]);
   assert.equal(Object.prototype.hasOwnProperty.call(panel.items[1], 'editedAt'), false);
 });
@@ -6200,6 +6235,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   assert.deepEqual(logic.agentChatMessagesData(null), {
     sessionId: '',
     maxImages: 0,
+    artifacts: [],
     messages: [],
     queuedMessages: [],
     nextCursor: null,
@@ -6209,6 +6245,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   assert.deepEqual(logic.agentChatMessagesData({ messages: 'nope', nextCursor: '   ', pendingForms: null }), {
     sessionId: '',
     maxImages: 0,
+    artifacts: [],
     messages: [],
     queuedMessages: [],
     nextCursor: null,
@@ -12462,7 +12499,7 @@ test('narrow full-screen ticket dialogs keep fixed chrome, scroll their body, ad
       rule.selectors.forEach((selector) => {
         assert.match(
           selector,
-          /^(?:#(?:agent-chat-dialog|create-dialog|view-dialog|edit-dialog) \.dialog-(?:header|body|footer)|#bulk-spawn-dock|html\.narrow-list-mode #tickets-view)$/,
+          /^(?:#(?:agent-chat-dialog|create-dialog|view-dialog|edit-dialog) \.dialog-(?:header|body|footer)|\.artifact-preview-card \.dialog-header|#bulk-spawn-dock|html\.narrow-list-mode #tickets-view)$/,
           'safe-area spacing must target a full-screen dialog chrome or the fixed bottom dock: ' + selector
         );
       });
@@ -13945,12 +13982,12 @@ function makeAgentChatOpenScrollHarness(index, config) {
   const input = { value: '', disabled: false };
   const { container, sandbox } = makeAgentChatScrollHarness(index, {
     clientHeight: config.clientHeight || 300,
-    elements: {
+    elements: Object.assign({
       'agent-chat-input': input,
       'agent-chat-composer': {},
       'agent-chat-image-pick': {},
       'agent-chat-dialog': {}
-    },
+    }, config.elements || {}),
     entrySignatures: [
       'function newAgentChatState() {',
       'function currentAgentChatDraft() {',
@@ -13962,6 +13999,8 @@ function makeAgentChatOpenScrollHarness(index, config) {
       'function renderAgentChatMessages() {',
       'function renderAgentChatForms() {',
       'function updateAgentChatControls() {',
+      'function renderAgentChatPrototypes() {',
+      'function openAgentChatPrototypes() {',
       'function agentChatNarrow() {',
       'function agentChatActiveTab() {',
       'function agentChatSplitVisible(presentation) {',
@@ -14021,6 +14060,9 @@ function makeAgentChatOpenScrollHarness(index, config) {
         pageIndex += 1;
         return Promise.resolve(page);
       };
+      if (config.setup) {
+        config.setup(sb, c);
+      }
     }
   });
   return {
@@ -24331,4 +24373,819 @@ test('desktop Discover Attach closes the dialog, refreshes and selects the new c
   assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
   assert.equal(narrow.elements['agent-chat-panel'].hidden, true);
   assert.deepEqual(narrow.showDialogCalls, []);
+});
+
+// Seam: Ticket Artifact frontend contract — metadata normalization, shared artifact card and
+// Artifact Preview overlay markup/behaviour, Ticket View placement and mobile pointer-inert rule.
+
+test('ticketArtifacts normalizes artifact metadata and defaults missing urls', () => {
+  assert.deepEqual(logic.ticketArtifacts(null), []);
+  assert.deepEqual(logic.ticketArtifacts('not-an-array'), []);
+  assert.deepEqual(logic.ticketArtifacts([null, { id: '' }, { id: 3 }]), []);
+  assert.deepEqual(logic.ticketArtifacts([
+    { id: 'a' },
+    { id: 'b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 12, url: '/custom' },
+    { id: 'c', filename: null, contentType: null, size: '12', url: '' }
+  ]), [
+    { id: 'a', filename: '', contentType: '', size: 0, url: '/ticket/artifact?id=a' },
+    { id: 'b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 12, url: '/custom' },
+    { id: 'c', filename: '', contentType: '', size: 0, url: '/ticket/artifact?id=c' }
+  ]);
+  assert.equal(logic.normalizeTicketArtifact({ id: 'a' }).url, '/ticket/artifact?id=a');
+  assert.equal(logic.normalizeTicketArtifact({}), null);
+  assert.equal(logic.normalizeTicketArtifact(null), null);
+});
+
+function makeArtifactFrontendHarness(indexSource, options) {
+  const config = options || {};
+  const extraFunctions = config.extraFunctions || [];
+  const source = [
+    'var artifactPreviewState = null;',
+    'var imagePreviewState = null;',
+    extractEmbeddedFunction(indexSource, 'function setImagePreviewInert(host, overlay) {'),
+    extractEmbeddedFunction(indexSource, 'function restoreImagePreviewInert(inertSiblings) {'),
+    extractEmbeddedFunction(indexSource, 'function artifactIframeNode(artifact) {'),
+    extractEmbeddedFunction(indexSource, 'function artifactCardNode(artifact) {'),
+    extractEmbeddedFunction(indexSource, 'function renderViewArtifacts(artifacts) {'),
+    extractEmbeddedFunction(indexSource, 'function openArtifactPreview(artifact, trigger) {'),
+    extractEmbeddedFunction(indexSource, 'function renderArtifactPreview() {'),
+    extractEmbeddedFunction(indexSource, 'function closeArtifactPreview(restoreFocus) {'),
+    extractEmbeddedFunction(indexSource, 'function closeArtifactPreviewForHost(host) {'),
+    extractEmbeddedFunction(indexSource, 'function bindArtifactPreviewControls() {'),
+    extractEmbeddedFunction(indexSource, 'function handleArtifactPreviewKey(event) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatPrototypes() {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChatPrototypes() {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChatPrototypes() {')
+  ].concat(extraFunctions.map((signature) => extractEmbeddedFunction(indexSource, signature))).join('\n\n');
+
+  const elements = {};
+  const focusCalls = [];
+  const closedDialogs = [];
+  const documentRef = {
+    body: null,
+    activeElement: config.activeElement || null,
+    createElement(tagName) {
+      return makeNode(tagName);
+    },
+    querySelectorAll(selector) {
+      if (selector === 'dialog') {
+        return dialogs;
+      }
+      return [];
+    }
+  };
+  function makeNode(tagName, id) {
+    let textContent = '';
+    const classes = new Set();
+    const localListeners = {};
+    const node = {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      id: id || '',
+      children: [],
+      parentNode: null,
+      attributes: {},
+      className: '',
+      title: '',
+      type: '',
+      src: '',
+      alt: '',
+      hidden: false,
+      disabled: false,
+      inert: false,
+      focused: false,
+      appendChild(child) {
+        child.parentNode = node;
+        node.children.push(child);
+        return child;
+      },
+      setAttribute(name, value) {
+        node.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+      },
+      removeAttribute(name) {
+        delete node.attributes[name];
+        if (name === 'src') {
+          node.src = '';
+        }
+      },
+      addEventListener(type, handler) {
+        if (!localListeners[type]) {
+          localListeners[type] = [];
+        }
+        localListeners[type].push(handler);
+      },
+      dispatchEvent(event) {
+        const evt = event || {};
+        if (!evt.target) {
+          evt.target = node;
+        }
+        (localListeners[evt.type] || []).forEach((handler) => handler(evt));
+        return true;
+      },
+      click() {
+        node.dispatchEvent({ type: 'click', target: node });
+      },
+      focus() {
+        node.focused = true;
+        documentRef.activeElement = node;
+        focusCalls.push(node);
+      },
+      contains(child) {
+        let current = child;
+        while (current) {
+          if (current === node) {
+            return true;
+          }
+          current = current.parentNode;
+        }
+        return false;
+      },
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        contains(name) { return classes.has(name); },
+        toggle(name, force) {
+          const on = force === undefined ? !classes.has(name) : !!force;
+          if (on) {
+            classes.add(name);
+          } else {
+            classes.delete(name);
+          }
+          return on;
+        }
+      }
+    };
+    Object.defineProperty(node, 'textContent', {
+      get() {
+        return textContent;
+      },
+      set(value) {
+        textContent = String(value);
+        node.children = [];
+      }
+    });
+    return node;
+  }
+  documentRef.body = makeNode('body');
+  [
+    ['v-artifacts', 'div'],
+    ['artifact-preview-overlay', 'div'],
+    ['artifact-preview-title', 'h2'],
+    ['artifact-preview-body', 'div'],
+    ['artifact-preview-frame', 'iframe'],
+    ['artifact-preview-close', 'button'],
+    ['agent-chat-prototypes-dialog', 'dialog'],
+    ['agent-chat-prototypes-list', 'div'],
+    ['agent-chat-prototypes-empty', 'p'],
+    ['agent-chat-prototypes-close', 'button']
+  ].forEach(([id, tag]) => {
+    elements[id] = makeNode(tag, id);
+  });
+  elements['v-artifacts'].hidden = true;
+  elements['artifact-preview-overlay'].hidden = true;
+  elements['artifact-preview-frame'].setAttribute('sandbox', 'allow-scripts');
+  elements['artifact-preview-frame'].setAttribute('referrerpolicy', 'no-referrer');
+  elements['agent-chat-prototypes-dialog'].open = false;
+  elements['agent-chat-prototypes-empty'].hidden = true;
+  documentRef.body.appendChild(elements['artifact-preview-overlay']);
+  const dialog = config.dialog === null ? null : (config.dialog || makeNode('dialog', config.dialogId || 'view-dialog'));
+  const hostSibling = makeNode('button', 'host-control');
+  hostSibling.inert = config.hostSiblingInert === true;
+  if (dialog) {
+    dialog.open = true;
+    dialog.appendChild(hostSibling);
+  }
+  const dialogs = config.dialogs || (dialog ? [dialog] : []);
+  const topmostOpenDialog = config.topmostOpenDialog || function () {
+    return dialog;
+  };
+  const windowListeners = {};
+  const windowRef = {
+    addEventListener(type, handler) {
+      if (!windowListeners[type]) {
+        windowListeners[type] = [];
+      }
+      windowListeners[type].push(handler);
+    },
+    dispatchEvent(event) {
+      (windowListeners[event.type] || []).forEach((handler) => handler(event));
+      return true;
+    }
+  };
+  const sandbox = Object.assign({
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      return elements[id] || null;
+    },
+    document: documentRef,
+    window: windowRef,
+    topmostOpenDialog,
+    closeDialogElement(target) {
+      closedDialogs.push(target);
+    },
+    showDialog(target) {
+      if (target) {
+        target.open = true;
+      }
+    },
+    console: { warn() {} }
+  }, config.globals || {});
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#artifact-preview' });
+  sandbox.bindArtifactPreviewControls();
+  return {
+    sandbox,
+    window: windowRef,
+    elements,
+    dialog,
+    hostSibling,
+    documentRef,
+    focusCalls,
+    closedDialogs,
+    overlay: elements['artifact-preview-overlay'],
+    title: elements['artifact-preview-title'],
+    body: elements['artifact-preview-body'],
+    frame: elements['artifact-preview-frame'],
+    closeButton: elements['artifact-preview-close'],
+    cards: elements['v-artifacts']
+  };
+}
+
+function artifactFrontendKeyEvent(key) {
+  const event = {
+    type: 'keydown',
+    key: key,
+    defaultPrevented: false,
+    stopped: false,
+    preventDefault() { event.defaultPrevented = true; },
+    stopPropagation() { event.stopped = true; }
+  };
+  return event;
+}
+
+test('embedded Ticket View artifact markup and CSS use sandboxed previews, shared cards and mobile pointer-inert rules', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const imagesIndex = index.indexOf('id="v-images"');
+  const artifactsIndex = index.indexOf('id="v-artifacts"');
+  const attachmentIndex = index.indexOf('id="v-agent-attachment"');
+  assert.ok(imagesIndex !== -1 && artifactsIndex !== -1 && attachmentIndex !== -1, 'missing Ticket View artifact containers');
+  assert.ok(imagesIndex < artifactsIndex && artifactsIndex < attachmentIndex, 'artifacts must render after description and images');
+  assert.match(index, /<div id="v-artifacts" class="artifact-cards" hidden><\/div>/);
+
+  const overlay = index.match(/<div id="artifact-preview-overlay"[\s\S]*?<\/div>\s*<\/div>/);
+  assert.ok(overlay, 'missing artifact preview overlay markup');
+  assert.match(overlay[0], /id="artifact-preview-title"/);
+  assert.match(overlay[0], /id="artifact-preview-close"/);
+  assert.match(overlay[0], /<iframe[^>]*id="artifact-preview-frame"[^>]*sandbox="allow-scripts"/);
+  assert.match(overlay[0], /<iframe[^>]*id="artifact-preview-frame"[^>]*referrerpolicy="no-referrer"/);
+  assert.equal(/allow-same-origin/.test(overlay[0]), false, 'artifact preview iframe must not allow-same-origin');
+  assert.match(index, /function artifactIframeNode\(artifact\) \{[\s\S]*?setAttribute\('sandbox', 'allow-scripts'\)/);
+  assert.match(index, /function artifactIframeNode\(artifact\) \{[\s\S]*?setAttribute\('referrerpolicy', 'no-referrer'\)/);
+  assert.match(index, /function artifactCardNode\(artifact\) \{[\s\S]*?artifactIframeNode\(/);
+  assert.match(index, /function renderViewArtifacts\(artifacts\) \{[\s\S]*?TicketboxTicketLogic\.ticketArtifacts\(artifacts\)[\s\S]*?artifactCardNode\(/);
+  assert.match(index, /function renderViewTicket\(ticket\) \{[\s\S]*?renderViewImages\(ticket\.images\);[\s\S]*?renderViewArtifacts\(ticket\.artifacts\);/);
+
+  const desktop = desktopCss(index);
+  const cardRule = desktop.match(/\.artifact-preview-card\s*\{([^}]*)\}/);
+  assert.ok(cardRule, 'missing desktop artifact preview card rule');
+  assert.match(cardRule[1], /width:\s*96vw/);
+  assert.match(cardRule[1], /height:\s*92vh/);
+  const inlinePreview = desktop.match(/\.artifact-card-preview\s*\{([^}]*)\}/);
+  assert.ok(inlinePreview, 'missing inline artifact preview rule');
+  assert.match(inlinePreview[1], /aspect-ratio:\s*16\s*\/\s*9/);
+  assert.equal(/\.artifact-card-preview iframe\s*\{[^}]*pointer-events:\s*none/.test(desktop), false, 'desktop inline artifact iframe stays interactive');
+
+  const narrow = narrowCss(index);
+  const mobileCard = narrow.match(/\.artifact-preview-card\s*\{([^}]*)\}/);
+  assert.ok(mobileCard, 'missing mobile artifact preview card rule');
+  assert.match(mobileCard[1], /width:\s*100vw/);
+  assert.match(mobileCard[1], /height:\s*100dvh/);
+  const mobileOverlay = narrow.match(/\.artifact-preview-overlay\s*\{([^}]*)\}/);
+  assert.ok(mobileOverlay, 'missing mobile artifact preview overlay rule');
+  assert.match(mobileOverlay[1], /padding:\s*0/);
+  assert.match(narrow, /\.artifact-preview-card \.dialog-header\s*\{[^}]*env\(safe-area-inset-top/);
+  assert.match(narrow, /#artifact-preview-close\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
+  assert.match(narrow, /\.artifact-card-preview iframe\s*\{[^}]*pointer-events:\s*none/);
+});
+
+test('embedded shared artifact card renders ordered Ticket View previews and opens the Artifact Preview overlay from expand or tap', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeArtifactFrontendHarness(index);
+  const artifacts = [
+    { id: 'a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a' },
+    { id: 'b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b' }
+  ];
+  harness.sandbox.renderViewArtifacts(artifacts);
+  assert.equal(harness.cards.hidden, false);
+  assert.equal(harness.cards.children.length, 2);
+  const first = harness.cards.children[0];
+  const second = harness.cards.children[1];
+  const firstNodes = flattenFakeDom(first);
+  const secondNodes = flattenFakeDom(second);
+  const firstFilename = firstNodes.find((node) => node.className === 'artifact-card-filename');
+  const secondFilename = secondNodes.find((node) => node.className === 'artifact-card-filename');
+  assert.equal(firstFilename.textContent, 'a.html');
+  assert.equal(secondFilename.textContent, 'b.html');
+  const frame = firstNodes.find((node) => node.tagName === 'IFRAME');
+  assert.ok(frame, 'missing inline artifact iframe');
+  assert.equal(frame.src, '/ticket/artifact?id=a');
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(frame.getAttribute('referrerpolicy'), 'no-referrer');
+  assert.equal(frame.getAttribute('allow-same-origin'), null);
+  const expand = firstNodes.find((node) => node.className.includes('artifact-card-expand'));
+  assert.ok(expand, 'missing expand icon button');
+  assert.equal(expand.getAttribute('aria-label'), 'Expand Artifact Preview');
+  assert.equal(expand.title, 'Expand Artifact Preview');
+
+  expand.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.overlay.parentNode, harness.dialog);
+  assert.equal(harness.title.textContent, 'a.html');
+  assert.equal(harness.frame.src, '/ticket/artifact?id=a');
+  assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(harness.frame.getAttribute('referrerpolicy'), 'no-referrer');
+  assert.equal(harness.frame.getAttribute('allow-same-origin'), null);
+  assert.equal(harness.documentRef.activeElement, harness.closeButton);
+  harness.closeButton.click();
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(harness.overlay.parentNode, harness.documentRef.body);
+  assert.equal(harness.frame.src, '');
+  assert.equal(harness.documentRef.activeElement, expand);
+
+  const preview = secondNodes.find((node) => node.className === 'artifact-card-preview');
+  assert.ok(preview, 'missing inline artifact preview container');
+  preview.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.title.textContent, 'b.html');
+  assert.equal(harness.frame.src, '/ticket/artifact?id=b');
+
+  harness.sandbox.renderViewArtifacts([]);
+  assert.equal(harness.cards.hidden, true);
+  assert.equal(harness.cards.children.length, 0);
+});
+
+test('embedded comment cards render artifacts under content and images in order with the shared card and preview overlay', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const artifacts = [
+    { id: 'art-a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=art-a' },
+    { id: 'art-b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=art-b' }
+  ];
+  const image = { id: 'img-a', filename: 'shot.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const harness = makeArtifactFrontendHarness(index, {
+    extraFunctions: [
+      'function imageThumbOpenNode(image, fallbackLabel, selection) {',
+      'function imageThumbNode(image, label, onRemove, selection) {',
+      'function renderViewComments(comments) {'
+    ],
+    globals: {
+      currentViewComments: [],
+      openedViewTicket: { restorable: false },
+      openCommentActionsId: '',
+      editingCommentId: '',
+      commentMutationPending() { return false; },
+      applyCommentActionsEntryOpen() {},
+      setupCommentEditForm() {},
+      renderCommentEditImages() {},
+      autoGrowDescription() {},
+      openImagePreview() {}
+    }
+  });
+  ['v-comment-form', 'v-comments', 'v-comments-list'].forEach((id) => {
+    harness.elements[id] = harness.sandbox.document.createElement('div');
+  });
+  harness.elements['view-dialog'] = harness.dialog;
+  harness.sandbox.renderViewComments([{
+    id: 'c1',
+    source: 'user',
+    sourceLabel: 'User',
+    time: 1,
+    content: 'posted',
+    images: [image],
+    artifacts: artifacts
+  }]);
+  const list = harness.elements['v-comments-list'];
+  assert.equal(list.children.length, 1);
+  const entry = list.children[0];
+  const contentIndex = entry.children.findIndex((node) => node.className === 'comment-content');
+  const imagesIndex = entry.children.findIndex((node) => String(node.className).split(/\s+/).includes('comment-images'));
+  const artifactsIndex = entry.children.findIndex((node) => String(node.className).split(/\s+/).includes('comment-artifacts'));
+  assert.ok(contentIndex >= 0, 'missing comment content');
+  assert.ok(imagesIndex > contentIndex, 'comment images must render under content');
+  assert.ok(artifactsIndex > imagesIndex, 'comment artifacts must render under content and images');
+  const container = entry.children[artifactsIndex];
+  assert.ok(String(container.className).split(/\s+/).includes('artifact-cards'), 'comment artifacts must reuse artifact-cards');
+  assert.equal(container.children.length, 2);
+  const firstNodes = flattenFakeDom(container.children[0]);
+  const secondNodes = flattenFakeDom(container.children[1]);
+  assert.equal(firstNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'a.html');
+  assert.equal(secondNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'b.html');
+  const frame = firstNodes.find((node) => node.tagName === 'IFRAME');
+  assert.ok(frame, 'missing comment artifact iframe');
+  assert.equal(frame.src, '/ticket/artifact?id=art-a');
+  assert.equal(frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(frame.getAttribute('referrerpolicy'), 'no-referrer');
+  assert.equal(frame.getAttribute('allow-same-origin'), null);
+
+  const preview = firstNodes.find((node) => node.className === 'artifact-card-preview');
+  assert.ok(preview, 'missing comment artifact preview container');
+  preview.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.overlay.parentNode, harness.dialog, 'comment artifact preview must sit above the view dialog');
+  assert.equal(harness.title.textContent, 'a.html');
+  assert.equal(harness.frame.src, '/ticket/artifact?id=art-a');
+  assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
+  const secondPreview = secondNodes.find((node) => node.className === 'artifact-card-preview');
+  secondPreview.click();
+  assert.equal(harness.title.textContent, 'b.html');
+  assert.equal(harness.frame.src, '/ticket/artifact?id=art-b');
+  harness.closeButton.click();
+  assert.equal(harness.overlay.hidden, true);
+});
+
+test('comment editing payloads omit artifactIds and keep artifacts outside the inline edit form', () => {
+  const payload = logic.commentUpdatePayload('t1', 'c1', 'edited', []);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, 'artifactIds'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(logic.commentAppendPayload('t1', 'note', []), 'artifactIds'), false);
+
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const renderFn = index.match(/function renderViewComments\(comments\) \{[\s\S]*?\n  \}/);
+  assert.ok(renderFn, 'missing renderViewComments');
+  const viewBlock = renderFn[0].match(/if \(!editing\) \{([\s\S]*?)\n      \}\n      list\.appendChild\(entry\);/);
+  assert.ok(viewBlock, 'missing non-editing comment body block');
+  assert.match(viewBlock[1], /item\.images\.forEach\(function \(image, index\) \{[\s\S]*?imageThumbNode\(/);
+  assert.match(viewBlock[1], /item\.artifacts\.forEach\(function \(artifact\) \{[\s\S]*?artifactCardNode\(/);
+  const imagesAt = viewBlock[1].indexOf('item.images.forEach');
+  const artifactsAt = viewBlock[1].indexOf('item.artifacts.forEach');
+  assert.ok(imagesAt !== -1 && artifactsAt > imagesAt, 'comment artifacts must render after comment images');
+});
+
+test('embedded Artifact Preview overlay places over the calling dialog, makes siblings inert and closes on button, backdrop, Escape and host close', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const artifact = { id: 'a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a' };
+
+  const harness = makeArtifactFrontendHarness(index);
+  const trigger = harness.sandbox.document.createElement('button');
+  harness.sandbox.openArtifactPreview(artifact, trigger);
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.overlay.parentNode, harness.dialog, 'overlay must sit above the calling dialog');
+  assert.equal(harness.hostSibling.inert, true, 'host siblings must be inert while the preview is open');
+  harness.overlay.dispatchEvent({ type: 'click', target: harness.overlay });
+  assert.equal(harness.overlay.hidden, true, 'backdrop click must close the preview');
+  assert.equal(harness.hostSibling.inert, false, 'closing must restore host sibling inert state');
+  assert.equal(harness.documentRef.activeElement, trigger);
+
+  const child = harness.sandbox.document.createElement('div');
+  harness.overlay.appendChild(child);
+  harness.sandbox.openArtifactPreview(artifact, trigger);
+  harness.overlay.dispatchEvent({ type: 'click', target: child });
+  assert.equal(harness.overlay.hidden, false, 'clicking inside the preview card must not close it');
+  child.parentNode = null;
+
+  const escape = artifactFrontendKeyEvent('Escape');
+  harness.window.dispatchEvent(escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(escape.stopped, true);
+  assert.equal(harness.overlay.hidden, true);
+  assert.deepEqual(harness.closedDialogs, [], 'Escape while preview is open must not close the calling dialog');
+  const fallthrough = artifactFrontendKeyEvent('Escape');
+  harness.window.dispatchEvent(fallthrough);
+  assert.equal(fallthrough.defaultPrevented, false, 'Escape must fall through after the preview closes');
+
+  const priorInert = makeArtifactFrontendHarness(index, { hostSiblingInert: true });
+  priorInert.sandbox.openArtifactPreview(artifact, trigger);
+  assert.equal(priorInert.hostSibling.inert, true);
+  priorInert.dialog.dispatchEvent({ type: 'close' });
+  assert.equal(priorInert.overlay.hidden, true, 'closing the host dialog must close the preview');
+  assert.equal(priorInert.hostSibling.inert, true, 'host close must restore the prior inert state');
+  assert.equal(priorInert.frame.src, '');
+
+  const fallback = makeArtifactFrontendHarness(index, { dialog: null });
+  fallback.sandbox.openArtifactPreview(artifact, null);
+  assert.equal(fallback.overlay.hidden, false);
+  assert.equal(fallback.overlay.parentNode, fallback.documentRef.body, 'body is used only when no dialog is open');
+});
+
+// Seam: Agent Chat artifact frontend contract — chat artifact state normalization, footer
+// Prototypes button view, list rows and shared Artifact Preview overlay flow.
+
+test('agentChatMessagesData normalizes top-level chat artifacts and keeps server newest-first order', () => {
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    artifacts: [
+      { id: 'b', filename: 'new.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 },
+      null,
+      { id: '' },
+      { id: 'a', filename: 'old.html', contentType: 'text/html; charset=utf-8', size: 10, url: '', createdAt: 1000 }
+    ]
+  });
+  assert.deepEqual(page.artifacts, [
+    { id: 'b', filename: 'new.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 },
+    { id: 'a', filename: 'old.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+  ]);
+  assert.deepEqual(logic.agentChatMessagesData(null).artifacts, []);
+  assert.deepEqual(logic.agentChatMessagesData({ artifacts: 'nope' }).artifacts, []);
+});
+
+test('agentChatPrototypesButtonView shows visibility, count and accessible label only with artifacts', () => {
+  assert.deepEqual(logic.agentChatPrototypesButtonView([]), { visible: false, count: 0, label: '' });
+  assert.deepEqual(logic.agentChatPrototypesButtonView(null), { visible: false, count: 0, label: '' });
+  assert.deepEqual(logic.agentChatPrototypesButtonView([{ id: 'a' }]), { visible: true, count: 1, label: 'Prototypes (1)' });
+  assert.deepEqual(logic.agentChatPrototypesButtonView([{ id: 'a' }, { id: 'b' }, { id: 'c' }]), { visible: true, count: 3, label: 'Prototypes (3)' });
+  assert.equal(logic.agentChatPrototypesButtonView([{ id: 'a' }, null, { id: '' }]).count, 1);
+});
+
+test('agentChatArtifactRows returns ordered filename rows with truncation tooltip and uploaded time', () => {
+  const createdAt = 1700000000000;
+  const rows = logic.agentChatArtifactRows([
+    { id: 'b', filename: 'newest.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt },
+    { id: 'a', filename: 'oldest.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a' }
+  ]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].id, 'b');
+  assert.equal(rows[0].filename, 'newest.html');
+  assert.equal(rows[0].tooltip, 'newest.html');
+  assert.equal(rows[0].time, logic.formatTime(createdAt));
+  assert.equal(rows[0].artifact.url, '/ticket/artifact?id=b');
+  assert.equal(rows[1].id, 'a');
+  assert.equal(rows[1].filename, 'oldest.html');
+  assert.equal(rows[1].time, '');
+  assert.deepEqual(logic.agentChatArtifactRows(null), []);
+  assert.deepEqual(logic.agentChatArtifactRows([null, { id: '' }]), []);
+});
+
+function makeChatPrototypesButton() {
+  return {
+    hidden: true,
+    disabled: false,
+    title: '',
+    attributes: {},
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+    }
+  };
+}
+
+test('embedded Agent Chat footer places the Prototypes count button next to Diff', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const footerStart = index.indexOf('id="agent-chat-context-usage"');
+  const footerEnd = index.indexOf('id="discover-dialog"', footerStart);
+  assert.ok(footerStart !== -1 && footerEnd !== -1, 'missing Agent Chat footer');
+  const footer = index.slice(footerStart, footerEnd);
+  const prototypes = footer.indexOf('id="agent-chat-prototypes"');
+  const diff = footer.indexOf('id="agent-chat-diff"');
+  assert.ok(prototypes !== -1 && diff !== -1 && prototypes < diff, 'Prototypes button must sit next to Diff in the Agent Chat footer');
+  assert.match(footer, /<button id="agent-chat-prototypes"[^>]*type="button"[^>]*aria-label="Prototypes"[^>]*title="Prototypes"[^>]*hidden>/);
+  assert.match(footer, /id="agent-chat-prototypes"[^>]*class="copy-icon-button"|class="copy-icon-button"[^>]*id="agent-chat-prototypes"/);
+  assert.match(footer, /<span id="agent-chat-prototypes-count"[^>]*hidden><\/span>/);
+});
+
+function chatScrollPageWithArtifacts(artifacts) {
+  const page = agentChatScrollPage(agentChatScrollMessages, []);
+  page.artifacts = artifacts;
+  return page;
+}
+
+test('embedded loadAgentChat replaces chat artifacts and updates the Prototypes footer button on refresh', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const button = makeChatPrototypesButton();
+  const count = { hidden: true, textContent: '' };
+  const harness = makeAgentChatOpenScrollHarness(index, {
+    pages: [
+      chatScrollPageWithArtifacts([
+        { id: 'b', filename: 'new.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 },
+        { id: 'a', filename: 'old.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+      ]),
+      chatScrollPageWithArtifacts([
+        { id: 'c', filename: 'only.html', contentType: 'text/html; charset=utf-8', size: 30, url: '/ticket/artifact?id=c', createdAt: 3000 }
+      ]),
+      chatScrollPageWithArtifacts([])
+    ],
+    elements: {
+      'agent-chat-prototypes': button,
+      'agent-chat-prototypes-count': count
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.artifacts.map((artifact) => artifact.id), ['b', 'a']);
+  assert.equal(button.hidden, false);
+  assert.equal(button.getAttribute('aria-label'), 'Prototypes (2)');
+  assert.equal(button.title, 'Prototypes (2)');
+  assert.equal(count.hidden, false);
+  assert.equal(count.textContent, '2');
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.artifacts.map((artifact) => artifact.id), ['c']);
+  assert.equal(button.hidden, false);
+  assert.equal(button.getAttribute('aria-label'), 'Prototypes (1)');
+  assert.equal(button.title, 'Prototypes (1)');
+  assert.equal(count.textContent, '1');
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.artifacts, []);
+  assert.equal(button.hidden, true);
+  assert.equal(button.getAttribute('aria-label'), 'Prototypes');
+  assert.equal(count.hidden, true);
+  assert.equal(count.textContent, '');
+
+  assert.match(index, /function loadAgentChat\(sessionId, reset\) \{[\s\S]*?agentChatState\.artifacts = page\.artifacts;/);
+  assert.match(index, /ticketEvents\.addEventListener\('agent-chat', onAgentChatEvent\)/);
+  assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?loadAgentChat\(payload\.sessionId, false\);/);
+});
+
+test('embedded open Prototypes list re-renders when loadAgentChat refreshes chat artifacts', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const makeNode = (tag) => {
+    let text = '';
+    const node = {
+      tagName: String(tag).toUpperCase(),
+      children: [],
+      parentNode: null,
+      attributes: {},
+      className: '',
+      title: '',
+      type: '',
+      hidden: false,
+      appendChild(child) {
+        child.parentNode = node;
+        node.children.push(child);
+        return child;
+      },
+      setAttribute(name, value) {
+        node.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+      },
+      addEventListener() {}
+    };
+    Object.defineProperty(node, 'textContent', {
+      get() {
+        return text;
+      },
+      set(value) {
+        text = String(value);
+        node.children = [];
+      }
+    });
+    return node;
+  };
+  const dialog = makeNode('dialog');
+  dialog.open = false;
+  const list = makeNode('div');
+  const empty = makeNode('p');
+  empty.hidden = true;
+  const harness = makeAgentChatOpenScrollHarness(index, {
+    pages: [
+      chatScrollPageWithArtifacts([
+        { id: 'b', filename: 'new.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 },
+        { id: 'a', filename: 'old.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+      ]),
+      chatScrollPageWithArtifacts([
+        { id: 'c', filename: 'fresh.html', contentType: 'text/html; charset=utf-8', size: 30, url: '/ticket/artifact?id=c', createdAt: 3000 },
+        { id: 'b', filename: 'new.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 }
+      ])
+    ],
+    elements: {
+      'agent-chat-prototypes-dialog': dialog,
+      'agent-chat-prototypes-list': list,
+      'agent-chat-prototypes-empty': empty
+    },
+    setup(sb) {
+      sb.document = { createElement(tag) { return makeNode(tag); } };
+      sb.showDialog = function (target) {
+        if (target) {
+          target.open = true;
+        }
+      };
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.openAgentChatPrototypes();
+  assert.equal(dialog.open, true);
+  assert.deepEqual(list.children.map((row) => row.getAttribute('data-artifact-id')), ['b', 'a']);
+  assert.equal(empty.hidden, true);
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.deepEqual(list.children.map((row) => row.getAttribute('data-artifact-id')), ['c', 'b']);
+  assert.equal(list.children[0].children[0].textContent, 'fresh.html');
+  assert.equal(list.children[1].children[0].textContent, 'new.html');
+  assert.equal(empty.hidden, true);
+});
+
+test('embedded Agent Chat Prototypes list dialog markup and CSS are centered, scrollable and mobile touch-targeted', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-prototypes-dialog">[\s\S]*?<\/dialog>/);
+  assert.ok(dialog, 'missing Agent Chat Prototypes list dialog');
+  assert.match(dialog[0], /<header class="dialog-header"><h2>Prototypes<\/h2><\/header>/);
+  assert.match(dialog[0], /<div id="agent-chat-prototypes-list" class="picker-list" role="listbox" aria-label="Prototypes"><\/div>/);
+  assert.match(dialog[0], /<p id="agent-chat-prototypes-empty" class="picker-empty" hidden>No prototypes\.<\/p>/);
+  assert.match(dialog[0], /<button id="agent-chat-prototypes-close" type="button">Close<\/button>/);
+
+  const desktop = desktopCss(index);
+  const dialogRule = desktop.match(/#agent-chat-prototypes-dialog\s*\{([^}]*)\}/);
+  assert.ok(dialogRule, 'missing desktop Prototypes dialog width rule');
+  assert.match(dialogRule[1], /width:\s*min\(34rem,\s*92vw\)/);
+  const listRule = desktop.match(/#agent-chat-prototypes-list\s*\{([^}]*)\}/);
+  assert.ok(listRule, 'missing scrollable Prototypes list rule');
+  assert.match(listRule[1], /overflow-y:\s*auto/);
+  assert.match(listRule[1], /max-height:/);
+
+  const narrow = narrowCss(index);
+  assert.match(narrow, /#agent-chat-prototypes-dialog \.picker-row\s*\{[^}]*min-height:\s*44px/);
+  assert.match(narrow, /#agent-chat-prototypes-dialog \.picker-row\s*\{[^}]*align-items:\s*center/);
+
+  assert.match(index, /byId\('agent-chat-prototypes'\)\.addEventListener\('click', openAgentChatPrototypes\);/);
+  assert.match(index, /byId\('agent-chat-prototypes-close'\)\.addEventListener\('click', closeAgentChatPrototypes\);/);
+  assert.match(index, /bindBackdropClose\('agent-chat-prototypes-dialog', closeAgentChatPrototypes\);/);
+  const closeStart = index.indexOf('function closeAgentChat() {');
+  const closeEnd = index.indexOf('function ', closeStart + 10);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing closeAgentChat');
+  const closeBody = index.slice(closeStart, closeEnd);
+  const prototypesClose = closeBody.indexOf("agent-chat-prototypes-dialog");
+  const chatClose = closeBody.indexOf("closeDialogElement(byId('agent-chat-dialog'))");
+  assert.ok(prototypesClose !== -1 && chatClose !== -1 && prototypesClose < chatClose, 'closeAgentChat must close the Prototypes list before the chat');
+});
+
+test('embedded Prototypes list renders newest-first filename rows and opens the shared Artifact Preview above the list', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeArtifactFrontendHarness(index);
+  const protoDialog = harness.elements['agent-chat-prototypes-dialog'];
+  const list = harness.elements['agent-chat-prototypes-list'];
+  const empty = harness.elements['agent-chat-prototypes-empty'];
+  harness.sandbox.showDialog = function (target) {
+    if (target) {
+      target.open = true;
+    }
+  };
+  harness.sandbox.closeDialogElement = function (target) {
+    if (target) {
+      target.open = false;
+    }
+    harness.closedDialogs.push(target);
+  };
+  harness.sandbox.topmostOpenDialog = function () {
+    return protoDialog.open ? protoDialog : harness.dialog;
+  };
+  const createdAt = 1700000000000;
+  harness.sandbox.agentChatState = {
+    artifacts: [
+      { id: 'b', filename: 'newest.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt },
+      { id: 'a', filename: 'oldest.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: createdAt - 1000 }
+    ]
+  };
+
+  harness.sandbox.openAgentChatPrototypes();
+  assert.equal(protoDialog.open, true);
+  assert.equal(empty.hidden, true);
+  assert.equal(list.children.length, 2);
+  const firstRow = list.children[0];
+  const secondRow = list.children[1];
+  assert.equal(firstRow.className, 'picker-row');
+  assert.equal(firstRow.getAttribute('role'), 'option');
+  assert.equal(firstRow.getAttribute('data-artifact-id'), 'b');
+  const firstTitle = firstRow.children[0];
+  const firstTime = firstRow.children[1];
+  assert.equal(firstTitle.className, 'picker-row-title');
+  assert.equal(firstTitle.textContent, 'newest.html');
+  assert.equal(firstTitle.title, 'newest.html');
+  assert.equal(firstTime.className, 'picker-row-time');
+  assert.equal(firstTime.textContent, logic.formatTime(createdAt));
+  assert.equal(secondRow.getAttribute('data-artifact-id'), 'a');
+  assert.equal(secondRow.children[0].textContent, 'oldest.html');
+  assert.equal(secondRow.children[0].title, 'oldest.html');
+  assert.equal(secondRow.children[1].textContent, logic.formatTime(createdAt - 1000));
+
+  firstRow.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.overlay.parentNode, protoDialog, 'preview overlay must sit above the Prototypes list dialog');
+  assert.equal(harness.title.textContent, 'newest.html');
+  assert.equal(harness.frame.src, '/ticket/artifact?id=b');
+  assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(protoDialog.open, true, 'picking a row keeps the Prototypes list open behind the preview');
+
+  harness.closeButton.click();
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(protoDialog.open, true, 'closing the preview must return to the Prototypes list');
+  assert.equal(list.children.length, 2);
+  assert.deepEqual(harness.closedDialogs, []);
+
+  harness.sandbox.closeAgentChatPrototypes();
+  assert.equal(protoDialog.open, false, 'closing the list must return to the Agent Chat');
+  assert.deepEqual(harness.closedDialogs, [protoDialog]);
+
+  harness.sandbox.agentChatState = { artifacts: [] };
+  harness.sandbox.openAgentChatPrototypes();
+  assert.equal(list.children.length, 0);
+  assert.equal(empty.hidden, false);
+  assert.equal(protoDialog.open, true);
 });
