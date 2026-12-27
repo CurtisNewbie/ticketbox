@@ -2661,6 +2661,7 @@
   };
 
   var keywordTimer = null;
+  var appliedKeyword = '';
   var homeKeywordTimer = null;
   var homeListSeq = 0;
   var homeFilterSeq = 0;
@@ -4048,6 +4049,8 @@
       agentChatDiffSeq++;
       diffState = newAgentChatDiffState();
     }
+    spawnSelection = [];
+    showError('bulk-spawn-error', '');
     state.tab = tab;
     state.page = 1;
     agentSummary = null;
@@ -7566,7 +7569,7 @@
     applyLimits();
     byId('new-ticket').disabled = !state.statusesLoaded;
     var tickets = data.tickets || [];
-    spawnSelection = TicketboxTicketLogic.pruneSpawnSelection(tickets, spawnSelection);
+    spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, tickets);
     renderTable(tickets);
     syncOpenViewAgentAttachment(tickets);
     renderPager();
@@ -7795,7 +7798,7 @@
       }
       openView(ticket);
     });
-    var selection = TicketboxTicketLogic.spawnRowSelection(ticket, tickets, spawnSelection);
+    var selection = TicketboxTicketLogic.spawnRowSelection(ticket, spawnSelection);
     if (selection.visible) {
       var check = document.createElement('label');
       check.className = 'narrow-check';
@@ -7870,7 +7873,7 @@
   }
 
   function renderBulkSpawnBar() {
-    var bulk = TicketboxTicketLogic.spawnBulkState(currentTickets, spawnSelection);
+    var bulk = TicketboxTicketLogic.spawnBulkState(spawnSelection);
     byId('bulk-spawn-bar').hidden = !bulk.visible;
     byId('bulk-spawn-label').textContent = bulk.spawnLabel;
     byId('bulk-spawn-clear').disabled = spawnPending;
@@ -7917,7 +7920,7 @@
 
   function selectCell(ticket, tickets) {
     var cell = document.createElement('td');
-    var selection = TicketboxTicketLogic.spawnRowSelection(ticket, tickets, spawnSelection);
+    var selection = TicketboxTicketLogic.spawnRowSelection(ticket, spawnSelection);
     if (!selection.visible) {
       return cell;
     }
@@ -7936,15 +7939,10 @@
     });
     box.addEventListener('change', function () {
       if (box.checked) {
-        if (spawnSelection.indexOf(ticket.id) === -1) {
-          spawnSelection.push(ticket.id);
-        }
+        spawnSelection = TicketboxTicketLogic.spawnSelectionAdd(spawnSelection, ticket);
       } else {
-        spawnSelection = spawnSelection.filter(function (id) {
-          return id !== ticket.id;
-        });
+        spawnSelection = TicketboxTicketLogic.spawnSelectionRemove(spawnSelection, ticket.id);
       }
-      spawnSelection = TicketboxTicketLogic.pruneSpawnSelection(tickets, spawnSelection);
       showError('bulk-spawn-error', '');
       renderTable(tickets);
     });
@@ -8159,6 +8157,7 @@
     select.value = next;
     renderHomeFilterPlaceholder();
     if (next !== previous) {
+      clearSpawnSelection();
       renderReset();
       await refresh(state.page);
     }
@@ -8173,6 +8172,7 @@
 
   function resetFilters() {
     var cleared = TicketboxTicketLogic.resetTicketFilters();
+    appliedKeyword = '';
     byId('filter-q').value = cleared.keyword;
     byId('filter-home').value = cleared.home;
     renderHomeFilterPlaceholder();
@@ -8182,6 +8182,7 @@
     });
     renderStatusSummary();
     renderReset();
+    clearSpawnSelection();
     refresh(1);
   }
 
@@ -11088,22 +11089,28 @@
     closeView();
   }
 
+  function clearSpawnSelection() {
+    showError('bulk-spawn-error', '');
+    if (spawnSelection.length === 0) {
+      return;
+    }
+    spawnSelection = [];
+    renderTable(currentTickets);
+  }
+
   function clearBulkSpawnSelection() {
     if (spawnPending) {
       return;
     }
-    spawnSelection = [];
-    showError('bulk-spawn-error', '');
-    renderTable(currentTickets);
+    clearSpawnSelection();
   }
 
   async function spawnBulkSelected(buildRequests) {
-    spawnSelection = TicketboxTicketLogic.pruneSpawnSelection(currentTickets, spawnSelection);
     if (spawnPending || spawnSelection.length === 0) {
       renderBulkSpawnBar();
       return;
     }
-    var requests = buildRequests(currentTickets, spawnSelection);
+    var requests = buildRequests(spawnSelection);
     showError('bulk-spawn-error', '');
     spawnPending = true;
     renderTable(currentTickets);
@@ -11117,9 +11124,8 @@
       await refresh(state.page);
       return;
     }
-    spawnSelection = [];
+    clearSpawnSelection();
     var hadHomeFilter = resetHomeFilter();
-    renderTable(currentTickets);
     await refresh(hadHomeFilter ? 1 : state.page);
   }
 
@@ -12107,6 +12113,7 @@
     byId('status-menu').addEventListener('change', function () {
       renderStatusSummary();
       renderReset();
+      clearSpawnSelection();
       refresh(1);
     });
     document.addEventListener('click', function (event) {
@@ -12250,11 +12257,19 @@
     byId('filter-q').addEventListener('input', function () {
       renderReset();
       clearTimeout(keywordTimer);
-      keywordTimer = window.setTimeout(function () { refresh(1); }, 300);
+      keywordTimer = window.setTimeout(function () {
+        var keyword = byId('filter-q').value;
+        if (keyword !== appliedKeyword) {
+          appliedKeyword = keyword;
+          clearSpawnSelection();
+        }
+        refresh(1);
+      }, 300);
     });
     byId('filter-home').addEventListener('change', function () {
       renderHomeFilterPlaceholder();
       renderReset();
+      clearSpawnSelection();
       refresh(1);
     });
     byId('prev').addEventListener('click', function () {
@@ -12658,6 +12673,7 @@
       }
     });
     loadRemoteStatusVisibility();
+    appliedKeyword = byId('filter-q').value;
     refresh(1);
   }
 

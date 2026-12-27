@@ -101,6 +101,12 @@ A **Spawn** action that starts one agent session per selected **Ready** **Ticket
 single-ticket prompt and window name.
 _Avoid_: Individual spawn, per-ticket spawn
 
+**Spawn Selection**:
+The set of **Ready** **Tickets** checked in the ticket list for **Spawn** actions. It keeps tickets
+selected across pages and refreshes while the active filters and tab stay unchanged, and clears on a
+filter change, tab switch, manual clear, or successful **Spawn**.
+_Avoid_: Cross-page checkboxes, selection set
+
 **Agent Attachment**:
 The record of the agent, tmux session and window created for a **Ticket** by its latest **Spawn**.
 A **Ticket** has at most one Agent Attachment; it is replaced by a later Spawn and cleared when the

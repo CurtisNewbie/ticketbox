@@ -3660,61 +3660,130 @@
     return typeof home === 'string' ? home.trim().toLowerCase() : '';
   }
 
-  function pruneSpawnSelection(tickets, selectedIds) {
+  function spawnSelectionEntry(ticket) {
+    if (!ticket || typeof ticket.id !== 'string' || ticket.id === '') {
+      return null;
+    }
+    return {
+      id: ticket.id,
+      home: typeof ticket.home === 'string' ? ticket.home : '',
+      status: typeof ticket.status === 'string' ? ticket.status : '',
+      restorable: !!ticket.restorable,
+      agentAttachment: hasAgentAttachment(ticket.agentAttachment) ? ticket.agentAttachment : null
+    };
+  }
+
+  function spawnSelectionList(selection) {
+    return Array.isArray(selection) ? selection : [];
+  }
+
+  function spawnSelectionAdd(selection, ticket) {
+    var entries = spawnSelectionList(selection);
+    var entry = spawnSelectionEntry(ticket);
+    if (!entry || !spawnControlVisible(entry.status, entry.restorable, entry.agentAttachment)) {
+      return entries.slice();
+    }
+    var exists = entries.some(function (item) {
+      return item && item.id === entry.id;
+    });
+    if (exists) {
+      return entries.slice();
+    }
+    return entries.concat([entry]);
+  }
+
+  function spawnSelectionRemove(selection, ticketId) {
+    var entries = spawnSelectionList(selection);
+    return entries.filter(function (item) {
+      return item && item.id !== ticketId;
+    });
+  }
+
+  function claimUniqueSpawnEntry(entry, seen) {
+    if (!entry || typeof entry.id !== 'string' || entry.id === '' || seen[entry.id]) {
+      return false;
+    }
+    seen[entry.id] = true;
+    return true;
+  }
+
+  function reconcileSpawnSelection(selection, tickets) {
+    var entries = spawnSelectionList(selection);
     var list = Array.isArray(tickets) ? tickets : [];
-    var ids = Array.isArray(selectedIds) ? selectedIds : [];
-    var kept = [];
+    var byId = Object.create(null);
     list.forEach(function (ticket) {
-      if (!ticket || ids.indexOf(ticket.id) === -1 || kept.indexOf(ticket.id) !== -1) {
+      if (ticket && typeof ticket.id === 'string' && !byId[ticket.id]) {
+        byId[ticket.id] = ticket;
+      }
+    });
+    var seen = Object.create(null);
+    var kept = [];
+    entries.forEach(function (entry) {
+      if (!claimUniqueSpawnEntry(entry, seen)) {
         return;
       }
-      if (!spawnControlVisible(ticket.status, ticket.restorable, ticket.agentAttachment)) {
+      var match = byId[entry.id];
+      if (!match) {
+        kept.push(entry);
         return;
       }
-      kept.push(ticket.id);
+      if (!spawnControlVisible(match.status, match.restorable, match.agentAttachment)) {
+        return;
+      }
+      var refreshed = spawnSelectionEntry(match);
+      if (refreshed) {
+        kept.push(refreshed);
+      }
     });
     return kept;
   }
 
-  function spawnRowSelection(ticket, tickets, selectedIds) {
+  function selectedSpawnEntries(selection) {
+    var entries = spawnSelectionList(selection);
+    var seen = Object.create(null);
+    var list = [];
+    entries.forEach(function (entry) {
+      if (!claimUniqueSpawnEntry(entry, seen)) {
+        return;
+      }
+      if (!spawnControlVisible(entry.status, entry.restorable, entry.agentAttachment)) {
+        return;
+      }
+      list.push(entry);
+    });
+    return list;
+  }
+
+  function spawnRowSelection(ticket, selection) {
     if (!ticket || !spawnControlVisible(ticket.status, ticket.restorable, ticket.agentAttachment)) {
       return { visible: false, checked: false, disabled: false };
     }
-    var ids = pruneSpawnSelection(tickets, selectedIds);
-    return { visible: true, checked: ids.indexOf(ticket.id) !== -1, disabled: false };
+    var entries = spawnSelectionList(selection);
+    var checked = entries.some(function (entry) {
+      return entry && entry.id === ticket.id;
+    });
+    return { visible: true, checked: checked, disabled: false };
   }
 
-  function spawnGroups(tickets, selectedIds) {
-    var list = Array.isArray(tickets) ? tickets : [];
-    var ids = pruneSpawnSelection(list, selectedIds);
+  function spawnGroups(selection) {
+    var entries = selectedSpawnEntries(selection);
     var groups = Object.create(null);
     var order = [];
-    ids.forEach(function (id) {
-      var ticket = null;
-      var i;
-      for (i = 0; i < list.length; i++) {
-        if (list[i] && list[i].id === id) {
-          ticket = list[i];
-          break;
-        }
-      }
-      if (!ticket) {
-        return;
-      }
-      var key = spawnHomeKey(ticket.home);
+    entries.forEach(function (entry) {
+      var key = spawnHomeKey(entry.home);
       if (!Object.prototype.hasOwnProperty.call(groups, key)) {
         groups[key] = [];
         order.push(key);
       }
-      groups[key].push(id);
+      groups[key].push(entry.id);
     });
     return order.map(function (key) {
       return groups[key];
     });
   }
 
-  function spawnBulkState(tickets, selectedIds) {
-    var groups = spawnGroups(tickets, selectedIds);
+  function spawnBulkState(selection) {
+    var groups = spawnGroups(selection);
     var n = 0;
     groups.forEach(function (group) {
       n += group.length;
@@ -3731,15 +3800,15 @@
     };
   }
 
-  function spawnBatchRequests(tickets, selectedIds) {
-    return spawnGroups(tickets, selectedIds).map(function (ids) {
+  function spawnBatchRequests(selection) {
+    return spawnGroups(selection).map(function (ids) {
       return spawnPayload(ids);
     });
   }
 
-  function spawnEachRequests(tickets, selectedIds) {
-    return pruneSpawnSelection(tickets, selectedIds).map(function (id) {
-      return spawnPayload([id]);
+  function spawnEachRequests(selection) {
+    return selectedSpawnEntries(selection).map(function (entry) {
+      return spawnPayload([entry.id]);
     });
   }
 
@@ -5060,6 +5129,8 @@
     spawnBatchRequests: spawnBatchRequests,
     spawnEachRequests: spawnEachRequests,
     runSpawnRequests: runSpawnRequests,
+    spawnSelectionAdd: spawnSelectionAdd,
+    spawnSelectionRemove: spawnSelectionRemove,
     agentAttachmentView: agentAttachmentView,
     agentChatPresentation: agentChatPresentation,
     agentChatSelectionState: agentChatSelectionState,
@@ -5190,8 +5261,8 @@
     agentShowRequestAction: agentShowRequestAction,
     agentShowErrorMessage: agentShowErrorMessage,
     agentAttachmentsChangedTicketIds: agentAttachmentsChangedTicketIds,
-    pruneSpawnSelection: pruneSpawnSelection,
     spawnRowSelection: spawnRowSelection,
+    reconcileSpawnSelection: reconcileSpawnSelection,
     fieldsMatch: fieldsMatch,
     statusChangeOutcome: statusChangeOutcome,
     rowActions: rowActions,
