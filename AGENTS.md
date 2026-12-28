@@ -60,7 +60,8 @@ app shows a local error page naming the URL instead of starting a second backend
 `MISO_SERVER_PORT` (default `7788`) for the backend URL and passes the environment to the backend.
 
 To run the desktop app against isolated data, build it with `./scripts/build-app.sh`, then run
-`HOME=<tmp> MISO_SERVER_PORT=17788 bin/Ticketbox.app/Contents/MacOS/ticketbox-app`. The separate port avoids a
+`HOME=<tmp> MISO_SERVER_PORT=<free-port> bin/Ticketbox.app/Contents/MacOS/ticketbox-app`. Pick a free
+port (17788 is only an example) because concurrent runs share the machine. The separate port avoids a
 clash with the installed app on `7788`, and the SQLite file and log stay under `<tmp>/.ticketbox/`.
 
 After merging a change into `main`, install the new build and restart the desktop app so the user can
@@ -72,8 +73,10 @@ macOS reopens a still-running instance instead of loading the installed build), 
 
 To check the embedded frontend in a browser against isolated data, build first (`go build -o <tmp>/ticketbox .`; `go run .`
 with an overridden `HOME` tries to download the Go toolchain there), then run
-`HOME=<tmp> MISO_SERVER_PORT=17788 MISO_TICKETBOX_OPEN_URL=false <tmp>/ticketbox`; its SQLite file is
-`<tmp>/.ticketbox/ticketbox.db`. Seed tickets, comments and Home Options over the HTTPS API.
+`HOME=<tmp> MISO_SERVER_PORT=<free-port> MISO_TICKETBOX_OPEN_URL=false <tmp>/ticketbox`; its SQLite file is
+`<tmp>/.ticketbox/ticketbox.db`. Seed tickets, comments and Home Options over the HTTPS API. For Agent
+Chat states, self-signed HTTPS in the browser, or a fake opencode service, see
+`doc/agents/frontend-verification.md`.
 
 ## Database
 
