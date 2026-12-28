@@ -91,12 +91,9 @@ func TestNewChatFirstMessageTextLaunchesAndDeliversPromptWithClientMessageId(t *
 	if err := json.Unmarshal([]byte(prompt.Body), &payload); err != nil {
 		t.Fatalf("decode prompt body %q: %v", prompt.Body, err)
 	}
-	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello first" || payload["id"] != "msg_client_1" ||
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\nHello first" || payload["id"] != "msg_client_1" ||
 		payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
 		t.Fatalf("prompt payload = %#v, want builtin prefix then trimmed text with client id, steer and resume", payload)
-	}
-	if strings.Contains(prompt.Body, "extra spawn prompt") {
-		t.Fatalf("prompt body = %q, must not send Home Option extra prompt", prompt.Body)
 	}
 	row, found, err := ticket.FindAgentChatRow(rail, db, res.SessionId)
 	if err != nil || !found {
@@ -145,7 +142,7 @@ func TestNewChatFirstMessageImagesUsePromptFilesAndDeleteOnlyAfterDelivery(t *te
 	if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
 		t.Fatalf("decode prompt body %q: %v", req.Body, err)
 	}
-	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n/compact" || payload["id"] != "msg_img" || payload["delivery"] != "steer" || payload["resume"] != true {
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n/compact" || payload["id"] != "msg_img" || payload["delivery"] != "steer" || payload["resume"] != true {
 		t.Fatalf("prompt payload = %#v, want builtin prefix then /compact with image prompt semantics", payload)
 	}
 	files, ok := payload["files"].([]any)
@@ -202,7 +199,7 @@ func TestNewChatFirstMessageSlashCommandTextIsDeliveredAsPrefixedNormalPrompt(t 
 			if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
 				t.Fatalf("decode prompt body %q: %v", req.Body, err)
 			}
-			if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n"+text || payload["id"] != "msg_slash" ||
+			if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n"+text || payload["id"] != "msg_slash" ||
 				payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
 				t.Fatalf("prompt payload = %#v, want builtin prefix then %q with client id, steer and resume", payload, text)
 			}
@@ -238,12 +235,46 @@ func TestNewChatFirstMessageImageOnlyPrependsBuiltinPrompt(t *testing.T) {
 	if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
 		t.Fatalf("decode prompt body %q: %v", req.Body, err)
 	}
-	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n" {
-		t.Fatalf("prompt text = %#v, want builtin prompt followed by blank line", payload["text"])
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n" {
+		t.Fatalf("prompt text = %#v, want builtin prompt, extra prompt and blank lines", payload["text"])
 	}
 	files, ok := payload["files"].([]any)
 	if !ok || len(files) != 1 {
 		t.Fatalf("prompt files = %#v, want one image file", payload["files"])
+	}
+}
+
+func TestNewChatFirstMessageOmitsEmptyExtraPrompt(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	oc := newFakeNewChatOpenCode(t)
+	installNewChatOpenCode(t, oc)
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{
+		Name: "Ticketbox", AbsolutePath: t.TempDir(), ExtraPrompt: " \n\t ",
+	}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@15"
+
+	res, err := NewChat(rail, db, NewChatParam{Home: "ticketbox", Text: "Hello"}, launcher)
+	if err != nil {
+		t.Fatalf("NewChat: %v", err)
+	}
+	requests, _ := oc.snapshot()
+	var prompt newChatOpenCodeRequest
+	for _, req := range requests {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.Path, "/prompt") {
+			prompt = req
+		}
+	}
+	if prompt.Path != "/api/session/"+res.SessionId+"/prompt" {
+		t.Fatalf("prompt request = %+v, want /api/session/%s/prompt", prompt, res.SessionId)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(prompt.Body), &payload); err != nil {
+		t.Fatalf("decode prompt body %q: %v", prompt.Body, err)
+	}
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello" {
+		t.Fatalf("prompt text = %#v, want builtin prompt then blank line then Hello", payload["text"])
 	}
 }
 

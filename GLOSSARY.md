@@ -73,8 +73,10 @@ _Avoid_: Project, repo, location, target
 
 **Home Option**:
 A curated, selectable **Home** value saved to speed **Ticket** entry, optionally carrying the
-absolute path where work starts and an extra prompt for **Spawn**. Starting a ticketless
-**Agent Chat** needs the Home Option's absolute path; the extra prompt is not sent. **Home** stays
+absolute path where work starts and an extra prompt used by **Spawn** and the first message of a
+ticketless **Agent Chat**. Starting a ticketless **Agent Chat** needs the Home Option's absolute
+path, and its first message includes the trimmed extra prompt between the builtin Ticketbox prompt
+and the user's text. **Home** stays
 free text; a Home Option never constrains or rewrites **Tickets**. Deleting a Home Option hides it
 permanently and is not the reversible **Delete** used for **Tickets**.
 _Avoid_: Saved home, frequent home, repo option

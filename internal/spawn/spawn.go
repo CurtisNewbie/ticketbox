@@ -229,7 +229,6 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	if err != nil {
 		return NewChatResult{}, err
 	}
-	content = builtinTicketboxPrompt + "\n\n" + content
 	images, err := loadAgentChatImagesForSend(rail, db, p.ImageIds)
 	if err != nil {
 		return NewChatResult{}, err
@@ -238,6 +237,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	if err != nil {
 		return NewChatResult{}, err
 	}
+	content = agentChatFirstMessage(launch.option.ExtraPrompt, content)
 	homeSnapshot := strings.TrimSpace(launch.option.Name)
 	windowName := fmt.Sprintf("%s-%s", homeSnapshot, shortId(launch.sessionId))
 	endpoint, ok := readOpenCodeEndpoint(rail)
@@ -286,6 +286,13 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	}
 	result.MessageId = delivered.MessageId
 	return result, nil
+}
+
+func agentChatFirstMessage(extraPrompt, content string) string {
+	if extra := strings.TrimSpace(extraPrompt); extra != "" {
+		return builtinTicketboxPrompt + "\n\n" + extra + "\n\n" + content
+	}
+	return builtinTicketboxPrompt + "\n\n" + content
 }
 
 func agentChatDeliveryError(err error) (string, string) {

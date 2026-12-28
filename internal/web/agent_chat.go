@@ -136,7 +136,7 @@ type ReplyAgentChatPermissionReq struct {
 }
 
 // misoapi-http: POST /ticket/agent-chats/new
-// misoapi-desc: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt with the builtin Ticketbox prompt and a blank line prepended before the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
+// misoapi-desc: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt formatted as the builtin Ticketbox prompt, a blank line, the trimmed Home Option extra prompt and another blank line when the extra prompt is non-empty, then the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
 func NewAgentChat(inb *miso.Inbound, req NewAgentChatReq) (spawn.NewChatResult, error) {
 	return spawn.NewChat(inb.Rail(), sqlite.GetDB(), spawn.NewChatParam{
 		Home:      req.Home,

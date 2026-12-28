@@ -111,12 +111,9 @@ func TestAgentChatNewEndpointLaunchesAndProjectsHomeEntry(t *testing.T) {
 	if err := json.Unmarshal(prompt.Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompt.Body), err)
 	}
-	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello first" || payload["id"] != "msg_client_1" ||
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\nHello first" || payload["id"] != "msg_client_1" ||
 		payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
-		t.Fatalf("prompt payload = %#v, want builtin prefix then trimmed text with client id, steer and resume", payload)
-	}
-	if strings.Contains(string(prompt.Body), "extra spawn prompt") {
-		t.Fatalf("prompt payload = %q, must not send Home Option extra prompt", string(prompt.Body))
+		t.Fatalf("prompt payload = %#v, want builtin prefix, extra prompt then trimmed text with client id, steer and resume", payload)
 	}
 
 	launcher.agentWindows = []spawn.AgentWindow{{Session: "newest", WindowId: "@new", WindowName: wantWindowName}}
@@ -153,7 +150,7 @@ func TestAgentChatNewEndpointDeliversImageFirstMessageAndDeletesStagedImages(t *
 	withSpawnAgentRig(t, launcher, terminal)
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
-	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
+	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "extra spawn prompt")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@img"
 	first := uploadTestImage(t, engine, "first.png", testPNG())
@@ -183,8 +180,8 @@ func TestAgentChatNewEndpointDeliversImageFirstMessageAndDeletesStagedImages(t *
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n/compact" || payload["id"] != "msg_img_1" || payload["delivery"] != "steer" || payload["resume"] != true {
-		t.Fatalf("prompt payload = %#v, want builtin prefix then /compact normal image prompt with client id", payload)
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n/compact" || payload["id"] != "msg_img_1" || payload["delivery"] != "steer" || payload["resume"] != true {
+		t.Fatalf("prompt payload = %#v, want builtin prefix, extra prompt then /compact normal image prompt with client id", payload)
 	}
 	files, ok := payload["files"].([]any)
 	if !ok || len(files) != 2 {
@@ -219,7 +216,7 @@ func TestAgentChatNewEndpointDeliversSlashCommandTextAsPrefixedPrompt(t *testing
 	withSpawnAgentRig(t, launcher, terminal)
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
-	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
+	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "extra spawn prompt")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@cmd"
 
@@ -245,9 +242,39 @@ func TestAgentChatNewEndpointDeliversSlashCommandTextAsPrefixedPrompt(t *testing
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\n/review main...dev" || payload["id"] != "msg_ignored" ||
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n/review main...dev" || payload["id"] != "msg_ignored" ||
 		payload["delivery"] != "steer" || payload["resume"] != true || len(payload) != 4 {
-		t.Fatalf("prompt payload = %#v, want builtin prefix then slash text with client id, steer and resume", payload)
+		t.Fatalf("prompt payload = %#v, want builtin prefix, extra prompt then slash text with client id, steer and resume", payload)
+	}
+}
+
+func TestAgentChatNewEndpointOmitsEmptyExtraPrompt(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "   ")
+	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
+	launcher.windowId = "@empty"
+
+	resp := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new",
+		`{"home":"ticketbox","text":"Hello"}`))
+	if resp.Error {
+		t.Fatalf("POST /ticket/agent-chats/new with empty extra prompt: %+v", resp)
+	}
+	prompts := promptRequestsForSession(oc, resp.Data.SessionId)
+	if len(prompts) != 1 {
+		t.Fatalf("prompt requests = %+v, want one", prompts)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
+		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
+	}
+	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello" {
+		t.Fatalf("prompt text = %#v, want builtin prompt then blank line then Hello", payload["text"])
 	}
 }
 
