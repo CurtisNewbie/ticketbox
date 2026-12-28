@@ -25,6 +25,8 @@ const (
 	openCodeEventFormCreated             = "form.created"
 	openCodeEventFormReplied             = "form.replied"
 	openCodeEventFormCancelled           = "form.cancelled"
+	openCodeEventPermissionAsked         = "permission.asked"
+	openCodeEventPermissionReplied       = "permission.replied"
 	openCodeEventSessionExecutionStarted = "session.execution.started"
 	openCodeEventSessionTextStarted      = "session.text.started"
 	openCodeEventSessionTextEnded        = "session.text.ended"
@@ -289,13 +291,25 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !ok {
 			return
 		}
-		s.notifyFormCreated(data.Form.SessionID)
+		s.notifyAgentChatUnreadRoot(data.Form.SessionID)
 	case openCodeEventFormReplied, openCodeEventFormCancelled:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "form", envelope)
 		if !ok {
 			return
 		}
-		s.refreshFormRoot(data.SessionID)
+		s.refreshAgentChatRoot(data.SessionID)
+	case openCodeEventPermissionAsked:
+		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "permission asked", envelope)
+		if !ok {
+			return
+		}
+		s.notifyAgentChatUnreadRoot(data.SessionID)
+	case openCodeEventPermissionReplied:
+		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "permission replied", envelope)
+		if !ok {
+			return
+		}
+		s.refreshAgentChatRoot(data.SessionID)
 	case openCodeEventSessionExecutionStarted:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session", envelope)
 		if !ok {
@@ -359,7 +373,7 @@ func (s *openCodeEventSubscriber) markAgentChatUnread(sessionId string) {
 	}
 }
 
-func (s *openCodeEventSubscriber) notifyFormCreated(sessionId string) {
+func (s *openCodeEventSubscriber) notifyAgentChatUnreadRoot(sessionId string) {
 	root := s.rootAgentChatSessionId(sessionId)
 	if root == "" {
 		return
@@ -368,7 +382,7 @@ func (s *openCodeEventSubscriber) notifyFormCreated(sessionId string) {
 	ticket.NotifyAgentChatRefresh(root)
 }
 
-func (s *openCodeEventSubscriber) refreshFormRoot(sessionId string) {
+func (s *openCodeEventSubscriber) refreshAgentChatRoot(sessionId string) {
 	root := s.rootAgentChatSessionId(sessionId)
 	if root == "" {
 		return

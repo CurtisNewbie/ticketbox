@@ -217,14 +217,15 @@ type AgentChatSettledForm struct {
 }
 
 type AgentChatMessages struct {
-	SessionId      string                  `json:"sessionId"`
-	MaxImages      int                     `json:"maxImages"`
-	Artifacts      []ticket.TicketArtifact `json:"artifacts"`
-	Messages       []AgentChatMessage      `json:"messages"`
-	QueuedMessages []AgentChatMessage      `json:"queuedMessages"`
-	NextCursor     *string                 `json:"nextCursor"`
-	PendingForms   []AgentChatPendingForm  `json:"pendingForms"`
-	SettledForms   []AgentChatSettledForm  `json:"settledForms"`
+	SessionId          string                       `json:"sessionId"`
+	MaxImages          int                          `json:"maxImages"`
+	Artifacts          []ticket.TicketArtifact      `json:"artifacts"`
+	Messages           []AgentChatMessage           `json:"messages"`
+	QueuedMessages     []AgentChatMessage           `json:"queuedMessages"`
+	NextCursor         *string                      `json:"nextCursor"`
+	PendingForms       []AgentChatPendingForm       `json:"pendingForms"`
+	PendingPermissions []AgentChatPendingPermission `json:"pendingPermissions"`
+	SettledForms       []AgentChatSettledForm       `json:"settledForms"`
 }
 
 type openCodeMessagePage struct {
@@ -358,19 +359,28 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 			value := next
 			nextCursor = &value
 		}
-		pendingForms, err := fetchAgentChatPendingForms(endpoint, id)
+		tree, err := fetchAgentChatSessionTree(endpoint, id)
+		if err != nil {
+			return AgentChatMessages{}, err
+		}
+		pendingForms, err := fetchAgentChatPendingForms(endpoint, tree)
+		if err != nil {
+			return AgentChatMessages{}, err
+		}
+		pendingPermissions, err := fetchAgentChatPendingPermissionsForTree(endpoint, tree)
 		if err != nil {
 			return AgentChatMessages{}, err
 		}
 		return AgentChatMessages{
-			SessionId:      id,
-			MaxImages:      ticket.MaxTicketImages,
-			Artifacts:      artifacts,
-			Messages:       messages,
-			QueuedMessages: queuedMessages,
-			NextCursor:     nextCursor,
-			PendingForms:   pendingForms,
-			SettledForms:   settledForms,
+			SessionId:          id,
+			MaxImages:          ticket.MaxTicketImages,
+			Artifacts:          artifacts,
+			Messages:           messages,
+			QueuedMessages:     queuedMessages,
+			NextCursor:         nextCursor,
+			PendingForms:       pendingForms,
+			PendingPermissions: pendingPermissions,
+			SettledForms:       settledForms,
 		}, nil
 	})
 }

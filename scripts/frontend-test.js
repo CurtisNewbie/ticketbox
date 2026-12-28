@@ -6271,6 +6271,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     queuedMessages: [],
     nextCursor: null,
     pendingForms: [],
+    pendingPermissions: [],
     settledForms: []
   });
   assert.deepEqual(logic.agentChatMessagesData({ messages: 'nope', nextCursor: '   ', pendingForms: null }), {
@@ -6281,6 +6282,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     queuedMessages: [],
     nextCursor: null,
     pendingForms: [],
+    pendingPermissions: [],
     settledForms: []
   });
 
@@ -7044,7 +7046,7 @@ test('agentChatSendPayload includes a client messageId only when non-empty', () 
   });
 });
 
-test('agentChatSendState keeps text and clears images on failure, clears both on success', () => {
+test('agentChatSendState keeps text and images on failure, clears both on success', () => {
   const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
   const images = [image('img-a'), image('img-b')];
   assert.deepEqual(logic.agentChatSendState('  hello  ', images, null), {
@@ -7059,35 +7061,35 @@ test('agentChatSendState keeps text and clears images on failure, clears both on
   });
   assert.deepEqual(logic.agentChatSendState('  keep me  ', images, new Error('OpenCode service is offline')), {
     text: '  keep me  ',
-    images: [],
+    images: images,
     error: 'OpenCode service is offline'
   });
   assert.deepEqual(logic.agentChatSendState('', images, {}), {
     text: '',
-    images: [],
+    images: images,
     error: 'Failed to send message.'
   });
 });
 
-test('agentChatSendState strips every Image Placeholder token on failure while keeping non-image text and clearing images', () => {
+test('agentChatSendState keeps placeholder text and staged images on failure so a retry can resend them', () => {
   const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
   const images = [image('img-a'), image('img-b')];
   assert.deepEqual(
     logic.agentChatSendState('  keep [image1] me [image2]  ', images, new Error('OpenCode service is offline')),
     {
-      text: '  keep  me   ',
-      images: [],
+      text: '  keep [image1] me [image2]  ',
+      images: images,
       error: 'OpenCode service is offline'
     }
   );
   assert.deepEqual(logic.agentChatSendState('[image1] [image2]', images, new Error('offline')), {
-    text: ' ',
-    images: [],
+    text: '[image1] [image2]',
+    images: images,
     error: 'offline'
   });
   assert.deepEqual(logic.agentChatSendState('[image1]only [IMAGE1] [image01]', images, new Error('offline')), {
-    text: 'only [IMAGE1] [image01]',
-    images: [],
+    text: '[image1]only [IMAGE1] [image01]',
+    images: images,
     error: 'offline'
   });
 });
@@ -7317,6 +7319,7 @@ test('embedded Agent Chat command autocomplete exposes combobox/listbox markup a
 function makeAgentChatCommandsHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
@@ -7449,6 +7452,13 @@ function makeAgentChatCommandsHarness(indexSource, options) {
       }
     },
     window: {
+      localStorage: {
+        getItem() {
+          return null;
+        },
+        setItem() {},
+        removeItem() {}
+      },
       setTimeout(handler, delay) {
         const id = ++timerSeq;
         timers.push({ id, handler, delay });
@@ -8202,6 +8212,7 @@ test('embedded Agent Chat composer clears selected text on Ctrl+C without sendin
 function makeAgentChatImageHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
@@ -8416,6 +8427,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     renderAgentChats() {},
     renderAgentChatMessages() {},
     renderAgentChatForms() {},
+    renderAgentChatPermissions() {},
     syncAgentChatForms() {},
     syncAgentChatAttachButton() {},
     captureAgentChatScrollAnchor() {
@@ -9232,7 +9244,7 @@ test('embedded Agent Chat composer reports upload, limit and pending errors in t
   assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (item) => item.id), ['img-a']);
 });
 
-test('embedded Agent Chat composer sends ordered imageIds with placeholder text, image-only and slash text, and clears images on success, failure, close or chat switch', async () => {
+test('embedded Agent Chat composer sends ordered imageIds with placeholder text, image-only and slash text, keeps text and images on failure, and clears images on success, close or chat switch', async () => {
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   let postHandler = () => Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_1' });
   const harness = makeAgentChatImageHarness(indexSource, {
@@ -9305,9 +9317,9 @@ test('embedded Agent Chat composer sends ordered imageIds with placeholder text,
   await harness.sandbox.sendAgentChatMessage();
   await harness.settle();
   assert.equal(harness.posts.length, 5);
-  assert.equal(harness.input.value, '  keep  me   ');
-  assert.deepEqual(harness.sandbox.agentChatImages, []);
-  assert.equal(harness.images.hidden, true);
+  assert.equal(harness.input.value, '  keep [image1] me [image2]  ');
+  assert.deepEqual(Array.from(harness.sandbox.agentChatImages, (image) => image.id), ['img-a']);
+  assert.equal(harness.images.hidden, false);
   assert.equal(harness.errorRow.hidden, false);
   assert.equal(harness.errorText.textContent, 'OpenCode service is offline');
 
@@ -9508,6 +9520,15 @@ function extractEmbeddedFunction(indexSource, signature) {
   const end = indexSource.indexOf('\n  }', start);
   assert.ok(end !== -1, 'unterminated ' + signature);
   return indexSource.slice(start, end + 4);
+}
+
+function extractAgentChatDraftHelpers(indexSource) {
+  return [
+    extractEmbeddedFunction(indexSource, 'function readAgentChatDraft(key) {'),
+    extractEmbeddedFunction(indexSource, 'function writeAgentChatDraft(key, text, images) {'),
+    extractEmbeddedFunction(indexSource, 'function saveAgentChatDraft() {'),
+    extractEmbeddedFunction(indexSource, 'function startAgentChatDraftValidation(key, state, sessionId, home) {')
+  ].join('\n\n');
 }
 
 function fakeDomElement(tagName) {
@@ -9834,6 +9855,7 @@ function makeRemoteQrHarness(indexSource, options) {
 function makeAgentChatOpenHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
@@ -12685,6 +12707,7 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
     '#agent-chat-dialog .agent-chat-message-images',
     '#agent-chat-dialog .agent-chat-role',
     '#agent-chat-dialog .agent-chat-form-card',
+    '#agent-chat-dialog .agent-chat-permission-card',
     '#agent-chat-dialog .agent-chat-settled-form',
     '#agent-chat-dialog .agent-chat-compaction-card',
     '#agent-chat-dialog .agent-chat-form-header',
@@ -12710,7 +12733,12 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
     '#agent-chat-dialog .agent-chat-form-link',
     '#agent-chat-dialog .agent-chat-form-actions',
     '#agent-chat-dialog .agent-chat-form-error',
-    '#agent-chat-dialog .agent-chat-form-field-error'
+    '#agent-chat-dialog .agent-chat-form-field-error',
+    '#agent-chat-dialog .agent-chat-permission-action',
+    '#agent-chat-dialog .agent-chat-permission-resource',
+    '#agent-chat-dialog .agent-chat-permission-command',
+    '#agent-chat-dialog .agent-chat-permission-description',
+    '#agent-chat-dialog .agent-chat-permission-error'
   ];
   const guard = rules.find((rule) =>
     rule.selectors.includes('#agent-chat-dialog .dialog-body > *') &&
@@ -13938,6 +13966,10 @@ function makeAgentChatScrollContainer(clientHeight) {
     querySelectorAll(selector) {
       const className = selector.replace(/^\./, '');
       return children.filter((child) => String(child.className || '').split(/\s+/).includes(className));
+    },
+    querySelector(selector) {
+      const matches = container.querySelectorAll(selector);
+      return matches.length > 0 ? matches[0] : null;
     }
   };
   Object.defineProperty(container, 'textContent', {
@@ -14030,6 +14062,10 @@ function makeAgentChatOpenScrollHarness(index, config) {
     entrySignatures: [
       'function newAgentChatState() {',
       'function currentAgentChatDraft() {',
+      'function readAgentChatDraft(key) {',
+      'function writeAgentChatDraft(key, text, images) {',
+      'function saveAgentChatDraft() {',
+      'function startAgentChatDraftValidation(key, state, sessionId, home) {',
       'function agentChatComposerDisabled() {',
       'function agentChatInputBlocked() {',
       'function syncAgentChatFollowBottom() {',
@@ -14091,6 +14127,12 @@ function makeAgentChatOpenScrollHarness(index, config) {
       sb.renderAgentChatFormCard = function () {
         return makeAgentChatScrollNode(c, 'agent-chat-form-card', '', config.questionHeight || 400);
       };
+      sb.renderAgentChatPermissions = function () {
+        if (!sb.agentChatState || !Array.isArray(sb.agentChatState.pendingPermissions) || sb.agentChatState.pendingPermissions.length === 0) {
+          return;
+        }
+        c.appendChild(makeAgentChatScrollNode(c, 'agent-chat-permission-card', '', config.permissionHeight || 600));
+      };
       sb.requestData = config.requestData || function (url) {
         if (url.indexOf('/ticket/agent-chats/messages') !== 0) {
           return Promise.reject(new Error('unexpected request ' + url));
@@ -14115,12 +14157,13 @@ function makeAgentChatOpenScrollHarness(index, config) {
   };
 }
 
-function agentChatScrollPage(messages, pendingForms) {
+function agentChatScrollPage(messages, pendingForms, pendingPermissions) {
   return {
     sessionId: 'ses_a',
     maxImages: 20,
     messages: messages.map((id, index) => ({ id, role: index % 2 === 0 ? 'user' : 'assistant', text: id, createdAt: index + 1 })),
     pendingForms: pendingForms || [],
+    pendingPermissions: pendingPermissions || [],
     settledForms: []
   };
 }
@@ -15045,7 +15088,7 @@ test('embedded Agent Chat footer places context usage left and groups Add Images
   assert.match(index, /byId\('agent-chat-image-pick'\)\.addEventListener\('click'[\s\S]*?agentChatImageFlow\.canEnqueue\(\)[\s\S]*?byId\('agent-chat-image-file'\)\.click\(\)/);
   assert.match(index, /byId\('agent-chat-close'\)\.addEventListener\('click', closeAgentChat\);/);
   assert.match(index, /setImageInputsDisabled\(\s*'agent-chat-input',\s*'agent-chat-image-pick',\s*'agent-chat-image-file',\s*agentChatInputBlocked\(\)\s*\)/);
-  assert.match(index, /byId\('agent-chat-image-pick'\)\.hidden = hasPendingForms;/);
+  assert.match(index, /byId\('agent-chat-image-pick'\)\.hidden = hasPendingInput;/);
 
   const usageRule = index.match(/\.agent-chat-context-usage\s*\{([^}]*)\}/);
   assert.ok(usageRule, 'missing .agent-chat-context-usage CSS rule');
@@ -16389,7 +16432,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
       'function showError(id, message) {'
     );
   }
-  const source = ['var expandedAgentChatTools = {};'].concat(
+  const source = ['var expandedAgentChatTools = {};', extractAgentChatDraftHelpers(index)].concat(
     signatures.map((signature) => extractEmbeddedFunction(index, signature))
   ).join('\n\n');
   const container = makeQuestionFormNode('div');
@@ -16416,6 +16459,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     openedAgentChatSessionId: options.sessionId || 'ses_a',
     captureAgentChatScrollAnchor() { return null; },
     renderAgentChatForms() {},
+    renderAgentChatPermissions() {},
     renderAgentChatCompletions() {},
     syncAgentChatScroll() {}
   };
@@ -16775,6 +16819,7 @@ test('embedded Agent Chat pending Question Form action row is right-aligned at a
 
   const source = [
     extractEmbeddedFunction(index, 'function agentChatFormQuestionIndexMap() {'),
+    extractEmbeddedFunction(index, 'function renderAgentChatCardPager(pager, kind, onNavigate) {'),
     extractEmbeddedFunction(index, 'function renderAgentChatFormCard(view) {')
   ].join('\n\n');
   const sandbox = {
@@ -16917,6 +16962,7 @@ const QUESTION_FORM_EMBEDDED_FUNCTIONS = [
   'function appendAgentChatFormFieldError(wrap, message) {',
   'function agentChatFormExternalNode(field) {',
   'function agentChatFormFieldControl(view, field, values, pending) {',
+  'function renderAgentChatCardPager(pager, kind, onNavigate) {',
   'function renderAgentChatFormCard(view) {',
   'function renderAgentChatForms() {',
   'function captureAgentChatScrollAnchor(container) {',
@@ -18236,6 +18282,7 @@ function makeAgentChatHarnessBase(options) {
 function makeAgentChatCompletionsHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
@@ -18976,6 +19023,7 @@ function agentChatCompletionPage(messages, extra) {
 function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentChatCommandMenu() {'),
@@ -19057,6 +19105,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
       return null;
     },
     renderAgentChatForms() {},
+    renderAgentChatPermissions() {},
     resetAgentChatContextUsage() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
@@ -19464,6 +19513,7 @@ test('agentChatView hides Remove while home-attached, shows Close Tmux for home-
 function makeAgentChatPendingSendHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
@@ -19555,6 +19605,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     },
     renderAgentChatError() {},
     renderAgentChatForms() {},
+    renderAgentChatPermissions() {},
     renderAgentChatCompletions() {},
     resetAgentChatCompletions() {},
     syncAgentChatForms() {},
@@ -20022,6 +20073,112 @@ test('agentChatDraftState normalizes the draft Home name for an enabled draft co
   });
 });
 
+test('agentChatDraftKey keys session drafts and trimmed Home drafts separately', () => {
+  assert.equal(logic.agentChatDraftKey(' ses_a ', ''), 'ticketbox.agent-chat-draft.session.ses_a');
+  assert.equal(logic.agentChatDraftKey('', ' Ticketbox '), 'ticketbox.agent-chat-draft.home.Ticketbox');
+  assert.equal(logic.agentChatDraftKey('ses_a', 'Ticketbox'), 'ticketbox.agent-chat-draft.session.ses_a');
+  assert.equal(logic.agentChatDraftKey('   ', '   '), '');
+  assert.equal(logic.agentChatDraftKey(null, null), '');
+});
+
+test('agentChatDraftPayload stores exact text and ordered image metadata with imageIds', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const first = image('img-b');
+  const second = image('img-a');
+  assert.deepEqual(logic.agentChatDraftPayload('  keep [image1]  ', [first, null, second]), {
+    text: '  keep [image1]  ',
+    imageIds: ['img-b', 'img-a'],
+    images: [first, second]
+  });
+  assert.deepEqual(logic.agentChatDraftPayload(null, null), {
+    text: '',
+    imageIds: [],
+    images: []
+  });
+});
+
+test('agentChatDraftShouldClear is true only for blank text with no staged images', () => {
+  const image = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  assert.equal(logic.agentChatDraftShouldClear('   ', []), true);
+  assert.equal(logic.agentChatDraftShouldClear(null, null), true);
+  assert.equal(logic.agentChatDraftShouldClear(' keep ', []), false);
+  assert.equal(logic.agentChatDraftShouldClear('', [image]), false);
+  assert.equal(logic.agentChatDraftShouldClear('   ', [image]), false);
+});
+
+test('agentChatDraftRestore parses stored payloads with imageIds order and fallback metadata and rejects malformed values', () => {
+  const first = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 7, url: '/ticket/image?id=img-a' };
+  const second = { id: 'img-b', filename: 'b.png', contentType: 'image/png', size: 8, url: '/ticket/image?id=img-b' };
+  assert.deepEqual(
+    logic.agentChatDraftRestore(JSON.stringify({
+      text: '  hello [image2]  ',
+      imageIds: ['img-b', 'img-a', 'img-c'],
+      images: [first, second]
+    })),
+    {
+      text: '  hello [image2]  ',
+      images: [
+        second,
+        first,
+        { id: 'img-c', filename: '', contentType: '', size: 0, url: '/ticket/image?id=img-c' }
+      ]
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatDraftRestore(JSON.stringify({
+      text: 'images only',
+      imageIds: [],
+      images: [first, second, first]
+    })),
+    {
+      text: 'images only',
+      images: [first, second]
+    }
+  );
+  [null, '', '{bad', 'null', '[]', '{}',
+    '{"text":1,"imageIds":[],"images":[]}',
+    '{"text":"x","imageIds":"nope","images":[]}',
+    '{"text":"x","imageIds":[],"images":{}}'
+  ].forEach((raw) => {
+    assert.equal(logic.agentChatDraftRestore(raw), null, String(raw));
+  });
+});
+
+test('agentChatDraftPruneImages removes missing placeholders in original image order and renumbers later tokens', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const first = image('img-a');
+  const second = image('img-b');
+  const third = image('img-c');
+  const text = 'first [image1] second [image2] third [image3]';
+  assert.deepEqual(logic.agentChatDraftPruneImages(text, [first, second, third], ['img-b']), {
+    text: 'first [image1] second  third [image2]',
+    images: [first, third]
+  });
+  assert.deepEqual(logic.agentChatDraftPruneImages(text, [first, second, third], ['img-c', 'img-a']), {
+    text: 'first  second [image1] third ',
+    images: [second]
+  });
+  assert.deepEqual(logic.agentChatDraftPruneImages('plain text', [first, second, third], ['img-a']), {
+    text: 'plain text',
+    images: [second, third]
+  });
+  assert.deepEqual(logic.agentChatDraftPruneImages(text, [first, second], ['img-unknown']), {
+    text: text,
+    images: [first, second]
+  });
+});
+
+test('agentChatImageMissing matches only 404 or TICKET_IMAGE_NOT_FOUND', () => {
+  assert.equal(logic.agentChatImageMissing({ status: 404 }), true);
+  assert.equal(logic.agentChatImageMissing({ statusCode: 404 }), true);
+  assert.equal(logic.agentChatImageMissing({ code: 'TICKET_IMAGE_NOT_FOUND' }), true);
+  assert.equal(logic.agentChatImageMissing({ status: 500 }), false);
+  assert.equal(logic.agentChatImageMissing({ status: 200, code: '' }), false);
+  assert.equal(logic.agentChatImageMissing({ code: 'VALIDATION_FAILED' }), false);
+  assert.equal(logic.agentChatImageMissing(new Error('offline')), false);
+  assert.equal(logic.agentChatImageMissing(null), false);
+});
+
 test('agentChatFirstMessagePayload builds home, text, ordered imageIds and optional client messageId', () => {
   const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
   assert.deepEqual(logic.agentChatFirstMessagePayload('  Ticketbox  ', '  hello  ', []), {
@@ -20163,9 +20320,106 @@ test('embedded Agent Chat draft opens with Home title, empty body, enabled focus
   assert.match(draftSendFn, /agentChatImageFlow\.reset\(outcome\.images\)/);
 });
 
+test('embedded Agent Chat draft helpers use ticketbox localStorage keys, parse payloads and swallow storage errors', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const logicSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/ticket-logic.js'), 'utf8');
+  assert.ok(logicSource.includes("'ticketbox.agent-chat-draft.session.'"));
+  assert.ok(logicSource.includes("'ticketbox.agent-chat-draft.home.'"));
+  const readFn = extractEmbeddedFunction(index, 'function readAgentChatDraft(key) {');
+  assert.match(readFn, /window\.localStorage\.getItem\(key\)/);
+  assert.match(readFn, /TicketboxTicketLogic\.agentChatDraftRestore\(raw\)/);
+  assert.match(readFn, /TicketboxTicketLogic\.agentChatDraftShouldClear\(/);
+  assert.match(readFn, /window\.localStorage\.removeItem\(key\)/);
+  assert.match(readFn, /catch \(e\)[\s\S]*?console\.warn\(/);
+  assert.equal((readFn.match(/catch \(e\)[\s\S]*?console\.warn\(/g) || []).length, 2, 'both draft read catches must log');
+  const writeFn = extractEmbeddedFunction(index, 'function writeAgentChatDraft(key, text, images) {');
+  assert.match(writeFn, /TicketboxTicketLogic\.agentChatDraftShouldClear\(text, images\)/);
+  assert.match(writeFn, /TicketboxTicketLogic\.agentChatDraftPayload\(text, images\)/);
+  assert.match(writeFn, /window\.localStorage\.setItem\(key, JSON\.stringify\(/);
+  assert.match(writeFn, /window\.localStorage\.removeItem\(key\)/);
+  assert.match(writeFn, /catch \(e\)[\s\S]*?console\.warn\(/);
+  const saveFn = extractEmbeddedFunction(index, 'function saveAgentChatDraft() {');
+  assert.match(saveFn, /TicketboxTicketLogic\.agentChatDraftKey\([\s\S]*?openedAgentChatSessionId[\s\S]*?agentChatDraftHome/);
+  assert.match(saveFn, /byId\('agent-chat-input'\)/);
+  assert.match(saveFn, /textarea\.value/);
+  assert.match(saveFn, /agentChatImages/);
+  assert.match(saveFn, /writeAgentChatDraft\(key,/);
+});
+
+test('embedded Agent Chat restore validation checks each staged image and only drops missing ones', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const validateFn = extractEmbeddedFunction(index, 'function startAgentChatDraftValidation(key, state, sessionId, home) {');
+  assert.match(validateFn, /agentChatImageState\.pending \+= 1/);
+  assert.match(validateFn, /syncAgentChatImageControls\(\)/);
+  assert.match(validateFn, /fetch\(TicketboxTicketLogic\.imageUrl\(image\.id\)/);
+  assert.match(validateFn, /TicketboxTicketLogic\.agentChatImageMissing\(\{ status: response\.status \}\)/);
+  assert.match(validateFn, /contentType\.toLowerCase\(\)\.indexOf\('application\/json'\)/);
+  assert.match(validateFn, /response\.json\(\)/);
+  assert.match(validateFn, /TicketboxTicketLogic\.agentChatImageMissing\(\{ status: response\.status, code: code \}\)/);
+  assert.match(validateFn, /Promise\.all\(/);
+  assert.match(validateFn, /generation !== agentChatImageState\.generation/);
+  assert.match(validateFn, /state !== agentChatState/);
+  assert.match(validateFn, /openedAgentChatSessionId !== sessionId/);
+  assert.match(validateFn, /agentChatDraftHome !== home/);
+  assert.match(validateFn, /TicketboxTicketLogic\.agentChatDraftPruneImages\(/);
+  assert.match(validateFn, /agentChatImageFlow\.reset\(cleaned\.images\)/);
+  assert.match(validateFn, /saveAgentChatDraft\(\)/);
+  assert.match(validateFn, /updateAgentChatControls\(\)/);
+});
+
+test('embedded Agent Chat opens target drafts without copying other drafts and validates restored images', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const openDraftFn = extractEmbeddedFunction(index, 'function openAgentChatDraft(home) {');
+  assert.match(openDraftFn, /TicketboxTicketLogic\.agentChatDraftKey\('', selection\.draftHome\)/);
+  assert.match(openDraftFn, /readAgentChatDraft\(draftKey\)/);
+  assert.match(openDraftFn, /byId\('agent-chat-input'\)\.value = /);
+  assert.match(openDraftFn, /agentChatImageFlow\.reset\(/);
+  assert.match(openDraftFn, /startAgentChatDraftValidation\(draftKey, agentChatState, selection\.sessionId, selection\.draftHome\)/);
+  const openFn = extractEmbeddedFunction(index, 'function openAgentChat(sessionId) {');
+  assert.match(openFn, /TicketboxTicketLogic\.agentChatDraftKey\(id, ''\)/);
+  assert.match(openFn, /readAgentChatDraft\(draftKey\)/);
+  assert.match(openFn, /writeAgentChatDraft\(draftKey, composerText, composerImages\)/);
+  assert.match(openFn, /startAgentChatDraftValidation\(draftKey, agentChatState, id, ''\)/);
+  const closeFn = extractEmbeddedFunction(index, 'function closeAgentChat() {');
+  assert.equal(closeFn.includes('writeAgentChatDraft'), false, 'closing Agent Chat must keep the draft');
+  assert.equal(closeFn.includes('saveAgentChatDraft'), false, 'closing Agent Chat must keep the draft');
+});
+
+test('embedded Agent Chat saves drafts on composer, image, placeholder, command, cancel and send paths', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const inputFn = extractEmbeddedFunction(index, 'function onAgentChatInput() {');
+  assert.match(inputFn, /saveAgentChatDraft\(\)/);
+  const selectFn = extractEmbeddedFunction(index, 'function selectAgentChatCommand(index) {');
+  assert.match(selectFn, /saveAgentChatDraft\(\)/);
+  const renderImagesFn = extractEmbeddedFunction(index, 'function renderAgentChatImages() {');
+  assert.match(renderImagesFn, /onRemoved: function \(\) \{\s*saveAgentChatDraft\(\);\s*\}/);
+  const flowFn = extractEmbeddedFunction(index, 'function makeAgentChatImageFlow() {');
+  assert.match(flowFn, /onChanged: function \(\) \{\s*saveAgentChatDraft\(\);\s*\}/);
+  const keydownFn = extractEmbeddedFunction(index, 'function onAgentChatInputKeydown(event) {');
+  assert.match(keydownFn, /agentChatImageFlow\.reset\(\[\]\);\s*saveAgentChatDraft\(\);/);
+  const cancelFn = extractEmbeddedFunction(index, 'async function cancelAgentChatMessage(messageId) {');
+  assert.match(cancelFn, /agentChatCancelRestoreText\([\s\S]*?saveAgentChatDraft\(\);/);
+  const messageFn = extractEmbeddedFunction(index, 'async function sendAgentChatMessage() {');
+  assert.match(messageFn, /textarea\.value = '';[\s\S]*?saveAgentChatDraft\(\);/);
+  assert.match(messageFn, /agentChatImageFlow\.reset\(failed\.images\);\s*saveAgentChatDraft\(\);/);
+  assert.match(messageFn, /agentChatImageFlow\.reset\(outcome\.images\);\s*saveAgentChatDraft\(\);/);
+  const suggestionFn = extractEmbeddedFunction(index, 'async function sendAgentChatSuggestion(name) {');
+  assert.match(suggestionFn, /textarea\.value = step;[\s\S]*?saveAgentChatDraft\(\);/);
+  assert.match(suggestionFn, /agentChatImageFlow\.reset\(\[\]\);\s*\}\s*saveAgentChatDraft\(\);/);
+});
+
+test('embedded Agent Chat New Chat send clears the Home draft and saves retained content under the new session draft', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const draftSendFn = extractEmbeddedFunction(index, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {');
+  assert.match(draftSendFn, /writeAgentChatDraft\(TicketboxTicketLogic\.agentChatDraftKey\('', draftHome\), '', \[\]\)/);
+  assert.match(draftSendFn, new RegExp('writeAgentChatDraft\\(TicketboxTicketLogic\\.agentChatDraftKey\\(\'\', draftHome\\), \'\', \\[\\]\\);\\s*openAgentChat\\(outcome\\.sessionId'));
+  assert.match(draftSendFn, /agentChatImageFlow\.reset\(outcome\.images\);\s*saveAgentChatDraft\(\);/);
+});
+
 function makeAgentChatDraftHarness(indexSource, options) {
   const config = options || {};
   const source = [
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
@@ -20577,6 +20831,7 @@ test('embedded Agent Chat draft first send opens returned chat with typed text, 
   harness.sandbox.agentChatImages = [image];
 
   await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
   assert.equal(harness.posts.length, 1);
   assert.equal(harness.sandbox.agentChatDraftHome, '');
   assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_new');
@@ -23846,6 +24101,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
 
   const functions = [
     'var agentChatBreakpointTransfer = false;\nvar agentRowLongPressTimer = null;\nvar agentRowMenuReturnFocus = null;\nvar agentSummary = null;\nvar agentSummarySeq = 0;\nvar keywordTimer = null;\nvar homeKeywordTimer = null;',
+    extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
@@ -24412,6 +24668,895 @@ test('desktop Discover Attach closes the dialog, refreshes and selects the new c
   assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
   assert.equal(narrow.elements['agent-chat-panel'].hidden, true);
   assert.deepEqual(narrow.showDialogCalls, []);
+});
+
+test('Agent Chat abort state is visible and enabled only while the session status is working and disabled in flight', () => {
+  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: 'working' }, false), {
+    visible: true,
+    disabled: false
+  });
+  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: 'working' }, true), {
+    visible: true,
+    disabled: true
+  });
+  ['idle', 'waiting', 'error', '', undefined].forEach((status) => {
+    assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: status }, false), {
+      visible: false,
+      disabled: true
+    }, 'status ' + status);
+  });
+  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: false }, false), {
+    visible: false,
+    disabled: true
+  });
+  assert.deepEqual(logic.agentChatAbortState(null, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatAbortState(undefined, true), { visible: false, disabled: true });
+});
+
+test('Agent Chat abort payload trims the session id', () => {
+  assert.deepEqual(logic.agentChatAbortPayload(' ses_a '), { sessionId: 'ses_a' });
+  assert.deepEqual(logic.agentChatAbortPayload('   '), { sessionId: '' });
+  assert.deepEqual(logic.agentChatAbortPayload(null), { sessionId: '' });
+});
+
+test('Agent Chat abort outcome treats interrupted false as success and maps failures through the chat error view', () => {
+  assert.deepEqual(logic.agentChatAbortOutcome(' ses_a ', { sessionId: 'ses_a', interrupted: true }, null), {
+    ok: true,
+    sessionId: 'ses_a',
+    interrupted: true,
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatAbortOutcome('ses_a', { sessionId: 'ses_a', interrupted: false }, null), {
+    ok: true,
+    sessionId: 'ses_a',
+    interrupted: false,
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatAbortOutcome('ses_a', {}, null), {
+    ok: true,
+    sessionId: 'ses_a',
+    interrupted: false,
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatAbortOutcome('ses_a', null, { code: 'AGENT_SERVICE_UNAVAILABLE', message: 'down' }), {
+    ok: false,
+    sessionId: 'ses_a',
+    interrupted: false,
+    error: 'OpenCode service is offline. Retry when the service is running.'
+  });
+  assert.deepEqual(logic.agentChatAbortOutcome('ses_a', null, { code: 'AGENT_CHAT_NOT_FOUND', message: '' }), {
+    ok: false,
+    sessionId: 'ses_a',
+    interrupted: false,
+    error: 'This Agent Chat is no longer available.'
+  });
+  assert.deepEqual(logic.agentChatAbortOutcome('ses_a', null, { message: 'Interrupt failed' }), {
+    ok: false,
+    sessionId: 'ses_a',
+    interrupted: false,
+    error: 'Interrupt failed'
+  });
+  assert.deepEqual(logic.agentChatAbortOutcome('ses_a', null, new Error('')), {
+    ok: false,
+    sessionId: 'ses_a',
+    interrupted: false,
+    error: 'Failed to stop Agent Chat.'
+  });
+});
+
+test('embedded Agent Chat footer adds an icon-only bordered Stop button wired to abort the session', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const actions = dialog[1].match(/<div class="agent-chat-footer-actions">([\s\S]*?)<\/div>/);
+  assert.ok(actions, 'missing Agent Chat footer actions');
+  const stop = actions[1].match(/<button\b[^>]*\bid="agent-chat-stop"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(stop, 'missing agent-chat-stop button');
+  assert.match(stop[0], /\bclass="[^"]*\bcopy-icon-button\b[^"]*"/);
+  assert.match(stop[0], /\btype="button"/);
+  assert.match(stop[0], /\bhidden\b/);
+  assert.match(stop[0], /aria-label="Stop"/);
+  assert.match(stop[0], /title="Stop"/);
+  assert.equal(stop[1].replace(/<[^>]*>/g, '').trim(), '', 'Stop must be icon-only');
+  const svg = stop[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
+  assert.ok(svg, 'Stop must use an inline SVG icon');
+  ['viewBox="0 0 24 24"', 'width="16"', 'height="16"', 'fill="none"', 'stroke="currentColor"',
+    'stroke-width="2"', 'stroke-linecap="round"', 'stroke-linejoin="round"',
+    'aria-hidden="true"', 'focusable="false"'
+  ].forEach((attr) => assert.ok(svg[1].includes(attr), 'Stop SVG missing ' + attr));
+  assert.match(svg[2], /<rect\b/, 'Stop icon must show a square');
+  assert.match(actions[1], /id="agent-chat-image-file"[\s\S]*id="agent-chat-stop"[\s\S]*id="agent-chat-close"/);
+  assert.equal(/#agent-chat-stop\s*\{[^}]*display\s*:\s*none/.test(index), false, 'Stop must not be hidden by CSS');
+  assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?abortPending: false/);
+  assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?abortErrorMessage: ''/);
+  assert.match(index, /byId\('agent-chat-stop'\)\.addEventListener\('click', abortAgentChat\);/);
+  assert.match(index, /function renderAgentChatErrorRow\(\) \{[\s\S]*?agentChatState\.abortErrorMessage/);
+  assert.match(index, /function syncAgentChatStopButton\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatAbortState\(chat, pending\)[\s\S]*?button\.hidden = !buttonState\.visible;[\s\S]*?button\.disabled = buttonState\.disabled;/);
+  assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?syncAgentChatStopButton\(\);/);
+  assert.match(index, /function renderAgentChatStatus\(sessionId\) \{[\s\S]*?syncAgentChatStopButton\(\);/);
+
+  const start = index.indexOf('async function abortAgentChat() {');
+  const end = index.indexOf('\n  }', start);
+  assert.ok(start !== -1 && end !== -1, 'missing abortAgentChat');
+  const body = index.slice(start, end);
+  assert.match(body, /var id = openedAgentChatSessionId;/);
+  assert.match(body, /var state = agentChatState;/);
+  assert.match(body, /if \(id === '' \|\| state\.abortPending === true\) \{\s*return;\s*\}/);
+  assert.match(body, /var buttonState = TicketboxTicketLogic\.agentChatAbortState\(chat, state\.abortPending\);/);
+  assert.match(body, /if \(!buttonState\.visible \|\| buttonState\.disabled\) \{\s*return;\s*\}/);
+  assert.match(body, /state\.abortPending = true;/);
+  assert.match(body, /state\.abortErrorMessage = '';/);
+  assert.match(body, /renderAgentChatErrorRow\(\);\s*syncAgentChatStopButton\(\);/);
+  assert.match(body, /result = await postJson\('\/ticket\/agent-chats\/messages\/abort', TicketboxTicketLogic\.agentChatAbortPayload\(id\)\);/);
+  assert.match(body, /if \(openedAgentChatSessionId !== id \|\| state !== agentChatState\) \{\s*return;\s*\}/);
+  assert.match(body, /var outcome = TicketboxTicketLogic\.agentChatAbortOutcome\(id, result, err\);/);
+  assert.match(body, /if \(!outcome\.ok\) \{\s*state\.abortErrorMessage = outcome\.error;\s*return;\s*\}/);
+  assert.equal(
+    /state\.abortPending = false;/.test(body.slice(0, body.indexOf('finally'))),
+    false,
+    'abortPending must stay true until the post-success refresh finally settles'
+  );
+  assert.match(
+    body,
+    /finally \{\s*if \(openedAgentChatSessionId === id && state === agentChatState\) \{\s*state\.abortPending = false;\s*renderAgentChatErrorRow\(\);\s*syncAgentChatStopButton\(\);\s*\}\s*\}/
+  );
+  assert.match(body, /await loadOpenedAgentChatEntry\(id\);/);
+  assert.match(body, /await refreshAgentChats\(false\);/);
+  assert.match(body, /await loadAgentChat\(id, false\);/);
+  ['messages/cancel', 'agent-chat-input', 'queuedMessages', 'pendingSends', 'saveAgentChatDraft',
+    'agentChatImageFlow', 'tmux/close', 'agent-chats/remove', 'closeAgentChat('
+  ].forEach((token) => assert.equal(body.includes(token), false, 'abortAgentChat must not touch ' + token));
+});
+
+test('embedded Agent Chat Stop disables in flight, re-enables on failure and hides after success', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'async function abortAgentChat() {'),
+    extractEmbeddedFunction(index, 'function syncAgentChatStopButton() {')
+  ].join('\n\n');
+
+  function abortHarness() {
+    const button = makeQuestionFormNode('button');
+    const deferred = deferredPromise();
+    let releaseEntry = null;
+    const entryGate = new Promise((resolve) => {
+      releaseEntry = resolve;
+    });
+    const entryStates = [];
+    const refreshCalls = [];
+    let chat = { sessionId: 'ses_a', sessionStatus: 'working' };
+    const sandbox = {
+      TicketboxTicketLogic: Object.assign({}, logic, {
+        agentChatStatusSource() {
+          return chat;
+        }
+      }),
+      byId(id) {
+        if (id === 'agent-chat-stop') {
+          return button;
+        }
+        return makeQuestionFormNode('div');
+      },
+      openedAgentChatSessionId: 'ses_a',
+      agentChats: [],
+      openedAgentChatEntry: null,
+      agentChatState: { abortPending: false, abortErrorMessage: '' },
+      renderAgentChatErrorRow() {},
+      postJson() {
+        return deferred.promise;
+      },
+      loadOpenedAgentChatEntry() {
+        entryStates.push({
+          abortPending: sandbox.agentChatState.abortPending,
+          hidden: button.hidden,
+          disabled: button.disabled
+        });
+        return entryGate.then(() => {
+          chat = { sessionId: 'ses_a', sessionStatus: 'idle' };
+          sandbox.syncAgentChatStopButton();
+        });
+      },
+      refreshAgentChats() {
+        refreshCalls.push({
+          abortPending: sandbox.agentChatState.abortPending,
+          hidden: button.hidden,
+          disabled: button.disabled
+        });
+        return Promise.resolve();
+      },
+      loadAgentChat() {
+        return Promise.resolve();
+      },
+      console: { warn() {} }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-stop' });
+    sandbox.syncAgentChatStopButton();
+    return {
+      sandbox,
+      button,
+      deferred,
+      entryStates,
+      refreshCalls,
+      releaseEntry() {
+        releaseEntry();
+      }
+    };
+  }
+
+  async function waitFor(condition) {
+    for (let i = 0; i < 10; i++) {
+      if (condition()) {
+        return;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.fail('condition not reached');
+  }
+
+  const failed = abortHarness();
+  assert.equal(failed.button.hidden, false);
+  assert.equal(failed.button.disabled, false);
+  const failedRun = failed.sandbox.abortAgentChat();
+  assert.equal(failed.sandbox.agentChatState.abortPending, true);
+  assert.equal(failed.button.hidden, false);
+  assert.equal(failed.button.disabled, true, 'Stop must be disabled while abort is in flight');
+  failed.deferred.reject(Object.assign(new Error('upstream failed'), { code: 'AGENT_CHAT_FAILED' }));
+  await failedRun;
+  assert.equal(failed.sandbox.agentChatState.abortPending, false);
+  assert.equal(failed.button.hidden, false);
+  assert.equal(failed.button.disabled, false, 'Stop must re-enable after abort failure');
+  assert.notEqual(failed.sandbox.agentChatState.abortErrorMessage, '');
+  assert.equal(failed.entryStates.length, 0, 'failed abort must not refresh entry');
+
+  const succeeded = abortHarness();
+  const successRun = succeeded.sandbox.abortAgentChat();
+  assert.equal(succeeded.button.disabled, true, 'Stop must be disabled while abort is in flight');
+  succeeded.deferred.resolve({ sessionId: 'ses_a', interrupted: true });
+  await waitFor(() => succeeded.entryStates.length > 0);
+  assert.deepEqual(succeeded.entryStates[0], { abortPending: true, hidden: false, disabled: true });
+  assert.equal(succeeded.sandbox.agentChatState.abortPending, true, 'abortPending must stay true through refresh');
+  assert.equal(succeeded.button.disabled, true, 'Stop must stay disabled through the post-success refresh');
+  succeeded.releaseEntry();
+  await successRun;
+  assert.equal(succeeded.sandbox.agentChatState.abortPending, false);
+  assert.equal(succeeded.refreshCalls.length, 1);
+  assert.deepEqual(succeeded.refreshCalls[0], { abortPending: true, hidden: true, disabled: true });
+  assert.equal(succeeded.button.hidden, true, 'Stop hides when refreshed status is no longer working');
+  assert.equal(succeeded.button.disabled, true);
+});
+
+test('agentChatMessagesData exposes pendingPermissions as an array and keeps server field order', () => {
+  const permission = {
+    id: 'perm_1',
+    sessionId: 'ses_child',
+    action: 'bash',
+    resources: ['rm -rf /tmp/x'],
+    save: ['bash'],
+    metadata: { command: 'rm -rf /tmp/x', description: 'Remove temp' },
+    source: { type: 'tool' },
+    message: 'Allow?'
+  };
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages: [],
+    pendingPermissions: [permission]
+  });
+  assert.deepEqual(page.pendingPermissions, [permission]);
+  assert.deepEqual(logic.agentChatMessagesData(null).pendingPermissions, []);
+  assert.deepEqual(logic.agentChatMessagesData({ pendingPermissions: 'bad' }).pendingPermissions, []);
+  assert.deepEqual(logic.agentChatMessagesData({ pendingPermissions: null }).pendingPermissions, []);
+});
+
+test('agentChatPermissionView and list normalize permission requests and preserve server order and entries', () => {
+  assert.equal(logic.agentChatPermissionView(null), null);
+  assert.deepEqual(logic.agentChatPermissionView({ id: '', sessionId: 'ses_a' }), {
+    id: '',
+    sessionId: 'ses_a',
+    action: '',
+    resources: [],
+    save: [],
+    metadata: null,
+    source: null,
+    message: ''
+  });
+  assert.deepEqual(logic.agentChatPermissionView({
+    id: ' perm_1 ',
+    sessionId: ' ses_child ',
+    action: 'bash',
+    resources: [' rm -rf /tmp/x ', '', 42, null],
+    save: ['bash', '', 7],
+    metadata: { command: 'rm -rf /tmp/x', description: 'Remove temp', secret: 'hidden' },
+    source: { type: 'tool' },
+    message: 'Allow this?'
+  }), {
+    id: 'perm_1',
+    sessionId: 'ses_child',
+    action: 'bash',
+    resources: [' rm -rf /tmp/x '],
+    save: ['bash'],
+    metadata: { command: 'rm -rf /tmp/x', description: 'Remove temp', secret: 'hidden' },
+    source: { type: 'tool' },
+    message: 'Allow this?'
+  });
+  assert.deepEqual(logic.agentChatPermissionView({
+    id: 'perm_2',
+    sessionId: 'ses_root',
+    action: 'read'
+  }), {
+    id: 'perm_2',
+    sessionId: 'ses_root',
+    action: 'read',
+    resources: [],
+    save: [],
+    metadata: null,
+    source: null,
+    message: ''
+  });
+  assert.deepEqual(logic.agentChatPermissionView({ id: 'perm_3' }), {
+    id: 'perm_3',
+    sessionId: '',
+    action: '',
+    resources: [],
+    save: [],
+    metadata: null,
+    source: null,
+    message: ''
+  });
+  assert.equal(logic.agentChatPermissionView({ id: 'perm_4', sessionId: 'ses_root', metadata: 'bad', source: [] }).metadata, null);
+  const list = logic.agentChatPermissionList([
+    { id: 'perm_1', sessionId: 'ses_root', action: 'bash' },
+    { id: 'perm_1', sessionId: 'ses_root', action: 'duplicate' },
+    { id: 'perm_2', sessionId: 'ses_child', action: 'read' },
+    { id: 'perm_3', action: 'edit' }
+  ]);
+  assert.deepEqual(list.map((item) => item.id + '/' + item.sessionId + '/' + item.action), [
+    'perm_1/ses_root/bash',
+    'perm_1/ses_root/duplicate',
+    'perm_2/ses_child/read',
+    'perm_3//edit'
+  ]);
+  assert.deepEqual(logic.agentChatPermissionList(null), []);
+});
+
+test('agentChatPermissionCardView maps title, action, resources, metadata command and description, and always shows three actions', () => {
+  const withMessage = logic.agentChatPermissionCardView({
+    id: 'perm_1',
+    sessionId: 'ses_child',
+    action: 'bash',
+    resources: ['rm -rf /tmp/x', '/tmp/y'],
+    save: [],
+    metadata: { command: 'rm -rf /tmp/x', description: 'Remove temp files', secret: 'hidden' },
+    source: { type: 'tool' },
+    message: 'Allow this command?'
+  }, 'once');
+  assert.equal(withMessage.title, 'Allow this command?');
+  assert.equal(withMessage.action, 'bash');
+  assert.deepEqual(withMessage.resources, ['rm -rf /tmp/x', '/tmp/y']);
+  assert.equal(withMessage.command, 'rm -rf /tmp/x');
+  assert.equal(withMessage.description, 'Remove temp files');
+  assert.equal(withMessage.pending, true);
+  assert.equal(withMessage.pendingDecision, 'once');
+  assert.equal('save' in withMessage, false);
+  assert.equal('source' in withMessage, false);
+  assert.deepEqual(withMessage.actions, [
+    { decision: 'once', label: 'Allow once', pendingLabel: 'Allowing...', className: 'primary agent-chat-permission-action-button' },
+    { decision: 'always', label: 'Always', pendingLabel: 'Saving...', className: 'agent-chat-permission-action-button' },
+    { decision: 'reject', label: 'Deny', pendingLabel: 'Denying...', className: 'agent-chat-permission-action-button' }
+  ]);
+
+  const withoutMessage = logic.agentChatPermissionCardView({
+    id: 'perm_2',
+    sessionId: 'ses_root',
+    action: 'read',
+    metadata: { command: '  ', description: 42 }
+  }, '');
+  assert.equal(withoutMessage.title, 'read');
+  assert.equal(withoutMessage.command, '');
+  assert.equal(withoutMessage.description, '');
+  assert.equal(withoutMessage.pending, false);
+  assert.equal(withoutMessage.pendingDecision, '');
+  assert.equal(withoutMessage.actions.length, 3);
+  assert.deepEqual(withoutMessage.actions.map((action) => action.decision), ['once', 'always', 'reject']);
+  assert.equal(logic.agentChatPermissionCardView({ id: '', sessionId: 'ses_root' }, '').action, '');
+});
+
+test('agentChatPermissionPager keeps the active request, clamps when removed, and drives previous/next availability', () => {
+  const permissions = [
+    { id: 'perm_1', sessionId: 'ses_root', action: 'bash' },
+    { id: 'perm_2', sessionId: 'ses_child', action: 'read' },
+    { id: 'perm_3', sessionId: 'ses_grand', action: 'edit' }
+  ];
+  const first = logic.agentChatPermissionPager(permissions, '', 0);
+  assert.equal(first.active.id, 'perm_1');
+  assert.equal(first.activeId, 'perm_1');
+  assert.equal(first.index, 0);
+  assert.equal(first.current, 1);
+  assert.equal(first.total, 3);
+  assert.equal(first.prevEnabled, false);
+  assert.equal(first.nextEnabled, true);
+
+  const kept = logic.agentChatPermissionPager(permissions, 'perm_2', 0);
+  assert.equal(kept.active.id, 'perm_2');
+  assert.equal(kept.index, 1);
+  assert.equal(kept.current, 2);
+  assert.equal(kept.prevEnabled, true);
+  assert.equal(kept.nextEnabled, true);
+
+  const clamped = logic.agentChatPermissionPager([permissions[0], permissions[2]], 'perm_2', 2);
+  assert.equal(clamped.active.id, 'perm_3');
+  assert.equal(clamped.index, 1);
+  assert.equal(clamped.current, 2);
+  assert.equal(clamped.total, 2);
+  assert.equal(clamped.prevEnabled, true);
+  assert.equal(clamped.nextEnabled, false);
+
+  const single = logic.agentChatPermissionPager([permissions[0]], 'perm_1', 5);
+  assert.equal(single.active.id, 'perm_1');
+  assert.equal(single.total, 1);
+  assert.equal(single.current, 1);
+  assert.equal(single.prevEnabled, false);
+  assert.equal(single.nextEnabled, false);
+
+  const empty = logic.agentChatPermissionPager([], 'perm_1', 2);
+  assert.deepEqual({
+    active: empty.active,
+    activeId: empty.activeId,
+    index: empty.index,
+    current: empty.current,
+    total: empty.total,
+    prevEnabled: empty.prevEnabled,
+    nextEnabled: empty.nextEnabled
+  }, {
+    active: null,
+    activeId: '',
+    index: 0,
+    current: 0,
+    total: 0,
+    prevEnabled: false,
+    nextEnabled: false
+  });
+});
+
+test('agentChatPermissionReplyPayload trims values and preserves the selected decision', () => {
+  assert.deepEqual(logic.agentChatPermissionReplyPayload(' ses_root ', ' perm_1 ', ' always '), {
+    sessionId: 'ses_root',
+    requestId: 'perm_1',
+    decision: 'always'
+  });
+  assert.deepEqual(logic.agentChatPermissionReplyPayload(null, null, null), {
+    sessionId: '',
+    requestId: '',
+    decision: ''
+  });
+});
+
+test('agentChatPermissionErrorMessage maps permission failures through the existing form error wording', () => {
+  assert.equal(logic.agentChatPermissionErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'x' }), logic.agentChatFormErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE', message: 'x' }));
+  assert.match(logic.agentChatPermissionErrorMessage({ code: 'AGENT_PERMISSION_INVALID', message: 'x' }), /rejected/i);
+  assert.match(logic.agentChatPermissionErrorMessage({ code: 'AGENT_PERMISSION_NOT_FOUND', message: 'x' }), /no longer available/i);
+  assert.equal(logic.agentChatPermissionErrorMessage({ code: 'AGENT_PERMISSION_FAILED', message: 'Upstream failed' }), 'Upstream failed');
+  assert.equal(logic.agentChatPermissionErrorMessage({ code: 'AGENT_PERMISSION_FAILED', message: '' }), 'Failed to reply to the permission request.');
+  assert.equal(logic.agentChatPermissionErrorMessage({ message: 'Network failed' }), 'Network failed');
+  assert.equal(logic.agentChatPermissionErrorMessage(null), 'Failed to reply to the permission request.');
+});
+
+test('agentChatPermissionReplyOutcome replaces the pending list on success and flags not-found failures', () => {
+  const pending = [{ id: 'perm_2', sessionId: 'ses_child', action: 'read' }];
+  assert.deepEqual(logic.agentChatPermissionReplyOutcome(' ses_root ', ' perm_1 ', ' once ',
+    { sessionId: 'ses_root', requestId: 'perm_1', pendingPermissions: pending }, null), {
+    ok: true,
+    notFound: false,
+    sessionId: 'ses_root',
+    requestId: 'perm_1',
+    decision: 'once',
+    pendingPermissions: pending,
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatPermissionReplyOutcome('ses_root', 'perm_1', 'reject', {}, null), {
+    ok: true,
+    notFound: false,
+    sessionId: 'ses_root',
+    requestId: 'perm_1',
+    decision: 'reject',
+    pendingPermissions: [],
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatPermissionReplyOutcome('ses_root', 'perm_1', 'always', null,
+    { code: 'AGENT_PERMISSION_NOT_FOUND', message: 'gone' }), {
+    ok: false,
+    notFound: true,
+    sessionId: 'ses_root',
+    requestId: 'perm_1',
+    decision: 'always',
+    pendingPermissions: [],
+    error: 'This permission request is no longer available.'
+  });
+  assert.deepEqual(logic.agentChatPermissionReplyOutcome('ses_root', 'perm_1', 'once', null,
+    { code: 'AGENT_PERMISSION_FAILED', message: 'Upstream failed' }), {
+    ok: false,
+    notFound: false,
+    sessionId: 'ses_root',
+    requestId: 'perm_1',
+    decision: 'once',
+    pendingPermissions: [],
+    error: 'Upstream failed'
+  });
+});
+
+test('pending permission requests gate the composer like pending Question Forms and hide completions', () => {
+  const permission = { id: 'perm_1', sessionId: 'ses_root', action: 'bash' };
+  assert.equal(logic.agentChatHasPendingPermissions([permission]), true);
+  assert.equal(logic.agentChatHasPendingPermissions([]), false);
+  assert.equal(logic.agentChatHasPendingPermissions(null), false);
+  assert.equal(logic.agentChatHasPendingInput([], [permission]), true);
+  assert.equal(logic.agentChatHasPendingInput([{ id: 'frm_1' }], []), true);
+  assert.equal(logic.agentChatHasPendingInput([], []), false);
+  assert.equal(logic.agentChatInputDisabled(true, false, false, [], false, [permission]), true);
+  assert.equal(logic.agentChatInputDisabled(true, false, false, [], false, []), false);
+  assert.equal(logic.agentChatInputDisabled(false, false, false, [], true, [permission]), true);
+  assert.equal(logic.agentChatInputDisabled(false, false, false, [], true, []), false);
+  const base = {
+    messages: [{ id: 'm1', role: 'assistant', text: 'Run `/compact` before implementation.', settledForms: [] }],
+    pendingForms: [],
+    pendingPermissions: [permission],
+    sessionStatus: 'idle',
+    composerAvailable: true,
+    composerEmpty: true
+  };
+  assert.equal(logic.agentChatCompletionView(base).visible, false);
+  assert.equal(logic.agentChatCompletionView(Object.assign({}, base, { pendingPermissions: [] })).visible, true);
+});
+
+function samplePermission(overrides) {
+  return Object.assign({
+    id: 'perm_1',
+    sessionId: 'ses_child',
+    action: 'bash',
+    resources: ['rm -rf /tmp/x'],
+    save: ['save-rule'],
+    metadata: { command: 'rm -rf /tmp/x', description: 'Remove temp', secret: 'hidden-meta' },
+    source: { type: 'tool-source' },
+    message: 'Allow this command?'
+  }, overrides || {});
+}
+
+const PERMISSION_CARD_EMBEDDED_FUNCTIONS = [
+  'function syncAgentChatPermissions() {',
+  'function renderAgentChatCardPager(pager, kind, onNavigate) {',
+  'function renderAgentChatPermissionCard(pager) {',
+  'function renderAgentChatPermissions() {',
+  'async function replyAgentChatPermission(requestId, decision) {',
+  'function scrollAgentChatToBottom() {',
+  'function agentChatKeepAtBottom() {',
+  'function syncAgentChatScroll(container, anchor) {',
+  'function captureAgentChatScrollAnchor(container) {',
+  'function findAgentChatMessageNode(container, messageId) {',
+  'function restoreAgentChatScrollAnchor(container, anchor) {'
+];
+
+function makeAgentChatPermissionHarness(indexSource, options) {
+  const config = options || {};
+  const source = PERMISSION_CARD_EMBEDDED_FUNCTIONS
+    .map((signature) => extractEmbeddedFunction(indexSource, signature))
+    .join('\n\n');
+  const container = makeAgentChatScrollContainer(config.clientHeight || 300);
+  container.id = 'agent-chat-messages';
+  const elements = {};
+  const posts = [];
+  const loadCalls = [];
+  let controlsCalls = 0;
+  let messageRenders = 0;
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: {
+      createElement(tagName) {
+        const node = makeQuestionFormNode(tagName);
+        node.height = config.cardHeight || 300;
+        return node;
+      }
+    },
+    byId(id) {
+      if (id === 'agent-chat-messages') {
+        return container;
+      }
+      if (!elements[id]) {
+        elements[id] = makeQuestionFormNode('div');
+      }
+      return elements[id];
+    },
+    console: { warn() {} },
+    openedAgentChatSessionId: config.sessionId || 'ses_root',
+    agentChatState: Object.assign({
+      messages: [],
+      pendingForms: (config.forms || []).slice(),
+      pendingPermissions: (config.permissions || []).slice(),
+      permissionPending: {},
+      permissionErrors: {},
+      permissionIndex: config.index || 0,
+      permissionActiveId: config.activeId || '',
+      followBottom: false
+    }, config.state || {}),
+    postJson(url, body) {
+      posts.push({ url, body });
+      if (config.postJson) {
+        return config.postJson(url, body, posts.length);
+      }
+      return Promise.resolve({ sessionId: sandbox.openedAgentChatSessionId, requestId: body && body.requestId, pendingPermissions: [] });
+    },
+    renderAgentChatMessages() {
+      messageRenders += 1;
+      sandbox.renderAgentChatPermissions();
+    },
+    updateAgentChatControls() {
+      controlsCalls += 1;
+    },
+    loadAgentChat(sessionId, reset) {
+      loadCalls.push({ sessionId, reset });
+      if (config.loadAgentChat) {
+        return config.loadAgentChat(sessionId, reset);
+      }
+      sandbox.agentChatState.pendingPermissions = [];
+      sandbox.renderAgentChatPermissions();
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-permission-card' });
+  return {
+    sandbox,
+    container,
+    posts,
+    loadCalls,
+    controlsCalls() {
+      return controlsCalls;
+    },
+    messageRenders() {
+      return messageRenders;
+    },
+    render() {
+      sandbox.renderAgentChatPermissions();
+    },
+    card() {
+      return container.querySelector('.agent-chat-permission-card');
+    },
+    async settle() {
+      for (let i = 0; i < 4; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+  };
+}
+
+function permissionCardTexts(card) {
+  return flattenFakeDom(card)
+    .map((node) => node.textContent)
+    .filter((text) => typeof text === 'string' && text !== '');
+}
+
+function permissionCardButtons(card) {
+  return flattenFakeDom(card).filter((node) => node.tagName === 'BUTTON');
+}
+
+function permissionActionButtons(card) {
+  return permissionCardButtons(card).filter((node) => String(node.className || '').split(/\s+/).includes('agent-chat-permission-action-button'));
+}
+
+test('embedded Agent Chat permission card shows message/action/resources/command/description with one-card pager and three actions', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const second = samplePermission({
+    id: 'perm_2',
+    sessionId: 'ses_grand',
+    action: 'read',
+    resources: [],
+    metadata: {},
+    message: '',
+    save: [],
+    source: null
+  });
+  const harness = makeAgentChatPermissionHarness(index, { permissions: [samplePermission(), second] });
+  harness.render();
+  const card = harness.card();
+  assert.ok(card, 'missing permission card');
+  assert.equal(card.className, 'agent-chat-permission-card');
+  assert.equal(card.getAttribute('data-permission-id'), 'perm_1');
+  const texts = permissionCardTexts(card);
+  assert.ok(texts.includes('Allow this command?'), 'header must show request message');
+  assert.ok(texts.includes('Action'));
+  assert.ok(texts.includes('bash'));
+  assert.ok(texts.filter((text) => text === 'Resource').length >= 1);
+  assert.ok(texts.includes('rm -rf /tmp/x'));
+  assert.ok(texts.includes('Command'));
+  assert.ok(texts.includes('Description'));
+  assert.ok(texts.includes('Remove temp'));
+  assert.equal(texts.includes('hidden-meta'), false, 'other metadata must not be displayed');
+  assert.equal(texts.includes('save-rule'), false, 'save rules must not be displayed');
+  assert.equal(texts.includes('tool-source'), false, 'source must not be displayed');
+  assert.deepEqual(permissionActionButtons(card).map((button) => button.textContent), ['Allow once', 'Always', 'Deny']);
+
+  const pager = flattenFakeDom(card).find((node) => node.className === 'agent-chat-form-pager');
+  assert.ok(pager, 'missing permission pager');
+  const pagerButtons = flattenFakeDom(pager).filter((node) => node.tagName === 'BUTTON');
+  assert.deepEqual(pagerButtons.map((button) => button.getAttribute('aria-label')), ['Previous permission', 'Next permission']);
+  assert.equal(pagerButtons[0].disabled, true);
+  assert.equal(pagerButtons[1].disabled, false);
+  assert.equal(flattenFakeDom(pager).find((node) => node.className === 'agent-chat-form-pager-counter').textContent, '1 / 2');
+
+  pagerButtons[1].click();
+  const nextCard = harness.card();
+  assert.equal(nextCard.getAttribute('data-permission-id'), 'perm_2');
+  assert.ok(permissionCardTexts(nextCard).includes('read'), 'header must fall back to action when message is empty');
+  assert.equal(flattenFakeDom(nextCard).find((node) => node.className === 'agent-chat-form-pager-counter').textContent, '2 / 2');
+  assert.deepEqual(permissionActionButtons(nextCard).map((button) => button.textContent), ['Allow once', 'Always', 'Deny']);
+  assert.equal(flattenFakeDom(nextCard).some((node) => node.className === 'Agent-chat-form-fields' && node.textContent === 'Count'), false);
+
+  const single = makeAgentChatPermissionHarness(index, { permissions: [samplePermission()] });
+  single.render();
+  const singleCard = single.card();
+  assert.equal(flattenFakeDom(singleCard).some((node) => node.className === 'agent-chat-form-pager'), false);
+  assert.equal(flattenFakeDom(singleCard).some((node) => node.className === 'agent-chat-form-pager-counter'), false);
+});
+
+test('embedded Agent Chat permission card disables all actions in flight, shows the clicked pending label and replaces the list on success', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const second = samplePermission({ id: 'perm_2', sessionId: 'ses_grand', action: 'read', message: 'Read file?' });
+  const deferred = deferredPromise();
+  const harness = makeAgentChatPermissionHarness(index, {
+    permissions: [samplePermission(), second],
+    postJson() {
+      return deferred.promise;
+    }
+  });
+  harness.render();
+  permissionActionButtons(harness.card())[0].click();
+  const pendingCard = harness.card();
+  const pendingButtons = permissionActionButtons(pendingCard);
+  assert.deepEqual(pendingButtons.map((button) => button.textContent), ['Allowing...', 'Always', 'Deny']);
+  assert.ok(pendingButtons.every((button) => button.disabled === true), 'all permission actions must be disabled in flight');
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/permissions/reply');
+  assert.deepEqual(harness.posts[0].body, { sessionId: 'ses_root', requestId: 'perm_1', decision: 'once' });
+
+  deferred.resolve({ sessionId: 'ses_root', requestId: 'perm_1', pendingPermissions: [second] });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingPermissions.map((item) => item.id), ['perm_2']);
+  const answeredCard = harness.card();
+  assert.equal(answeredCard.getAttribute('data-permission-id'), 'perm_2');
+  assert.deepEqual(harness.sandbox.agentChatState.permissionPending, {});
+  assert.deepEqual(harness.sandbox.agentChatState.permissionErrors, {});
+  assert.ok(harness.messageRenders() >= 1, 'success must re-render messages');
+  assert.ok(harness.controlsCalls() >= 1, 'success must refresh composer controls');
+  assert.equal(harness.loadCalls.length, 0, 'success must not reload messages');
+});
+
+test('embedded Agent Chat permission card shows inline errors, re-enables actions and reloads messages on not-found', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const upstreamError = Object.assign(new Error('Upstream failed'), { code: 'AGENT_PERMISSION_FAILED' });
+  const failed = makeAgentChatPermissionHarness(index, {
+    permissions: [samplePermission()],
+    postJson() {
+      return Promise.reject(upstreamError);
+    }
+  });
+  failed.render();
+  permissionActionButtons(failed.card())[1].click();
+  assert.deepEqual(permissionActionButtons(failed.card()).map((button) => button.textContent), ['Allow once', 'Saving...', 'Deny']);
+  assert.ok(permissionActionButtons(failed.card()).every((button) => button.disabled === true));
+  await failed.settle();
+  const errorCard = failed.card();
+  const errorNodes = flattenFakeDom(errorCard).filter((node) =>
+    String(node.className || '').split(/\s+/).includes('agent-chat-permission-error'));
+  assert.equal(errorNodes.length, 1);
+  assert.equal(errorNodes[0].textContent, 'Upstream failed');
+  const actions = permissionActionButtons(errorCard);
+  assert.deepEqual(actions.map((button) => button.textContent), ['Allow once', 'Always', 'Deny']);
+  assert.ok(actions.every((button) => button.disabled === false));
+  assert.deepEqual(failed.sandbox.agentChatState.permissionPending, {});
+  assert.equal(failed.loadCalls.length, 0);
+
+  const notFoundError = Object.assign(new Error('gone'), { code: 'AGENT_PERMISSION_NOT_FOUND' });
+  const missing = makeAgentChatPermissionHarness(index, {
+    permissions: [samplePermission()],
+    postJson() {
+      return Promise.reject(notFoundError);
+    }
+  });
+  missing.render();
+  permissionActionButtons(missing.card())[2].click();
+  assert.deepEqual(permissionActionButtons(missing.card()).map((button) => button.textContent), ['Allow once', 'Always', 'Denying...']);
+  await missing.settle();
+  assert.equal(missing.loadCalls.length, 1);
+  assert.deepEqual(missing.loadCalls[0], { sessionId: 'ses_root', reset: false });
+  assert.equal(missing.card(), null, 'not-found reload must clear the stale permission card');
+});
+
+test('embedded Agent Chat permission pager and answer preserve transcript scroll position', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const second = samplePermission({ id: 'perm_2', sessionId: 'ses_grand', action: 'read', message: 'Read file?' });
+  const harness = makeAgentChatPermissionHarness(index, {
+    permissions: [samplePermission(), second],
+    cardHeight: 400,
+    postJson(url, body) {
+      return Promise.resolve({ sessionId: 'ses_root', requestId: body.requestId, pendingPermissions: [second] });
+    }
+  });
+  for (let i = 1; i <= 5; i++) {
+    harness.container.appendChild(makeAgentChatScrollNode(harness.container, 'agent-chat-message', 'm' + i, 200));
+  }
+  harness.render();
+  assert.equal(harness.container.scrollHeight, 1400);
+  harness.container.scrollTop = 900;
+  const next = flattenFakeDom(harness.card()).find((node) =>
+    node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Next permission');
+  next.click();
+  assert.equal(harness.container.scrollTop, 900, 'pager navigation must preserve transcript scroll');
+  assert.equal(flattenFakeDom(harness.card()).find((node) => node.className === 'agent-chat-form-pager-counter').textContent, '2 / 2');
+  permissionActionButtons(harness.card())[0].click();
+  await harness.settle();
+  assert.equal(harness.container.scrollTop, 900, 'permission reply must preserve transcript scroll');
+});
+
+test('embedded Agent Chat pending permissions hide the composer and Add Images and restore them when answered', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = { sessionId: 'ses_a', maxImages: 20, messages: [], pendingForms: [], pendingPermissions: [] };
+  const harness = makeAgentChatImageHarness(indexSource, { messages: page });
+  const composer = harness.sandbox.byId('agent-chat-composer');
+  const close = harness.sandbox.byId('agent-chat-close');
+  close.hidden = false;
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(composer.hidden, false);
+  assert.equal(harness.pick.hidden, false);
+  assert.equal(harness.input.disabled, false);
+
+  page.pendingPermissions = [samplePermission()];
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  assert.equal(composer.hidden, true);
+  assert.equal(harness.pick.hidden, true);
+  assert.equal(harness.input.disabled, true);
+  assert.equal(harness.sandbox.agentChatState.pendingPermissions.length, 1);
+
+  page.pendingPermissions = [];
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  assert.equal(composer.hidden, false);
+  assert.equal(harness.pick.hidden, false);
+  assert.equal(harness.input.disabled, false);
+});
+
+test('embedded Agent Chat opens at the top of a pending permission card like a Question Form', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const open = makeAgentChatOpenScrollHarness(index, {
+    pages: [agentChatScrollPage(agentChatScrollMessages, [], [samplePermission()])],
+    permissionHeight: 600
+  });
+  open.sandbox.openAgentChat('ses_a');
+  await open.settle();
+  assert.equal(open.container.scrollHeight, 1600);
+  assert.equal(open.container.scrollTop, 1000, 'open must align the first pending permission card top with the viewport top');
+  assert.equal(open.sandbox.agentChatState.followBottom, false);
+  assert.equal(open.sandbox.agentChatState.scrollToQuestionOnOpen, false);
+});
+
+test('embedded Agent Chat permission card markup, CSS and state wiring contract', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /\.agent-chat-permission-card,\s*\.agent-chat-form-card,\s*\.agent-chat-settled-form,\s*\.agent-chat-compaction-card\s*\{/);
+  assert.match(index, /\.agent-chat-permission-card \.agent-chat-form-fields\s*\{[^}]*gap:\s*16px/);
+  assert.match(index, /\.agent-chat-permission-error\s*\{[^}]*margin:\s*0/);
+  assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?pendingPermissions: \[\][\s\S]*?permissionPending: \{\}[\s\S]*?permissionErrors: \{\}[\s\S]*?permissionIndex: 0[\s\S]*?permissionActiveId: ''/);
+  assert.match(index, /function syncAgentChatPermissions\(\) \{[\s\S]*?agentChatPermissionView\([\s\S]*?permissionPending[\s\S]*?permissionErrors/);
+  assert.match(index, /function renderAgentChatCardPager\(pager, kind, onNavigate\) \{[\s\S]*?agent-chat-form-pager[\s\S]*?'Previous ' \+ kind[\s\S]*?agent-chat-form-pager-counter[\s\S]*?'Next ' \+ kind/);
+  assert.match(index, /function renderAgentChatFormCard\(view\) \{[\s\S]*?renderAgentChatCardPager\(pager, 'question', goToQuestion\)/);
+  assert.match(index, /function renderAgentChatPermissionCard\(pager\) \{[\s\S]*?TicketboxTicketLogic\.agentChatPermissionCardView\([\s\S]*?data-permission-id[\s\S]*?renderAgentChatCardPager\(pager, 'permission', goToPermission\)[\s\S]*?agent-chat-permission-error[\s\S]*?data-decision[\s\S]*?pendingLabel[\s\S]*?replyAgentChatPermission\(/);
+  assert.match(index, /function renderAgentChatPermissions\(\) \{[\s\S]*?querySelectorAll\('\.agent-chat-permission-card'\)[\s\S]*?TicketboxTicketLogic\.agentChatPermissionPager\([\s\S]*?container\.appendChild\([\s\S]*?syncAgentChatScroll\(container, anchor\);/);
+  assert.match(index, /async function replyAgentChatPermission\(requestId, decision\) \{[\s\S]*?state\.permissionPending\[requestId\][\s\S]*?agentChatPermissionReplyPayload\([\s\S]*?postJson\('\/ticket\/agent-chats\/permissions\/reply'[\s\S]*?agentChatPermissionReplyOutcome\([\s\S]*?if \(outcome\.notFound\) \{[\s\S]*?loadAgentChat\(rootId, false\)[\s\S]*?state\.pendingPermissions = outcome\.pendingPermissions;[\s\S]*?renderAgentChatMessages\(\)[\s\S]*?updateAgentChatControls\(\);/);
+  assert.match(index, /function renderAgentChatForms\(\) \{[\s\S]*?querySelectorAll\('\.agent-chat-permission-card'\)/);
+  assert.match(index, /function renderAgentChatMessages\(\) \{[\s\S]*?agentChatHasPendingInput\([\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions[\s\S]*?renderAgentChatForms\(\)[\s\S]*?renderAgentChatPermissions\(\)/);
+  assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?agentChatHasPendingInput\([\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions[\s\S]*?byId\('agent-chat-composer'\)\.hidden = hasPendingInput;[\s\S]*?byId\('agent-chat-image-pick'\)\.hidden = hasPendingInput;/);
+  assert.match(index, /function loadAgentChat\(sessionId, reset\) \{[\s\S]*?agentChatState\.pendingPermissions = \[\][\s\S]*?agentChatState\.pendingPermissions = page\.pendingPermissions;[\s\S]*?querySelectorAll\('\.agent-chat-form-card'\)[\s\S]*?querySelectorAll\('\.agent-chat-permission-card'\)/);
+  assert.match(index, /function loadOlderAgentChat\(\) \{[\s\S]*?agentChatState\.pendingPermissions = page\.pendingPermissions;/);
+  assert.match(index, /function agentChatCompletionInput\(\) \{[\s\S]*?pendingPermissions: agentChatState\.pendingPermissions/);
+  assert.match(index, /function agentChatComposerDisabled\(\) \{[\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions/);
+  assert.match(index, /function sendAgentChatMessage\(\) \{[\s\S]*?state\.pendingForms[\s\S]*?state\.pendingPermissions/);
 });
 
 // Seam: Ticket Artifact frontend contract — metadata normalization, shared artifact card and

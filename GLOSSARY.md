@@ -146,6 +146,24 @@ text in history; an empty-text user message that carried images keeps showing `I
 the previews below it. The message history response carries the `maxImages` cap.
 _Avoid_: Attachment, Ticket Image, Photo, Screenshot
 
+**Agent Chat Draft**:
+The unsent composer text and staged **Agent Chat Images** kept in the browser for an **Agent Chat**
+or a ticketless New Chat **Home**, restored when that chat or Home reopens and cleared when sent,
+exited or emptied.
+_Avoid_: Unsent message, Queued Message, Ticket Draft
+
+**Stop**:
+An action in **Agent Chat** that interrupts the running opencode turn of the chat's root session and
+its active **Subagents**, without closing the tmux window, cancelling **Queued Messages** or
+clearing the composer.
+_Avoid_: Cancel, abort, kill
+
+**Permission Request**:
+An opencode agent request for approval of an action in an **Agent Chat**, shown as a pending card
+with Allow once, Always and Deny until answered. A pending **Permission Request** keeps the chat
+waiting and marks it unread when it arrives.
+_Avoid_: Permission prompt, approval dialog, permission form
+
 **Agent Chat Response Image**:
 An image the opencode agent presents in an assistant message of an **Agent Chat**, either as a
 tool-result file attachment or as a workspace markdown image or link. The ticket box does not store

@@ -179,26 +179,21 @@ func proxyOpenCodeForm(endpoint openCodeEndpoint, method, sessionId, formId, act
 	}
 }
 
-func fetchAgentChatPendingForms(endpoint openCodeEndpoint, rootId string) ([]AgentChatPendingForm, error) {
+type agentChatSessionTree struct {
+	rootDir string
+	allowed map[string]bool
+}
+
+func fetchAgentChatSessionTree(endpoint openCodeEndpoint, rootId string) (agentChatSessionTree, error) {
 	root, err := fetchOpenCodeSession(endpoint, rootId)
 	if err != nil {
-		return nil, err
+		return agentChatSessionTree{}, err
 	}
 	sessions, err := fetchOpenCodeSessionList(endpoint)
 	if err != nil {
-		return nil, err
+		return agentChatSessionTree{}, err
 	}
-	children := make(map[string][]string, len(sessions))
-	byID := make(map[string]openCodeSessionSummary, len(sessions))
-	for _, session := range sessions {
-		if session.ID == "" {
-			continue
-		}
-		byID[session.ID] = session
-		if session.ParentID != "" {
-			children[session.ParentID] = append(children[session.ParentID], session.ID)
-		}
-	}
+	children, byID := buildOpenCodeSessionTree(sessions)
 	allowed := make(map[string]bool)
 	rootDir := root.Location.Directory
 	for _, sessionId := range descendantSessionIds(rootId, children) {
@@ -211,13 +206,33 @@ func fetchAgentChatPendingForms(endpoint openCodeEndpoint, rootId string) ([]Age
 			allowed[sessionId] = true
 		}
 	}
-	forms, err := fetchOpenCodeLocationForms(endpoint, rootDir)
+	return agentChatSessionTree{rootDir: rootDir, allowed: allowed}, nil
+}
+
+func buildOpenCodeSessionTree(sessions []openCodeSessionSummary) (map[string][]string, map[string]openCodeSessionSummary) {
+	children := make(map[string][]string, len(sessions))
+	byID := make(map[string]openCodeSessionSummary, len(sessions))
+	for _, session := range sessions {
+		id := strings.TrimSpace(session.ID)
+		if id == "" {
+			continue
+		}
+		byID[id] = session
+		if parent := strings.TrimSpace(session.ParentID); parent != "" {
+			children[parent] = append(children[parent], id)
+		}
+	}
+	return children, byID
+}
+
+func fetchAgentChatPendingForms(endpoint openCodeEndpoint, tree agentChatSessionTree) ([]AgentChatPendingForm, error) {
+	forms, err := fetchOpenCodeLocationForms(endpoint, tree.rootDir)
 	if err != nil {
 		return nil, err
 	}
 	pending := make([]AgentChatPendingForm, 0, len(forms))
 	for _, form := range forms {
-		if form.ID == "" || !allowed[form.SessionID] {
+		if form.ID == "" || !tree.allowed[form.SessionID] {
 			continue
 		}
 		fields := form.Fields

@@ -15,9 +15,11 @@
 - [GET /ticket/agent-chats/image](#get-ticketagent-chatsimage)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
+- [POST /ticket/agent-chats/messages/abort](#post-ticketagent-chatsmessagesabort)
 - [GET /ticket/agent-chats/commands](#get-ticketagent-chatscommands)
 - [POST /ticket/agent-chats/forms/reply](#post-ticketagent-chatsformsreply)
 - [POST /ticket/agent-chats/forms/dismiss](#post-ticketagent-chatsformsdismiss)
+- [POST /ticket/agent-chats/permissions/reply](#post-ticketagent-chatspermissionsreply)
 - [POST /ticket/agent-chats/read](#post-ticketagent-chatsread)
 - [POST /ticket/agent-chats/remove](#post-ticketagent-chatsremove)
 - [POST /ticket/agent-chats/tmux/close](#post-ticketagent-chatstmuxclose)
@@ -763,7 +765,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, and message files and image bytes are never returned
+- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, and includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -812,6 +814,15 @@
         - "title": (string) 
         - "metadata": (map[string]any) 
         - "fields": ([]map[string]any) 
+      - "pendingPermissions": ([]spawn.AgentChatPendingPermission) 
+        - "id": (string) 
+        - "sessionId": (string) 
+        - "action": (string) 
+        - "resources": ([]string) 
+        - "save": ([]string) 
+        - "metadata": (map[string]any) 
+        - "source": (map[string]any) 
+        - "message": (string) 
       - "settledForms": ([]spawn.AgentChatSettledForm) 
         - "id": (string) 
         - "messageId": (string) 
@@ -837,6 +848,7 @@
   	QueuedMessages []AgentChatMessage `json:"queuedMessages"`
   	NextCursor *string `json:"nextCursor"`
   	PendingForms []AgentChatPendingForm `json:"pendingForms"`
+  	PendingPermissions []AgentChatPendingPermission `json:"pendingPermissions"`
   	SettledForms []AgentChatSettledForm `json:"settledForms"`
   }
 
@@ -864,6 +876,17 @@
   	Title string `json:"title"`
   	Metadata map[string]any `json:"metadata"`
   	Fields []map[string]any `json:"fields"`
+  }
+
+  type AgentChatPendingPermission struct {
+  	ID string `json:"id"`
+  	SessionId string `json:"sessionId"`
+  	Action string `json:"action"`
+  	Resources []string `json:"resources"`
+  	Save []string `json:"save"`
+  	Metadata map[string]any `json:"metadata"`
+  	Source map[string]any `json:"source"`
+  	Message string `json:"message"`
   }
 
   type AgentChatSettledForm struct {
@@ -903,7 +926,7 @@
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, and message files and image bytes are never returned
+  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, and includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -936,6 +959,7 @@
     queuedMessages?: AgentChatMessage[];
     nextCursor?: string;
     pendingForms?: AgentChatPendingForm[];
+    pendingPermissions?: AgentChatPendingPermission[];
     settledForms?: AgentChatSettledForm[];
   }
 
@@ -963,6 +987,17 @@
     title?: string;
     metadata?: Map<string,any>;
     fields?: map[string]any[];
+  }
+
+  export interface AgentChatPendingPermission {
+    id?: string;
+    sessionId?: string;
+    action?: string;
+    resources?: string[];
+    save?: string[];
+    metadata?: Map<string,any>;
+    source?: Map<string,any>;
+    message?: string;
   }
 
   export interface AgentChatSettledForm {
@@ -1716,6 +1751,98 @@
   }
   ```
 
+## POST /ticket/agent-chats/messages/abort
+
+- Description: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=false for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AbortAgentChatRes) response data
+      - "sessionId": (string) 
+      - "interrupted": (bool) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/messages/abort' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type AbortAgentChatReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type AbortAgentChatRes struct {
+  	SessionId string `json:"sessionId"`
+  	Interrupted bool `json:"interrupted"`
+  }
+
+  // Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=false for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+  func AbortAgentChat(rail miso.Rail, req AbortAgentChatReq) (AbortAgentChatRes, error) {
+  	var res miso.GnResp[AbortAgentChatRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages/abort", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AbortAgentChatRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface AbortAgentChatReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AbortAgentChatRes;
+  }
+
+  export interface AbortAgentChatRes {
+    sessionId?: string;
+    interrupted?: boolean;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  abortAgentChat() {
+    let req: AbortAgentChatReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/messages/abort`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AbortAgentChatRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
 ## GET /ticket/agent-chats/commands
 
 - Description: List Commands executable by an Agent Chat, merging local compact with OpenCode commands
@@ -1995,6 +2122,137 @@
             return;
           }
           let dat: AgentChatFormResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/permissions/reply
+
+- Description: Reply to a pending opencode Permission Request owned by an Agent Chat session tree; validates trimmed sessionId, requestId and decision (once, always or reject), requires a known Agent Chat and a request pending in that chat's session tree, proxies the decision to opencode's session permission reply endpoint with no message, and returns {sessionId, requestId, pendingPermissions} with the updated non-null pending list from opencode (best-effort: when the refresh fails the response still succeeds with the pre-reply list minus the answered request); maps failures to VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_PERMISSION_NOT_FOUND, AGENT_PERMISSION_INVALID, AGENT_PERMISSION_FAILED or AGENT_SERVICE_UNAVAILABLE
+- JSON Request:
+    - "sessionId": (string) 
+    - "requestId": (string) 
+    - "decision": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (AgentChatPermissionReplyResult) response data
+      - "sessionId": (string) 
+      - "requestId": (string) 
+      - "pendingPermissions": ([]spawn.AgentChatPendingPermission) 
+        - "id": (string) 
+        - "sessionId": (string) 
+        - "action": (string) 
+        - "resources": ([]string) 
+        - "save": ([]string) 
+        - "metadata": (map[string]any) 
+        - "source": (map[string]any) 
+        - "message": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/permissions/reply' \
+    -H 'Content-Type: application/json' \
+    -d '{"decision":"","requestId":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ReplyAgentChatPermissionReq struct {
+  	SessionId string `json:"sessionId"`
+  	RequestId string `json:"requestId"`
+  	Decision string `json:"decision"`
+  }
+
+  type AgentChatPermissionReplyResult struct {
+  	SessionId string `json:"sessionId"`
+  	RequestId string `json:"requestId"`
+  	PendingPermissions []AgentChatPendingPermission `json:"pendingPermissions"`
+  }
+
+  type AgentChatPendingPermission struct {
+  	ID string `json:"id"`
+  	SessionId string `json:"sessionId"`
+  	Action string `json:"action"`
+  	Resources []string `json:"resources"`
+  	Save []string `json:"save"`
+  	Metadata map[string]any `json:"metadata"`
+  	Source map[string]any `json:"source"`
+  	Message string `json:"message"`
+  }
+
+  // Reply to a pending opencode Permission Request owned by an Agent Chat session tree; validates trimmed sessionId, requestId and decision (once, always or reject), requires a known Agent Chat and a request pending in that chat's session tree, proxies the decision to opencode's session permission reply endpoint with no message, and returns {sessionId, requestId, pendingPermissions} with the updated non-null pending list from opencode (best-effort: when the refresh fails the response still succeeds with the pre-reply list minus the answered request); maps failures to VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_PERMISSION_NOT_FOUND, AGENT_PERMISSION_INVALID, AGENT_PERMISSION_FAILED or AGENT_SERVICE_UNAVAILABLE
+  func ReplyAgentChatPermission(rail miso.Rail, req ReplyAgentChatPermissionReq) (AgentChatPermissionReplyResult, error) {
+  	var res miso.GnResp[AgentChatPermissionReplyResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/permissions/reply", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat AgentChatPermissionReplyResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface ReplyAgentChatPermissionReq {
+    sessionId?: string;
+    requestId?: string;
+    decision?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: AgentChatPermissionReplyResult;
+  }
+
+  export interface AgentChatPermissionReplyResult {
+    sessionId?: string;
+    requestId?: string;
+    pendingPermissions?: AgentChatPendingPermission[];
+  }
+
+  export interface AgentChatPendingPermission {
+    id?: string;
+    sessionId?: string;
+    action?: string;
+    resources?: string[];
+    save?: string[];
+    metadata?: Map<string,any>;
+    source?: Map<string,any>;
+    message?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  replyAgentChatPermission() {
+    let req: ReplyAgentChatPermissionReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/permissions/reply`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: AgentChatPermissionReplyResult = resp.data;
         },
         error: (err) => {
           console.log(err)

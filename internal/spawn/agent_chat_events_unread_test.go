@@ -65,7 +65,7 @@ func TestAgentChatEventSubscriberMarksUnreadOnlyOnCompletedAssistantTextAndFormC
 	stop := sub.start()
 	defer stop()
 
-	expectedUnread := []string{"ses_text", "ses_form_create", "ses_root"}
+	expectedUnread := []string{"ses_text", "ses_perm", "ses_form_create", "ses_root"}
 	seen := map[string]bool{}
 	deadline := time.After(3 * time.Second)
 	for len(seen) < len(expectedUnread) {
@@ -105,7 +105,7 @@ func TestAgentChatEventSubscriberMarksUnreadOnlyOnCompletedAssistantTextAndFormC
 		}
 	}
 	for _, sessionId := range []string{
-		"ses_text_stream", "ses_text_empty", "ses_reason", "ses_tool", "ses_perm", "ses_exec",
+		"ses_text_stream", "ses_text_empty", "ses_reason", "ses_tool", "ses_exec",
 		"ses_form_reply", "ses_form_cancel", "ses_inactive",
 	} {
 		if bySession[sessionId].Unread {

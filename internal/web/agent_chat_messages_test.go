@@ -53,6 +53,16 @@ type agentChatMessagesData struct {
 		Metadata  map[string]any   `json:"metadata"`
 		Fields    []map[string]any `json:"fields"`
 	} `json:"pendingForms"`
+	PendingPermissions []struct {
+		ID        string         `json:"id"`
+		SessionId string         `json:"sessionId"`
+		Action    string         `json:"action"`
+		Resources []string       `json:"resources"`
+		Save      []string       `json:"save"`
+		Metadata  map[string]any `json:"metadata"`
+		Source    map[string]any `json:"source"`
+		Message   string         `json:"message"`
+	} `json:"pendingPermissions"`
 	SettledForms []struct {
 		ID          string `json:"id"`
 		MessageId   string `json:"messageId"`

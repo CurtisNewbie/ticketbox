@@ -131,6 +131,15 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 		})
 		return
 	}
+	if r.URL.Path == "/api/permission/request" {
+		dir := r.URL.Query().Get("location[directory]")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"location": map[string]any{"directory": dir},
+			"data":     make([]map[string]any, 0),
+		})
+		return
+	}
 	if r.URL.Path == "/api/session" {
 		data := make([]map[string]any, 0, len(sessions))
 		for _, s := range sessions {

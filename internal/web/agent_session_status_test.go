@@ -94,65 +94,99 @@ type webFakeOpenCodeInboxDeleteRequest struct {
 	AuthOK    bool
 }
 
+type webFakeOpenCodeInterruptRequest struct {
+	SessionId string
+	Path      string
+	RawQuery  string
+	Resume    string
+	Username  string
+	Password  string
+	AuthOK    bool
+}
+
+type webFakeOpenCodePermissionReplyRequest struct {
+	SessionId string
+	RequestId string
+	Path      string
+	Username  string
+	Password  string
+	AuthOK    bool
+	Body      []byte
+}
+
 type webFakeOpenCode struct {
-	mu                   sync.Mutex
-	server               *httptest.Server
-	password             string
-	sessions             []webFakeOpenCodeSession
-	sessionsStatus       int
-	createStatus         int
-	createBody           string
-	active               []string
-	formItems            map[string][]string
-	formsByDir           map[string][]map[string]any
-	permissionItems      map[string][]string
-	messagePages         map[string]map[string]string
-	messages             map[string]map[string]string
-	messageStatus        int
-	messageRequests      []webFakeOpenCodeMessageRequest
-	messageGetRequests   []webFakeOpenCodeMessageGetRequest
-	inboxBodies          map[string]string
-	inboxStatus          int
-	inboxRequests        []webFakeOpenCodeReadRequest
-	inboxDeleteStatus    int
-	inboxDeleteRequests  []webFakeOpenCodeInboxDeleteRequest
-	promptStatus         int
-	promptBody           string
-	promptGate           <-chan struct{}
-	promptRequests       []webFakeOpenCodePromptRequest
-	compactStatus        int
-	compactBody          string
-	compactRequests      []webFakeOpenCodeCompactRequest
-	commandBody          string
-	commandRequests      []webFakeOpenCodePromptRequest
-	formReplyStatus      int
-	formCancelStatus     int
-	formRequests         []webFakeOpenCodeFormRequest
-	sessionGetStatus     int
-	sessionBody          string
-	commandStatus        int
-	commandsByDir        map[string][]map[string]any
-	readRequests         []webFakeOpenCodeReadRequest
-	contextUsageStatus   int
-	contextUsageBody     string
-	contextUsageRequests []webFakeOpenCodeReadRequest
-	diffStatus           int
-	diffBody             string
-	diffRequests         []webFakeOpenCodeReadRequest
-	requests             int
+	mu                       sync.Mutex
+	server                   *httptest.Server
+	password                 string
+	sessions                 []webFakeOpenCodeSession
+	sessionsStatus           int
+	createStatus             int
+	createBody               string
+	active                   []string
+	activeStatus             int
+	formItems                map[string][]string
+	formsByDir               map[string][]map[string]any
+	permissionItems          map[string][]string
+	permissionsByDir         map[string][]map[string]any
+	permissionStatus         int
+	permissionBody           string
+	permissionReplyStatus    int
+	permissionReplyRequests  []webFakeOpenCodePermissionReplyRequest
+	messagePages             map[string]map[string]string
+	messages                 map[string]map[string]string
+	messageStatus            int
+	messageRequests          []webFakeOpenCodeMessageRequest
+	messageGetRequests       []webFakeOpenCodeMessageGetRequest
+	inboxBodies              map[string]string
+	inboxStatus              int
+	inboxRequests            []webFakeOpenCodeReadRequest
+	inboxDeleteStatus        int
+	inboxDeleteRequests      []webFakeOpenCodeInboxDeleteRequest
+	interruptStatus          int
+	interruptBody            string
+	interruptStatusBySession map[string]int
+	interruptedBySession     map[string]bool
+	interruptRequests        []webFakeOpenCodeInterruptRequest
+	promptStatus             int
+	promptBody               string
+	promptGate               <-chan struct{}
+	promptRequests           []webFakeOpenCodePromptRequest
+	compactStatus            int
+	compactBody              string
+	compactRequests          []webFakeOpenCodeCompactRequest
+	commandBody              string
+	commandRequests          []webFakeOpenCodePromptRequest
+	formReplyStatus          int
+	formCancelStatus         int
+	formRequests             []webFakeOpenCodeFormRequest
+	sessionGetStatus         int
+	sessionBody              string
+	commandStatus            int
+	commandsByDir            map[string][]map[string]any
+	readRequests             []webFakeOpenCodeReadRequest
+	contextUsageStatus       int
+	contextUsageBody         string
+	contextUsageRequests     []webFakeOpenCodeReadRequest
+	diffStatus               int
+	diffBody                 string
+	diffRequests             []webFakeOpenCodeReadRequest
+	requests                 int
 }
 
 func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 	t.Helper()
 	f := &webFakeOpenCode{
-		password:        "web-secret",
-		formItems:       map[string][]string{},
-		formsByDir:      map[string][]map[string]any{},
-		permissionItems: map[string][]string{},
-		messagePages:    map[string]map[string]string{},
-		messages:        map[string]map[string]string{},
-		inboxBodies:     map[string]string{},
-		commandsByDir:   map[string][]map[string]any{},
+		password:                 "web-secret",
+		formItems:                map[string][]string{},
+		formsByDir:               map[string][]map[string]any{},
+		permissionItems:          map[string][]string{},
+		permissionsByDir:         map[string][]map[string]any{},
+		messagePages:             map[string]map[string]string{},
+		messages:                 map[string]map[string]string{},
+		inboxBodies:              map[string]string{},
+		commandsByDir:            map[string][]map[string]any{},
+		interruptStatusBySession: map[string]int{},
+		interruptedBySession:     map[string]bool{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -214,6 +248,7 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	sessions := append([]webFakeOpenCodeSession(nil), f.sessions...)
 	sessionsStatus := f.sessionsStatus
 	active := append([]string(nil), f.active...)
+	activeStatus := f.activeStatus
 	formItems := append([]string(nil), f.formItems[dir]...)
 	var richForms []map[string]any
 	if forms, exists := f.formsByDir[dir]; exists {
@@ -223,6 +258,56 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
+	var richPermissions []map[string]any
+	hasRichPermissions := false
+	if permissions, exists := f.permissionsByDir[dir]; exists {
+		richPermissions = append([]map[string]any(nil), permissions...)
+		if richPermissions == nil {
+			richPermissions = make([]map[string]any, 0)
+		}
+		hasRichPermissions = true
+	}
+	permissionStatus := f.permissionStatus
+	permissionBody := f.permissionBody
+	permissionReplyPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		strings.Contains(r.URL.Path, "/permission/") && strings.HasSuffix(r.URL.Path, "/reply")
+	permissionReplySessionId := ""
+	permissionReplyRequestId := ""
+	permissionReplyStatus := f.permissionReplyStatus
+	if permissionReplyPath {
+		permissionParts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+		if len(permissionParts) == 4 && permissionParts[1] == "permission" && permissionParts[3] == "reply" {
+			permissionReplySessionId = permissionParts[0]
+			permissionReplyRequestId = permissionParts[2]
+			var body []byte
+			if r.Body != nil {
+				body, _ = io.ReadAll(r.Body)
+			}
+			f.permissionReplyRequests = append(f.permissionReplyRequests, webFakeOpenCodePermissionReplyRequest{
+				SessionId: permissionReplySessionId,
+				RequestId: permissionReplyRequestId,
+				Path:      r.URL.Path,
+				Username:  username,
+				Password:  password,
+				AuthOK:    ok,
+				Body:      body,
+			})
+			if permissionReplyStatus == 0 {
+				permissionReplyStatus = http.StatusNoContent
+			}
+			if permissionReplyStatus == http.StatusNoContent {
+				for dirKey, list := range f.permissionsByDir {
+					filtered := make([]map[string]any, 0, len(list))
+					for _, item := range list {
+						if id, _ := item["id"].(string); id != permissionReplyRequestId {
+							filtered = append(filtered, item)
+						}
+					}
+					f.permissionsByDir[dirKey] = filtered
+				}
+			}
+		}
+	}
 	messageStatus := f.messageStatus
 	messagePath := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message")
 	parts := []string{}
@@ -290,6 +375,29 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				AuthOK:    ok,
 			})
 		}
+	}
+	interruptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/interrupt")
+	interruptSessionId := ""
+	if interruptPath {
+		interruptSessionId = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/interrupt")
+		f.interruptRequests = append(f.interruptRequests, webFakeOpenCodeInterruptRequest{
+			SessionId: interruptSessionId,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Resume:    r.URL.Query().Get("resume"),
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
+	interruptStatus := f.interruptStatus
+	if status := f.interruptStatusBySession[interruptSessionId]; status != 0 {
+		interruptStatus = status
+	}
+	interruptBody := f.interruptBody
+	interrupted := true
+	if value, exists := f.interruptedBySession[interruptSessionId]; exists {
+		interrupted = value
 	}
 	promptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/prompt")
 	commandPath := r.Method == http.MethodGet && r.URL.Path == "/api/command"
@@ -416,6 +524,20 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	f.mu.Unlock()
+
+	if interruptPath {
+		if interruptStatus != 0 && interruptStatus != http.StatusOK {
+			w.WriteHeader(interruptStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if interruptBody != "" {
+			_, _ = w.Write([]byte(interruptBody))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"interrupted": interrupted})
+		return
+	}
 
 	if contextUsagePath {
 		if contextUsageStatus != 0 && contextUsageStatus != http.StatusOK {
@@ -559,6 +681,34 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if permissionReplyPath && permissionReplySessionId != "" {
+		w.WriteHeader(permissionReplyStatus)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/api/permission/request" {
+		if permissionStatus != 0 && permissionStatus != http.StatusOK {
+			w.WriteHeader(permissionStatus)
+			if permissionBody != "" {
+				_, _ = w.Write([]byte(permissionBody))
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if permissionBody != "" {
+			_, _ = w.Write([]byte(permissionBody))
+			return
+		}
+		if hasRichPermissions {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"location": map[string]any{"directory": dir},
+				"data":     richPermissions,
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": webPendingPayload(permissionItems)})
+		return
+	}
+
 	if formReplyPath {
 		w.WriteHeader(formReplyStatusOrDefault(formReplyStatus))
 		return
@@ -595,6 +745,10 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	case "/api/session/active":
+		if activeStatus != 0 && activeStatus != http.StatusOK {
+			w.WriteHeader(activeStatus)
+			return
+		}
 		data := make(map[string]any, len(active))
 		for _, id := range active {
 			data[id] = true
@@ -610,6 +764,13 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": webPendingPayload(formItems)})
 	case "/api/permission/request":
+		if hasRichPermissions {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"location": map[string]any{"directory": dir},
+				"data":     richPermissions,
+			})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": webPendingPayload(permissionItems)})
 	default:
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/") {

@@ -98,6 +98,15 @@ type CancelAgentChatMessageReq struct {
 	MessageId string `json:"messageId"`
 }
 
+type AbortAgentChatReq struct {
+	SessionId string `json:"sessionId"`
+}
+
+type AbortAgentChatRes struct {
+	SessionId   string `json:"sessionId"`
+	Interrupted bool   `json:"interrupted"`
+}
+
 type ListAgentChatCommandsReq struct {
 	SessionId string `json:"sessionId" form:"sessionId"`
 }
@@ -116,6 +125,12 @@ type ReplyAgentChatFormReq struct {
 type DismissAgentChatFormReq struct {
 	SessionId string `json:"sessionId"`
 	FormId    string `json:"formId"`
+}
+
+type ReplyAgentChatPermissionReq struct {
+	SessionId string `json:"sessionId"`
+	RequestId string `json:"requestId"`
+	Decision  string `json:"decision"`
 }
 
 // misoapi-http: POST /ticket/agent-chats/new
@@ -175,7 +190,7 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages
-// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, and message files and image bytes are never returned
+// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, and includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
 	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
 }
@@ -279,6 +294,16 @@ func CancelAgentChatMessage(inb *miso.Inbound, req CancelAgentChatMessageReq) (s
 	return spawn.CancelAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.MessageId)
 }
 
+// misoapi-http: POST /ticket/agent-chats/messages/abort
+// misoapi-desc: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=false for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+func AbortAgentChat(inb *miso.Inbound, req AbortAgentChatReq) (AbortAgentChatRes, error) {
+	res, err := spawn.AbortAgentChat(inb.Rail(), sqlite.GetDB(), req.SessionId)
+	if err != nil {
+		return AbortAgentChatRes{}, err
+	}
+	return AbortAgentChatRes{SessionId: res.SessionId, Interrupted: res.Interrupted}, nil
+}
+
 // misoapi-http: GET /ticket/agent-chats/commands
 // misoapi-desc: List Commands executable by an Agent Chat, merging local compact with OpenCode commands
 func ListAgentChatCommands(inb *miso.Inbound, req ListAgentChatCommandsReq) (ListAgentChatCommandsRes, error) {
@@ -305,6 +330,12 @@ func ReplyAgentChatForm(inb *miso.Inbound, req ReplyAgentChatFormReq) (spawn.Age
 // misoapi-desc: Dismiss a pending opencode question form by cancelling it
 func DismissAgentChatForm(inb *miso.Inbound, req DismissAgentChatFormReq) (spawn.AgentChatFormResult, error) {
 	return spawn.DismissAgentChatForm(inb.Rail(), req.SessionId, req.FormId)
+}
+
+// misoapi-http: POST /ticket/agent-chats/permissions/reply
+// misoapi-desc: Reply to a pending opencode Permission Request owned by an Agent Chat session tree; validates trimmed sessionId, requestId and decision (once, always or reject), requires a known Agent Chat and a request pending in that chat's session tree, proxies the decision to opencode's session permission reply endpoint with no message, and returns {sessionId, requestId, pendingPermissions} with the updated non-null pending list from opencode (best-effort: when the refresh fails the response still succeeds with the pre-reply list minus the answered request); maps failures to VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_PERMISSION_NOT_FOUND, AGENT_PERMISSION_INVALID, AGENT_PERMISSION_FAILED or AGENT_SERVICE_UNAVAILABLE
+func ReplyAgentChatPermission(inb *miso.Inbound, req ReplyAgentChatPermissionReq) (spawn.AgentChatPermissionReplyResult, error) {
+	return spawn.ReplyAgentChatPermission(inb.Rail(), sqlite.GetDB(), req.SessionId, req.RequestId, req.Decision)
 }
 
 // misoapi-http: POST /ticket/agent-chats/read

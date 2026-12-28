@@ -199,6 +199,9 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	case r.URL.Path == "/api/form":
 		_, _ = w.Write([]byte(`{"location":{"directory":"/work"},"data":[]}`))
 		return
+	case r.URL.Path == "/api/permission/request":
+		_, _ = w.Write([]byte(`{"location":{"directory":"/work"},"data":[]}`))
+		return
 	case strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.HasSuffix(r.URL.Path, "/message") && !singleMessagePath:
 		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
 		dir := "/work"

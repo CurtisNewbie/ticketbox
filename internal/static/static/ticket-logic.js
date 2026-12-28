@@ -50,9 +50,44 @@
   var AGENT_CHAT_TOOL_SUBAGENT = 'subagent';
   var AGENT_CHAT_TOOL_SKILL = 'skill';
   var AGENT_CHAT_TOOL_SUMMARY_MAX_LENGTH = 120;
+  var AGENT_CHAT_SESSION_STATUS_WAITING = 'waiting';
+  var AGENT_CHAT_SESSION_STATUS_WORKING = 'working';
   var AGENT_CHAT_SESSION_STATUS_IDLE = 'idle';
+  var AGENT_CHAT_SESSION_STATUS_ERROR = 'error';
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
+  var AGENT_CHAT_ABORT_ERROR_FALLBACK = 'Failed to stop Agent Chat.';
+  var AGENT_CHAT_PERMISSION_DECISION_ONCE = 'once';
+  var AGENT_CHAT_PERMISSION_DECISION_ALWAYS = 'always';
+  var AGENT_CHAT_PERMISSION_DECISION_REJECT = 'reject';
+  var AGENT_CHAT_PERMISSION_ACTION_BUTTON_CLASS = 'agent-chat-permission-action-button';
+  var AGENT_CHAT_PERMISSION_ACTIONS = [
+    {
+      decision: AGENT_CHAT_PERMISSION_DECISION_ONCE,
+      label: 'Allow once',
+      pendingLabel: 'Allowing...',
+      className: 'primary ' + AGENT_CHAT_PERMISSION_ACTION_BUTTON_CLASS
+    },
+    {
+      decision: AGENT_CHAT_PERMISSION_DECISION_ALWAYS,
+      label: 'Always',
+      pendingLabel: 'Saving...',
+      className: AGENT_CHAT_PERMISSION_ACTION_BUTTON_CLASS
+    },
+    {
+      decision: AGENT_CHAT_PERMISSION_DECISION_REJECT,
+      label: 'Deny',
+      pendingLabel: 'Denying...',
+      className: AGENT_CHAT_PERMISSION_ACTION_BUTTON_CLASS
+    }
+  ];
+  var AGENT_CHAT_ERROR_MESSAGES = {};
+  AGENT_CHAT_ERROR_MESSAGES.AGENT_SERVICE_UNAVAILABLE = 'OpenCode service is offline. Try again when the service is running.';
+  AGENT_CHAT_ERROR_MESSAGES.AGENT_FORM_INVALID = 'OpenCode rejected the answer. Check the form fields and try again.';
+  AGENT_CHAT_ERROR_MESSAGES.AGENT_FORM_NOT_FOUND = 'This question form is no longer available.';
+  AGENT_CHAT_ERROR_MESSAGES.AGENT_FORM_SETTLED = 'This question form was already answered or cancelled.';
+  AGENT_CHAT_ERROR_MESSAGES.AGENT_PERMISSION_INVALID = 'OpenCode rejected the permission reply. Try again.';
+  AGENT_CHAT_ERROR_MESSAGES.AGENT_PERMISSION_NOT_FOUND = 'This permission request is no longer available.';
   var AGENT_CHAT_COMPLETION_COMPACT = '/compact';
   var AGENT_CHAT_COMPLETION_COMPACT_AND_IMPL = 'compact and impl';
   var AGENT_CHAT_COMPLETION_IMPL_WITHOUT_COMPACT = 'impl without compact';
@@ -86,6 +121,8 @@
     clearImagesOnSuccess: true
   };
   var AGENT_CHAT_EXIT_TEXT = 'exit';
+  var AGENT_CHAT_DRAFT_SESSION_PREFIX = 'ticketbox.agent-chat-draft.session.';
+  var AGENT_CHAT_DRAFT_HOME_PREFIX = 'ticketbox.agent-chat-draft.home.';
   var FORM_FIELD_TYPE_STRING = 'string';
   var FORM_FIELD_TYPE_NUMBER = 'number';
   var FORM_FIELD_TYPE_INTEGER = 'integer';
@@ -719,12 +756,11 @@
     return parts.join(' \u00b7 ');
   }
 
-  var SESSION_STATUS_PRESENTATION = {
-    waiting: { tone: 'waiting', icon: 'alert', glyph: '!', highlight: true },
-    working: { tone: 'working', icon: 'spinner', glyph: '', highlight: false },
-    idle: { tone: 'idle', icon: 'check', glyph: '\u2713', highlight: false },
-    error: { tone: 'error', icon: 'cross', glyph: '\u00d7', highlight: false }
-  };
+  var SESSION_STATUS_PRESENTATION = {};
+  SESSION_STATUS_PRESENTATION[AGENT_CHAT_SESSION_STATUS_WAITING] = { tone: 'waiting', icon: 'alert', glyph: '!', highlight: true };
+  SESSION_STATUS_PRESENTATION[AGENT_CHAT_SESSION_STATUS_WORKING] = { tone: 'working', icon: 'spinner', glyph: '', highlight: false };
+  SESSION_STATUS_PRESENTATION[AGENT_CHAT_SESSION_STATUS_IDLE] = { tone: 'idle', icon: 'check', glyph: '\u2713', highlight: false };
+  SESSION_STATUS_PRESENTATION[AGENT_CHAT_SESSION_STATUS_ERROR] = { tone: 'error', icon: 'cross', glyph: '\u00d7', highlight: false };
 
   function sessionStatusPresentation(value) {
     if (typeof value !== 'string' || !Object.prototype.hasOwnProperty.call(SESSION_STATUS_PRESENTATION, value)) {
@@ -958,6 +994,44 @@
     return {
       visible: visible,
       disabled: !!pending || !visible
+    };
+  }
+
+  function agentChatAbortState(chat, pending) {
+    var working = !!(chat && typeof chat === 'object' && chat.sessionStatus === AGENT_CHAT_SESSION_STATUS_WORKING);
+    return {
+      visible: working,
+      disabled: !!pending || !working
+    };
+  }
+
+  function agentChatAbortPayload(sessionId) {
+    return {
+      sessionId: typeof sessionId === 'string' ? sessionId.trim() : ''
+    };
+  }
+
+  function agentChatAbortErrorMessage(err) {
+    return agentChatErrorView(err, AGENT_CHAT_ABORT_ERROR_FALLBACK).message;
+  }
+
+  function agentChatAbortOutcome(sessionId, result, err) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (err) {
+      return {
+        ok: false,
+        sessionId: id,
+        interrupted: false,
+        error: agentChatAbortErrorMessage(err)
+      };
+    }
+    var data = result && typeof result === 'object' ? result : {};
+    var responseId = typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
+    return {
+      ok: true,
+      sessionId: responseId !== '' ? responseId : id,
+      interrupted: data.interrupted === true,
+      error: ''
     };
   }
 
@@ -1995,6 +2069,7 @@
       queuedMessages: queuedMessages,
       nextCursor: nextCursor !== '' ? nextCursor : null,
       pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : [],
+      pendingPermissions: Array.isArray(payload.pendingPermissions) ? payload.pendingPermissions.slice() : [],
       settledForms: settledForms
     };
   }
@@ -2248,11 +2323,20 @@
     return Array.isArray(pendingForms) && pendingForms.length > 0;
   }
 
-  function agentChatInputDisabled(historyAvailable, unavailable, sending, pendingForms, drafting) {
+  function agentChatHasPendingPermissions(pendingPermissions) {
+    return Array.isArray(pendingPermissions) && pendingPermissions.length > 0;
+  }
+
+  function agentChatHasPendingInput(pendingForms, pendingPermissions) {
+    return agentChatHasPendingQuestions(pendingForms) || agentChatHasPendingPermissions(pendingPermissions);
+  }
+
+  function agentChatInputDisabled(historyAvailable, unavailable, sending, pendingForms, drafting, pendingPermissions) {
+    var pendingInput = agentChatHasPendingInput(pendingForms, pendingPermissions);
     if (drafting === true) {
-      return sending === true || agentChatHasPendingQuestions(pendingForms);
+      return sending === true || pendingInput;
     }
-    return historyAvailable !== true || unavailable === true || sending === true || agentChatHasPendingQuestions(pendingForms);
+    return historyAvailable !== true || unavailable === true || sending === true || pendingInput;
   }
 
   function agentChatDraftState(home) {
@@ -2361,11 +2445,98 @@
   }
 
   function agentChatSendState(typedText, images, err) {
-    var result = agentChatComposerResult(typedText, err);
+    var text = typeof typedText === 'string' ? typedText : '';
+    if (err) {
+      return {
+        text: text,
+        images: ticketImages(images),
+        error: agentChatSendErrorMessage(err)
+      };
+    }
     return {
-      text: stripImagePlaceholders(result.text),
+      text: '',
       images: [],
-      error: result.error
+      error: ''
+    };
+  }
+
+  function agentChatDraftKey(sessionId, home) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (id !== '') {
+      return AGENT_CHAT_DRAFT_SESSION_PREFIX + id;
+    }
+    var name = typeof home === 'string' ? home.trim() : '';
+    if (name !== '') {
+      return AGENT_CHAT_DRAFT_HOME_PREFIX + name;
+    }
+    return '';
+  }
+
+  function agentChatDraftPayload(text, images) {
+    var imageData = unsavedEditImageData(images);
+    return {
+      text: typeof text === 'string' ? text : '',
+      imageIds: imageData.imageIds,
+      images: imageData.images
+    };
+  }
+
+  function agentChatDraftShouldClear(text, images) {
+    var content = typeof text === 'string' ? text.trim() : '';
+    return content === '' && ticketImages(images).length === 0;
+  }
+
+  function agentChatDraftRestore(raw) {
+    var value = raw;
+    if (typeof raw === 'string') {
+      try {
+        value = JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+    if (!isPlainObject(value) || typeof value.text !== 'string' ||
+      !Array.isArray(value.imageIds) || !Array.isArray(value.images)) {
+      return null;
+    }
+    return {
+      text: value.text,
+      images: unsavedEditImages(value.images, value.imageIds)
+    };
+  }
+
+  function agentChatImageMissing(err) {
+    if (!err || typeof err !== 'object') {
+      return false;
+    }
+    if (err.status === 404 || err.statusCode === 404) {
+      return true;
+    }
+    return typeof err.code === 'string' && err.code === 'TICKET_IMAGE_NOT_FOUND';
+  }
+
+  function agentChatDraftPruneImages(text, images, missingIds) {
+    var currentText = typeof text === 'string' ? text : '';
+    var currentImages = ticketImages(images);
+    var missing = {};
+    if (Array.isArray(missingIds)) {
+      missingIds.forEach(function (id) {
+        if (typeof id === 'string' && id !== '') {
+          missing[id] = true;
+        }
+      });
+    }
+    currentImages.slice().forEach(function (image) {
+      if (!missing[image.id]) {
+        return;
+      }
+      var removed = removeStagedImageWithPlaceholder(currentText, currentImages, image.id);
+      currentText = removed.description;
+      currentImages = removed.images;
+    });
+    return {
+      text: currentText,
+      images: currentImages
     };
   }
 
@@ -2583,7 +2754,7 @@
     if (!idle && !detachedIdle) {
       return hidden;
     }
-    if (agentChatHasPendingQuestions(input.pendingForms)) {
+    if (agentChatHasPendingQuestions(input.pendingForms) || agentChatHasPendingPermissions(input.pendingPermissions)) {
       return hidden;
     }
     var messages = Array.isArray(input.messages) ? input.messages : [];
@@ -3623,24 +3794,170 @@
     }
   }
 
-  function agentChatFormErrorMessage(err) {
+  function agentChatMappedErrorMessage(err, fallbackMessage) {
     var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
-    if (code === 'AGENT_SERVICE_UNAVAILABLE') {
-      return 'OpenCode service is offline. Try again when the service is running.';
+    if (Object.prototype.hasOwnProperty.call(AGENT_CHAT_ERROR_MESSAGES, code)) {
+      return AGENT_CHAT_ERROR_MESSAGES[code];
     }
-    if (code === 'AGENT_FORM_INVALID') {
-      return 'OpenCode rejected the answer. Check the form fields and try again.';
-    }
-    if (code === 'AGENT_FORM_NOT_FOUND') {
-      return 'This question form is no longer available.';
-    }
-    if (code === 'AGENT_FORM_SETTLED') {
-      return 'This question form was already answered or cancelled.';
-    }
-    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') {
+    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message.trim() !== '') {
       return err.message;
     }
-    return 'Failed to submit the form.';
+    return fallbackMessage;
+  }
+
+  function agentChatFormErrorMessage(err) {
+    return agentChatMappedErrorMessage(err, 'Failed to submit the form.');
+  }
+
+  function agentChatNonEmptyStringList(list) {
+    var result = [];
+    if (Array.isArray(list)) {
+      list.forEach(function (item) {
+        if (typeof item === 'string' && item.trim() !== '') {
+          result.push(item);
+        }
+      });
+    }
+    return result;
+  }
+
+  function agentChatPermissionView(raw) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    var sessionId = typeof raw.sessionId === 'string' ? raw.sessionId.trim() : '';
+    return {
+      id: id,
+      sessionId: sessionId,
+      action: typeof raw.action === 'string' ? raw.action : '',
+      resources: agentChatNonEmptyStringList(raw.resources),
+      save: agentChatNonEmptyStringList(raw.save),
+      metadata: isPlainObject(raw.metadata) ? raw.metadata : null,
+      source: isPlainObject(raw.source) ? raw.source : null,
+      message: typeof raw.message === 'string' ? raw.message : ''
+    };
+  }
+
+  function agentChatPermissionList(permissions) {
+    var result = [];
+    if (Array.isArray(permissions)) {
+      permissions.forEach(function (raw) {
+        var view = agentChatPermissionView(raw);
+        if (view) {
+          result.push(view);
+        }
+      });
+    }
+    return result;
+  }
+
+  function agentChatPermissionPager(permissions, activeId, index) {
+    var list = agentChatPermissionList(permissions);
+    var total = list.length;
+    var requested = typeof index === 'number' && isFinite(index) ? Math.floor(index) : 0;
+    var requestedId = typeof activeId === 'string' ? activeId.trim() : '';
+    var currentIndex = 0;
+    if (total > 0) {
+      var found = -1;
+      if (requestedId !== '') {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === requestedId) {
+            found = i;
+            break;
+          }
+        }
+      }
+      if (found >= 0) {
+        currentIndex = found;
+      } else {
+        currentIndex = Math.max(0, Math.min(total - 1, requested));
+      }
+    }
+    var active = total > 0 ? list[currentIndex] : null;
+    return {
+      permissions: list,
+      active: active,
+      activeId: active ? active.id : '',
+      index: currentIndex,
+      current: total > 0 ? currentIndex + 1 : 0,
+      total: total,
+      prevEnabled: currentIndex > 0,
+      nextEnabled: currentIndex < total - 1
+    };
+  }
+
+  function agentChatPermissionCardView(raw, pendingDecision) {
+    var view = agentChatPermissionView(raw);
+    if (!view) {
+      return null;
+    }
+    var metadata = view.metadata || {};
+    var command = typeof metadata.command === 'string' && metadata.command.trim() !== '' ? metadata.command : '';
+    var description = typeof metadata.description === 'string' && metadata.description.trim() !== '' ? metadata.description : '';
+    var pendingDecisionValue = typeof pendingDecision === 'string' ? pendingDecision.trim() : '';
+    var pending = pendingDecisionValue !== '' || pendingDecision === true;
+    return {
+      id: view.id,
+      sessionId: view.sessionId,
+      title: view.message.trim() !== '' ? view.message : view.action,
+      action: view.action,
+      resources: view.resources.slice(),
+      command: command,
+      description: description,
+      pending: pending,
+      pendingDecision: pendingDecisionValue,
+      actions: AGENT_CHAT_PERMISSION_ACTIONS.map(function (action) {
+        return {
+          decision: action.decision,
+          label: action.label,
+          pendingLabel: action.pendingLabel,
+          className: action.className
+        };
+      })
+    };
+  }
+
+  function agentChatPermissionReplyPayload(sessionId, requestId, decision) {
+    return {
+      sessionId: typeof sessionId === 'string' ? sessionId.trim() : '',
+      requestId: typeof requestId === 'string' ? requestId.trim() : '',
+      decision: typeof decision === 'string' ? decision.trim() : ''
+    };
+  }
+
+  function agentChatPermissionErrorMessage(err) {
+    return agentChatMappedErrorMessage(err, 'Failed to reply to the permission request.');
+  }
+
+  function agentChatPermissionReplyOutcome(sessionId, requestId, decision, result, err) {
+    var sid = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var rid = typeof requestId === 'string' ? requestId.trim() : '';
+    var dec = typeof decision === 'string' ? decision.trim() : '';
+    if (err) {
+      var code = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
+      return {
+        ok: false,
+        notFound: code === 'AGENT_PERMISSION_NOT_FOUND',
+        sessionId: sid,
+        requestId: rid,
+        decision: dec,
+        pendingPermissions: [],
+        error: agentChatPermissionErrorMessage(err)
+      };
+    }
+    var data = result && typeof result === 'object' ? result : {};
+    var responseSessionId = typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
+    var responseRequestId = typeof data.requestId === 'string' ? data.requestId.trim() : '';
+    return {
+      ok: true,
+      notFound: false,
+      sessionId: responseSessionId !== '' ? responseSessionId : sid,
+      requestId: responseRequestId !== '' ? responseRequestId : rid,
+      decision: dec,
+      pendingPermissions: Array.isArray(data.pendingPermissions) ? data.pendingPermissions.slice() : [],
+      error: ''
+    };
   }
 
   function spawnRequestAction(ticket, pending) {
@@ -5221,6 +5538,10 @@
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatAttachState: agentChatAttachState,
+    agentChatAbortState: agentChatAbortState,
+    agentChatAbortPayload: agentChatAbortPayload,
+    agentChatAbortErrorMessage: agentChatAbortErrorMessage,
+    agentChatAbortOutcome: agentChatAbortOutcome,
     agentRowMenu: agentRowMenu,
     headerRefreshVisible: headerRefreshVisible,
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
@@ -5264,8 +5585,18 @@
     agentChatMergeSettledForms: agentChatMergeSettledForms,
     agentChatAttachSettledForms: agentChatAttachSettledForms,
     agentChatHasPendingQuestions: agentChatHasPendingQuestions,
+    agentChatHasPendingPermissions: agentChatHasPendingPermissions,
+    agentChatHasPendingInput: agentChatHasPendingInput,
     agentChatInputDisabled: agentChatInputDisabled,
     agentChatDraftState: agentChatDraftState,
+    agentChatDraftKey: agentChatDraftKey,
+    agentChatDraftPayload: agentChatDraftPayload,
+    agentChatDraftShouldClear: agentChatDraftShouldClear,
+    agentChatDraftRestore: agentChatDraftRestore,
+    agentChatDraftPruneImages: agentChatDraftPruneImages,
+    agentChatImageMissing: agentChatImageMissing,
+    AGENT_CHAT_DRAFT_SESSION_PREFIX: AGENT_CHAT_DRAFT_SESSION_PREFIX,
+    AGENT_CHAT_DRAFT_HOME_PREFIX: AGENT_CHAT_DRAFT_HOME_PREFIX,
     agentChatFirstMessagePayload: agentChatFirstMessagePayload,
     agentChatFirstMessageOutcome: agentChatFirstMessageOutcome,
     agentChatSendText: agentChatSendText,
@@ -5316,6 +5647,13 @@
     agentChatFormBuildAnswer: agentChatFormBuildAnswer,
     agentChatFormSafeUrl: agentChatFormSafeUrl,
     agentChatFormErrorMessage: agentChatFormErrorMessage,
+    agentChatPermissionView: agentChatPermissionView,
+    agentChatPermissionList: agentChatPermissionList,
+    agentChatPermissionPager: agentChatPermissionPager,
+    agentChatPermissionCardView: agentChatPermissionCardView,
+    agentChatPermissionReplyPayload: agentChatPermissionReplyPayload,
+    agentChatPermissionErrorMessage: agentChatPermissionErrorMessage,
+    agentChatPermissionReplyOutcome: agentChatPermissionReplyOutcome,
     sessionStatusPresentation: sessionStatusPresentation,
     agentSummaryBarView: agentSummaryBarView,
     loadAgentSummary: loadAgentSummary,
