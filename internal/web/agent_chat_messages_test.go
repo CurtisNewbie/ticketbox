@@ -281,6 +281,47 @@ func TestAgentChatMessagesEndpointReturnsChronologicalHistoryAndValidatesRequest
 	}
 }
 
+func TestAgentChatMessagesEndpointExposesNonNullInterruptedBoolean(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_interrupt")
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{
+			{ID: "ses_web_interrupt", Outcome: "interrupted", Directory: "/dir-interrupt"},
+			{ID: "ses_web_child", ParentID: "ses_web_interrupt", HasParent: true, Directory: "/dir-interrupt"},
+		}
+		f.messagePages["ses_web_interrupt"] = map[string]string{
+			"":           `{"data":[{"id":"msg_1","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":"Partial answer"}]}],"cursor":{"previous":"","next":"older_page"}}`,
+			"older_page": `{"data":[{"id":"msg_0","time":{"created":500},"type":"user","text":"Prompt"}],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+
+	firstRaw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_interrupt", "")
+	if !stringsContainsAll(firstRaw.Body.String(), `"interrupted":true`) {
+		t.Fatalf("first response body = %s, want interrupted true", firstRaw.Body.String())
+	}
+	if strings.Contains(firstRaw.Body.String(), `"interrupted":null`) {
+		t.Fatalf("first response body = %s, interrupted must be non-null", firstRaw.Body.String())
+	}
+	olderRaw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_interrupt&cursor=older_page", "")
+	if !stringsContainsAll(olderRaw.Body.String(), `"interrupted":true`) {
+		t.Fatalf("older response body = %s, want interrupted true on cursor page", olderRaw.Body.String())
+	}
+
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{
+			{ID: "ses_web_interrupt", Outcome: "succeeded", Directory: "/dir-interrupt"},
+			{ID: "ses_web_child", ParentID: "ses_web_interrupt", HasParent: true, Outcome: "interrupted", Directory: "/dir-interrupt"},
+		}
+	})
+	refreshedRaw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_interrupt", "")
+	if !stringsContainsAll(refreshedRaw.Body.String(), `"interrupted":false`) {
+		t.Fatalf("refreshed response body = %s, want interrupted false for non-interrupted root and interrupted descendant", refreshedRaw.Body.String())
+	}
+}
+
 func TestAgentChatMessagesEndpointMapsQueuedUserMessagesAndExcludesDelivered(t *testing.T) {
 	prepare(t)
 	engine := newRouter()

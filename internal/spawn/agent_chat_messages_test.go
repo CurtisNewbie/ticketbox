@@ -57,12 +57,15 @@ type fakeAgentChatOpenCode struct {
 	messageStatus int
 	messageBody   string
 
+	sessionListBody string
+	rootOutcomes    map[string]string
+
 	persistLocationFailureAfterMove bool
 }
 
 func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
 	t.Helper()
-	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}, messages: map[string]map[string]string{}, inboxBodies: map[string]string{}}
+	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}, messages: map[string]map[string]string{}, inboxBodies: map[string]string{}, rootOutcomes: map[string]string{}}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
 	return f
@@ -103,6 +106,7 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	}
 	status := f.status
 	bodyText := f.body
+	sessionListBody := f.sessionListBody
 	page := ""
 	singleMessage := ""
 	singleMessagePath := false
@@ -191,6 +195,10 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	}
 	switch {
 	case r.URL.Path == "/api/session":
+		if sessionListBody != "" {
+			_, _ = w.Write([]byte(sessionListBody))
+			return
+		}
 		_, _ = w.Write([]byte(`{"data":[{"id":"ses_chat","location":{"directory":"/work"}}]}`))
 		return
 	case r.URL.Path == "/api/command":
@@ -205,12 +213,14 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	case strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.HasSuffix(r.URL.Path, "/message") && !singleMessagePath:
 		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
 		dir := "/work"
+		outcome := ""
 		f.mu.Lock()
 		if f.sessionDir != "" {
 			dir = f.sessionDir
 		}
+		outcome = f.rootOutcomes[id]
 		f.mu.Unlock()
-		_, _ = w.Write([]byte(`{"data":{"id":"` + id + `","location":{"directory":"` + dir + `"}}}`))
+		_, _ = w.Write([]byte(`{"data":{"id":"` + id + `","location":{"directory":"` + dir + `"},"outcome":"` + outcome + `"}}}`))
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)
@@ -377,6 +387,88 @@ func TestAgentChatMessagesFollowsOpencodeDiscoveryAuthPaginationAndTextFiltering
 	}
 	if got := requests[1].Query.Get("cursor"); got != "older-token" {
 		t.Fatalf("second request cursor = %q, want older-token", got)
+	}
+}
+
+func TestAgentChatMessagesReportsRootInterruptedOutcomeOnEveryPage(t *testing.T) {
+	decodeInterrupted := func(t *testing.T, snapshot AgentChatMessages) bool {
+		t.Helper()
+		raw, err := json.Marshal(snapshot)
+		if err != nil {
+			t.Fatalf("marshal snapshot: %v", err)
+		}
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			t.Fatalf("unmarshal snapshot %s: %v", raw, err)
+		}
+		value, ok := payload["interrupted"]
+		if !ok {
+			t.Fatalf("snapshot JSON = %s, missing interrupted field", raw)
+		}
+		if string(value) == "null" {
+			t.Fatalf("snapshot JSON = %s, interrupted must be non-null boolean", raw)
+		}
+		var interrupted bool
+		if err := json.Unmarshal(value, &interrupted); err != nil {
+			t.Fatalf("interrupted %s: %v, want boolean", value, err)
+		}
+		return interrupted
+	}
+	cases := []struct {
+		name            string
+		outcome         string
+		sessionListBody string
+		want            bool
+	}{
+		{name: "root interrupted", outcome: "interrupted", want: true},
+		{name: "empty outcome", outcome: "", want: false},
+		{name: "succeeded outcome", outcome: "succeeded", want: false},
+		{name: "failed outcome", outcome: "failed", want: false},
+		{
+			name:            "descendant interrupted only",
+			outcome:         "succeeded",
+			sessionListBody: `{"data":[{"id":"ses_chat","location":{"directory":"/work"},"outcome":"succeeded"},{"id":"ses_child","parentID":"ses_chat","location":{"directory":"/work"},"outcome":"interrupted"}]}`,
+			want:            false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := newSpawnTestDB(t)
+			rail := miso.EmptyRail()
+			seedAgentChatRow(t, db, "ses_chat")
+			oc := newFakeAgentChatOpenCode(t)
+			oc.set(func(f *fakeAgentChatOpenCode) {
+				f.rootOutcomes["ses_chat"] = c.outcome
+				f.sessionListBody = c.sessionListBody
+				f.pages[""] = `{"data":[{"id":"msg_1","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":"Answer"}]}],"cursor":{"previous":"","next":"older-token"}}`
+				f.pages["older-token"] = `{"data":[{"id":"msg_0","time":{"created":500},"type":"user","text":"Question"}],"cursor":{"previous":"","next":""}}`
+			})
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			writeServiceFile(t, home, oc.server.URL, oc.password)
+
+			first, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+			if err != nil {
+				t.Fatalf("GetAgentChatMessages first page: %v", err)
+			}
+			if len(first.Messages) != 1 || first.Messages[0].ID != "msg_1" || first.NextCursor == nil || *first.NextCursor != "older-token" {
+				t.Fatalf("first page = %+v, want msg_1 and older-token cursor", first)
+			}
+			if got := decodeInterrupted(t, first); got != c.want {
+				t.Fatalf("first page interrupted = %v, want %v", got, c.want)
+			}
+
+			older, err := GetAgentChatMessages(rail, db, "ses_chat", "older-token")
+			if err != nil {
+				t.Fatalf("GetAgentChatMessages older page: %v", err)
+			}
+			if len(older.Messages) != 1 || older.Messages[0].ID != "msg_0" || older.NextCursor != nil {
+				t.Fatalf("older page = %+v, want msg_0 and no cursor", older)
+			}
+			if got := decodeInterrupted(t, older); got != c.want {
+				t.Fatalf("older page interrupted = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 

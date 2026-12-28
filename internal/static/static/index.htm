@@ -434,6 +434,22 @@
   }
   .agent-chat-empty { margin: 0; color: var(--text-muted); }
   .agent-chat-message { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .agent-chat-interrupted-marker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .agent-chat-interrupted-marker::before,
+  .agent-chat-interrupted-marker::after {
+    content: "";
+    flex: 1 1 auto;
+    height: 1px;
+    background: var(--border-soft);
+  }
   .agent-chat-role {
     display: flex;
     align-items: baseline;
@@ -1314,6 +1330,7 @@
     line-height: 0;
   }
   .copy-icon-button:hover { color: var(--text); }
+  .copy-icon-button.danger:hover { color: var(--on-solid); border-color: var(--danger); }
   .copy-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .copy-icon-button.copied { color: var(--status-green-text); border-color: var(--status-green-border); }
   .edit-form { display: flex; flex-direction: column; gap: 12px; }
@@ -2625,7 +2642,7 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
       </button>
       <input id="agent-chat-image-file" type="file" accept="image/*" multiple hidden disabled>
-      <button id="agent-chat-stop" class="copy-icon-button" type="button" aria-label="Stop" title="Stop" hidden>
+      <button id="agent-chat-stop" class="copy-icon-button danger" type="button" aria-label="Stop (Esc)" title="Stop (Esc)" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
       </button>
       <button id="agent-chat-prototypes" class="copy-icon-button" type="button" aria-label="Prototypes" title="Prototypes" hidden>
@@ -2930,6 +2947,7 @@
     return {
       artifacts: [],
       messages: [],
+      interrupted: false,
       queuedMessages: [],
       pendingSends: [],
       nextCursor: null,
@@ -4952,8 +4970,7 @@
 
   function syncAgentChatAttachButton() {
     var button = byId('agent-chat-attach');
-    var id = openedAgentChatSessionId;
-    var chat = id === '' ? null : TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry);
+    var chat = agentChatStatusFor(openedAgentChatSessionId);
     var buttonState = TicketboxTicketLogic.agentChatAttachState(chat, agentChatAttachPending);
     button.hidden = !buttonState.visible;
     button.disabled = buttonState.disabled;
@@ -4961,12 +4978,14 @@
 
   function syncAgentChatStopButton() {
     var button = byId('agent-chat-stop');
-    var id = openedAgentChatSessionId;
-    var chat = id === '' ? null : TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry);
+    var chat = agentChatStatusFor(openedAgentChatSessionId);
     var pending = !!(agentChatState && agentChatState.abortPending === true);
     var buttonState = TicketboxTicketLogic.agentChatAbortState(chat, pending);
     button.hidden = !buttonState.visible;
     button.disabled = buttonState.disabled;
+    button.className = buttonState.className;
+    button.title = buttonState.title;
+    button.setAttribute('aria-label', buttonState.ariaLabel);
   }
 
   async function attachAgentChat(sessionId) {
@@ -4974,7 +4993,7 @@
     if (agentChatAttachPending || id === '') {
       return;
     }
-    var chat = TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry);
+    var chat = agentChatStatusFor(id);
     var buttonState = TicketboxTicketLogic.agentChatAttachState(chat, agentChatAttachPending);
     if (!buttonState.visible || buttonState.disabled) {
       return;
@@ -5008,7 +5027,7 @@
     if (id === '' || state.abortPending === true) {
       return;
     }
-    var chat = TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry);
+    var chat = agentChatStatusFor(id);
     var buttonState = TicketboxTicketLogic.agentChatAbortState(chat, state.abortPending);
     if (!buttonState.visible || buttonState.disabled) {
       return;
@@ -5060,14 +5079,16 @@
     renderAgentChatErrorRow();
   }
 
+  function agentChatStatusFor(sessionId) {
+    return sessionId === '' ? null : TicketboxTicketLogic.agentChatStatusSource(sessionId, agentChats, openedAgentChatEntry);
+  }
+
   function agentChatEntryView(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (id === '') {
       return null;
     }
-    return TicketboxTicketLogic.agentChatView(
-      TicketboxTicketLogic.agentChatStatusSource(id, agentChats, openedAgentChatEntry)
-    );
+    return TicketboxTicketLogic.agentChatView(agentChatStatusFor(id));
   }
 
   async function loadOpenedAgentChatEntry(sessionId) {
@@ -5309,6 +5330,9 @@
       host.setAttribute('data-render-key', key);
       if (view) {
         host.appendChild(agentChatStatusNode(view));
+      }
+      if (agentChatState.interrupted === true) {
+        renderAgentChatMessages();
       }
       agentChatKeepAtBottom();
     }
@@ -6483,8 +6507,22 @@
         container.appendChild(empty);
       }
     } else {
-      messages.forEach(function (message) {
+      var markerChat = agentChatStatusFor(openedAgentChatSessionId);
+      var markerStatus = markerChat && typeof markerChat.sessionStatus === 'string' ? markerChat.sessionStatus : '';
+      var interruptedMarker = TicketboxTicketLogic.agentChatInterruptedMarker(
+        messages,
+        agentChatState.interrupted === true,
+        markerStatus
+      );
+      messages.forEach(function (message, index) {
         container.appendChild(agentChatMessageNode(message));
+        if (interruptedMarker.visible && index === interruptedMarker.index) {
+          var marker = document.createElement('div');
+          marker.className = 'agent-chat-interrupted-marker';
+          marker.setAttribute('role', 'status');
+          marker.textContent = 'Interrupted';
+          container.appendChild(marker);
+        }
       });
       queuedMessages.forEach(function (message) {
         container.appendChild(agentChatMessageNode(message));
@@ -6600,7 +6638,7 @@
   }
 
   function agentChatCompletionInput() {
-    var chat = TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, openedAgentChatEntry);
+    var chat = agentChatStatusFor(openedAgentChatSessionId);
     var input = byId('agent-chat-input');
     return {
       messages: agentChatMergedMessages(),
@@ -7343,6 +7381,7 @@
     if (reset) {
       agentChatState.artifacts = [];
       agentChatState.messages = [];
+      agentChatState.interrupted = false;
       agentChatState.queuedMessages = [];
       agentChatState.pendingSends = [];
       agentChatState.nextCursor = null;
@@ -7365,6 +7404,7 @@
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
       agentChatState.artifacts = page.artifacts;
       agentChatState.messages = page.messages;
+      agentChatState.interrupted = page.interrupted;
       agentChatState.queuedMessages = page.queuedMessages;
       agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(
         agentChatState.pendingSends,
@@ -7444,6 +7484,7 @@
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
       agentChatState.artifacts = page.artifacts;
       agentChatState.messages = TicketboxTicketLogic.agentChatMergeMessages(agentChatState.messages, page.messages);
+      agentChatState.interrupted = page.interrupted;
       agentChatState.queuedMessages = TicketboxTicketLogic.agentChatPruneQueuedMessages(agentChatState.queuedMessages, page.messages);
       agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(agentChatState.pendingSends, page.messages);
       agentChatState.settledForms = TicketboxTicketLogic.agentChatMergeSettledForms(agentChatState.settledForms, page.settledForms);
@@ -13094,10 +13135,31 @@
         }
         return;
       }
-      if (!topmost && event.key === 'Escape' && !event.defaultPrevented &&
-        agentChatSplitVisible(currentAgentChatPresentation())) {
+      var presentation = currentAgentChatPresentation();
+      var splitVisible = agentChatSplitVisible(presentation);
+      var escapePresentation = presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT && !splitVisible
+        ? TicketboxTicketLogic.AGENT_CHAT_MODE_TABLE
+        : presentation;
+      var agentChat = agentChatStatusFor(openedAgentChatSessionId);
+      var agentChatAction = TicketboxTicketLogic.agentChatEscapeAction(
+        event.key === 'Escape',
+        event.defaultPrevented,
+        escapePresentation,
+        topmost ? topmost.id : '',
+        agentChat,
+        agentChatState.abortPending === true,
+        agentChatState.unavailable === true
+      );
+      if (agentChatAction === 'abort') {
         event.preventDefault();
-        closeAgentChat();
+        abortAgentChat();
+        return;
+      }
+      if (agentChatAction === 'consume') {
+        event.preventDefault();
+        return;
+      }
+      if (presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT && !splitVisible && !topmost) {
         return;
       }
       var action = TicketboxTicketLogic.escapeKeyAction(
@@ -13318,6 +13380,9 @@
       renderViewAgentAttachment(null);
       syncAgentChatButton(null);
       showError('v-error', '');
+    });
+    byId('agent-chat-dialog').addEventListener('cancel', function (event) {
+      event.preventDefault();
     });
     byId('agent-chat-dialog').addEventListener('close', function () {
       if (agentChatBreakpointTransfer) {

@@ -180,8 +180,9 @@ func proxyOpenCodeForm(endpoint openCodeEndpoint, method, sessionId, formId, act
 }
 
 type agentChatSessionTree struct {
-	rootDir string
-	allowed map[string]bool
+	rootDir     string
+	rootOutcome string
+	allowed     map[string]bool
 }
 
 func fetchAgentChatSessionTree(endpoint openCodeEndpoint, rootId string) (agentChatSessionTree, error) {
@@ -206,7 +207,7 @@ func fetchAgentChatSessionTree(endpoint openCodeEndpoint, rootId string) (agentC
 			allowed[sessionId] = true
 		}
 	}
-	return agentChatSessionTree{rootDir: rootDir, allowed: allowed}, nil
+	return agentChatSessionTree{rootDir: rootDir, rootOutcome: strings.TrimSpace(root.Outcome), allowed: allowed}, nil
 }
 
 func buildOpenCodeSessionTree(sessions []openCodeSessionSummary) (map[string][]string, map[string]openCodeSessionSummary) {

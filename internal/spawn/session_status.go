@@ -22,9 +22,10 @@ import (
 const SessionStatusCheckInterval = 2 * time.Second
 
 const (
-	openCodeRequestTimeout = 2 * time.Second
-	openCodeServicePath    = ".local/state/opencode/service.json"
-	sessionOutcomeFailed   = "failed"
+	openCodeRequestTimeout    = 2 * time.Second
+	openCodeServicePath       = ".local/state/opencode/service.json"
+	sessionOutcomeFailed      = "failed"
+	sessionOutcomeInterrupted = "interrupted"
 )
 
 const (

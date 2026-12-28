@@ -57,6 +57,8 @@
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
   var AGENT_CHAT_ABORT_ERROR_FALLBACK = 'Failed to stop Agent Chat.';
+  var AGENT_CHAT_STOP_LABEL = 'Stop (Esc)';
+  var AGENT_CHAT_STOP_CLASS = 'copy-icon-button danger';
   var AGENT_CHAT_PERMISSION_DECISION_ONCE = 'once';
   var AGENT_CHAT_PERMISSION_DECISION_ALWAYS = 'always';
   var AGENT_CHAT_PERMISSION_DECISION_REJECT = 'reject';
@@ -1005,11 +1007,18 @@
     };
   }
 
+  function agentChatIsWorking(chat) {
+    return !!(chat && typeof chat === 'object' && chat.sessionStatus === AGENT_CHAT_SESSION_STATUS_WORKING);
+  }
+
   function agentChatAbortState(chat, pending) {
-    var working = !!(chat && typeof chat === 'object' && chat.sessionStatus === AGENT_CHAT_SESSION_STATUS_WORKING);
+    var working = agentChatIsWorking(chat);
     return {
       visible: working,
-      disabled: !!pending || !working
+      disabled: !!pending || !working,
+      className: AGENT_CHAT_STOP_CLASS,
+      title: AGENT_CHAT_STOP_LABEL,
+      ariaLabel: AGENT_CHAT_STOP_LABEL
     };
   }
 
@@ -2071,6 +2080,7 @@
     var nextCursor = typeof payload.nextCursor === 'string' ? payload.nextCursor.trim() : '';
     return {
       sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
+      interrupted: payload.interrupted === true,
       maxImages: commentMaxImages(payload),
       artifacts: ticketArtifacts(payload.artifacts),
       messages: messages,
@@ -2292,6 +2302,22 @@
     add(queuedMessages, true);
     add(pendingSends, false);
     return result;
+  }
+
+  function agentChatInterruptedMarker(messages, interrupted, status) {
+    var list = Array.isArray(messages) ? messages : [];
+    if (interrupted !== true || list.length === 0 ||
+      status === AGENT_CHAT_SESSION_STATUS_WORKING || status === AGENT_CHAT_SESSION_STATUS_WAITING) {
+      return { visible: false, index: -1 };
+    }
+    var index = list.length - 1;
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].role === AGENT_CHAT_ROLE_ASSISTANT) {
+        index = i;
+        break;
+      }
+    }
+    return { visible: true, index: index };
   }
 
   function agentChatCancelRestoreText(draft, cancelledText) {
@@ -4403,6 +4429,29 @@
     return 'close';
   }
 
+  function agentChatEscapeAction(isEscape, handled, presentation, topmostDialogId, chat, abortPending, unavailable) {
+    if (!isEscape || handled) {
+      return 'ignore';
+    }
+    if (presentation !== AGENT_CHAT_MODE_DIALOG && presentation !== AGENT_CHAT_MODE_SPLIT) {
+      return 'ignore';
+    }
+    var topmostId = typeof topmostDialogId === 'string' ? topmostDialogId : '';
+    if (presentation === AGENT_CHAT_MODE_DIALOG) {
+      if (topmostId !== 'agent-chat-dialog') {
+        return 'ignore';
+      }
+    } else if (topmostId !== '') {
+      return 'ignore';
+    }
+    var sessionId = chat && typeof chat === 'object' && typeof chat.sessionId === 'string' ? chat.sessionId.trim() : '';
+    var working = agentChatIsWorking(chat);
+    if (sessionId !== '' && working && abortPending !== true && unavailable !== true) {
+      return 'abort';
+    }
+    return 'consume';
+  }
+
   function creatableStatusOptions(statuses) {
     if (!Array.isArray(statuses)) {
       return [];
@@ -5588,6 +5637,7 @@
     agentChatPruneQueuedMessages: agentChatPruneQueuedMessages,
     agentChatPrunePendingSends: agentChatPrunePendingSends,
     agentChatQueuedDisplayMessages: agentChatQueuedDisplayMessages,
+    agentChatInterruptedMarker: agentChatInterruptedMarker,
     agentChatCancelRestoreText: agentChatCancelRestoreText,
     agentChatNewSendId: agentChatNewSendId,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
@@ -5690,6 +5740,7 @@
     createDialogStack: createDialogStack,
     dialogBlocksCancel: dialogBlocksCancel,
     escapeKeyAction: escapeKeyAction,
+    agentChatEscapeAction: agentChatEscapeAction,
     formatTime: formatTime,
     formatShortTime: formatShortTime,
     commentPanel: commentPanel,

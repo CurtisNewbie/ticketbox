@@ -1254,6 +1254,33 @@ test('escapeKeyAction ignores non-Escape, consumes handled or unclosable Escape,
   assert.equal(logic.escapeKeyAction(true, false, true, false), 'close');
 });
 
+test('agentChatEscapeAction aborts only a working chat and consumes Escape without closing Agent Chat', () => {
+  const working = { sessionId: 'ses_a', sessionStatus: 'working' };
+  const idle = { sessionId: 'ses_a', sessionStatus: 'idle' };
+  const waiting = { sessionId: 'ses_a', sessionStatus: 'waiting' };
+  const dialog = logic.AGENT_CHAT_MODE_DIALOG;
+  const split = logic.AGENT_CHAT_MODE_SPLIT;
+  const table = logic.AGENT_CHAT_MODE_TABLE;
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', working, false, false), 'abort');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, '', working, false, false), 'abort');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', idle, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', waiting, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, '', idle, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, '', waiting, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, '', working, true, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', working, true, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', working, false, true), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, '', working, false, true), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, '', null, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', null, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'agent-chat-dialog', { sessionId: '', sessionStatus: 'working' }, false, false), 'consume');
+  assert.equal(logic.agentChatEscapeAction(false, false, dialog, 'agent-chat-dialog', working, false, false), 'ignore');
+  assert.equal(logic.agentChatEscapeAction(true, true, dialog, 'agent-chat-dialog', working, false, false), 'ignore');
+  assert.equal(logic.agentChatEscapeAction(true, false, dialog, 'confirm-dialog', working, false, false), 'ignore');
+  assert.equal(logic.agentChatEscapeAction(true, false, split, 'confirm-dialog', working, false, false), 'ignore');
+  assert.equal(logic.agentChatEscapeAction(true, false, table, '', working, false, false), 'ignore');
+});
+
 function fakeDialog(id) {
   return {
     id,
@@ -4782,7 +4809,10 @@ test('embedded Agent Chat error row shows an Attach failure before a load error'
 
 test('attachAgentChat clears pending state and re-syncs the dialog after switching chats mid-request', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const source = extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {')
+  ].join('\n\n');
   let resolvePost;
   const posts = [];
   const entryLoads = [];
@@ -4842,7 +4872,10 @@ test('attachAgentChat clears pending state and re-syncs the dialog after switchi
 
 test('attachAgentChat logs a switched-chat failure and keeps the inline error only for the open chat', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const source = extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {')
+  ].join('\n\n');
   let rejectPost;
   const warnings = [];
   const errorRowRenders = [];
@@ -4901,7 +4934,10 @@ test('attachAgentChat logs a switched-chat failure and keeps the inline error on
 
 test('attachAgentChat refreshes entry and list after a failed attach and keeps the inline error for retry', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const source = extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {')
+  ].join('\n\n');
   let rejectPost;
   const warnings = [];
   const events = [];
@@ -6265,6 +6301,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   assert.deepEqual(page.settledForms, []);
   assert.deepEqual(logic.agentChatMessagesData(null), {
     sessionId: '',
+    interrupted: false,
     maxImages: 0,
     artifacts: [],
     messages: [],
@@ -6276,6 +6313,7 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   });
   assert.deepEqual(logic.agentChatMessagesData({ messages: 'nope', nextCursor: '   ', pendingForms: null }), {
     sessionId: '',
+    interrupted: false,
     maxImages: 0,
     artifacts: [],
     messages: [],
@@ -6986,6 +7024,30 @@ test('agentChatMessagesData exposes the server maxImages cap and keeps Images se
   assert.equal(logic.agentChatMessagesData({ maxImages: -1 }).maxImages, 0);
   assert.equal(logic.agentChatMessagesData({ maxImages: '20' }).maxImages, 0);
   assert.equal(logic.agentChatMessagesData(null).maxImages, 0);
+});
+
+test('agentChatMessagesData exposes interrupted as a boolean defaulting to false', () => {
+  assert.equal(logic.agentChatMessagesData({ messages: [], interrupted: true }).interrupted, true);
+  assert.equal(logic.agentChatMessagesData({ messages: [], interrupted: false }).interrupted, false);
+  assert.equal(logic.agentChatMessagesData({ interrupted: 'true' }).interrupted, false);
+  assert.equal(logic.agentChatMessagesData({ interrupted: 1 }).interrupted, false);
+  assert.equal(logic.agentChatMessagesData(null).interrupted, false);
+  assert.equal(logic.agentChatMessagesData({}).interrupted, false);
+});
+
+test('agentChatInterruptedMarker places one marker after the last assistant message and hides it without messages or while working or waiting', () => {
+  const user = { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER };
+  const assistant = { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT };
+  const assistant2 = { id: 'a2', role: logic.AGENT_CHAT_ROLE_ASSISTANT };
+  const compaction = { id: 'c1', role: logic.AGENT_CHAT_ROLE_COMPACTION };
+  assert.deepEqual(logic.agentChatInterruptedMarker([user, assistant, user], true, 'idle'), { visible: true, index: 1 });
+  assert.deepEqual(logic.agentChatInterruptedMarker([user, assistant, assistant2], true, ''), { visible: true, index: 2 });
+  assert.deepEqual(logic.agentChatInterruptedMarker([user, compaction], true, 'error'), { visible: true, index: 1 });
+  assert.deepEqual(logic.agentChatInterruptedMarker([], true, 'idle'), { visible: false, index: -1 });
+  assert.deepEqual(logic.agentChatInterruptedMarker(null, true, 'idle'), { visible: false, index: -1 });
+  assert.deepEqual(logic.agentChatInterruptedMarker([assistant], false, 'idle'), { visible: false, index: -1 });
+  assert.deepEqual(logic.agentChatInterruptedMarker([assistant], true, 'working'), { visible: false, index: -1 });
+  assert.deepEqual(logic.agentChatInterruptedMarker([assistant], true, 'waiting'), { visible: false, index: -1 });
 });
 
 test('agentChatSendPayload builds text-only, text-plus-images, images-only and slash-with-images payloads with ordered imageIds', () => {
@@ -8219,6 +8281,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCompletionInput() {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
@@ -9871,6 +9934,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSubagentBadge(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatContextUsage() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadOpenedAgentChatEntry(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
@@ -14071,6 +14135,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       'function syncAgentChatFollowBottom() {',
       'function agentChatMergedMessages() {',
       'function agentChatQueuedDisplayMessages() {',
+      'function agentChatStatusFor(sessionId) {',
       'function renderAgentChatMessages() {',
       'function renderAgentChatForms() {',
       'function updateAgentChatControls() {',
@@ -16410,12 +16475,113 @@ test('embedded Agent Chat renders queued user messages after live assistant delt
   assert.deepEqual(order, ['m1', 'm2', 'live1', 'q1', 'q2', 'form']);
 });
 
+test('embedded Agent Chat renders one standalone Interrupted marker after the last assistant message before queued rows and hides it without messages or while working or waiting', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const markerRule = index.match(/\.agent-chat-interrupted-marker\s*\{([^}]*)\}/);
+  assert.ok(markerRule, 'missing .agent-chat-interrupted-marker rule');
+  assert.match(markerRule[1], /color:\s*var\(--text-muted\)/);
+  assert.ok(index.includes('.agent-chat-interrupted-marker::before'), 'marker must draw a separator');
+  const message = (id, role) => ({ id: id, role: role, text: id, createdAt: 1 });
+  const queued = { id: 'q1', role: logic.AGENT_CHAT_ROLE_USER, text: 'queued', createdAt: 4 };
+  const entry = (sessionStatus) => ({ sessionId: 'ses_a', running: true, sessionStatus: sessionStatus });
+  const render = (state, sessionStatus) => makeAgentChatMessagesRenderHarness(index, Object.assign({
+    historyAvailable: true,
+    interrupted: true,
+    queuedMessages: []
+  }, state), { openedAgentChatEntry: entry(sessionStatus) });
+  const markerNodes = (container) => container.children.filter((node) => node.className === 'agent-chat-interrupted-marker');
+  const order = (container) => container.children.map((node) =>
+    node.className === 'agent-chat-interrupted-marker' ? 'marker' : node.getAttribute('data-message-id'));
+
+  const placed = render({
+    messages: [
+      message('u1', logic.AGENT_CHAT_ROLE_USER),
+      message('a1', logic.AGENT_CHAT_ROLE_ASSISTANT),
+      message('c1', logic.AGENT_CHAT_ROLE_COMPACTION)
+    ],
+    queuedMessages: [queued]
+  }, 'idle');
+  assert.deepEqual(order(placed.container), ['u1', 'a1', 'marker', 'c1', 'q1']);
+  const markers = markerNodes(placed.container);
+  assert.equal(markers.length, 1);
+  assert.equal(markers[0].textContent, 'Interrupted');
+  assert.equal(markers[0].getAttribute('role'), 'status');
+
+  const fallback = render({
+    messages: [message('u1', logic.AGENT_CHAT_ROLE_USER), message('c1', logic.AGENT_CHAT_ROLE_COMPACTION)],
+    queuedMessages: [queued]
+  }, 'error');
+  assert.deepEqual(order(fallback.container), ['u1', 'c1', 'marker', 'q1']);
+
+  const empty = render({ messages: [], queuedMessages: [queued] }, 'idle');
+  assert.deepEqual(order(empty.container), ['q1']);
+
+  const working = render({ messages: [message('a1', logic.AGENT_CHAT_ROLE_ASSISTANT)] }, 'working');
+  assert.deepEqual(order(working.container), ['a1']);
+  const waiting = render({ messages: [message('a1', logic.AGENT_CHAT_ROLE_ASSISTANT)] }, 'waiting');
+  assert.deepEqual(order(waiting.container), ['a1']);
+});
+
+test('embedded Agent Chat persists interrupted from messages responses across loads and clears it when the outcome changes', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const latest = agentChatCompletionPage([
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'Partial answer', createdAt: 2 }
+  ], { interrupted: true, queuedMessages: [], nextCursor: 'older' });
+  const older = agentChatCompletionPage([
+    { id: 'u0', role: logic.AGENT_CHAT_ROLE_USER, text: 'Question', createdAt: 1 }
+  ], { interrupted: true, queuedMessages: [], nextCursor: null });
+  const cleared = agentChatCompletionPage([
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'Complete answer', createdAt: 2 }
+  ], { interrupted: false, queuedMessages: [], nextCursor: null });
+  const harness = makeAgentChatCompletionLifecycleHarness(index, { pages: [latest, older, cleared] });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.interrupted, true);
+  const markers = () => harness.messagesContainer.children.filter((node) => node.className === 'agent-chat-interrupted-marker');
+  assert.equal(markers().length, 1);
+
+  await harness.sandbox.loadOlderAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.interrupted, true);
+  assert.equal(markers().length, 1);
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.interrupted, false);
+  assert.equal(markers().length, 0);
+});
+
+test('embedded Agent Chat hides the Interrupted marker while status becomes working or waiting and shows it again when idle', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const latest = agentChatCompletionPage([
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'Partial answer', createdAt: 2 }
+  ], { interrupted: true, queuedMessages: [], nextCursor: null });
+  const harness = makeAgentChatCompletionLifecycleHarness(index, { pages: [latest], sessionStatus: 'idle' });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  const markers = () => harness.messagesContainer.children.filter((node) => node.className === 'agent-chat-interrupted-marker');
+  assert.equal(markers().length, 1);
+
+  harness.sandbox.openedAgentChatEntry.sessionStatus = 'working';
+  harness.sandbox.renderAgentChatStatus('ses_a');
+  assert.equal(markers().length, 0);
+
+  harness.sandbox.openedAgentChatEntry.sessionStatus = 'waiting';
+  harness.sandbox.renderAgentChatStatus('ses_a');
+  assert.equal(markers().length, 0);
+
+  harness.sandbox.openedAgentChatEntry.sessionStatus = 'idle';
+  harness.sandbox.renderAgentChatStatus('ses_a');
+  assert.equal(markers().length, 1);
+});
+
 function makeAgentChatMessagesRenderHarness(index, state, config) {
   const options = config || {};
   const signatures = [
     'function newAgentChatState() {',
     'function agentChatMergedMessages() {',
     'function agentChatQueuedDisplayMessages() {',
+    'function agentChatStatusFor(sessionId) {',
     'function renderAgentChatMessages() {',
     'function agentChatMessageNode(message) {',
     'function agentChatToolPartNode(messageId, part) {',
@@ -16457,6 +16623,8 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
       return null;
     },
     openedAgentChatSessionId: options.sessionId || 'ses_a',
+    agentChats: null,
+    openedAgentChatEntry: options.openedAgentChatEntry || null,
     captureAgentChatScrollAnchor() { return null; },
     renderAgentChatForms() {},
     renderAgentChatPermissions() {},
@@ -18289,6 +18457,7 @@ function makeAgentChatCompletionsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatInputBlocked() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCompletionInput() {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatCompletions() {'),
@@ -19033,6 +19202,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatComposerAvailable() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCompletionInput() {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatCompletions(refreshPending) {'),
@@ -19518,6 +19688,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMessageNode(message) {'),
@@ -19595,6 +19766,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
       }
     },
     openedAgentChatSessionId: 'ses_a',
+    agentChats: null,
     openedAgentChatEntry: null,
     agentChatSeq: 0,
     agentChatCommandsSeq: 0,
@@ -24109,6 +24281,14 @@ function makeAgentChatSplitHarness(indexSource, options) {
     postJson(url, payload) {
       posts.push({ url, body: payload });
       return Promise.resolve({});
+    },
+    abortCalls: [],
+    abortAgentChat() {
+      sandbox.abortCalls.push({
+        sessionId: sandbox.openedAgentChatSessionId,
+        abortPending: sandbox.agentChatState && sandbox.agentChatState.abortPending === true
+      });
+      return Promise.resolve();
     }
   };
 
@@ -24120,6 +24300,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatDocumentVisible() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function moveAgentChatDialog(host) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentsSplitLayout() {'),
     extractEmbeddedFunction(indexSource, 'function showAgentChatPanel(dialog) {'),
@@ -24182,6 +24363,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     documentRef,
     requests,
     posts,
+    abortCalls: sandbox.abortCalls,
     reads,
     refreshes,
     showDialogCalls,
@@ -24231,7 +24413,7 @@ test('desktop Agents selecting a session opens the split panel non-modally, mark
   assert.equal(harness.elements['agent-chats'].children[0].children[0].getAttribute('data-label'), 'Session');
 });
 
-test('desktop split swaps the selected session and Close or Escape clears it back to the full-width table', async () => {
+test('desktop split swaps the selected session and Close clears it back while Escape keeps the split open and another dialog handles Escape first', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatSplitHarness(index);
   harness.sandbox.openAgentChat('ses_a');
@@ -24264,9 +24446,11 @@ test('desktop split swaps the selected session and Close or Escape clears it bac
   const escape = harness.dispatchWindowKeydown('Escape');
   assert.equal(escape.prevented, true);
   await harness.settle();
-  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
-  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
-  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.abortCalls.length, 0);
 
   harness.sandbox.openAgentChat('ses_a');
   harness.sandbox.topmostOpenDialog = function () {
@@ -24277,6 +24461,78 @@ test('desktop split swaps the selected session and Close or Escape clears it bac
   assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a', 'another open dialog must handle Escape first');
   assert.equal(harness.elements['agent-chat-panel'].hidden, false);
   assert.equal(harness.dialog.open, true);
+});
+
+test('Escape does not abort or preventDefault a hidden desktop split Agent Chat on another tab and still aborts when Agents is active', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.agentChats.chats[0].sessionStatus = 'working';
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.sandbox.switchTab(logic.TAB_TICKETS);
+  assert.equal(harness.sandbox.state.tab, logic.TAB_TICKETS);
+  const hidden = harness.dispatchWindowKeydown('Escape');
+  assert.equal(hidden.prevented, false);
+  assert.equal(harness.abortCalls.length, 0);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a');
+
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  const visible = harness.dispatchWindowKeydown('Escape');
+  assert.equal(visible.prevented, true);
+  assert.deepEqual(harness.abortCalls, [{ sessionId: 'ses_a', abortPending: false }]);
+});
+
+test('Escape aborts a working Agent Chat from split and modal presentations without closing and respects pending and unavailable guards', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const split = makeAgentChatSplitHarness(index);
+  split.sandbox.agentChats.chats[0].sessionStatus = 'working';
+  split.sandbox.openAgentChat('ses_a');
+  const splitEscape = split.dispatchWindowKeydown('Escape');
+  assert.equal(splitEscape.prevented, true);
+  assert.deepEqual(split.abortCalls, [{ sessionId: 'ses_a', abortPending: false }]);
+  assert.equal(split.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(split.dialog.open, true);
+
+  split.sandbox.agentChatState.abortPending = true;
+  const pendingEscape = split.dispatchWindowKeydown('Escape');
+  assert.equal(pendingEscape.prevented, true);
+  assert.equal(split.abortCalls.length, 1, 'Escape while abort is pending must not issue another request');
+  split.sandbox.agentChatState.abortPending = false;
+  split.sandbox.agentChatState.unavailable = true;
+  split.dispatchWindowKeydown('Escape');
+  assert.equal(split.abortCalls.length, 1, 'Escape while unavailable must not abort');
+
+  const draft = makeAgentChatSplitHarness(index);
+  draft.sandbox.openAgentChatDraft('home-a');
+  const draftEscape = draft.dispatchWindowKeydown('Escape');
+  assert.equal(draftEscape.prevented, true);
+  assert.equal(draft.abortCalls.length, 0, 'Escape in a ticketless New Chat draft must not abort');
+  assert.equal(draft.sandbox.agentChatDraftHome, 'home-a');
+  assert.equal(draft.dialog.open, true);
+
+  const modal = makeAgentChatSplitHarness(index, { narrow: true });
+  modal.sandbox.agentChats.chats[0].sessionStatus = 'working';
+  modal.sandbox.openAgentChat('ses_a');
+  modal.sandbox.topmostOpenDialog = () => modal.dialog;
+  const modalEscape = modal.dispatchWindowKeydown('Escape');
+  assert.equal(modalEscape.prevented, true);
+  assert.deepEqual(modal.abortCalls, [{ sessionId: 'ses_a', abortPending: false }]);
+  assert.equal(modal.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(modal.dialog.open, true);
+
+  modal.sandbox.agentChats.chats[0].sessionStatus = 'idle';
+  const idleEscape = modal.dispatchWindowKeydown('Escape');
+  assert.equal(idleEscape.prevented, true);
+  assert.equal(modal.abortCalls.length, 1, 'Escape while idle must do nothing');
+  assert.equal(modal.sandbox.openedAgentChatSessionId, 'ses_a');
+  assert.equal(modal.dialog.open, true);
+});
+
+test('embedded Agent Chat prevents native dialog cancel and routes Escape through the pure Agent Chat action helper', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /byId\('agent-chat-dialog'\)\.addEventListener\('cancel', function \(event\) \{\s*event\.preventDefault\(\);\s*\}\);/);
+  assert.match(index, /window\.addEventListener\('keydown', function \(event\) \{[\s\S]*?TicketboxTicketLogic\.agentChatEscapeAction\([\s\S]*?if \(agentChatAction === 'abort'\) \{\s*event\.preventDefault\(\);\s*abortAgentChat\(\);\s*return;\s*\}[\s\S]*?if \(agentChatAction === 'consume'\) \{\s*event\.preventDefault\(\);\s*return;\s*\}/);
+  assert.match(index, /function onAgentChatInputKeydown\(event\) \{[\s\S]*?if \(action === 'close'\) \{[\s\S]*?event\.stopPropagation\(\);/);
+  assert.equal(/agentChatSplitVisible\(currentAgentChatPresentation\(\)\)\) \{\s*event\.preventDefault\(\);\s*closeAgentChat\(\);/.test(index), false);
 });
 
 test('desktop Agents draft opens in the split panel with no selected card and clearing it returns to the table', async () => {
@@ -24683,27 +24939,22 @@ test('desktop Discover Attach closes the dialog, refreshes and selects the new c
   assert.deepEqual(narrow.showDialogCalls, []);
 });
 
-test('Agent Chat abort state is visible and enabled only while the session status is working and disabled in flight', () => {
-  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: 'working' }, false), {
-    visible: true,
-    disabled: false
+test('Agent Chat abort state is visible and enabled only while the session status is working, disabled in flight, and carries Stop (Esc) danger styling', () => {
+  const stopState = (visible, disabled) => ({
+    visible: visible,
+    disabled: disabled,
+    className: 'copy-icon-button danger',
+    title: 'Stop (Esc)',
+    ariaLabel: 'Stop (Esc)'
   });
-  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: 'working' }, true), {
-    visible: true,
-    disabled: true
-  });
+  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: 'working' }, false), stopState(true, false));
+  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: 'working' }, true), stopState(true, true));
   ['idle', 'waiting', 'error', '', undefined].forEach((status) => {
-    assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: status }, false), {
-      visible: false,
-      disabled: true
-    }, 'status ' + status);
+    assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: true, sessionStatus: status }, false), stopState(false, true), 'status ' + status);
   });
-  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: false }, false), {
-    visible: false,
-    disabled: true
-  });
-  assert.deepEqual(logic.agentChatAbortState(null, false), { visible: false, disabled: true });
-  assert.deepEqual(logic.agentChatAbortState(undefined, true), { visible: false, disabled: true });
+  assert.deepEqual(logic.agentChatAbortState({ sessionId: 'ses_a', running: false }, false), stopState(false, true));
+  assert.deepEqual(logic.agentChatAbortState(null, false), stopState(false, true));
+  assert.deepEqual(logic.agentChatAbortState(undefined, true), stopState(false, true));
 });
 
 test('Agent Chat abort payload trims the session id', () => {
@@ -24766,10 +25017,12 @@ test('embedded Agent Chat footer adds an icon-only bordered Stop button wired to
   const stop = actions[1].match(/<button\b[^>]*\bid="agent-chat-stop"[^>]*>([\s\S]*?)<\/button>/);
   assert.ok(stop, 'missing agent-chat-stop button');
   assert.match(stop[0], /\bclass="[^"]*\bcopy-icon-button\b[^"]*"/);
+  assert.match(stop[0], /\bclass="[^"]*\bdanger\b[^"]*"/);
   assert.match(stop[0], /\btype="button"/);
   assert.match(stop[0], /\bhidden\b/);
-  assert.match(stop[0], /aria-label="Stop"/);
-  assert.match(stop[0], /title="Stop"/);
+  assert.match(stop[0], /aria-label="Stop \(Esc\)"/);
+  assert.match(stop[0], /title="Stop \(Esc\)"/);
+  assert.match(index, /\.copy-icon-button\.danger:hover \{ color: var\(--on-solid\); border-color: var\(--danger\); \}/);
   assert.equal(stop[1].replace(/<[^>]*>/g, '').trim(), '', 'Stop must be icon-only');
   const svg = stop[1].match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/);
   assert.ok(svg, 'Stop must use an inline SVG icon');
@@ -24784,7 +25037,7 @@ test('embedded Agent Chat footer adds an icon-only bordered Stop button wired to
   assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?abortErrorMessage: ''/);
   assert.match(index, /byId\('agent-chat-stop'\)\.addEventListener\('click', abortAgentChat\);/);
   assert.match(index, /function renderAgentChatErrorRow\(\) \{[\s\S]*?agentChatState\.abortErrorMessage/);
-  assert.match(index, /function syncAgentChatStopButton\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatAbortState\(chat, pending\)[\s\S]*?button\.hidden = !buttonState\.visible;[\s\S]*?button\.disabled = buttonState\.disabled;/);
+  assert.match(index, /function syncAgentChatStopButton\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatAbortState\(chat, pending\)[\s\S]*?button\.hidden = !buttonState\.visible;[\s\S]*?button\.disabled = buttonState\.disabled;[\s\S]*?button\.className = buttonState\.className;[\s\S]*?button\.title = buttonState\.title;[\s\S]*?button\.setAttribute\('aria-label', buttonState\.ariaLabel\);/);
   assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?syncAgentChatStopButton\(\);/);
   assert.match(index, /function renderAgentChatStatus\(sessionId\) \{[\s\S]*?syncAgentChatStopButton\(\);/);
 
@@ -24825,7 +25078,8 @@ test('embedded Agent Chat Stop disables in flight, re-enables on failure and hid
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
     extractEmbeddedFunction(index, 'async function abortAgentChat() {'),
-    extractEmbeddedFunction(index, 'function syncAgentChatStopButton() {')
+    extractEmbeddedFunction(index, 'function syncAgentChatStopButton() {'),
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {')
   ].join('\n\n');
 
   function abortHarness() {

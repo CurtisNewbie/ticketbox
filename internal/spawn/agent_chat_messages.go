@@ -218,6 +218,7 @@ type AgentChatSettledForm struct {
 
 type AgentChatMessages struct {
 	SessionId          string                       `json:"sessionId"`
+	Interrupted        bool                         `json:"interrupted"`
 	MaxImages          int                          `json:"maxImages"`
 	Artifacts          []ticket.TicketArtifact      `json:"artifacts"`
 	Messages           []AgentChatMessage           `json:"messages"`
@@ -373,6 +374,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		}
 		return AgentChatMessages{
 			SessionId:          id,
+			Interrupted:        tree.rootOutcome == sessionOutcomeInterrupted,
 			MaxImages:          ticket.MaxTicketImages,
 			Artifacts:          artifacts,
 			Messages:           messages,
