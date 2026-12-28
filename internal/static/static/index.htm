@@ -1136,7 +1136,8 @@
   .home-suggestion { padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
   .home-suggestion:hover, .home-suggestion[aria-selected="true"] { background: var(--surface-alt); }
   .home-suggestion-note { padding: 6px 8px; color: var(--text-muted); }
-  #f-description, #t-edit-description { min-height: 16rem; resize: none; overflow-y: hidden; flex-shrink: 0; }
+  #f-description, #t-edit-description { min-height: 16rem; }
+  #f-description, #t-edit-description, #home-option-extra-prompt { resize: none; overflow-y: hidden; flex-shrink: 0; }
   #v-description { min-height: 0; resize: none; overflow-y: hidden; flex-shrink: 0; }
   textarea.image-drop-active { border-color: var(--accent); outline: 2px dashed var(--accent); outline-offset: -2px; }
   .image-attach { display: flex; flex-direction: column; gap: 8px; }
@@ -3405,9 +3406,15 @@
     autoGrowTextarea(byId(id), true);
   }
 
+  function wireAutoGrow(textarea) {
+    textarea.addEventListener('input', function () {
+      autoGrowTextarea(textarea);
+    });
+  }
+
   var lastAutoGrowWidth = window.innerWidth;
 
-  function autoGrowOpenDescriptions() {
+  function autoGrowOpenFields() {
     if (window.innerWidth === lastAutoGrowWidth) {
       return;
     }
@@ -3420,6 +3427,9 @@
     }
     if (byId('edit-dialog').open) {
       autoGrowDescription('t-edit-description');
+    }
+    if (byId('home-option-dialog').open) {
+      autoGrowTextarea(byId('home-option-extra-prompt'), true);
     }
   }
 
@@ -8704,6 +8714,7 @@
     }
     var dialog = byId('home-option-dialog');
     showDialog(dialog);
+    autoGrowTextarea(byId('home-option-extra-prompt'), true);
     byId('home-option-name').focus();
   }
 
@@ -12514,6 +12525,7 @@
     });
     byId('home-option-form').addEventListener('submit', submitHomeOption);
     byId('home-option-cancel').addEventListener('click', closeHomeOptionDialog);
+    wireAutoGrow(byId('home-option-extra-prompt'));
     byId('home-option-delete').addEventListener('click', function () { deleteHomeOption(editingHomeOption); });
     byId('home-option-dialog').addEventListener('cancel', function (event) {
       if (dialogBlocksCancel(byId('home-option-dialog'))) {
@@ -12666,7 +12678,7 @@
       }
       target.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    window.addEventListener('resize', autoGrowOpenDescriptions);
+    window.addEventListener('resize', autoGrowOpenFields);
     if (narrowMedia.addEventListener) {
       narrowMedia.addEventListener('change', onNarrowMediaChange);
     } else if (narrowMedia.addListener) {
@@ -12740,9 +12752,7 @@
       input.value = '';
     });
     var createDescription = byId('f-description');
-    createDescription.addEventListener('input', function () {
-      autoGrowTextarea(createDescription);
-    });
+    wireAutoGrow(createDescription);
     createDescription.addEventListener('paste', function (event) {
       onImagePaste(event, createImageFlow);
     });
@@ -12768,9 +12778,7 @@
       input.value = '';
     });
     var editDescription = byId('t-edit-description');
-    editDescription.addEventListener('input', function () {
-      autoGrowTextarea(editDescription);
-    });
+    wireAutoGrow(editDescription);
     editDescription.addEventListener('paste', function (event) {
       if (canAddEditImages()) {
         onImagePaste(event, editImageFlow);

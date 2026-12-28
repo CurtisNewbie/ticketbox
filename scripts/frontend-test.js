@@ -2542,16 +2542,17 @@ test('frontend auto-grows the View description on open, comment render and resiz
   assert.ok(autoGrow, 'missing autoGrowTextarea');
   assert.match(autoGrow[0], /textarea\.style\.height = 'auto'/);
   assert.match(autoGrow[0], /textarea\.style\.height = textarea\.scrollHeight \+ border \+ 'px'/);
-  const openDescriptions = index.match(/function autoGrowOpenDescriptions\(\) \{[\s\S]*?\n  \}/);
-  assert.ok(openDescriptions, 'missing autoGrowOpenDescriptions');
-  assert.match(openDescriptions[0], /byId\('create-dialog'\)\.open[\s\S]*?autoGrowDescription\('f-description'\)/);
-  assert.match(openDescriptions[0], /byId\('view-dialog'\)\.open[\s\S]*?autoGrowDescription\('v-description'\)/);
-  assert.match(openDescriptions[0], /byId\('edit-dialog'\)\.open[\s\S]*?autoGrowDescription\('t-edit-description'\)/);
-  assert.match(index, /window\.addEventListener\('resize', autoGrowOpenDescriptions\)/);
+  const openFields = index.match(/function autoGrowOpenFields\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(openFields, 'missing autoGrowOpenFields');
+  assert.match(openFields[0], /byId\('create-dialog'\)\.open[\s\S]*?autoGrowDescription\('f-description'\)/);
+  assert.match(openFields[0], /byId\('view-dialog'\)\.open[\s\S]*?autoGrowDescription\('v-description'\)/);
+  assert.match(openFields[0], /byId\('edit-dialog'\)\.open[\s\S]*?autoGrowDescription\('t-edit-description'\)/);
+  assert.match(openFields[0], /byId\('home-option-dialog'\)\.open[\s\S]*?autoGrowTextarea\(byId\('home-option-extra-prompt'\), true\)/);
+  assert.match(index, /window\.addEventListener\('resize', autoGrowOpenFields\)/);
   assert.match(index, /function openView\(ticket\) \{[\s\S]*?autoGrowDescription\('v-description'\);[\s\S]*?\}/);
   assert.match(index, /function renderViewComments\(comments\) \{[\s\S]*?if \(byId\('view-dialog'\)\.open\) \{\s*autoGrowDescription\('v-description'\);\s*\}[\s\S]*?\}/);
-  assert.match(index, /createDescription\.addEventListener\('input', function \(\) \{\s*autoGrowTextarea\(createDescription\);\s*\}\)/);
-  assert.match(index, /editDescription\.addEventListener\('input', function \(\) \{\s*autoGrowTextarea\(editDescription\);\s*\}\)/);
+  assert.match(index, /wireAutoGrow\(createDescription\)/);
+  assert.match(index, /wireAutoGrow\(editDescription\)/);
   const createDescription = index.match(/<textarea[^>]*id="f-description"[^>]*>/);
   assert.ok(createDescription, 'missing Create description textarea');
   assert.match(createDescription[0], /\brows="1"/);
@@ -6108,6 +6109,7 @@ test('embedded Homes tab Edit dialog shows Delete only in Edit mode and disables
   assert.equal(harness.elements['home-option-name'].value, '');
   assert.equal(harness.elements['home-option-absolute-path'].value, '/tmp/alpha');
   assert.equal(harness.elements['home-option-extra-prompt'].value, 'prompt');
+  assert.deepEqual(harness.records.autoGrow[harness.records.autoGrow.length - 1], { id: 'home-option-extra-prompt', value: 'prompt', force: true });
 
   harness.sandbox.setHomeOptionPending(true);
   assert.equal(harness.elements['home-option-delete'].disabled, true);
@@ -6119,6 +6121,35 @@ test('embedded Homes tab Edit dialog shows Delete only in Edit mode and disables
   assert.equal(harness.elements['home-option-cancel'].disabled, false);
   assert.equal(harness.elements['home-option-save'].disabled, false);
   assert.equal(harness.elements['home-option-add'].disabled, false);
+});
+
+test('embedded Homes tab Home Option Extra Prompt auto-grows on input without internal scrolling', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /wireAutoGrow\(byId\('home-option-extra-prompt'\)\);/);
+  const helper = index.match(/function wireAutoGrow\(textarea\) \{[\s\S]*?\n  \}/);
+  assert.ok(helper, 'missing wireAutoGrow');
+  const autoGrown = [];
+  let listener = null;
+  const textarea = {
+    addEventListener(type, fn) {
+      assert.equal(type, 'input');
+      listener = fn;
+    }
+  };
+  const sandbox = {
+    autoGrowTextarea(value) { autoGrown.push(value); }
+  };
+  vm.runInNewContext(helper[0], sandbox);
+  sandbox.wireAutoGrow(textarea);
+  listener();
+  assert.deepEqual(autoGrown, [textarea]);
+  const rule = index.match(/([^{}]*#home-option-extra-prompt[^{}]*)\{([^}]*)\}/);
+  assert.ok(rule, 'missing shared grow-textarea style rule');
+  assert.match(rule[1], /#f-description/);
+  assert.match(rule[1], /#t-edit-description/);
+  assert.match(rule[2], /resize:\s*none/);
+  assert.match(rule[2], /overflow-y:\s*hidden/);
+  assert.match(rule[2], /flex-shrink:\s*0/);
 });
 
 test('embedded Homes tab Edit dialog Delete cancel returns to the Edit dialog with entered fields intact', async () => {
@@ -9519,7 +9550,8 @@ function makeHomeOptionDialogHarness(indexSource, options) {
     posts: [],
     refresh: [],
     filter: [],
-    closed: []
+    closed: [],
+    autoGrow: []
   };
   const elements = {};
   function makeElement(id, tagName) {
@@ -9603,6 +9635,9 @@ function makeHomeOptionDialogHarness(indexSource, options) {
     },
     showDialog(dialog) {
       dialog.open = true;
+    },
+    autoGrowTextarea(textarea, forceRemeasure) {
+      records.autoGrow.push({ id: textarea && textarea.id, value: textarea && textarea.value, force: !!forceRemeasure });
     },
     closeDialogElement(dialog) {
       dialog.open = false;
@@ -12378,27 +12413,31 @@ test('Create and Edit short descriptions stay at the 16rem minimum instead of in
 
 test('window resize auto-grow skips height-only resizes and recalculates only when viewport width changes', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const source = index.match(/var lastAutoGrowWidth = window\.innerWidth;\s*function autoGrowOpenDescriptions\(\) \{[\s\S]*?\n  \}/);
-  assert.ok(source, 'missing width-guarded autoGrowOpenDescriptions');
+  const source = index.match(/var lastAutoGrowWidth = window\.innerWidth;\s*function autoGrowOpenFields\(\) \{[\s\S]*?\n  \}/);
+  assert.ok(source, 'missing width-guarded autoGrowOpenFields');
   const calls = [];
   const sandbox = {
     window: { innerWidth: 390 },
-    byId: function () { return { open: true }; },
-    autoGrowDescription: function (id) { calls.push(id); }
+    byId: function (id) { return { id: id, open: true }; },
+    autoGrowDescription: function (id) { calls.push(id); },
+    autoGrowTextarea: function (textarea, forceRemeasure) {
+      assert.equal(forceRemeasure, true);
+      calls.push(textarea.id);
+    }
   };
   vm.runInNewContext(source[0], sandbox);
-  sandbox.autoGrowOpenDescriptions();
+  sandbox.autoGrowOpenFields();
   assert.deepEqual(calls, [], 'resize at unchanged width must not recalculate');
   sandbox.window.innerWidth = 844;
-  sandbox.autoGrowOpenDescriptions();
-  assert.deepEqual(calls, ['f-description', 'v-description', 't-edit-description']);
-  sandbox.autoGrowOpenDescriptions();
-  assert.deepEqual(calls, ['f-description', 'v-description', 't-edit-description'], 'height-only resize after a width change must not recalculate');
+  sandbox.autoGrowOpenFields();
+  assert.deepEqual(calls, ['f-description', 'v-description', 't-edit-description', 'home-option-extra-prompt']);
+  sandbox.autoGrowOpenFields();
+  assert.deepEqual(calls, ['f-description', 'v-description', 't-edit-description', 'home-option-extra-prompt'], 'height-only resize after a width change must not recalculate');
   sandbox.window.innerWidth = 390;
-  sandbox.autoGrowOpenDescriptions();
+  sandbox.autoGrowOpenFields();
   assert.deepEqual(calls, [
-    'f-description', 'v-description', 't-edit-description',
-    'f-description', 'v-description', 't-edit-description'
+    'f-description', 'v-description', 't-edit-description', 'home-option-extra-prompt',
+    'f-description', 'v-description', 't-edit-description', 'home-option-extra-prompt'
   ]);
 });
 
