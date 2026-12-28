@@ -79,6 +79,14 @@ free text; a Home Option never constrains or rewrites **Tickets**. Deleting a Ho
 permanently and is not the reversible **Delete** used for **Tickets**.
 _Avoid_: Saved home, frequent home, repo option
 
+**Worker**:
+The per-Home automatic Ticket worker. One Worker exists per active **Home Option**; while started it claims that Home's **Ready** **Tickets** one at a time into **Followed** and gives each a fresh **Worker Session**. A Worker can be stopped to drain its current **Worker Session**, and it stays stopped when that session ends.
+_Avoid_: Bot, Auto Agent, Auto Worker, dispatcher
+
+**Worker Session**:
+One opencode session and tmux window a **Worker** starts for one **Ticket**. It runs the worker prompt, ends through the session finish API or when the **Ticket** leaves **Followed**, and remains viewable as an **Agent Chat** marked as worker-created.
+_Avoid_: Bot session, Worker run, Worker chat
+
 **Spawn**:
 Starting an agent on one or more **Ready** **Tickets** in a new window of the most recently active tmux
 session — or rejecting the request when no tmux session exists — at the matching Home Option's absolute
@@ -121,7 +129,7 @@ Agent Chat; it stays listed after its **Agent Attachment** clears until the user
 clears when the **Ticket** is **Deleted**, and a linked non-deleted **Ticket** counts as attached to
 the **Agent Chat**. A ticketless Agent Chat started for a **Home Option** records that Home's name
 and stays attached to its Home while its tmux window exists; closing or losing the tmux window
-detaches it. A chat with an attached **Ticket** or an existing tmux window cannot be removed.
+detaches it. A chat with an attached **Ticket** or an existing tmux window cannot be removed. A chat created by a **Worker Session** is marked as worker-created and stays listed in both **Agents** and the **Workers** tab after that session finishes.
 _Avoid_: Agent link, chat session, agent log
 
 **Unknown Session**:

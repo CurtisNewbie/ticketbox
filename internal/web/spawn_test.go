@@ -92,6 +92,26 @@ func (f *fakeLauncher) NewWindow(req spawn.WindowRequest) (string, error) {
 	return id, nil
 }
 
+func (f *fakeLauncher) NewSessionWindow(req spawn.WindowRequest) (string, error) {
+	id, err := f.NewWindow(req)
+	if err != nil {
+		return "", err
+	}
+	f.agentWindows = append(f.agentWindows, spawn.AgentWindow{Session: req.Session, WindowId: id, WindowName: req.WindowName})
+	return id, nil
+}
+
+func (f *fakeLauncher) KillSession(tmuxPath, session string) error {
+	windows := make([]spawn.AgentWindow, 0, len(f.agentWindows))
+	for _, window := range f.agentWindows {
+		if window.Session != session {
+			windows = append(windows, window)
+		}
+	}
+	f.agentWindows = windows
+	return nil
+}
+
 func (f *fakeLauncher) ListWindows(string) ([]spawn.AgentWindow, error) {
 	f.listWindowsCalls++
 	if f.listWindowsErr != nil {

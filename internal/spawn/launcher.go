@@ -123,11 +123,19 @@ func effectiveLocaleIsUTF8(env []string) bool {
 	return false
 }
 
+const (
+	tmuxNoServerRunning = "no server running"
+	tmuxNoSessions      = "no sessions"
+	tmuxErrorConnecting = "error connecting"
+	tmuxCantFindSession = "can't find session"
+	tmuxSessionNotFound = "session not found"
+)
+
 func isNoTmuxSessionOutput(out string) bool {
 	lower := strings.ToLower(out)
-	return strings.Contains(lower, "no server running") ||
-		strings.Contains(lower, "no sessions") ||
-		strings.Contains(lower, "error connecting")
+	return strings.Contains(lower, tmuxNoServerRunning) ||
+		strings.Contains(lower, tmuxNoSessions) ||
+		strings.Contains(lower, tmuxErrorConnecting)
 }
 
 func runTmux(tmuxPath string, args []string, env []string, label string, toolUnavailable bool) (string, error) {
@@ -163,6 +171,47 @@ func (SystemLauncher) NewWindow(req WindowRequest) (string, error) {
 		return "", errs.NewErrf("tmux new-window returned no window id")
 	}
 	return windowId, nil
+}
+
+func (SystemLauncher) NewSessionWindow(req WindowRequest) (string, error) {
+	hasCmd := exec.Command(req.TmuxBinary, "has-session", "-t", "="+req.Session)
+	hasCmd.Env = tmuxEnv()
+	if err := hasCmd.Run(); err == nil {
+		return SystemLauncher{}.NewWindow(req)
+	}
+	out, err := runTmux(req.TmuxBinary, newSessionWindowArgs(req), nil, "new-session", false)
+	if err != nil {
+		return "", err
+	}
+	windowId := strings.TrimSpace(out)
+	if windowId == "" {
+		return "", errs.NewErrf("tmux new-session returned no window id")
+	}
+	return windowId, nil
+}
+
+func (SystemLauncher) KillSession(tmuxPath, session string) error {
+	_, err := runTmux(tmuxPath, killSessionArgs(session), tmuxEnv(), "kill-session", false)
+	if err == nil {
+		return nil
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, tmuxCantFindSession) || strings.Contains(lower, tmuxSessionNotFound) || strings.Contains(lower, tmuxNoServerRunning) {
+		return nil
+	}
+	return err
+}
+
+func newSessionWindowArgs(req WindowRequest) []string {
+	args := []string{"new-session", "-d", "-P", "-F", "#{window_id}", "-s", req.Session, "-n", req.WindowName, "-c", req.WorkDir}
+	for _, env := range req.Env {
+		args = append(args, "-e", env)
+	}
+	return append(args, req.Command)
+}
+
+func killSessionArgs(session string) []string {
+	return []string{"kill-session", "-t", "=" + session}
 }
 
 func newWindowArgs(req WindowRequest) []string {

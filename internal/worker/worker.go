@@ -1,0 +1,1288 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/spawn"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/curtisnewbie/miso/errs"
+	"github.com/curtisnewbie/miso/middleware/dbquery"
+	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
+	"github.com/curtisnewbie/miso/util/idutil"
+	"github.com/curtisnewbie/miso/util/syncx"
+	"gorm.io/gorm"
+)
+
+var homeLocks = syncx.NewKeyedLock()
+
+const (
+	TableWorkerState   = "worker_state"
+	TableWorkerSession = "worker_session"
+)
+
+const (
+	SessionStateActive          = "active"
+	SessionStateFinishRequested = "finish_requested"
+	SessionStateFinished        = "finished"
+)
+
+const (
+	StateRunning = "running"
+	StateWaiting = "waiting"
+	StateIdle    = "idle"
+	StateStopped = "stopped"
+)
+
+const (
+	ErrCodeValidationFailed       = ticket.ErrCodeValidationFailed
+	ErrCodeTicketNotFound         = ticket.ErrCodeTicketNotFound
+	ErrCodeAgentSessionNotWorker  = "AGENT_SESSION_NOT_WORKER"
+	ErrCodeWorkerSessionMismatch  = "WORKER_SESSION_MISMATCH"
+	ErrCodeWorkerTicketNotDone    = "WORKER_TICKET_NOT_DONE"
+	ErrCodeHomeOptionNotFound     = "HOME_OPTION_NOT_FOUND"
+	ErrCodeWorkerHomePathMissing  = "WORKER_HOME_PATH_MISSING"
+	ErrCodeWorkerDraining         = "WORKER_DRAINING"
+	ErrCodeHomeOptionWorkerActive = "HOME_OPTION_WORKER_ACTIVE"
+)
+
+type WorkerState struct {
+	HomeOptionId string    `json:"homeOptionId" gorm:"primaryKey;size:27"`
+	Started      bool      `json:"started" gorm:"not null;default:false"`
+	CreatedAt    atom.Time `json:"createdAt"`
+	UpdatedAt    atom.Time `json:"updatedAt"`
+}
+
+func (WorkerState) TableName() string {
+	return TableWorkerState
+}
+
+type WorkerSession struct {
+	RecordId          string     `json:"recordId" gorm:"primaryKey;size:27"`
+	SessionId         string     `json:"sessionId" gorm:"not null;uniqueIndex"`
+	HomeOptionId      string     `json:"homeOptionId" gorm:"not null;index"`
+	Home              string     `json:"home" gorm:"not null"`
+	TicketId          string     `json:"ticketId" gorm:"not null;index"`
+	State             string     `json:"state" gorm:"not null;default:'active'"`
+	FinishReason      *string    `json:"finishReason"`
+	StartedAt         atom.Time  `json:"startedAt" gorm:"not null"`
+	FinishRequestedAt *atom.Time `json:"finishRequestedAt"`
+	FinishedAt        *atom.Time `json:"finishedAt"`
+}
+
+func (WorkerSession) TableName() string {
+	return TableWorkerSession
+}
+
+func AutoMigrate(db *gorm.DB) error {
+	if err := db.AutoMigrate(&WorkerState{}); err != nil {
+		return errs.Wrapf(err, "failed to migrate worker_state table")
+	}
+	if err := db.AutoMigrate(&WorkerSession{}); err != nil {
+		return errs.Wrapf(err, "failed to migrate worker_session table")
+	}
+	return nil
+}
+
+type CurrentTicket struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+type NextTicket struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+type Entry struct {
+	HomeOptionId  string         `json:"homeOptionId"`
+	Home          string         `json:"home"`
+	State         string         `json:"state"`
+	Started       bool           `json:"started"`
+	Draining      bool           `json:"draining"`
+	Blocked       bool           `json:"blocked"`
+	BlockedReason string         `json:"blockedReason"`
+	CurrentTicket *CurrentTicket `json:"currentTicket"`
+	QueuedCount   int            `json:"queuedCount"`
+	NextTicket    *NextTicket    `json:"nextTicket"`
+}
+
+type ListResult struct {
+	Page    int
+	Size    int
+	Total   int64
+	Workers []Entry
+}
+
+type FinishParam struct {
+	TicketId  string
+	SessionId string
+	Reason    string
+}
+
+type FinishResult struct {
+	TicketId  string `json:"id"`
+	SessionId string `json:"sessionId"`
+	State     string `json:"state"`
+}
+
+type Service struct {
+	launcher      func() spawn.Launcher
+	sessionStatus func(string) string
+	stateMu       sync.Mutex
+	targets       map[string]tmuxTarget
+	lastStates    map[string]string
+	wake          chan struct{}
+}
+
+type tmuxTarget struct {
+	tmuxPath   string
+	session    string
+	windowId   string
+	windowName string
+}
+
+func NewService(launcher spawn.Launcher, sessionStatus func(string) string) *Service {
+	return NewDynamicService(func() spawn.Launcher { return launcher }, sessionStatus)
+}
+
+func NewDynamicService(launcher func() spawn.Launcher, sessionStatus func(string) string) *Service {
+	if sessionStatus == nil {
+		sessionStatus = func(string) string { return "" }
+	}
+	return &Service{
+		launcher:      launcher,
+		sessionStatus: sessionStatus,
+		targets:       make(map[string]tmuxTarget),
+		lastStates:    make(map[string]string),
+		wake:          make(chan struct{}, 1),
+	}
+}
+
+func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult, error) {
+	res, err := homeoption.List(rail, db, homeoption.ListParam{Page: page, Size: size})
+	if err != nil {
+		return ListResult{}, err
+	}
+	options := make([]homeoption.HomeOption, 0, len(res.HomeOptions))
+	for _, entry := range res.HomeOptions {
+		options = append(options, homeoption.HomeOption{
+			RecordId:     entry.RecordId,
+			Name:         entry.Name,
+			AbsolutePath: entry.AbsolutePath,
+		})
+	}
+	entries, err := s.buildEntries(rail, db, options)
+	if err != nil {
+		return ListResult{}, err
+	}
+	return ListResult{Page: res.Page, Size: res.Size, Total: res.Total, Workers: entries}, nil
+}
+
+func (s *Service) Start(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry, error) {
+	id := strings.TrimSpace(homeOptionId)
+	if id == "" {
+		return Entry{}, codedErr(ErrCodeValidationFailed, "Home Option id is required")
+	}
+	unlock := homeLocks.Lock(id)
+	defer unlock()
+	opt, err := loadActiveHomeOption(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	state, found, err := loadWorkerState(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if found && state.Started {
+		return s.entryForOption(rail, db, opt)
+	}
+	if blocked, reason := homePathBlocked(opt); blocked {
+		return Entry{}, codedErr(ErrCodeWorkerHomePathMissing, "%s", reason)
+	}
+	session, err := unfinishedSessionForHome(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if session != nil && !state.Started {
+		return Entry{}, codedErr(ErrCodeWorkerDraining, "Worker for Home Option %s is still draining", id)
+	}
+	now := atom.Now()
+	if found {
+		if err := dbquery.NewQuery(rail, db).
+			Table(TableWorkerState).
+			Eq("home_option_id", id).
+			NotInsertModelFields().
+			Set("started", true).
+			Set("updated_at", now).
+			UpdateAny(); err != nil {
+			return Entry{}, errs.Wrapf(err, "failed to start Worker for Home Option %s", id)
+		}
+	} else {
+		row := WorkerState{HomeOptionId: id, Started: true, CreatedAt: now, UpdatedAt: now}
+		if _, err := dbquery.NewQuery(rail, db).Table(TableWorkerState).Create(&row); err != nil {
+			return Entry{}, errs.Wrapf(err, "failed to start Worker for Home Option %s", id)
+		}
+	}
+	ticket.NotifyWorkersChanged()
+	s.notifyWake()
+	if err := s.advanceHomeLocked(rail, db, opt); err != nil {
+		return Entry{}, err
+	}
+	return s.entryForOption(rail, db, opt)
+}
+
+func (s *Service) Stop(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry, error) {
+	id := strings.TrimSpace(homeOptionId)
+	if id == "" {
+		return Entry{}, codedErr(ErrCodeValidationFailed, "Home Option id is required")
+	}
+	unlock := homeLocks.Lock(id)
+	defer unlock()
+	opt, err := loadActiveHomeOption(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	state, found, err := loadWorkerState(rail, db, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if found && state.Started {
+		now := atom.Now()
+		if err := dbquery.NewQuery(rail, db).
+			Table(TableWorkerState).
+			Eq("home_option_id", id).
+			NotInsertModelFields().
+			Set("started", false).
+			Set("updated_at", now).
+			UpdateAny(); err != nil {
+			return Entry{}, errs.Wrapf(err, "failed to stop Worker for Home Option %s", id)
+		}
+		ticket.NotifyWorkersChanged()
+		s.notifyWake()
+	}
+	return s.entryForOption(rail, db, opt)
+}
+
+func (s *Service) Finish(rail miso.Rail, db *gorm.DB, p FinishParam) (FinishResult, error) {
+	ticketId := strings.TrimSpace(p.TicketId)
+	sessionId := strings.TrimSpace(p.SessionId)
+	if ticketId == "" || sessionId == "" {
+		return FinishResult{}, codedErr(ErrCodeValidationFailed, "Ticket id and session id are required")
+	}
+	if _, err := loadWorkerTicketRow(rail, db, ticketId); err != nil {
+		return FinishResult{}, err
+	}
+	var session WorkerSession
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("session_id", sessionId).
+		Limit(1).
+		Scan(&session)
+	if err != nil {
+		return FinishResult{}, errs.Wrapf(err, "failed to load Worker Session %s", sessionId)
+	}
+	if n < 1 {
+		return FinishResult{}, codedErr(ErrCodeAgentSessionNotWorker, "Session %s is not a Worker Session", sessionId)
+	}
+	if session.TicketId != ticketId {
+		return FinishResult{}, codedErr(ErrCodeWorkerSessionMismatch, "Worker Session %s belongs to another ticket", sessionId)
+	}
+	if session.State == SessionStateFinishRequested || session.State == SessionStateFinished {
+		return FinishResult{TicketId: ticketId, SessionId: sessionId, State: session.State}, nil
+	}
+	unlock := homeLocks.Lock(session.HomeOptionId)
+	defer unlock()
+	n, err = dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("session_id", sessionId).
+		Limit(1).
+		Scan(&session)
+	if err != nil {
+		return FinishResult{}, errs.Wrapf(err, "failed to reload Worker Session %s", sessionId)
+	}
+	if n < 1 {
+		return FinishResult{}, codedErr(ErrCodeAgentSessionNotWorker, "Session %s is not a Worker Session", sessionId)
+	}
+	if session.State != SessionStateActive {
+		return FinishResult{TicketId: ticketId, SessionId: sessionId, State: session.State}, nil
+	}
+	ticketRow, err := loadWorkerTicketRow(rail, db, ticketId)
+	if err != nil {
+		return FinishResult{}, err
+	}
+	if ticketRow.Status != ticket.StatusDone {
+		return FinishResult{}, codedErr(ErrCodeWorkerTicketNotDone, "Ticket %s is not Done; merge and finish the ticket first, then move it to Done before calling finish.", ticketId)
+	}
+	now := atom.Now()
+	reason := strings.TrimSpace(p.Reason)
+	var reasonValue any
+	if reason != "" {
+		reasonValue = reason
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("session_id", sessionId).
+		NotInsertModelFields().
+		Set("state", SessionStateFinishRequested).
+		Set("finish_reason", reasonValue).
+		Set("finish_requested_at", now).
+		UpdateAny(); err != nil {
+		return FinishResult{}, errs.Wrapf(err, "failed to request finish for Worker Session %s", sessionId)
+	}
+	ticket.NotifyWorkersChanged()
+	s.notifyWake()
+	return FinishResult{TicketId: ticketId, SessionId: sessionId, State: SessionStateFinishRequested}, nil
+}
+
+func (s *Service) Reconcile(rail miso.Rail, db *gorm.DB) error {
+	options, err := activeHomeOptions(rail, db)
+	if err != nil {
+		return err
+	}
+	for _, opt := range options {
+		unlock := homeLocks.Lock(opt.RecordId)
+		if err := s.advanceHomeLocked(rail, db, opt); err != nil {
+			unlock()
+			return err
+		}
+		unlock()
+	}
+	entries, err := s.buildEntries(rail, db, options)
+	if err != nil {
+		return err
+	}
+	changed := false
+	current := make(map[string]struct{}, len(entries))
+	s.stateMu.Lock()
+	for _, entry := range entries {
+		current[entry.HomeOptionId] = struct{}{}
+		key := entryChangeKey(entry)
+		if s.lastStates[entry.HomeOptionId] != key {
+			s.lastStates[entry.HomeOptionId] = key
+			changed = true
+		}
+	}
+	for id := range s.lastStates {
+		if _, ok := current[id]; !ok {
+			delete(s.lastStates, id)
+			changed = true
+		}
+	}
+	s.stateMu.Unlock()
+	if changed {
+		ticket.NotifyWorkersChanged()
+	}
+	return nil
+}
+
+func entryChangeKey(entry Entry) string {
+	currentId, currentTitle, currentStatus := "", "", ""
+	if entry.CurrentTicket != nil {
+		currentId, currentTitle, currentStatus = entry.CurrentTicket.ID, entry.CurrentTicket.Title, entry.CurrentTicket.Status
+	}
+	nextId, nextTitle := "", ""
+	if entry.NextTicket != nil {
+		nextId, nextTitle = entry.NextTicket.ID, entry.NextTicket.Title
+	}
+	return fmt.Sprintf("%q|%t|%t|%t|%q|%q|%q|%q|%q|%d|%q|%q",
+		entry.State, entry.Started, entry.Draining, entry.Blocked, entry.BlockedReason, entry.Home,
+		currentId, currentTitle, currentStatus, entry.QueuedCount, nextId, nextTitle)
+}
+
+func (s *Service) Wake() {
+	s.notifyWake()
+}
+
+func (s *Service) notifyWake() {
+	if s == nil || s.wake == nil {
+		return
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) Run(rail miso.Rail, db *gorm.DB) func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	changes, unsubscribe := ticket.SubscribeTicketChanges()
+	if err := s.Reconcile(rail, db); err != nil {
+		rail.Warnf("Worker startup reconcile failed: %v", err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer unsubscribe()
+		ticker := time.NewTicker(spawn.SessionStatusCheckInterval)
+		defer ticker.Stop()
+		run := func() {
+			if err := s.Reconcile(rail, db); err != nil {
+				rail.Warnf("Worker reconcile failed: %v", err)
+			}
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-changes:
+				if !ok {
+					return
+				}
+				run()
+			case <-s.wake:
+				run()
+			case <-ticker.C:
+				run()
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		wg.Wait()
+	}
+}
+
+func DeleteHomeOption(rail miso.Rail, db *gorm.DB, homeOptionId string) (homeoption.Entry, error) {
+	id := strings.TrimSpace(homeOptionId)
+	unlock := homeLocks.Lock(id)
+	defer unlock()
+	if err := ensureHomeOptionDeletableLocked(rail, db, id); err != nil {
+		return homeoption.Entry{}, err
+	}
+	return homeoption.Delete(rail, db, id)
+}
+
+func ensureHomeOptionDeletableLocked(rail miso.Rail, db *gorm.DB, id string) error {
+	if id == "" {
+		return nil
+	}
+	state, found, err := loadWorkerState(rail, db, id)
+	if err != nil {
+		return err
+	}
+	if found && state.Started {
+		return codedErr(ErrCodeHomeOptionWorkerActive, "Home Option %s has a started Worker", id)
+	}
+	session, err := unfinishedSessionForHome(rail, db, id)
+	if err != nil {
+		return err
+	}
+	if session != nil {
+		return codedErr(ErrCodeHomeOptionWorkerActive, "Home Option %s has an unfinished Worker Session", id)
+	}
+	return nil
+}
+
+func TmuxSessionName(opt homeoption.HomeOption) string {
+	suffix := opt.RecordId
+	if len(suffix) > 8 {
+		suffix = suffix[len(suffix)-8:]
+	}
+	name := sanitizeTmuxName(strings.TrimSpace(opt.Name))
+	if name == "" {
+		name = "home"
+	}
+	return spawn.WorkerTmuxSessionPrefix + name + "-" + suffix
+}
+
+func sanitizeTmuxName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func (s *Service) advanceHomeLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption) error {
+	session, err := unfinishedSessionForHome(rail, db, opt.RecordId)
+	if err != nil {
+		return err
+	}
+	if session != nil {
+		finished, err := s.processSessionLocked(rail, db, opt, session)
+		if err != nil {
+			return err
+		}
+		if !finished {
+			return nil
+		}
+	}
+	state, found, err := loadWorkerState(rail, db, opt.RecordId)
+	if err != nil {
+		return err
+	}
+	if !found || !state.Started {
+		return nil
+	}
+	if blocked, _ := homePathBlocked(opt); blocked {
+		return nil
+	}
+	session, err = unfinishedSessionForHome(rail, db, opt.RecordId)
+	if err != nil {
+		return err
+	}
+	if session != nil {
+		return nil
+	}
+	ready, err := readyTickets(rail, db)
+	if err != nil {
+		return err
+	}
+	for _, candidate := range claimableTicketsForHome(opt.Name, ready) {
+		claimed, err := s.claimTicketLocked(rail, db, opt, candidate)
+		if err != nil {
+			return err
+		}
+		if claimed {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *Service) processSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, session *WorkerSession) (bool, error) {
+	ticketRow, err := loadWorkerTicketRow(rail, db, session.TicketId)
+	if err != nil {
+		if errorsAsMisoCode(err, ErrCodeTicketNotFound) {
+			if err := s.closeSessionTarget(rail, db, opt, session); err != nil {
+				return false, err
+			}
+			if err := s.finishSession(rail, db, session.SessionId); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, err
+	}
+	if ticketRow.Deleted || (ticketRow.Status != ticket.StatusFollowed && ticketRow.Status != ticket.StatusDone) {
+		if err := s.closeSessionTarget(rail, db, opt, session); err != nil {
+			return false, err
+		}
+		if err := s.finishSession(rail, db, session.SessionId); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	if ticketRow.Status == ticket.StatusDone && session.State != SessionStateFinishRequested {
+		if err := s.closeSessionTarget(rail, db, opt, session); err != nil {
+			return false, err
+		}
+		if err := s.finishSession(rail, db, session.SessionId); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	launcher := s.launcherInstance()
+	if _, _, err := s.resolveSessionTarget(rail, db, session); err != nil {
+		return false, err
+	}
+	live, known := s.sessionWindowLive(rail, launcher, session.SessionId)
+	if session.State == SessionStateFinishRequested {
+		status := s.sessionStatus(session.SessionId)
+		if status == spawn.SessionStatusIdle || status == spawn.SessionStatusError || (known && !live) {
+			if err := s.closeSessionTarget(rail, db, opt, session); err != nil {
+				return false, err
+			}
+			if err := s.finishSession(rail, db, session.SessionId); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+	if known && !live {
+		if err := s.handleUnexpectedDeathLocked(rail, db, opt, session, "Worker Session ended unexpectedly while the ticket is still Followed; the Worker was stopped."); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+type workerTicketRow struct {
+	RecordId     string  `gorm:"column:record_id"`
+	Title        string  `gorm:"column:title"`
+	Status       string  `gorm:"column:status"`
+	Deleted      bool    `gorm:"column:deleted"`
+	AgentSpawnId *string `gorm:"column:agent_spawn_id"`
+}
+
+func loadWorkerTicketRow(rail miso.Rail, db *gorm.DB, ticketId string) (workerTicketRow, error) {
+	var row workerTicketRow
+	n, err := dbquery.NewQuery(rail, db).
+		Table(ticket.TableTicket).
+		Select("record_id, title, status, deleted, agent_spawn_id").
+		Eq("record_id", ticketId).
+		Scan(&row)
+	if err != nil {
+		return workerTicketRow{}, errs.Wrapf(err, "failed to load ticket %s", ticketId)
+	}
+	if n < 1 || row.Deleted {
+		return workerTicketRow{}, codedErr(ErrCodeTicketNotFound, "Ticket %s not found", ticketId)
+	}
+	return row, nil
+}
+
+func (s *Service) resolveSessionTarget(rail miso.Rail, db *gorm.DB, session *WorkerSession) (tmuxTarget, bool, error) {
+	if target, ok := s.getTarget(session.SessionId); ok {
+		return target, true, nil
+	}
+	row, err := loadWorkerTicketRow(rail, db, session.TicketId)
+	if err != nil {
+		if !errorsAsMisoCode(err, ErrCodeTicketNotFound) {
+			return tmuxTarget{}, false, err
+		}
+	} else if row.AgentSpawnId != nil && strings.TrimSpace(*row.AgentSpawnId) != "" {
+		spawnRow, found, err := ticket.FindAgentSpawn(rail, db, session.TicketId)
+		if err != nil {
+			return tmuxTarget{}, false, err
+		}
+		if found && spawnRow.TmuxSession != "" && spawnRow.TmuxWindowId != "" {
+			target := tmuxTarget{session: spawnRow.TmuxSession, windowId: spawnRow.TmuxWindowId, windowName: spawnRow.TmuxWindowName}
+			s.setTarget(session.SessionId, target)
+			return target, true, nil
+		}
+	}
+	target, found, err := s.findTargetByProcess(rail, session.SessionId)
+	if err != nil || !found {
+		return tmuxTarget{}, false, err
+	}
+	s.setTarget(session.SessionId, target)
+	return target, true, nil
+}
+
+func (s *Service) findTargetByProcess(rail miso.Rail, sessionId string) (tmuxTarget, bool, error) {
+	launcher := s.launcherInstance()
+	if launcher == nil {
+		return tmuxTarget{}, false, nil
+	}
+	tmuxPath, err := launcher.ResolveBinary("tmux")
+	if err != nil {
+		rail.Warnf("Worker could not resolve tmux while locating session %s: %v", sessionId, err)
+		return tmuxTarget{}, false, nil
+	}
+	processes, err := launcher.ListProcesses()
+	if err != nil {
+		rail.Warnf("Worker could not list processes while locating session %s: %v", sessionId, err)
+		return tmuxTarget{}, false, nil
+	}
+	var matchedProcess *spawn.AgentProcess
+	for i := range processes {
+		if spawn.ProcessRunsOpencode(processes[i].Args, sessionId) {
+			matchedProcess = &processes[i]
+			break
+		}
+	}
+	if matchedProcess == nil {
+		return tmuxTarget{}, false, nil
+	}
+	windows, err := launcher.ListWindows(tmuxPath)
+	if err != nil {
+		rail.Warnf("Worker could not list tmux windows while locating session %s: %v", sessionId, err)
+		return tmuxTarget{}, false, nil
+	}
+	for _, window := range windows {
+		for _, pane := range window.Panes {
+			if (matchedProcess.Pid > 0 && pane.Pid == matchedProcess.Pid) || (matchedProcess.Tty != "" && pane.Tty == matchedProcess.Tty) {
+				return tmuxTarget{tmuxPath: tmuxPath, session: window.Session, windowId: window.WindowId, windowName: window.WindowName}, true, nil
+			}
+		}
+	}
+	return tmuxTarget{}, false, nil
+}
+
+func (s *Service) sessionWindowLive(rail miso.Rail, launcher spawn.Launcher, sessionId string) (bool, bool) {
+	if launcher == nil {
+		return false, false
+	}
+	target, found := s.getTarget(sessionId)
+	tmuxPath := target.tmuxPath
+	if tmuxPath == "" {
+		resolved, err := launcher.ResolveBinary("tmux")
+		if err != nil {
+			rail.Warnf("Worker could not resolve tmux while checking session %s: %v", sessionId, err)
+			return false, false
+		}
+		tmuxPath = resolved
+	}
+	windows, err := launcher.ListWindows(tmuxPath)
+	if err != nil {
+		rail.Warnf("Worker could not list tmux windows while checking session %s: %v", sessionId, err)
+		return false, false
+	}
+	if !found || target.windowId == "" {
+		return false, true
+	}
+	for _, window := range windows {
+		if window.Dead {
+			continue
+		}
+		if window.Session == target.session && window.WindowId == target.windowId {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+func (s *Service) closeSessionTarget(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, session *WorkerSession) error {
+	target, found, err := s.resolveSessionTarget(rail, db, session)
+	if err != nil {
+		return err
+	}
+	if found && target.windowId != "" {
+		launcher := s.launcherInstance()
+		if launcher != nil {
+			tmuxPath := target.tmuxPath
+			if tmuxPath == "" {
+				resolved, resolveErr := launcher.ResolveBinary("tmux")
+				if resolveErr != nil {
+					rail.Warnf("Worker could not resolve tmux to close window %s: %v", target.windowId, resolveErr)
+				} else {
+					tmuxPath = resolved
+				}
+			}
+			if tmuxPath != "" {
+				if windows, listErr := launcher.ListWindows(tmuxPath); listErr != nil {
+					if killErr := launcher.KillWindow(tmuxPath, target.windowId); killErr != nil {
+						rail.Warnf("Failed to close Worker tmux window %s: %v", target.windowId, killErr)
+					}
+				} else {
+					for _, window := range windows {
+						if window.Session == target.session && window.WindowId == target.windowId {
+							if killErr := launcher.KillWindow(tmuxPath, target.windowId); killErr != nil {
+								rail.Warnf("Failed to close Worker tmux window %s: %v", target.windowId, killErr)
+							}
+							break
+						}
+					}
+				}
+				s.removeTarget(session.SessionId)
+				s.killWorkerSessionIfEmpty(rail, db, launcher, tmuxPath, opt, target.session)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) killWorkerSessionIfEmpty(rail miso.Rail, db *gorm.DB, launcher spawn.Launcher, tmuxPath string, opt homeoption.HomeOption, tmuxSession string) {
+	if tmuxSession == "" {
+		return
+	}
+	state, found, err := loadWorkerState(rail, db, opt.RecordId)
+	if err != nil {
+		rail.Warnf("Failed to load Worker state for Home Option %s: %v", opt.RecordId, err)
+		return
+	}
+	if found && state.Started {
+		return
+	}
+	windows, err := launcher.ListWindows(tmuxPath)
+	if err != nil {
+		rail.Warnf("Worker could not list tmux windows before killing empty session %s: %v", tmuxSession, err)
+		return
+	}
+	for _, window := range windows {
+		if window.Session == tmuxSession {
+			return
+		}
+	}
+	if err := launcher.KillSession(tmuxPath, tmuxSession); err != nil {
+		rail.Warnf("Failed to kill empty Worker tmux session %s: %v", tmuxSession, err)
+	}
+}
+
+func (s *Service) removeTarget(sessionId string) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	delete(s.targets, sessionId)
+}
+
+func (s *Service) claimTicketLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, candidate ticket.Ticket) (bool, error) {
+	sessionId, err := spawn.NewSessionId()
+	if err != nil {
+		return false, err
+	}
+	workerSessionId := idutil.New()
+	_, claimed, err := ticket.ClaimForWorker(rail, db, ticket.WorkerClaimParam{
+		TicketId:  candidate.RecordId,
+		SessionId: sessionId,
+		Validate: func(tx *gorm.DB, t ticket.Ticket) (bool, error) {
+			current, err := loadActiveHomeOption(rail, tx, opt.RecordId)
+			if err != nil {
+				if errorsAsMisoCode(err, ErrCodeHomeOptionNotFound) {
+					return false, nil
+				}
+				return false, err
+			}
+			if !strings.EqualFold(strings.TrimSpace(t.Home), strings.TrimSpace(current.Name)) {
+				return false, nil
+			}
+			existing, err := unfinishedSessionForHome(rail, tx, opt.RecordId)
+			if err != nil {
+				return false, err
+			}
+			if existing != nil {
+				return false, nil
+			}
+			byTicket, err := unfinishedSessionForTicket(rail, tx, t.RecordId)
+			if err != nil {
+				return false, err
+			}
+			return byTicket == nil, nil
+		},
+		RecordSession: func(tx *gorm.DB, t ticket.Ticket, now atom.Time) error {
+			row := WorkerSession{
+				RecordId:     workerSessionId,
+				SessionId:    sessionId,
+				HomeOptionId: opt.RecordId,
+				Home:         strings.TrimSpace(opt.Name),
+				TicketId:     t.RecordId,
+				State:        SessionStateActive,
+				StartedAt:    now,
+			}
+			_, err := dbquery.NewQuery(rail, tx).Table(TableWorkerSession).Create(&row)
+			return err
+		},
+	})
+	if err != nil {
+		return false, err
+	}
+	if !claimed {
+		return false, nil
+	}
+	launchErr := s.launchSessionLocked(rail, db, opt, candidate, sessionId)
+	if launchErr != nil {
+		session := &WorkerSession{
+			SessionId: sessionId,
+			TicketId:  candidate.RecordId,
+		}
+		if err := s.handleUnexpectedDeathLocked(rail, db, opt, session, fmt.Sprintf("Worker failed to launch the session: %v", launchErr)); err != nil {
+			return false, err
+		}
+	}
+	ticket.NotifyWorkersChanged()
+	return true, nil
+}
+
+func (s *Service) launcherInstance() spawn.Launcher {
+	if s == nil || s.launcher == nil {
+		return nil
+	}
+	return s.launcher()
+}
+
+func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, t ticket.Ticket, sessionId string) error {
+	launcher := s.launcherInstance()
+	if launcher == nil {
+		return codedErr(ErrCodeWorkerHomePathMissing, "tmux launcher is unavailable")
+	}
+	if blocked, reason := homePathBlocked(opt); blocked {
+		return codedErr(ErrCodeWorkerHomePathMissing, "%s", reason)
+	}
+	tmuxPath, err := launcher.ResolveBinary("tmux")
+	if err != nil {
+		return err
+	}
+	opencodePath, err := launcher.ResolveBinary(spawn.AgentOpencode)
+	if err != nil {
+		return err
+	}
+	sessionName := TmuxSessionName(opt)
+	windowName := workerWindowName(opt.Name, t.Title)
+	prompt := workerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt)
+	env := []string{
+		spawn.EnvOpencode + "=" + opencodePath,
+		spawn.EnvSessionId + "=" + sessionId,
+		spawn.EnvPrompt + "=" + prompt,
+	}
+	windowId, err := launcher.NewSessionWindow(spawn.WindowRequest{
+		TmuxBinary: tmuxPath,
+		Session:    sessionName,
+		WindowName: windowName,
+		WorkDir:    strings.TrimSpace(opt.AbsolutePath),
+		Env:        env,
+		Command:    spawn.WindowCommand,
+	})
+	if err != nil {
+		return err
+	}
+	s.setTarget(sessionId, tmuxTarget{tmuxPath: tmuxPath, session: sessionName, windowId: windowId, windowName: windowName})
+	if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
+		TicketIds:      []string{t.RecordId},
+		Agent:          spawn.AgentOpencode,
+		SessionId:      sessionId,
+		TmuxSession:    sessionName,
+		TmuxWindowId:   windowId,
+		TmuxWindowName: windowName,
+	}); err != nil {
+		if killErr := launcher.KillWindow(tmuxPath, windowId); killErr != nil {
+			rail.Warnf("Failed to kill worker tmux window %s after Agent Attachment failure: %v", windowId, killErr)
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *Service) handleUnexpectedDeathLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, session *WorkerSession, comment string) error {
+	if _, err := ticket.AppendComment(rail, db, session.TicketId, comment); err != nil {
+		rail.Warnf("Failed to append Worker failure comment to ticket %s: %v", session.TicketId, err)
+	}
+	if err := s.finishSession(rail, db, session.SessionId); err != nil {
+		return err
+	}
+	if err := s.stopHomeWorker(rail, db, opt.RecordId); err != nil {
+		return err
+	}
+	if err := s.closeSessionTarget(rail, db, opt, session); err != nil {
+		rail.Warnf("Failed to close Worker Session %s tmux target: %v", session.SessionId, err)
+	}
+	return nil
+}
+
+func (s *Service) finishSession(rail miso.Rail, db *gorm.DB, sessionId string) error {
+	now := atom.Now()
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("session_id", sessionId).
+		NotInsertModelFields().
+		Set("state", SessionStateFinished).
+		Set("finished_at", now).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to finish Worker Session %s", sessionId)
+	}
+	ticket.NotifyWorkersChanged()
+	return nil
+}
+
+func (s *Service) stopHomeWorker(rail miso.Rail, db *gorm.DB, homeOptionId string) error {
+	now := atom.Now()
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerState).
+		Eq("home_option_id", homeOptionId).
+		NotInsertModelFields().
+		Set("started", false).
+		Set("updated_at", now).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to stop Worker for Home Option %s", homeOptionId)
+	}
+	ticket.NotifyWorkersChanged()
+	return nil
+}
+
+func (s *Service) setTarget(sessionId string, target tmuxTarget) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if s.targets == nil {
+		s.targets = make(map[string]tmuxTarget)
+	}
+	s.targets[sessionId] = target
+}
+
+func (s *Service) getTarget(sessionId string) (tmuxTarget, bool) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	target, ok := s.targets[sessionId]
+	return target, ok
+}
+
+func workerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt string) string {
+	lines := []string{
+		spawn.BuiltinTicketboxPrompt,
+		fmt.Sprintf("You are the Ticketbox Worker for Home \"%s\". Work on ticket %s (%s). The ticket is already Followed with followed remark session=%s; do not move it to Followed.", home, ticketId, ticketTitle, sessionId),
+		"Load the ticketbox skill. Read the ticket description and its comments newest first, then implement, test and verify the ticket in the Home Option path.",
+		"Rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).",
+		"Commit the verified change, append a concise handover comment to the ticket, and move the ticket to done with the required remark.",
+		fmt.Sprintf(`When your turn is complete, call POST /ticket/agent/session/finish with {"id":"%s","sessionId":"%s","reason":"<short reason>"} so the Worker releases this session. Call finish only after moving the ticket to done. If you leave the ticket Followed awaiting user review or hand it back to ready, stop without calling finish; the Worker closes the session when the ticket leaves Followed. Do not call finish while still working, and do not change the ticket status only to finish.`, ticketId, sessionId),
+		"After finish, the Worker waits for this turn to become idle and then closes the tmux window; the Agent Chat remains viewable.",
+	}
+	if extra := strings.TrimSpace(extraPrompt); extra != "" {
+		lines = append(lines, extra)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func workerWindowName(optName, title string) string {
+	runes := []rune(title)
+	if len(runes) > 30 {
+		return fmt.Sprintf("%s-%s ...", optName, string(runes[:30]))
+	}
+	return fmt.Sprintf("%s-%s", optName, title)
+}
+
+func errorsAsMisoCode(err error, code string) bool {
+	var me *errs.MisoErr
+	if !errors.As(err, &me) {
+		return false
+	}
+	return me.Code() == code
+}
+
+func (s *Service) entryForOption(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption) (Entry, error) {
+	entries, err := s.buildEntries(rail, db, []homeoption.HomeOption{opt})
+	if err != nil {
+		return Entry{}, err
+	}
+	if len(entries) == 0 {
+		return Entry{}, nil
+	}
+	return entries[0], nil
+}
+
+func (s *Service) buildEntries(rail miso.Rail, db *gorm.DB, options []homeoption.HomeOption) ([]Entry, error) {
+	states, err := allWorkerStates(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	unfinished, err := allUnfinishedSessions(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	ready, err := readyTickets(rail, db)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]Entry, 0, len(options))
+	for _, opt := range options {
+		state := states[opt.RecordId]
+		session := unfinished[opt.RecordId]
+		blocked, reason := homePathBlocked(opt)
+		entry := Entry{
+			HomeOptionId:  opt.RecordId,
+			Home:          opt.Name,
+			Started:       state.Started,
+			Draining:      session != nil && !state.Started,
+			Blocked:       blocked,
+			BlockedReason: reason,
+		}
+		if session != nil {
+			entry.State = StateRunning
+			if s.sessionStatus != nil && s.sessionStatus(session.SessionId) == spawn.SessionStatusWaiting {
+				entry.State = StateWaiting
+			}
+		} else if blocked || !state.Started {
+			entry.State = StateStopped
+		} else {
+			entry.State = StateIdle
+		}
+		if session != nil {
+			current, err := loadCurrentTicket(rail, db, session.TicketId)
+			if err != nil {
+				return nil, err
+			}
+			entry.CurrentTicket = current
+		}
+		claimable := claimableTicketsForHome(opt.Name, ready)
+		entry.QueuedCount = len(claimable)
+		if len(claimable) > 0 {
+			entry.NextTicket = &NextTicket{ID: claimable[0].RecordId, Title: claimable[0].Title}
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+func loadActiveHomeOption(rail miso.Rail, db *gorm.DB, id string) (homeoption.HomeOption, error) {
+	var opt homeoption.HomeOption
+	n, err := dbquery.NewQuery(rail, db).
+		Table(homeoption.TableHomeOption).
+		Eq("record_id", id).
+		Eq("deleted", false).
+		Scan(&opt)
+	if err != nil {
+		return homeoption.HomeOption{}, errs.Wrapf(err, "failed to load Home Option %s", id)
+	}
+	if n < 1 {
+		return homeoption.HomeOption{}, codedErr(ErrCodeHomeOptionNotFound, "Home Option %s not found", id)
+	}
+	return opt, nil
+}
+
+func activeHomeOptions(rail miso.Rail, db *gorm.DB) ([]homeoption.HomeOption, error) {
+	rows := make([]homeoption.HomeOption, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(homeoption.TableHomeOption).
+		Eq("deleted", false).
+		OrderDesc("created_at").
+		OrderDesc("record_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list Home Options")
+	}
+	return rows, nil
+}
+
+func loadWorkerState(rail miso.Rail, db *gorm.DB, homeOptionId string) (WorkerState, bool, error) {
+	var row WorkerState
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerState).
+		Eq("home_option_id", homeOptionId).
+		Scan(&row)
+	if err != nil {
+		return WorkerState{}, false, errs.Wrapf(err, "failed to load Worker state for Home Option %s", homeOptionId)
+	}
+	return row, n > 0, nil
+}
+
+func allWorkerStates(rail miso.Rail, db *gorm.DB) (map[string]WorkerState, error) {
+	rows := make([]WorkerState, 0)
+	if _, err := dbquery.NewQuery(rail, db).Table(TableWorkerState).Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list Worker states")
+	}
+	result := make(map[string]WorkerState, len(rows))
+	for _, row := range rows {
+		result[row.HomeOptionId] = row
+	}
+	return result, nil
+}
+
+func unfinishedSessionForHome(rail miso.Rail, db *gorm.DB, homeOptionId string) (*WorkerSession, error) {
+	var row WorkerSession
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("home_option_id", homeOptionId).
+		In("state", []string{SessionStateActive, SessionStateFinishRequested}).
+		OrderDesc("started_at").
+		OrderDesc("record_id").
+		Limit(1).
+		Scan(&row)
+	if err != nil {
+		return nil, errs.Wrapf(err, "failed to load unfinished Worker Session for Home Option %s", homeOptionId)
+	}
+	if n < 1 {
+		return nil, nil
+	}
+	return &row, nil
+}
+
+func unfinishedSessionForTicket(rail miso.Rail, db *gorm.DB, ticketId string) (*WorkerSession, error) {
+	var row WorkerSession
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("ticket_id", ticketId).
+		In("state", []string{SessionStateActive, SessionStateFinishRequested}).
+		OrderDesc("started_at").
+		OrderDesc("record_id").
+		Limit(1).
+		Scan(&row)
+	if err != nil {
+		return nil, errs.Wrapf(err, "failed to load unfinished Worker Session for ticket %s", ticketId)
+	}
+	if n < 1 {
+		return nil, nil
+	}
+	return &row, nil
+}
+
+func allUnfinishedSessions(rail miso.Rail, db *gorm.DB) (map[string]*WorkerSession, error) {
+	rows := make([]WorkerSession, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		In("state", []string{SessionStateActive, SessionStateFinishRequested}).
+		OrderDesc("started_at").
+		OrderDesc("record_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list unfinished Worker Sessions")
+	}
+	result := make(map[string]*WorkerSession)
+	for i := range rows {
+		if _, ok := result[rows[i].HomeOptionId]; !ok {
+			copied := rows[i]
+			result[rows[i].HomeOptionId] = &copied
+		}
+	}
+	return result, nil
+}
+
+func readyTickets(rail miso.Rail, db *gorm.DB) ([]ticket.Ticket, error) {
+	rows := make([]ticket.Ticket, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(ticket.TableTicket).
+		Eq("status", ticket.StatusReady).
+		Eq("deleted", false).
+		Order("created_at").
+		Order("record_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list ready tickets")
+	}
+	return rows, nil
+}
+
+func claimableTicketsForHome(home string, ready []ticket.Ticket) []ticket.Ticket {
+	target := strings.TrimSpace(home)
+	result := make([]ticket.Ticket, 0)
+	for _, t := range ready {
+		if !strings.EqualFold(strings.TrimSpace(t.Home), target) {
+			continue
+		}
+		if t.AgentSpawnId != nil && strings.TrimSpace(*t.AgentSpawnId) != "" {
+			continue
+		}
+		result = append(result, t)
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		if !result[i].CreatedAt.Equal(result[j].CreatedAt.Time) {
+			return result[i].CreatedAt.Time.Before(result[j].CreatedAt.Time)
+		}
+		return result[i].RecordId < result[j].RecordId
+	})
+	return result
+}
+
+func loadCurrentTicket(rail miso.Rail, db *gorm.DB, ticketId string) (*CurrentTicket, error) {
+	type row struct {
+		RecordId string `gorm:"column:record_id"`
+		Title    string `gorm:"column:title"`
+		Status   string `gorm:"column:status"`
+	}
+	var r row
+	n, err := dbquery.NewQuery(rail, db).
+		Table(ticket.TableTicket).
+		Select("record_id, title, status").
+		Eq("record_id", ticketId).
+		Scan(&r)
+	if err != nil {
+		return nil, errs.Wrapf(err, "failed to load ticket %s", ticketId)
+	}
+	if n < 1 {
+		return nil, nil
+	}
+	return &CurrentTicket{ID: r.RecordId, Title: r.Title, Status: r.Status}, nil
+}
+
+func homePathBlocked(opt homeoption.HomeOption) (bool, string) {
+	path := strings.TrimSpace(opt.AbsolutePath)
+	if path == "" {
+		return true, "Home Option has no absolute path"
+	}
+	if !filepath.IsAbs(path) {
+		return true, "Home Option path is not absolute"
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return true, "Home Option path is invalid: " + err.Error()
+	}
+	if !info.IsDir() {
+		return true, "Home Option path is not a directory"
+	}
+	return false, ""
+}
+
+func codedErr(code string, msg string, args ...any) error {
+	return errs.NewErrfCode(code, msg, args...)
+}

@@ -79,6 +79,14 @@ func (f *fakeTmuxLauncher) NewWindow(req WindowRequest) (string, error) {
 	return id, nil
 }
 
+func (f *fakeTmuxLauncher) NewSessionWindow(req WindowRequest) (string, error) {
+	return f.NewWindow(req)
+}
+
+func (f *fakeTmuxLauncher) KillSession(string, string) error {
+	return nil
+}
+
 func (f *fakeTmuxLauncher) ListWindows(tmuxPath string) ([]AgentWindow, error) {
 	f.listWindowsCalls++
 	if f.listWindowsCh != nil {

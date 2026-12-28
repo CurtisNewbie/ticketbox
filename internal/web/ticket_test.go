@@ -18,6 +18,7 @@ import (
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/remote"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/CurtisNewbie/ticketbox/internal/worker"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
 	"github.com/gin-gonic/gin"
@@ -58,6 +59,9 @@ func prepare(t *testing.T) *gorm.DB {
 		}
 		if err := remote.AutoMigrate(testDB); err != nil {
 			t.Fatalf("migrate remote: %v", err)
+		}
+		if err := worker.AutoMigrate(testDB); err != nil {
+			t.Fatalf("migrate worker: %v", err)
 		}
 	})
 	if err := testDB.Exec("DELETE FROM " + ticket.TableTicket).Error; err != nil {
@@ -101,6 +105,12 @@ func prepare(t *testing.T) *gorm.DB {
 	}
 	if err := testDB.Exec("DELETE FROM " + remote.TableRemoteSetting).Error; err != nil {
 		t.Fatalf("clear remote setting: %v", err)
+	}
+	if err := testDB.Exec("DELETE FROM " + worker.TableWorkerSession).Error; err != nil {
+		t.Fatalf("clear worker sessions: %v", err)
+	}
+	if err := testDB.Exec("DELETE FROM " + worker.TableWorkerState).Error; err != nil {
+		t.Fatalf("clear worker states: %v", err)
 	}
 	return testDB
 }

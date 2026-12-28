@@ -15,8 +15,33 @@
   var TAB_DELETED = 'deleted';
   var TAB_HOMES = 'homes';
   var TAB_AGENTS = 'agents';
+  var TAB_WORKERS = 'workers';
   var TAB_REMOTE = 'remote';
   var TAB_DIFF = 'diff';
+  var WORKER_STATE_RUNNING = 'running';
+  var WORKER_STATE_WAITING = 'waiting';
+  var WORKER_STATE_IDLE = 'idle';
+  var WORKER_STATE_STOPPED = 'stopped';
+  var WORKER_ACTION_START = 'start';
+  var WORKER_ACTION_STOP = 'stop';
+  var WORKER_PANEL_MODE_LIST = 'list';
+  var WORKER_PANEL_MODE_SPLIT = 'split';
+  var WORKER_PANEL_MODE_FOCUS = 'focus';
+  var WORKER_STATE_PRESENTATION = {};
+  WORKER_STATE_PRESENTATION[WORKER_STATE_RUNNING] = { label: 'Running', tone: 'working' };
+  WORKER_STATE_PRESENTATION[WORKER_STATE_WAITING] = { label: 'Waiting', tone: 'waiting' };
+  WORKER_STATE_PRESENTATION[WORKER_STATE_IDLE] = { label: 'Idle', tone: 'idle' };
+  WORKER_STATE_PRESENTATION[WORKER_STATE_STOPPED] = { label: 'Stopped', tone: 'gray' };
+  var WORKER_BLOCKED_PRESENTATION = { label: 'Blocked', tone: 'error' };
+  var WORKER_DRAINING_PRESENTATION = { label: 'Draining', tone: 'waiting' };
+  var WORKER_SESSION_STATE_ACTIVE = 'active';
+  var WORKER_SESSION_STATE_FINISH_REQUESTED = 'finish_requested';
+  var WORKER_SESSION_STATE_FINISHED = 'finished';
+  var WORKER_SESSION_STATE_PRESENTATION = {};
+  WORKER_SESSION_STATE_PRESENTATION[WORKER_SESSION_STATE_ACTIVE] = { label: 'Active', tone: 'working', live: true, finished: false };
+  WORKER_SESSION_STATE_PRESENTATION[WORKER_SESSION_STATE_FINISH_REQUESTED] = { label: 'Finishing', tone: 'waiting', live: true, finished: false };
+  WORKER_SESSION_STATE_PRESENTATION[WORKER_SESSION_STATE_FINISHED] = { label: 'Finished', tone: 'gray', live: false, finished: true };
+  var WORKER_MARKER_LABEL = 'Worker';
   var REMOTE_REFRESH_LEAD_MS = 5000;
   var REMOTE_RETRY_MS = 5000;
   var REMOTE_DISABLED_HINT = 'Remote access is disabled while server.host is loopback. Set server.host to 0.0.0.0 and restart.';
@@ -983,6 +1008,7 @@
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
       subagentBadge: running ? agentChatSubagentBadgeView(chat.runningSubagentCount) : null,
+      worker: workerMarkerView(chat),
       stateLabel: stateLabel,
       removeVisible: attachedCount === 0 && !homeAttached,
       createdAt: chat.createdAt
@@ -1470,7 +1496,7 @@
 
   function agentChatTabActive(activeTab) {
     var tab = typeof activeTab === 'string' ? activeTab.trim() : '';
-    return tab === '' || tab === TAB_AGENTS;
+    return tab === '' || tab === TAB_AGENTS || tab === TAB_WORKERS;
   }
 
   function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible, activeTab) {
@@ -1721,6 +1747,31 @@
     return view ? view.subagentBadge : null;
   }
 
+  function agentChatHeaderWorker(sessionId, pageData, openedEntry) {
+    var view = agentChatView(agentChatSubagentSource(sessionId, pageData, openedEntry));
+    return view ? view.worker : null;
+  }
+
+  function workerActionConfirm(home, action) {
+    var name = workerTrim(home);
+    var target = name !== '' ? 'Home "' + name + '"' : 'this Home';
+    if (action === WORKER_ACTION_START) {
+      return {
+        title: 'Start Worker',
+        okLabel: 'Start',
+        message: 'Start the Worker for ' + target + '? It will claim the oldest Ready ticket for this Home.'
+      };
+    }
+    if (action === WORKER_ACTION_STOP) {
+      return {
+        title: 'Stop Worker',
+        okLabel: 'Stop',
+        message: 'Stop the Worker for ' + target + '? The current Worker Session keeps running until it ends and no new ticket is claimed.'
+      };
+    }
+    return null;
+  }
+
   function agentChatRemoveConfirm(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId : '';
     return {
@@ -1789,6 +1840,397 @@
       return true;
     }
     return tab === TAB_AGENTS && trigger === TRIGGER_EVENT;
+  }
+
+  function workerTrim(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  function workerTicketView(raw, withStatus) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var id = workerTrim(raw.id);
+    var title = workerTrim(raw.title);
+    if (id === '' && title === '') {
+      return null;
+    }
+    if (withStatus) {
+      return { id: id, title: title, status: workerTrim(raw.status) };
+    }
+    return { id: id, title: title };
+  }
+
+  function workerStateView(entry) {
+    var e = isPlainObject(entry) ? entry : {};
+    var rawState = workerTrim(e.state);
+    if (Object.prototype.hasOwnProperty.call(WORKER_STATE_PRESENTATION, rawState)) {
+      var presentation = WORKER_STATE_PRESENTATION[rawState];
+      return { state: rawState, stateLabel: presentation.label, stateTone: presentation.tone };
+    }
+    return {
+      state: rawState,
+      stateLabel: rawState !== '' ? rawState : WORKER_STATE_PRESENTATION[WORKER_STATE_STOPPED].label,
+      stateTone: 'gray'
+    };
+  }
+
+  function workerControlsView(entry, pendingAction) {
+    var e = isPlainObject(entry) ? entry : {};
+    var action = pendingAction === WORKER_ACTION_START || pendingAction === WORKER_ACTION_STOP ? pendingAction : '';
+    var pending = action !== '';
+    var blocked = e.blocked === true;
+    var draining = e.draining === true;
+    return {
+      pending: pending,
+      startLabel: action === WORKER_ACTION_START ? 'Starting...' : 'Start',
+      stopLabel: action === WORKER_ACTION_STOP ? 'Stopping...' : 'Stop',
+      startDisabled: blocked || draining || pending,
+      stopDisabled: draining || pending
+    };
+  }
+
+  function workerView(entry, pendingAction) {
+    var e = isPlainObject(entry) ? entry : {};
+    var stateView = workerStateView(e);
+    var blocked = e.blocked === true;
+    var draining = e.draining === true;
+    var currentTicket = workerTicketView(e.currentTicket, true);
+    var nextTicket = workerTicketView(e.nextTicket, false);
+    var queuedCount = nonNegativeCount(e.queuedCount);
+    var currentTicketTooltip = '';
+    if (currentTicket) {
+      if (currentTicket.id !== '' && currentTicket.status !== '') {
+        currentTicketTooltip = currentTicket.id + ' \u00b7 ' + currentTicket.status;
+      } else {
+        currentTicketTooltip = currentTicket.id || currentTicket.status;
+      }
+    }
+    var nextTicketTooltip = '';
+    if (nextTicket) {
+      nextTicketTooltip = nextTicket.id || nextTicket.title;
+    }
+    return {
+      homeOptionId: workerTrim(e.homeOptionId),
+      home: workerTrim(e.home),
+      state: stateView.state,
+      stateLabel: stateView.stateLabel,
+      stateTone: stateView.stateTone,
+      started: e.started === true,
+      draining: draining,
+      drainingLabel: draining ? WORKER_DRAINING_PRESENTATION.label : '',
+      drainingTone: draining ? WORKER_DRAINING_PRESENTATION.tone : '',
+      blocked: blocked,
+      blockedReason: blocked ? workerTrim(e.blockedReason) : '',
+      blockedLabel: blocked ? WORKER_BLOCKED_PRESENTATION.label : '',
+      blockedTone: blocked ? WORKER_BLOCKED_PRESENTATION.tone : '',
+      currentTicket: currentTicket,
+      currentTicketLabel: currentTicket ? currentTicket.title : '',
+      currentTicketTooltip: currentTicketTooltip,
+      queuedCount: queuedCount,
+      queuedLabel: queuedCount + (queuedCount === 1 ? ' ticket' : ' tickets'),
+      nextTicket: nextTicket,
+      nextTicketLabel: nextTicket ? nextTicket.title : '',
+      nextTicketTooltip: nextTicketTooltip,
+      controls: workerControlsView(e, pendingAction)
+    };
+  }
+
+  function workerListData(data) {
+    var d = isPlainObject(data) ? data : {};
+    return {
+      page: nonNegativeCount(d.page) || 1,
+      size: nonNegativeCount(d.size),
+      total: nonNegativeCount(d.total),
+      workers: Array.isArray(d.workers) ? d.workers : []
+    };
+  }
+
+  function workerListView(data, pendingById) {
+    var pending = isPlainObject(pendingById) ? pendingById : {};
+    return workerListData(data).workers.map(function (entry) {
+      var id = isPlainObject(entry) ? workerTrim(entry.homeOptionId) : '';
+      return workerView(entry, pending[id] || '');
+    });
+  }
+
+  function workersRefreshEligible(tab, trigger) {
+    if (tab !== TAB_WORKERS) {
+      return false;
+    }
+    return trigger === TRIGGER_EVENT || trigger === TRIGGER_OPEN;
+  }
+
+  function workerPanelPresentation(tab, selectedWorkerId, narrow) {
+    var selected = workerTrim(selectedWorkerId);
+    if (tab !== TAB_WORKERS || selected === '') {
+      return { visible: false, mode: WORKER_PANEL_MODE_LIST };
+    }
+    return {
+      visible: true,
+      mode: narrow === true ? WORKER_PANEL_MODE_FOCUS : WORKER_PANEL_MODE_SPLIT
+    };
+  }
+
+  function reconcileWorkerSelection(selectedWorkerId, views) {
+    var selected = workerTrim(selectedWorkerId);
+    if (selected === '' || !Array.isArray(views)) {
+      return '';
+    }
+    for (var i = 0; i < views.length; i++) {
+      if (views[i] && views[i].homeOptionId === selected) {
+        return selected;
+      }
+    }
+    return '';
+  }
+
+  function workerListUrl(page, size) {
+    var params = new URLSearchParams();
+    params.set('page', page);
+    params.set('size', size);
+    return '/ticket/workers?' + params.toString();
+  }
+
+  function workerPageCount(size, total) {
+    var pageSize = nonNegativeCount(size);
+    var count = nonNegativeCount(total);
+    return pageSize > 0 ? Math.max(1, Math.ceil(count / pageSize)) : 1;
+  }
+
+  function workerPager(page, size, total) {
+    var current = nonNegativeCount(page) || 1;
+    var count = nonNegativeCount(total);
+    var pages = workerPageCount(size, total);
+    return {
+      page: current,
+      pages: pages,
+      label: 'Page ' + current + ' of ' + pages + ' \u00b7 ' + count + (count === 1 ? ' worker' : ' workers'),
+      prevDisabled: current <= 1,
+      nextDisabled: current >= pages
+    };
+  }
+
+  function workerSessionsData(data) {
+    var d = isPlainObject(data) ? data : {};
+    return {
+      page: nonNegativeCount(d.page) || 1,
+      size: nonNegativeCount(d.size),
+      total: nonNegativeCount(d.total),
+      sessions: Array.isArray(d.sessions) ? d.sessions : []
+    };
+  }
+
+  function workerSessionsUrl(homeOptionId, page, size) {
+    var id = workerTrim(homeOptionId);
+    if (id === '') {
+      return '';
+    }
+    var params = new URLSearchParams();
+    params.set('homeOptionId', id);
+    params.set('page', page);
+    params.set('size', size);
+    return '/ticket/workers/sessions?' + params.toString();
+  }
+
+  function workerSessionTimeLabel(prefix, value) {
+    if (typeof value !== 'number' || !isFinite(value) || value <= 0) {
+      return '';
+    }
+    var date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    return prefix + ' ' + formatTime(value);
+  }
+
+  function workerSessionView(raw) {
+    var e = isPlainObject(raw) ? raw : {};
+    var sessionId = workerTrim(e.sessionId);
+    if (sessionId === '') {
+      return null;
+    }
+    var ticket = isPlainObject(e.ticket) ? e.ticket : {};
+    var ticketId = workerTrim(ticket.id);
+    var ticketTitle = workerTrim(ticket.title);
+    if (ticketTitle === '') {
+      ticketTitle = ticketId !== '' ? ticketId : 'Deleted Ticket';
+    }
+    var ticketStatus = workerTrim(ticket.status);
+    var ticketDeleted = ticket.deleted === true;
+    var state = workerTrim(e.state);
+    var presentation = Object.prototype.hasOwnProperty.call(WORKER_SESSION_STATE_PRESENTATION, state)
+      ? WORKER_SESSION_STATE_PRESENTATION[state]
+      : { label: state !== '' ? state : WORKER_SESSION_STATE_PRESENTATION[WORKER_SESSION_STATE_FINISHED].label, tone: 'gray', live: false, finished: false };
+    var startedAt = nonNegativeCount(e.startedAt);
+    var finishedAt = nonNegativeCount(e.finishedAt);
+    var startedLabel = workerSessionTimeLabel('Started', startedAt);
+    var finishedLabel = presentation.finished ? workerSessionTimeLabel('Finished', finishedAt) : '';
+    var timeLabel = [startedLabel, finishedLabel].filter(function (part) { return part !== ''; }).join(' \u00b7 ');
+    return {
+      sessionId: sessionId,
+      homeOptionId: workerTrim(e.homeOptionId),
+      home: workerTrim(e.home),
+      ticketId: ticketId,
+      ticketTitle: ticketTitle,
+      ticketStatus: ticketStatus,
+      ticketStatusTone: statusTone(ticketStatus),
+      ticketDeleted: ticketDeleted,
+      state: state,
+      stateLabel: presentation.label,
+      stateTone: presentation.tone,
+      live: presentation.live,
+      finished: presentation.finished,
+      finishReason: workerTrim(e.finishReason),
+      startedAt: startedAt,
+      finishedAt: finishedAt,
+      startedLabel: startedLabel,
+      finishedLabel: finishedLabel,
+      timeLabel: timeLabel
+    };
+  }
+
+  function workerSessionsView(data) {
+    var groups = [];
+    var byTicket = {};
+    workerSessionsData(data).sessions.forEach(function (raw) {
+      var session = workerSessionView(raw);
+      if (!session) {
+        return;
+      }
+      var key = session.ticketId !== '' ? session.ticketId : session.ticketTitle;
+      var group = byTicket[key];
+      if (!group) {
+        group = {
+          ticketId: session.ticketId,
+          ticketTitle: session.ticketTitle,
+          ticketStatus: session.ticketStatus,
+          ticketStatusTone: session.ticketStatusTone,
+          ticketDeleted: session.ticketDeleted,
+          live: false,
+          sessions: []
+        };
+        byTicket[key] = group;
+        groups.push(group);
+      }
+      group.sessions.push(session);
+      if (session.live) {
+        group.live = true;
+      }
+    });
+    groups.forEach(function (group) {
+      var live = [];
+      var rest = [];
+      group.sessions.forEach(function (session) {
+        if (session.live) {
+          live.push(session);
+        } else {
+          rest.push(session);
+        }
+      });
+      group.sessions = live.concat(rest);
+    });
+    var liveGroups = [];
+    var finishedGroups = [];
+    groups.forEach(function (group) {
+      if (group.live) {
+        liveGroups.push(group);
+      } else {
+        finishedGroups.push(group);
+      }
+    });
+    return liveGroups.concat(finishedGroups);
+  }
+
+  function workerSessionsContainSession(data, sessionId) {
+    var id = workerTrim(sessionId);
+    if (id === '') {
+      return false;
+    }
+    var sessions = workerSessionsData(data).sessions;
+    for (var i = 0; i < sessions.length; i++) {
+      if (isPlainObject(sessions[i]) && workerTrim(sessions[i].sessionId) === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function workerSessionChat(session) {
+    if (!isPlainObject(session)) {
+      return null;
+    }
+    var sessionId = workerTrim(session.sessionId);
+    if (sessionId === '') {
+      return null;
+    }
+    var ticketId = workerTrim(session.ticketId);
+    var live = session.live === true;
+    return {
+      sessionId: sessionId,
+      sessionName: workerTrim(session.ticketTitle) !== '' ? workerTrim(session.ticketTitle) : sessionId,
+      attachedTicketIds: session.ticketDeleted === true || ticketId === '' ? [] : [ticketId],
+      running: live,
+      canCloseTmux: live
+    };
+  }
+
+  function workerSessionChatMode(tab, selectedWorkerId, sessionsData, openedSessionId, narrow) {
+    var panel = workerPanelPresentation(tab, selectedWorkerId, narrow);
+    var id = workerTrim(openedSessionId);
+    if (!panel.visible || id === '' || !workerSessionsContainSession(sessionsData, id)) {
+      return 'none';
+    }
+    return narrow === true ? 'dialog' : 'panel';
+  }
+
+  function agentChatSplitHost(tab, narrow, selectedWorkerId, sessionsData, openedSessionId, draftHome) {
+    if (workerTrim(draftHome) !== '') {
+      return tab === TAB_AGENTS ? TAB_AGENTS : '';
+    }
+    if (workerTrim(openedSessionId) === '') {
+      return '';
+    }
+    if (tab === TAB_AGENTS) {
+      return TAB_AGENTS;
+    }
+    if (tab === TAB_WORKERS && workerSessionChatMode(tab, selectedWorkerId, sessionsData, openedSessionId, narrow) === 'panel') {
+      return TAB_WORKERS;
+    }
+    return '';
+  }
+
+  function workerMarkerView(chat) {
+    if (!isPlainObject(chat) || chat.createdByWorker !== true) {
+      return null;
+    }
+    var state = workerTrim(chat.workerState);
+    var presentation = Object.prototype.hasOwnProperty.call(WORKER_SESSION_STATE_PRESENTATION, state)
+      ? WORKER_SESSION_STATE_PRESENTATION[state]
+      : null;
+    var stateLabel = presentation ? presentation.label : state;
+    var tone = presentation ? presentation.tone : 'gray';
+    var tooltip = stateLabel !== '' ? WORKER_MARKER_LABEL + ' \u00b7 ' + stateLabel : WORKER_MARKER_LABEL;
+    return {
+      visible: true,
+      label: WORKER_MARKER_LABEL,
+      state: state,
+      stateLabel: stateLabel,
+      tone: tone,
+      tooltip: tooltip,
+      accessibleLabel: tooltip
+    };
+  }
+
+  function agentChatDiffBackTab(returnTab, narrow) {
+    var tab = workerTrim(returnTab);
+    if (tab === '' || tab === TAB_DIFF) {
+      return TAB_TICKETS;
+    }
+    if (tab === TAB_WORKERS) {
+      return TAB_WORKERS;
+    }
+    return narrow === true ? tab : TAB_AGENTS;
   }
 
   function agentChatMessagesUrl(sessionId, cursor) {
@@ -5485,8 +5927,41 @@
     TAB_DELETED: TAB_DELETED,
     TAB_HOMES: TAB_HOMES,
     TAB_AGENTS: TAB_AGENTS,
+    TAB_WORKERS: TAB_WORKERS,
     TAB_REMOTE: TAB_REMOTE,
     TAB_DIFF: TAB_DIFF,
+    WORKER_STATE_RUNNING: WORKER_STATE_RUNNING,
+    WORKER_STATE_WAITING: WORKER_STATE_WAITING,
+    WORKER_STATE_IDLE: WORKER_STATE_IDLE,
+    WORKER_STATE_STOPPED: WORKER_STATE_STOPPED,
+    WORKER_ACTION_START: WORKER_ACTION_START,
+    WORKER_ACTION_STOP: WORKER_ACTION_STOP,
+    WORKER_PANEL_MODE_LIST: WORKER_PANEL_MODE_LIST,
+    WORKER_PANEL_MODE_SPLIT: WORKER_PANEL_MODE_SPLIT,
+    WORKER_PANEL_MODE_FOCUS: WORKER_PANEL_MODE_FOCUS,
+    WORKER_DRAINING_PRESENTATION: WORKER_DRAINING_PRESENTATION,
+    WORKER_SESSION_STATE_ACTIVE: WORKER_SESSION_STATE_ACTIVE,
+    WORKER_SESSION_STATE_FINISH_REQUESTED: WORKER_SESSION_STATE_FINISH_REQUESTED,
+    WORKER_SESSION_STATE_FINISHED: WORKER_SESSION_STATE_FINISHED,
+    workerView: workerView,
+    workerListView: workerListView,
+    workerListData: workerListData,
+    workersRefreshEligible: workersRefreshEligible,
+    workerPanelPresentation: workerPanelPresentation,
+    reconcileWorkerSelection: reconcileWorkerSelection,
+    workerListUrl: workerListUrl,
+    workerPager: workerPager,
+    workerSessionsData: workerSessionsData,
+    workerSessionsUrl: workerSessionsUrl,
+    workerSessionView: workerSessionView,
+    workerSessionsView: workerSessionsView,
+    workerSessionsContainSession: workerSessionsContainSession,
+    workerSessionChat: workerSessionChat,
+    workerSessionChatMode: workerSessionChatMode,
+    agentChatSplitHost: agentChatSplitHost,
+    workerActionConfirm: workerActionConfirm,
+    workerMarkerView: workerMarkerView,
+    agentChatDiffBackTab: agentChatDiffBackTab,
     REMOTE_REFRESH_LEAD_MS: REMOTE_REFRESH_LEAD_MS,
     REMOTE_RETRY_MS: REMOTE_RETRY_MS,
     TRIGGER_EVENT: TRIGGER_EVENT,
@@ -5592,6 +6067,7 @@
     agentChatHeaderTitle: agentChatHeaderTitle,
     agentChatHeaderHome: agentChatHeaderHome,
     agentChatHeaderSubagentBadge: agentChatHeaderSubagentBadge,
+    agentChatHeaderWorker: agentChatHeaderWorker,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatAttachState: agentChatAttachState,

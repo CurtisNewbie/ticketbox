@@ -68,6 +68,8 @@ type AgentChatEntry struct {
 	Unread               bool                      `json:"unread"`
 	AttachedTicketIds    []string                  `json:"attachedTicketIds"`
 	AttachedTickets      []AgentChatAttachedTicket `json:"attachedTickets"`
+	CreatedByWorker      bool                      `json:"createdByWorker"`
+	WorkerState          string                    `json:"workerState"`
 	Running              bool                      `json:"running"`
 	CanCloseTmux         bool                      `json:"canCloseTmux"`
 	SessionStatus        string                    `json:"sessionStatus"`

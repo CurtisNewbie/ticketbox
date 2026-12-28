@@ -2,6 +2,8 @@ package web
 
 import (
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/CurtisNewbie/ticketbox/internal/worker"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
 )
@@ -60,26 +62,46 @@ func ListHomeOptions(inb *miso.Inbound, req ListHomeOptionReq) (ListHomeOptionRe
 // misoapi-http: POST /home-option/create
 // misoapi-desc: Create a Home Option
 func CreateHomeOption(inb *miso.Inbound, req CreateHomeOptionReq) (homeoption.Entry, error) {
-	return homeoption.Create(inb.Rail(), sqlite.GetDB(), homeoption.CreateParam{
+	entry, err := homeoption.Create(inb.Rail(), sqlite.GetDB(), homeoption.CreateParam{
 		Name:         req.Name,
 		AbsolutePath: req.AbsolutePath,
 		ExtraPrompt:  req.ExtraPrompt,
 	})
+	if err != nil {
+		return homeoption.Entry{}, err
+	}
+	notifyHomeOptionWorkerChange()
+	return entry, nil
 }
 
 // misoapi-http: POST /home-option/update
 // misoapi-desc: Update an active Home Option
 func UpdateHomeOption(inb *miso.Inbound, req UpdateHomeOptionReq) (homeoption.Entry, error) {
-	return homeoption.Update(inb.Rail(), sqlite.GetDB(), homeoption.UpdateParam{
+	entry, err := homeoption.Update(inb.Rail(), sqlite.GetDB(), homeoption.UpdateParam{
 		RecordId:     req.RecordId,
 		Name:         req.Name,
 		AbsolutePath: req.AbsolutePath,
 		ExtraPrompt:  req.ExtraPrompt,
 	})
+	if err != nil {
+		return homeoption.Entry{}, err
+	}
+	notifyHomeOptionWorkerChange()
+	return entry, nil
 }
 
 // misoapi-http: POST /home-option/delete
-// misoapi-desc: Delete a Home Option
+// misoapi-desc: Delete a Home Option; fails with HOME_OPTION_WORKER_ACTIVE and changes nothing when the target Home Option's Worker is started or has an unfinished Worker Session
 func DeleteHomeOption(inb *miso.Inbound, req HomeOptionIDReq) (homeoption.Entry, error) {
-	return homeoption.Delete(inb.Rail(), sqlite.GetDB(), req.RecordId)
+	entry, err := worker.DeleteHomeOption(inb.Rail(), sqlite.GetDB(), req.RecordId)
+	if err != nil {
+		return homeoption.Entry{}, err
+	}
+	notifyHomeOptionWorkerChange()
+	return entry, nil
+}
+
+func notifyHomeOptionWorkerChange() {
+	workerService.Wake()
+	ticket.NotifyWorkersChanged()
 }

@@ -5040,7 +5040,7 @@ test('embedded Agents row action wires Close Tmux and Remove menu handlers with 
   const end = index.indexOf('function agentChatSettledFormNode(form)', start);
   assert.ok(start !== -1 && end !== -1, 'missing closeAgentRowTmux');
   const body = index.slice(start, end);
-  assert.match(body, /try \{\s*await postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: sessionId \}\);\s*\} catch \(err\) \{\s*showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*return;\s*\} finally \{\s*agentChatClosePending = false;\s*renderAgentChats\(\);\s*\}\s*await refreshAgentChats\(false\);/);
+  assert.match(body, /try \{\s*await postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: sessionId \}\);\s*\} catch \(err\) \{\s*showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*if \(state\.tab === TicketboxTicketLogic\.TAB_WORKERS\) \{\s*showWorkersError\(TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*\}\s*return;\s*\} finally \{\s*agentChatClosePending = false;\s*renderAgentChats\(\);\s*\}\s*await refreshAgentChats\(false\);/);
   assert.match(body, /showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\)/);
   assert.equal(body.includes('await loadAgentChats(false)'), false);
   assert.equal(body.includes('closeAgentChat('), false);
@@ -5053,7 +5053,7 @@ test('embedded Agents row action wires Close Tmux and Remove menu handlers with 
   assert.match(removeBody, /var confirm = TicketboxTicketLogic\.agentChatRemoveConfirm\(sessionId\);/);
   assert.match(removeBody, /var ok = await askConfirm\(confirm\.title, confirm\.message, confirm\.okLabel, true, false\);/);
   assert.match(removeBody, /agentChatRemovePending = true;\s*renderAgentChats\(\);/);
-  assert.match(removeBody, /try \{\s*await postJson\('\/ticket\/agent-chats\/remove', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Remove failed'\);\s*\} finally \{\s*agentChatRemovePending = false;\s*renderAgentChats\(\);/);
+  assert.match(removeBody, /try \{\s*await postJson\('\/ticket\/agent-chats\/remove', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Remove failed'\);\s*if \(state\.tab === TicketboxTicketLogic\.TAB_WORKERS\) \{\s*showWorkersError\(err && err\.message \? err\.message : 'Remove failed'\);\s*\}\s*\} finally \{\s*agentChatRemovePending = false;\s*renderAgentChats\(\);/);
 });
 
 test('embedded Agents row context menu opens on context menu, long press and keyboard and closes on dismiss', () => {
@@ -12091,14 +12091,14 @@ test('top bar is one row holding the scrolling tab list and icon-only theme and 
   assert.match(index, /function applyTheme\(theme\) \{[\s\S]*?setAttribute\('data-theme-icon', TicketboxTicketLogic\.themeIcon\(resolved\)\)[\s\S]*?setAttribute\('aria-label', label\)[\s\S]*?\.title = label;/);
 });
 
-test('top tab strip orders Tickets, Agents, Homes, Remote, Deleted', () => {
+test('top tab strip orders Tickets, Agents, Workers, Homes, Remote, Deleted', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
   assert.ok(header, 'missing main-header top bar');
   const tabs = header[1].match(/<div class="tabs" role="tablist">([\s\S]*?)<\/div>/);
   assert.ok(tabs, 'missing tab list inside the top bar');
   const order = [...tabs[1].matchAll(/<button id="(tab-[^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(order, ['tab-tickets', 'tab-agents', 'tab-homes', 'tab-remote', 'tab-deleted']);
+  assert.deepEqual(order, ['tab-tickets', 'tab-agents', 'tab-workers', 'tab-homes', 'tab-remote', 'tab-deleted']);
   const remote = tabs[1].match(/<button[^>]*id="tab-remote"[^>]*>/);
   assert.ok(remote, 'missing Remote tab');
   assert.match(remote[0], /\bhidden\b/, 'Remote must stay hidden until Remote access status makes it visible');
@@ -12912,7 +12912,7 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   assert.match(
     dialog[1],
-    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-status"><\/span>\s*<span id="agent-chat-subagent-count" class="agent-chat-subagent-badge" role="img" hidden><\/span>/
+    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden><\/span>\s*<span id="agent-chat-status"><\/span>\s*<span id="agent-chat-subagent-count" class="agent-chat-subagent-badge" role="img" hidden><\/span>/
   );
 
   const badgeRule = index.match(/\.agent-chat-subagent-badge\s*\{([^}]*)\}/);
@@ -26657,6 +26657,2002 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(list.children.length, 0);
   assert.equal(empty.hidden, false);
   assert.equal(protoDialog.open, true);
+});
+
+test('workerListView maps Worker entries into state, current ticket, queue and control views', () => {
+  assert.equal(logic.TAB_WORKERS, 'workers');
+  assert.equal(logic.WORKER_STATE_RUNNING, 'running');
+  assert.equal(logic.WORKER_STATE_WAITING, 'waiting');
+  assert.equal(logic.WORKER_STATE_IDLE, 'idle');
+  assert.equal(logic.WORKER_STATE_STOPPED, 'stopped');
+  assert.equal(logic.WORKER_ACTION_START, 'start');
+  assert.equal(logic.WORKER_ACTION_STOP, 'stop');
+  const views = logic.workerListView({
+    page: 1,
+    size: 10,
+    total: 3,
+    workers: [
+      {
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        state: 'running',
+        started: true,
+        draining: false,
+        blocked: false,
+        blockedReason: '',
+        currentTicket: { id: 't1', title: 'Fix bug', status: 'followed' },
+        queuedCount: 2,
+        nextTicket: { id: 't2', title: 'Next ticket' }
+      },
+      {
+        homeOptionId: 'h2',
+        home: 'docs',
+        state: 'waiting',
+        started: false,
+        draining: true,
+        blocked: false,
+        blockedReason: '',
+        currentTicket: { id: 't3', title: 'Write doc', status: 'followed' },
+        queuedCount: 1,
+        nextTicket: { id: 't4', title: 'Another' }
+      },
+      {
+        homeOptionId: 'h3',
+        home: 'broken',
+        state: 'stopped',
+        started: false,
+        draining: false,
+        blocked: true,
+        blockedReason: 'Home Option has no absolute path',
+        currentTicket: null,
+        queuedCount: 0,
+        nextTicket: null
+      }
+    ]
+  }, { h2: 'stop' });
+  assert.deepEqual(views[0], {
+    homeOptionId: 'h1',
+    home: 'ticketbox',
+    state: 'running',
+    stateLabel: 'Running',
+    stateTone: 'working',
+    started: true,
+    draining: false,
+    drainingLabel: '',
+    drainingTone: '',
+    blocked: false,
+    blockedReason: '',
+    blockedLabel: '',
+    blockedTone: '',
+    currentTicket: { id: 't1', title: 'Fix bug', status: 'followed' },
+    currentTicketLabel: 'Fix bug',
+    currentTicketTooltip: 't1 \u00b7 followed',
+    queuedCount: 2,
+    queuedLabel: '2 tickets',
+    nextTicket: { id: 't2', title: 'Next ticket' },
+    nextTicketLabel: 'Next ticket',
+    nextTicketTooltip: 't2',
+    controls: {
+      pending: false,
+      startLabel: 'Start',
+      stopLabel: 'Stop',
+      startDisabled: false,
+      stopDisabled: false
+    }
+  });
+  assert.deepEqual(views[1], {
+    homeOptionId: 'h2',
+    home: 'docs',
+    state: 'waiting',
+    stateLabel: 'Waiting',
+    stateTone: 'waiting',
+    started: false,
+    draining: true,
+    drainingLabel: 'Draining',
+    drainingTone: 'waiting',
+    blocked: false,
+    blockedReason: '',
+    blockedLabel: '',
+    blockedTone: '',
+    currentTicket: { id: 't3', title: 'Write doc', status: 'followed' },
+    currentTicketLabel: 'Write doc',
+    currentTicketTooltip: 't3 \u00b7 followed',
+    queuedCount: 1,
+    queuedLabel: '1 ticket',
+    nextTicket: { id: 't4', title: 'Another' },
+    nextTicketLabel: 'Another',
+    nextTicketTooltip: 't4',
+    controls: {
+      pending: true,
+      startLabel: 'Start',
+      stopLabel: 'Stopping...',
+      startDisabled: true,
+      stopDisabled: true
+    }
+  });
+  assert.deepEqual(views[2], {
+    homeOptionId: 'h3',
+    home: 'broken',
+    state: 'stopped',
+    stateLabel: 'Stopped',
+    stateTone: 'gray',
+    started: false,
+    draining: false,
+    drainingLabel: '',
+    drainingTone: '',
+    blocked: true,
+    blockedReason: 'Home Option has no absolute path',
+    blockedLabel: 'Blocked',
+    blockedTone: 'error',
+    currentTicket: null,
+    currentTicketLabel: '',
+    currentTicketTooltip: '',
+    queuedCount: 0,
+    queuedLabel: '0 tickets',
+    nextTicket: null,
+    nextTicketLabel: '',
+    nextTicketTooltip: '',
+    controls: {
+      pending: false,
+      startLabel: 'Start',
+      stopLabel: 'Stop',
+      startDisabled: true,
+      stopDisabled: false
+    }
+  });
+  assert.equal(logic.workerView({ homeOptionId: 'h4', home: 'idle-home', state: 'idle', started: true }, '').stateLabel, 'Idle');
+  assert.equal(logic.workerView({ homeOptionId: 'h5', home: 'stopped-home', state: 'stopped' }, '').stateLabel, 'Stopped');
+  assert.equal(logic.workerView({ homeOptionId: 'h6', home: 'unknown-home', state: 'paused' }, '').stateLabel, 'paused');
+  assert.equal(logic.workerView({ homeOptionId: 'h7', home: 'starting-home', state: 'idle' }, 'start').controls.startLabel, 'Starting...');
+  assert.equal(logic.workerView({ homeOptionId: 'h8', home: 'start-pending', state: 'idle' }, 'start').controls.stopDisabled, true);
+});
+
+test('blocked Worker keeps its session state label and exposes a separate Blocked presentation', () => {
+  const cases = [
+    {
+      entry: { homeOptionId: 'b1', home: 'broken', state: 'stopped', started: false, draining: false, blocked: true, blockedReason: 'Home Option has no absolute path' },
+      stateLabel: 'Stopped', stateTone: 'gray', drainingLabel: '', drainingTone: '',
+      startDisabled: true, stopDisabled: false
+    },
+    {
+      entry: { homeOptionId: 'b2', home: 'running-broken', state: 'running', started: true, draining: false, blocked: true, blockedReason: 'Home Option path is missing' },
+      stateLabel: 'Running', stateTone: 'working', drainingLabel: '', drainingTone: '',
+      startDisabled: true, stopDisabled: false
+    },
+    {
+      entry: { homeOptionId: 'b3', home: 'waiting-broken', state: 'waiting', started: true, draining: false, blocked: true, blockedReason: 'Home Option path is a file' },
+      stateLabel: 'Waiting', stateTone: 'waiting', drainingLabel: '', drainingTone: '',
+      startDisabled: true, stopDisabled: false
+    },
+    {
+      entry: { homeOptionId: 'b4', home: 'draining-broken', state: 'waiting', started: false, draining: true, blocked: true, blockedReason: 'Home Option path is not a directory' },
+      stateLabel: 'Waiting', stateTone: 'waiting', drainingLabel: 'Draining', drainingTone: 'waiting',
+      startDisabled: true, stopDisabled: true
+    }
+  ];
+  cases.forEach((c) => {
+    const view = logic.workerView(c.entry, '');
+    assert.equal(view.stateLabel, c.stateLabel);
+    assert.equal(view.stateTone, c.stateTone);
+    assert.equal(view.drainingLabel, c.drainingLabel);
+    assert.equal(view.drainingTone, c.drainingTone);
+    assert.equal(view.blocked, true);
+    assert.equal(view.blockedLabel, 'Blocked');
+    assert.equal(view.blockedTone, 'error');
+    assert.equal(view.blockedReason, c.entry.blockedReason);
+    assert.equal(view.controls.startDisabled, c.startDisabled);
+    assert.equal(view.controls.stopDisabled, c.stopDisabled);
+  });
+});
+
+test('workerActionConfirm names the Home and consequence for Start and Stop', () => {
+  assert.deepEqual(logic.workerActionConfirm('ticketbox', logic.WORKER_ACTION_START), {
+    title: 'Start Worker',
+    okLabel: 'Start',
+    message: 'Start the Worker for Home "ticketbox"? It will claim the oldest Ready ticket for this Home.'
+  });
+  assert.deepEqual(logic.workerActionConfirm('docs', logic.WORKER_ACTION_STOP), {
+    title: 'Stop Worker',
+    okLabel: 'Stop',
+    message: 'Stop the Worker for Home "docs"? The current Worker Session keeps running until it ends and no new ticket is claimed.'
+  });
+  assert.deepEqual(logic.workerActionConfirm('   ', logic.WORKER_ACTION_START), {
+    title: 'Start Worker',
+    okLabel: 'Start',
+    message: 'Start the Worker for this Home? It will claim the oldest Ready ticket for this Home.'
+  });
+  assert.deepEqual(logic.workerActionConfirm('', logic.WORKER_ACTION_STOP), {
+    title: 'Stop Worker',
+    okLabel: 'Stop',
+    message: 'Stop the Worker for this Home? The current Worker Session keeps running until it ends and no new ticket is claimed.'
+  });
+  assert.equal(logic.workerActionConfirm('ticketbox', 'unknown'), null);
+});
+
+test('workersRefreshEligible refreshes only the Workers tab on events and reconnect', () => {
+  assert.equal(logic.workersRefreshEligible(logic.TAB_WORKERS, logic.TRIGGER_EVENT), true);
+  assert.equal(logic.workersRefreshEligible(logic.TAB_WORKERS, logic.TRIGGER_OPEN), true);
+  assert.equal(logic.workersRefreshEligible(logic.TAB_AGENTS, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.workersRefreshEligible(logic.TAB_TICKETS, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.workersRefreshEligible(logic.TAB_HOMES, logic.TRIGGER_EVENT), false);
+  assert.equal(logic.workersRefreshEligible(logic.TAB_WORKERS, 'unknown'), false);
+});
+
+test('workerPanelPresentation, selection reconciliation, list URL and pager follow the Workers tab contract', () => {
+  assert.equal(logic.WORKER_PANEL_MODE_LIST, 'list');
+  assert.equal(logic.WORKER_PANEL_MODE_SPLIT, 'split');
+  assert.equal(logic.WORKER_PANEL_MODE_FOCUS, 'focus');
+  assert.deepEqual(logic.workerPanelPresentation(logic.TAB_WORKERS, '', false), { visible: false, mode: 'list' });
+  assert.deepEqual(logic.workerPanelPresentation(logic.TAB_WORKERS, ' h1 ', false), { visible: true, mode: 'split' });
+  assert.deepEqual(logic.workerPanelPresentation(logic.TAB_WORKERS, 'h1', true), { visible: true, mode: 'focus' });
+  assert.deepEqual(logic.workerPanelPresentation(logic.TAB_AGENTS, 'h1', false), { visible: false, mode: 'list' });
+  assert.deepEqual(logic.workerPanelPresentation(logic.TAB_WORKERS, '   ', true), { visible: false, mode: 'list' });
+  const views = logic.workerListView({
+    workers: [
+      { homeOptionId: 'h1', home: 'ticketbox', state: 'idle', started: true },
+      { homeOptionId: 'h2', home: 'docs', state: 'stopped' }
+    ]
+  });
+  assert.equal(logic.reconcileWorkerSelection(' h1 ', views), 'h1');
+  assert.equal(logic.reconcileWorkerSelection('h9', views), '');
+  assert.equal(logic.reconcileWorkerSelection('', views), '');
+  assert.equal(logic.workerListUrl(2, 10), '/ticket/workers?page=2&size=10');
+  assert.deepEqual(logic.workerPager(2, 10, 25), {
+    page: 2,
+    pages: 3,
+    label: 'Page 2 of 3 \u00b7 25 workers',
+    prevDisabled: false,
+    nextDisabled: false
+  });
+  assert.deepEqual(logic.workerPager(1, 10, 0), {
+    page: 1,
+    pages: 1,
+    label: 'Page 1 of 1 \u00b7 0 workers',
+    prevDisabled: true,
+    nextDisabled: true
+  });
+  assert.deepEqual(logic.workerPager(1, 10, 1), {
+    page: 1,
+    pages: 1,
+    label: 'Page 1 of 1 \u00b7 1 worker',
+    prevDisabled: true,
+    nextDisabled: true
+  });
+});
+
+test('embedded Workers tab sits after Agents and renders the list, split layout and selected Worker panel shell', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
+  assert.ok(header, 'missing main-header top bar');
+  const tabs = header[1].match(/<div class="tabs" role="tablist">([\s\S]*?)<\/div>/);
+  assert.ok(tabs, 'missing tab list inside the top bar');
+  const workersTab = tabs[1].match(/<button id="tab-workers"[^>]*>Workers<\/button>/);
+  assert.ok(workersTab, 'missing Workers tab button');
+  assert.match(workersTab[0], /type="button"/);
+  assert.match(workersTab[0], /role="tab"/);
+  assert.match(workersTab[0], /aria-selected="false"/);
+  assert.ok(tabs[1].indexOf('id="tab-agents"') < tabs[1].indexOf('id="tab-workers"'));
+  assert.ok(tabs[1].indexOf('id="tab-workers"') < tabs[1].indexOf('id="tab-homes"'));
+
+  const workersView = index.match(/<section id="workers-view"[^>]*>[\s\S]*?<\/section>/);
+  assert.ok(workersView, 'missing workers-view section');
+  assert.match(workersView[0], /<section id="workers-view" hidden>/);
+  assert.ok(index.indexOf('id="workers-view"') > index.indexOf('id="agents-view"'));
+  assert.match(workersView[0], /id="workers-split"/);
+  assert.match(workersView[0], /id="workers-list-panel"/);
+  assert.match(workersView[0], /<p id="workers-error" class="error" hidden><\/p>/);
+  assert.match(
+    workersView[0],
+    /<thead>\s*<tr>\s*<th>Home<\/th>\s*<th>State<\/th>\s*<th>Current Ticket<\/th>\s*<th>Queued<\/th>\s*<th>Next Ticket<\/th>\s*<th>Blocked Reason<\/th>\s*<th>Actions<\/th>\s*<\/tr>\s*<\/thead>/
+  );
+  assert.match(workersView[0], /<tbody id="workers"><\/tbody>/);
+  assert.match(
+    workersView[0],
+    /<footer class="pager">\s*<button id="workers-prev" type="button" disabled>Previous<\/button>\s*<span id="workers-page-info"><\/span>\s*<button id="workers-next" type="button" disabled>Next<\/button>\s*<\/footer>/
+  );
+  const panel = workersView[0].match(/<div id="worker-panel"([^>]*)>([\s\S]*?)<\/div>\s*<\/div>\s*<\/section>/);
+  assert.ok(panel, 'missing worker-panel shell');
+  assert.match(panel[1], /class="worker-panel"/);
+  assert.match(panel[1], /role="region"/);
+  assert.match(panel[1], /aria-label="Worker"/);
+  assert.match(panel[1], /\bhidden\b/);
+  assert.match(panel[2], /<button id="worker-panel-back" type="button" hidden>Back<\/button>/);
+  assert.match(panel[2], /<h2 id="worker-panel-title"><\/h2>/);
+  assert.match(panel[2], /<p id="worker-panel-error" class="error" hidden><\/p>/);
+  assert.match(panel[2], /<dt>Current Ticket<\/dt><dd id="worker-panel-current-ticket"><\/dd>/);
+  assert.match(panel[2], /<dt>Queued<\/dt><dd id="worker-panel-queued"><\/dd>/);
+  assert.match(panel[2], /<dt>Next Ticket<\/dt><dd id="worker-panel-next-ticket"><\/dd>/);
+  assert.match(panel[2], /<dt>Blocked Reason<\/dt><dd id="worker-panel-blocked-reason"><\/dd>/);
+  assert.match(panel[2], /<dt>State<\/dt><dd id="worker-panel-state"><\/dd>/);
+  assert.match(panel[2], /<button id="worker-panel-start" type="button">Start<\/button>/);
+  assert.match(panel[2], /<button id="worker-panel-stop" type="button">Stop<\/button>/);
+  assert.match(panel[2], /id="worker-panel-sessions"/);
+  assert.match(panel[2], /id="worker-panel-chat"/);
+
+  const desktop = [...index.matchAll(/@media \(min-width: 48\.0625rem\) \{([\s\S]*?)\n  \}/g)]
+    .map((match) => match[1])
+    .join('\n');
+  assert.ok(desktop.includes('main.workers-split'), 'missing desktop Workers split media block');
+  assert.match(desktop, /main\.workers-split\s*\{[^}]*height:\s*100vh/);
+  assert.match(desktop, /main\.workers-split #workers-split\s*\{[^}]*grid-template-columns:\s*22rem minmax\(0,\s*1fr\)/);
+  assert.match(desktop, /main\.workers-split #worker-panel\s*\{[^}]*border:\s*1px solid var\(--border-soft\)/);
+  assert.match(desktop, /main\.workers-split #workers-table\.workers-card-table tbody tr\.worker-row\.selected\s*\{[^}]*background:\s*var\(--accent-bg-soft\)/);
+  assert.match(index, /#workers-table\.workers-card-table\s*\{[^}]*display:\s*block/);
+  assert.match(index, /#workers-table\.workers-card-table td\[data-label\]::before\s*\{[^}]*content:\s*attr\(data-label\)/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /#workers-view\.worker-focused #workers-list-panel\s*\{[^}]*display:\s*none/);
+  assert.equal(/<input\b/.test(workersView[0]), false, 'Workers tab adds no editable input fields');
+  assert.match(index, /byId\('tab-workers'\)\.addEventListener\('click', function \(\) \{ switchTab\(TicketboxTicketLogic\.TAB_WORKERS\); \}\);/);
+  assert.match(index, /byId\('workers-prev'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshWorkers\(false, workerPage\.page - 1\);/);
+  assert.match(index, /byId\('workers-next'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshWorkers\(false, workerPage\.page \+ 1\);/);
+  assert.match(index, /byId\('worker-panel-back'\)\.addEventListener\('click', backToWorkersList\);/);
+  assert.match(index, /byId\('worker-panel-start'\)\.addEventListener\('click', function \(\) \{\s*runWorkerAction\(selectedWorkerId, TicketboxTicketLogic\.WORKER_ACTION_START\);\s*\}\);/);
+  assert.match(index, /byId\('worker-panel-stop'\)\.addEventListener\('click', function \(\) \{\s*runWorkerAction\(selectedWorkerId, TicketboxTicketLogic\.WORKER_ACTION_STOP\);\s*\}\);/);
+  assert.match(index, /function onNarrowMediaChange\(\) \{[\s\S]*?if \(typeof renderWorkersSplitLayout === 'function'\) \{\s*renderWorkersSplitLayout\(\);\s*\}/);
+  assert.match(index, /function refreshActiveTab\(\) \{[\s\S]*?if \(state\.tab === TicketboxTicketLogic\.TAB_WORKERS\) \{\s*refreshWorkers\(false, workerPage\.page\);\s*return;\s*\}/);
+});
+
+function makeWorkersHarness(indexSource, options) {
+  const config = options || {};
+  const elements = {};
+  function makeEl(tagName, id) {
+    const listeners = {};
+    const classes = new Set();
+    let text = '';
+    const element = {
+      id: id || '',
+      tagName: String(tagName || 'div').toUpperCase(),
+      children: [],
+      parentNode: null,
+      attributes: {},
+      hidden: false,
+      disabled: false,
+      title: '',
+      className: '',
+      colSpan: undefined,
+      value: '',
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        contains(name) { return classes.has(name); },
+        toggle(name, force) {
+          const on = force === undefined ? !classes.has(name) : !!force;
+          if (on) {
+            classes.add(name);
+          } else {
+            classes.delete(name);
+          }
+          return on;
+        }
+      },
+      appendChild(child) {
+        if (element.children.indexOf(child) === -1) {
+          element.children.push(child);
+        }
+        child.parentNode = element;
+        return child;
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      addEventListener(type, handler) {
+        if (!listeners[type]) {
+          listeners[type] = [];
+        }
+        listeners[type].push(handler);
+      },
+      click() {
+        if (element.disabled) {
+          return;
+        }
+        (listeners.click || []).forEach((handler) => handler({
+          target: element,
+          stopPropagation() {}
+        }));
+      },
+      closest() {
+        return null;
+      }
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() { return text; },
+      set(value) {
+        text = String(value);
+        element.children = [];
+      }
+    });
+    return element;
+  }
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeEl('div', id);
+    }
+    return elements[id];
+  };
+  ['app-main', 'workers-view', 'workers-split', 'workers-list-panel', 'worker-panel', 'workers-table', 'workers', 'workers-error', 'workers-page-info', 'workers-prev', 'workers-next', 'worker-panel-back', 'worker-panel-title', 'worker-panel-error', 'worker-panel-state', 'worker-panel-current-ticket', 'worker-panel-queued', 'worker-panel-next-ticket', 'worker-panel-blocked-reason', 'worker-panel-start', 'worker-panel-stop', 'worker-panel-sessions', 'worker-panel-chat', 'agents-view', 'tickets-view'].forEach((id) => {
+    byId(id);
+  });
+  elements['worker-panel'].hidden = true;
+  elements['worker-panel-back'].hidden = true;
+  const state = Object.assign({ statuses: [] }, config.state || { tab: logic.TAB_WORKERS, page: 1 });
+  const narrowMedia = { matches: config.narrow === true };
+  const requests = [];
+  const posts = [];
+  const errors = [];
+  const confirms = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: { hidden: false, createElement: (tag) => makeEl(tag) },
+    window: {
+      setTimeout() { return 0; },
+      clearTimeout() {}
+    },
+    console: { warn() {} },
+    state,
+    workerPage: config.workerPage || { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
+    workersData: config.workersData !== undefined ? config.workersData : null,
+    workersSeq: 0,
+    selectedWorkerId: config.selectedWorkerId || '',
+    workerPending: {},
+    workerConfirming: {},
+    narrowMedia,
+    agentChatNarrow() {
+      return narrowMedia.matches === true;
+    },
+    agentSummary: null,
+    agentSummarySeq: 0,
+    keywordTimer: null,
+    homeKeywordTimer: null,
+    agentChatDiffSeq: 0,
+    agentChatDiffState: null,
+    agentChatDiffReturnTab: logic.TAB_TICKETS,
+    spawnSelection: [],
+    closeAgentRowMenu() {},
+    closeHomeOptionMenu() {},
+    stopRemoteTab() {},
+    applyNarrowLayout() { return false; },
+    renderCreateAction() {},
+    renderAgentSummary() {},
+    renderAgentChatDiffPage() {},
+    loadList() { return Promise.resolve(); },
+    loadHomeOptions() { return Promise.resolve(); },
+    refreshAgentChats() { return Promise.resolve(); },
+    loadAgentChat() { return Promise.resolve(); },
+    startAgentChatDiffLoads() { return Promise.resolve(); },
+    refresh() {},
+    refreshHomeOptions() {},
+    refreshAgentChatDiff() {},
+    openedAgentChatSessionId: '',
+    agentRowLongPressTimer: null,
+    openAgentRowMenu() { return false; },
+    workerSessionsData: null,
+    workerSessionsWorkerId: '',
+    workerSessionsSeq: 0,
+    workerSessionPage: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
+    openAgentChat(id) { sandbox.openedAgentChatSessionId = id; },
+    closeAgentChat() { sandbox.openedAgentChatSessionId = ''; },
+    showError(id, message) {
+      const node = byId(id);
+      node.textContent = message;
+      node.hidden = !message;
+      errors.push({ id, message });
+    },
+    requestData(url) {
+      requests.push(url);
+      if (config.requestData) {
+        return config.requestData(url, requests.length, sandbox);
+      }
+      return Promise.resolve(config.data || { page: 1, size: 10, total: 0, workers: [] });
+    },
+    postJson(url, payload) {
+      posts.push({ url, payload });
+      if (config.postJson) {
+        return config.postJson(url, payload, posts.length, sandbox);
+      }
+      return Promise.resolve({});
+    },
+    askConfirm(title, message, okLabel, danger) {
+      const confirm = { title, message, okLabel, danger };
+      confirms.push(confirm);
+      if (config.askConfirm) {
+        return config.askConfirm(confirm, sandbox);
+      }
+      return Promise.resolve(true);
+    }
+  };
+  const source = [
+    'var workerPage;',
+    extractEmbeddedFunction(indexSource, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(indexSource, 'function statusLabel(value) {'),
+    extractEmbeddedFunction(indexSource, 'function statusPill(status, text) {'),
+    extractEmbeddedFunction(indexSource, 'function workerPillNode(label, tone, tooltip) {'),
+    extractEmbeddedFunction(indexSource, 'function workerStatePillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerDrainingPillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerBlockedPillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerBlockedReasonNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerBlockedCellNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkersPager() {'),
+    extractEmbeddedFunction(indexSource, 'function workerSessionStatePillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkerSessions() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkersList() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkerPanel() {'),
+    extractEmbeddedFunction(indexSource, 'function applyWorkersSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkersSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkers() {'),
+    extractEmbeddedFunction(indexSource, 'function selectWorker(homeOptionId) {'),
+    extractEmbeddedFunction(indexSource, 'function backToWorkersList() {'),
+    extractEmbeddedFunction(indexSource, 'function showWorkersError(message) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadWorkers(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadWorkerSessions(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshWorkerSessions(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshWorkers(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function runWorkerAction(homeOptionId, action) {'),
+    extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {'),
+    extractEmbeddedFunction(indexSource, 'function refreshActiveTab() {')
+  ].join('\n\n');
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#workers-tab' });
+  return {
+    sandbox,
+    elements,
+    requests,
+    posts,
+    errors,
+    confirms,
+    byId,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+test('Workers session ids stay whole and Actions and State columns fit their pills and buttons at the table minimum', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const idRule = index.match(/\.worker-session-id\s*\{([^}]*)\}/);
+  assert.ok(idRule, 'missing .worker-session-id CSS rule');
+  assert.match(idRule[1], /white-space:\s*nowrap/);
+  assert.equal(/max-width:/.test(idRule[1]), false, '.worker-session-id must not cap the full session id width');
+  assert.equal(/text-overflow:\s*ellipsis/.test(idRule[1]), false, '.worker-session-id must not ellipsize session ids');
+  assert.equal(/overflow:\s*hidden/.test(idRule[1]), false, '.worker-session-id must not clip session ids');
+  const rowRule = index.match(/\.worker-session-row\s*\{([^}]*)\}/);
+  assert.ok(rowRule, 'missing .worker-session-row CSS rule');
+  assert.match(rowRule[1], /flex-wrap:\s*wrap/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /\.worker-session-time\s*\{[^}]*flex-basis:\s*100%/);
+
+  const tableRule = index.match(/#workers-table\s*\{([^}]*)\}/);
+  assert.ok(tableRule, 'missing #workers-table CSS rule');
+  const minWidth = tableRule[1].match(/min-width:\s*(\d+(?:\.\d+)?)rem/);
+  assert.ok(minWidth, 'missing #workers-table min-width');
+  const tablePx = Number(minWidth[1]) * 16;
+  const widths = [...index.matchAll(/#workers-table th:nth-child\((\d+)\), #workers-table td:nth-child\(\1\)\s*\{[^}]*width:\s*(\d+(?:\.\d+)?)%/g)]
+    .map((match) => Number(match[2]));
+  assert.equal(widths.length, 7, 'missing Workers column widths');
+  assert.equal(widths.reduce((sum, width) => sum + width, 0), 100, 'Workers column widths must total 100%');
+  assert.ok(widths[1] >= 16, 'State column must fit Running and Draining pills: ' + widths[1] + '%');
+  assert.ok(widths[6] >= 16, 'Actions column must fit Start and Stop with gap: ' + widths[6] + '%');
+  assert.ok(tablePx * widths[6] / 100 - 24 >= 122, 'Actions cell content must fit Start, Stop and 8px gap');
+});
+
+test('embedded Workers tab renders rows, runs Start/Stop with pending guards, refetches and shows errors', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const initial = {
+    page: 1,
+    size: 10,
+    total: 2,
+    workers: [
+      {
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        state: 'stopped',
+        started: false,
+        draining: false,
+        blocked: false,
+        blockedReason: '',
+        currentTicket: null,
+        queuedCount: 2,
+        nextTicket: { id: 't2', title: 'Next ticket' }
+      },
+      {
+        homeOptionId: 'h2',
+        home: 'broken',
+        state: 'stopped',
+        started: false,
+        draining: false,
+        blocked: true,
+        blockedReason: 'Home Option has no absolute path',
+        currentTicket: null,
+        queuedCount: 0,
+        nextTicket: null
+      }
+    ]
+  };
+  const afterStart = {
+    page: 1,
+    size: 10,
+    total: 2,
+    workers: [
+      Object.assign({}, initial.workers[0], {
+        state: 'idle',
+        started: true,
+        queuedCount: 1,
+        nextTicket: { id: 't2', title: 'Next ticket' }
+      }),
+      initial.workers[1]
+    ]
+  };
+  const running = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [
+      {
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        state: 'running',
+        started: true,
+        draining: false,
+        blocked: false,
+        blockedReason: '',
+        currentTicket: { id: 't9', title: 'Working ticket', status: 'followed' },
+        queuedCount: 0,
+        nextTicket: null
+      }
+    ]
+  };
+  let resolveStart;
+  const startDeferred = new Promise((resolve) => { resolveStart = resolve; });
+  const responses = [initial, afterStart, running];
+  const harness = makeWorkersHarness(index, {
+    requestData(url, count) {
+      if (count === 1) {
+        return Promise.resolve(responses.shift());
+      }
+      return Promise.resolve(responses.shift() || running);
+    },
+    postJson(url) {
+      if (url === '/ticket/workers/start') {
+        return startDeferred;
+      }
+      return Promise.reject(new Error('Stop failed'));
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  assert.equal(harness.requests[0], '/ticket/workers?page=1&size=10');
+  const tbody = harness.elements.workers;
+  assert.equal(tbody.children.length, 2);
+  const firstRow = tbody.children[0];
+  assert.equal(firstRow.className, 'worker-row');
+  assert.deepEqual(
+    firstRow.children.map((cell) => cell.getAttribute('data-label')),
+    ['Home', 'State', 'Current Ticket', 'Queued', 'Next Ticket', 'Blocked Reason', 'Actions']
+  );
+  assert.equal(firstRow.children[0].textContent, 'ticketbox');
+  const firstPill = flattenFakeDom(firstRow.children[1]).find((node) => (node.className || '').includes('session-pill'));
+  assert.ok(firstPill, 'missing State pill');
+  assert.equal(firstPill.className, 'session-pill session-tone-gray');
+  assert.equal(firstPill.textContent, 'Stopped');
+  assert.equal(firstRow.children[2].textContent, '');
+  assert.equal(firstRow.children[3].textContent, '2 tickets');
+  assert.equal(firstRow.children[4].textContent, 'Next ticket');
+  assert.equal(firstRow.children[4].title, 't2');
+  assert.equal(firstRow.children[5].textContent, '');
+  let firstStart = flattenFakeDom(firstRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
+  let firstStop = flattenFakeDom(firstRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
+  assert.ok(firstStart && firstStop, 'missing Start/Stop buttons');
+  assert.equal(firstStart.disabled, false);
+  assert.equal(firstStop.disabled, false);
+
+  const secondRow = tbody.children[1];
+  const secondPill = flattenFakeDom(secondRow.children[1]).find((node) => (node.className || '').includes('session-pill'));
+  assert.equal(secondPill.className, 'session-pill session-tone-gray');
+  assert.equal(secondPill.textContent, 'Stopped');
+  const blockedPill = flattenFakeDom(secondRow.children[5]).find((node) => (node.className || '').includes('session-pill'));
+  assert.ok(blockedPill, 'missing Blocked indicator');
+  assert.equal(blockedPill.className, 'session-pill session-tone-error');
+  assert.equal(blockedPill.textContent, 'Blocked');
+  assert.equal(blockedPill.title, 'Blocked \u00b7 Home Option has no absolute path');
+  const blockedReason = flattenFakeDom(secondRow.children[5]).find((node) => node.className === 'worker-blocked-reason');
+  assert.ok(blockedReason, 'missing Blocked reason');
+  assert.equal(blockedReason.textContent, 'Home Option has no absolute path');
+  assert.equal(blockedReason.title, 'Home Option has no absolute path');
+  const secondStart = flattenFakeDom(secondRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
+  const secondStop = flattenFakeDom(secondRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
+  assert.equal(secondStart.disabled, true);
+  assert.equal(secondStop.disabled, false);
+
+  firstStart.click();
+  await harness.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.confirms)), [{
+    title: 'Start Worker',
+    okLabel: 'Start',
+    message: 'Start the Worker for Home "ticketbox"? It will claim the oldest Ready ticket for this Home.',
+    danger: false
+  }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.posts)), [{ url: '/ticket/workers/start', payload: { homeOptionId: 'h1' } }]);
+  assert.equal(harness.sandbox.workerPending.h1, 'start');
+  let pendingStart = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Starting...');
+  let pendingStop = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
+  assert.ok(pendingStart && pendingStop, 'pending Start must swap its label');
+  assert.equal(pendingStart.disabled, true);
+  assert.equal(pendingStop.disabled, true);
+  await harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_START);
+  assert.equal(harness.posts.length, 1, 'pending Worker action must ignore duplicate submits');
+
+  resolveStart({});
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.requests.length, 2, 'successful Start must refetch the Worker list');
+  assert.equal(harness.requests[1], '/ticket/workers?page=1&size=10');
+  assert.equal(harness.sandbox.workerPending.h1, undefined);
+  const refreshedPill = flattenFakeDom(tbody.children[0].children[1]).find((node) => (node.className || '').includes('session-pill'));
+  assert.equal(refreshedPill.className, 'session-pill session-tone-idle');
+  assert.equal(refreshedPill.textContent, 'Idle');
+
+  await harness.sandbox.refreshWorkers(false);
+  assert.equal(harness.requests.length, 3);
+  const runningPill = flattenFakeDom(tbody.children[0].children[1]).find((node) => (node.className || '').includes('session-pill'));
+  assert.equal(runningPill.className, 'session-pill session-tone-working');
+  assert.equal(runningPill.textContent, 'Running');
+  assert.equal(tbody.children[0].children[2].textContent, 'Working ticket');
+  assert.equal(tbody.children[0].children[2].title, 't9 \u00b7 followed');
+
+  firstStop = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
+  firstStop.click();
+  await harness.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.confirms[1])), {
+    title: 'Stop Worker',
+    okLabel: 'Stop',
+    message: 'Stop the Worker for Home "ticketbox"? The current Worker Session keeps running until it ends and no new ticket is claimed.',
+    danger: false
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.posts[1])), { url: '/ticket/workers/stop', payload: { homeOptionId: 'h1' } });
+  assert.equal(harness.elements['workers-error'].textContent, 'Stop failed');
+  assert.equal(harness.elements['workers-error'].hidden, false);
+  assert.equal(harness.elements['worker-panel-error'].textContent, 'Stop failed');
+  assert.equal(harness.elements['worker-panel-error'].hidden, false);
+  assert.equal(harness.sandbox.workerPending.h1, undefined);
+  const recoveredPill = flattenFakeDom(tbody.children[0].children[1]).find((node) => (node.className || '').includes('session-pill'));
+  assert.equal(recoveredPill.textContent, 'Running', 'failed action must keep server state');
+});
+
+
+test('Worker pill helpers render nothing when presentation labels are missing', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeWorkersHarness(index, {});
+  assert.equal(harness.sandbox.workerDrainingPillNode({}), null);
+  assert.equal(harness.sandbox.workerBlockedPillNode({}), null);
+  assert.equal(harness.sandbox.workerBlockedReasonNode({}), null);
+});
+
+test('blocked Workers with active sessions show Running or Waiting plus a separate Blocked indicator and reason', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const data = {
+    page: 1,
+    size: 10,
+    total: 4,
+    workers: [
+      {
+        homeOptionId: 'b1',
+        home: 'stopped-broken',
+        state: 'stopped',
+        started: false,
+        draining: false,
+        blocked: true,
+        blockedReason: 'Home Option has no absolute path',
+        currentTicket: null,
+        queuedCount: 0,
+        nextTicket: null
+      },
+      {
+        homeOptionId: 'b2',
+        home: 'running-broken',
+        state: 'running',
+        started: true,
+        draining: false,
+        blocked: true,
+        blockedReason: 'Home Option path is missing',
+        currentTicket: { id: 't2', title: 'Running ticket', status: 'followed' },
+        queuedCount: 0,
+        nextTicket: null
+      },
+      {
+        homeOptionId: 'b3',
+        home: 'waiting-broken',
+        state: 'waiting',
+        started: true,
+        draining: false,
+        blocked: true,
+        blockedReason: 'Home Option path is a file',
+        currentTicket: { id: 't3', title: 'Waiting ticket', status: 'followed' },
+        queuedCount: 0,
+        nextTicket: null
+      },
+      {
+        homeOptionId: 'b4',
+        home: 'draining-broken',
+        state: 'waiting',
+        started: false,
+        draining: true,
+        blocked: true,
+        blockedReason: 'Home Option path is not a directory',
+        currentTicket: { id: 't4', title: 'Draining ticket', status: 'followed' },
+        queuedCount: 0,
+        nextTicket: null
+      }
+    ]
+  };
+  const harness = makeWorkersHarness(index, {
+    workersData: data,
+    selectedWorkerId: 'b4',
+    requestData() {
+      return Promise.resolve(data);
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  const rows = harness.elements.workers.children;
+  assert.equal(rows.length, 4);
+  const expected = [
+    ['Stopped', 'gray', null],
+    ['Running', 'working', null],
+    ['Waiting', 'waiting', null],
+    ['Waiting', 'waiting', 'Draining']
+  ];
+  rows.forEach((row, i) => {
+    const pills = flattenFakeDom(row.children[1]).filter((node) => (node.className || '').includes('session-pill'));
+    assert.equal(pills[0].textContent, expected[i][0]);
+    assert.equal(pills[0].className, 'session-pill session-tone-' + expected[i][1]);
+    if (expected[i][2] === null) {
+      assert.equal(pills.length, 1);
+    } else {
+      assert.equal(pills.length, 2);
+      assert.equal(pills[1].textContent, expected[i][2]);
+      assert.equal(pills[1].className, 'session-pill session-tone-waiting');
+    }
+    const blockedPill = flattenFakeDom(row.children[5]).find((node) => (node.className || '').includes('session-pill'));
+    assert.ok(blockedPill, 'missing Blocked indicator in row ' + i);
+    assert.equal(blockedPill.textContent, 'Blocked');
+    assert.equal(blockedPill.className, 'session-pill session-tone-error');
+    assert.equal(blockedPill.title, 'Blocked \u00b7 ' + data.workers[i].blockedReason);
+    const reason = flattenFakeDom(row.children[5]).find((node) => node.className === 'worker-blocked-reason');
+    assert.ok(reason, 'missing Blocked reason in row ' + i);
+    assert.equal(reason.textContent, data.workers[i].blockedReason);
+    const start = flattenFakeDom(row).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
+    assert.equal(start.disabled, true, 'Start must stay disabled for blocked row ' + i);
+  });
+  const stop = flattenFakeDom(rows[3]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
+  assert.equal(stop.disabled, true, 'Stop must stay disabled for blocked draining row');
+  const panelStatePills = harness.elements['worker-panel-state'].children;
+  assert.deepEqual(panelStatePills.map((pill) => [pill.textContent, pill.className]), [
+    ['Waiting', 'session-pill session-tone-waiting'],
+    ['Draining', 'session-pill session-tone-waiting']
+  ]);
+  const panelBlockedHost = harness.elements['worker-panel-blocked-reason'];
+  const panelBlockedCell = flattenFakeDom(panelBlockedHost).find((node) => node.className === 'worker-blocked-cell');
+  assert.ok(panelBlockedCell, 'panel blocked indicator and reason must use the same flex wrapper as the list cell');
+  assert.deepEqual(panelBlockedCell.children.map((node) => node.className), [
+    'session-pill session-tone-error',
+    'worker-blocked-reason'
+  ]);
+  const rowBlockedCell = flattenFakeDom(rows[0].children[5]).find((node) => node.className === 'worker-blocked-cell');
+  assert.ok(rowBlockedCell, 'missing row blocked cell wrapper');
+  assert.deepEqual(
+    panelBlockedCell.children.map((node) => node.className),
+    rowBlockedCell.children.map((node) => node.className)
+  );
+  assert.equal(panelBlockedCell.children[0].textContent, rowBlockedCell.children[0].textContent);
+  const panelBlockedPill = panelBlockedCell.children[0];
+  assert.equal(panelBlockedPill.textContent, 'Blocked');
+  const panelReason = panelBlockedCell.children[1];
+  assert.equal(panelReason.textContent, 'Home Option path is not a directory');
+  assert.equal(panelReason.title, 'Home Option path is not a directory');
+  assert.match(index, /\.worker-blocked-cell\s*\{[^}]*display:\s*flex/);
+  assert.match(index, /\.worker-blocked-reason\s*\{[^}]*text-overflow:\s*ellipsis/);
+});
+
+test('worker draining shows a separate Draining indicator beside the state in list and panel', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.deepEqual(logic.WORKER_DRAINING_PRESENTATION, { label: 'Draining', tone: 'waiting' });
+  const data = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [{
+      homeOptionId: 'h1',
+      home: 'docs',
+      state: 'waiting',
+      started: false,
+      draining: true,
+      blocked: false,
+      blockedReason: '',
+      currentTicket: { id: 't1', title: 'Working', status: 'followed' },
+      queuedCount: 0,
+      nextTicket: null
+    }]
+  };
+  const harness = makeWorkersHarness(index, {
+    workersData: data,
+    selectedWorkerId: 'h1',
+    requestData() {
+      return Promise.resolve(data);
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  const rowPills = flattenFakeDom(harness.elements.workers.children[0].children[1])
+    .filter((node) => (node.className || '').includes('session-pill'));
+  assert.deepEqual(rowPills.map((pill) => [pill.textContent, pill.className]), [
+    ['Waiting', 'session-pill session-tone-waiting'],
+    ['Draining', 'session-pill session-tone-waiting']
+  ]);
+  const panelPills = harness.elements['worker-panel-state'].children;
+  assert.deepEqual(panelPills.map((pill) => [pill.textContent, pill.className]), [
+    ['Waiting', 'session-pill session-tone-waiting'],
+    ['Draining', 'session-pill session-tone-waiting']
+  ]);
+  assert.equal(panelPills[1].title, 'Draining');
+  assert.equal(panelPills[1].getAttribute('aria-label'), 'Draining');
+  assert.match(index, /#workers-table td\.worker-state-cell \.session-pill \+ \.session-pill/);
+  assert.match(index, /#worker-panel-state \.session-pill \+ \.session-pill/);
+});
+
+test('Workers tab cancels Start and Stop from rows and panel without sending requests and confirms panel actions', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const data = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [{
+      homeOptionId: 'h1',
+      home: 'ticketbox',
+      state: 'running',
+      started: true,
+      draining: false,
+      blocked: false,
+      blockedReason: '',
+      currentTicket: { id: 't1', title: 'Working', status: 'followed' },
+      queuedCount: 0,
+      nextTicket: null
+    }]
+  };
+  let answer = false;
+  const harness = makeWorkersHarness(index, {
+    workersData: data,
+    selectedWorkerId: 'h1',
+    requestData() {
+      return Promise.resolve(data);
+    },
+    askConfirm(confirm, sandbox) {
+      sandbox.confirmSeen = confirm;
+      return Promise.resolve(answer);
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  const rowStart = flattenFakeDom(harness.elements.workers.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
+  const rowStop = flattenFakeDom(harness.elements.workers.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
+  assert.ok(rowStart && rowStop, 'missing row Start/Stop buttons');
+  const panelStart = harness.elements['worker-panel-start'];
+  const panelStop = harness.elements['worker-panel-stop'];
+  panelStart.addEventListener('click', function () { harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_START); });
+  panelStop.addEventListener('click', function () { harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_STOP); });
+
+  rowStart.click();
+  await harness.settle();
+  assert.equal(harness.posts.length, 0, 'cancelled row Start must send no request');
+  assert.equal(harness.confirms.length, 1);
+  assert.equal(harness.confirms[0].title, 'Start Worker');
+  assert.equal(harness.sandbox.workerPending.h1, undefined);
+
+  rowStop.click();
+  await harness.settle();
+  assert.equal(harness.posts.length, 0, 'cancelled row Stop must send no request');
+  assert.equal(harness.confirms.length, 2);
+  assert.equal(harness.confirms[1].title, 'Stop Worker');
+
+  panelStart.click();
+  await harness.settle();
+  assert.equal(harness.posts.length, 0, 'cancelled panel Start must send no request');
+  assert.equal(harness.confirms.length, 3);
+  assert.equal(harness.confirms[2].title, 'Start Worker');
+  assert.match(harness.confirms[2].message, /Home "ticketbox"/);
+
+  panelStop.click();
+  await harness.settle();
+  assert.equal(harness.posts.length, 0, 'cancelled panel Stop must send no request');
+  assert.equal(harness.confirms.length, 4);
+  assert.equal(harness.confirms[3].title, 'Stop Worker');
+  assert.match(harness.confirms[3].message, /Home "ticketbox"/);
+
+  answer = true;
+  panelStart.click();
+  await harness.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.posts)), [{ url: '/ticket/workers/start', payload: { homeOptionId: 'h1' } }]);
+  assert.equal(harness.sandbox.workerPending.h1, undefined);
+  panelStop.click();
+  await harness.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.posts[1])), { url: '/ticket/workers/stop', payload: { homeOptionId: 'h1' } });
+});
+
+test('Workers tab ignores repeated Start clicks while the confirmation is open', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const data = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [{
+      homeOptionId: 'h1',
+      home: 'ticketbox',
+      state: 'idle',
+      started: true,
+      draining: false,
+      blocked: false,
+      blockedReason: '',
+      currentTicket: null,
+      queuedCount: 0,
+      nextTicket: null
+    }]
+  };
+  const answers = [];
+  const harness = makeWorkersHarness(index, {
+    workersData: data,
+    selectedWorkerId: 'h1',
+    requestData() {
+      return Promise.resolve(data);
+    },
+    askConfirm() {
+      return new Promise((resolve) => { answers.push(resolve); });
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  const rowStart = flattenFakeDom(harness.elements.workers.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
+  rowStart.click();
+  rowStart.click();
+  await harness.settle();
+  assert.equal(harness.confirms.length, 1, 'repeated Start clicks must open one confirmation');
+  answers[0](true);
+  await harness.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.posts)), [{ url: '/ticket/workers/start', payload: { homeOptionId: 'h1' } }]);
+  assert.equal(harness.sandbox.workerPending.h1, undefined);
+});
+
+test('Workers tab activates, renders desktop split and narrow focused layouts, and preserves selection across refresh and events', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const baseData = {
+    page: 1,
+    size: 10,
+    total: 2,
+    workers: [
+      {
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        state: 'running',
+        started: true,
+        draining: false,
+        blocked: false,
+        blockedReason: '',
+        currentTicket: { id: 't1', title: 'Fix bug', status: 'followed' },
+        queuedCount: 2,
+        nextTicket: { id: 't2', title: 'Next ticket' }
+      },
+      {
+        homeOptionId: 'h2',
+        home: 'docs',
+        state: 'idle',
+        started: true,
+        draining: false,
+        blocked: false,
+        blockedReason: '',
+        currentTicket: null,
+        queuedCount: 0,
+        nextTicket: null
+      }
+    ]
+  };
+  let currentData = baseData;
+  const harness = makeWorkersHarness(index, {
+    state: { tab: logic.TAB_TICKETS, page: 1 },
+    requestData() {
+      return Promise.resolve(currentData);
+    }
+  });
+  harness.sandbox.state.tab = logic.TAB_TICKETS;
+  harness.sandbox.renderTab();
+  assert.equal(harness.elements['tab-workers'].getAttribute('aria-selected'), 'false');
+  assert.equal(harness.elements['workers-view'].hidden, true);
+  assert.equal(harness.elements['tickets-view'].hidden, false);
+
+  await harness.sandbox.switchTab(logic.TAB_WORKERS);
+  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
+  assert.equal(harness.elements['tab-workers'].getAttribute('aria-selected'), 'true');
+  assert.equal(harness.elements['tab-agents'].getAttribute('aria-selected'), 'false');
+  assert.equal(harness.elements['workers-view'].hidden, false);
+  assert.equal(harness.elements['tickets-view'].hidden, true);
+  assert.equal(harness.requests[0], '/ticket/workers?page=1&size=10');
+  const tbody = harness.elements.workers;
+  assert.equal(tbody.children.length, 2);
+  assert.equal(harness.elements['worker-panel'].hidden, true);
+  assert.equal(harness.elements['workers-table'].classList.contains('workers-card-table'), false);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
+  const requestsBeforeHeaderRefresh = harness.requests.length;
+  harness.sandbox.refreshActiveTab();
+  await harness.settle();
+  assert.equal(harness.requests.length, requestsBeforeHeaderRefresh + 1);
+  assert.equal(harness.requests[harness.requests.length - 1], '/ticket/workers?page=1&size=10');
+
+  tbody.children[0].click();
+  await harness.settle();
+  assert.equal(harness.sandbox.selectedWorkerId, 'h1');
+  assert.equal(harness.elements['worker-panel'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+  assert.equal(harness.elements['workers-table'].classList.contains('workers-card-table'), true);
+  assert.equal(harness.elements['worker-panel-back'].hidden, true);
+  assert.equal(tbody.children[0].className, 'worker-row selected');
+  assert.equal(tbody.children[0].getAttribute('aria-current'), 'true');
+  assert.equal(tbody.children[1].className, 'worker-row');
+  assert.equal(harness.elements['worker-panel-title'].textContent, 'ticketbox');
+  assert.equal(harness.elements['worker-panel-state'].children[0].textContent, 'Running');
+  assert.equal(harness.elements['worker-panel-current-ticket'].textContent, 'Fix bug');
+  assert.equal(harness.elements['worker-panel-queued'].textContent, '2 tickets');
+  assert.equal(harness.elements['worker-panel-next-ticket'].textContent, 'Next ticket');
+  assert.equal(harness.elements['worker-panel-blocked-reason'].textContent, 'None');
+  assert.equal(harness.elements['worker-panel-start'].disabled, false);
+  assert.equal(harness.elements['worker-panel-stop'].disabled, false);
+
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.renderWorkersSplitLayout();
+  assert.equal(harness.elements['worker-panel'].hidden, false);
+  assert.equal(harness.elements['workers-view'].classList.contains('worker-focused'), true);
+  assert.equal(harness.elements['worker-panel-back'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
+  assert.equal(harness.elements['workers-table'].classList.contains('workers-card-table'), true);
+
+  harness.sandbox.backToWorkersList();
+  assert.equal(harness.sandbox.selectedWorkerId, '');
+  assert.equal(harness.elements['worker-panel'].hidden, true);
+  assert.equal(harness.elements['workers-view'].classList.contains('worker-focused'), false);
+  assert.equal(harness.elements['worker-panel-back'].hidden, true);
+  assert.equal(tbody.children[0].className, 'worker-row');
+  assert.equal(tbody.children[0].getAttribute('aria-current'), null);
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.renderWorkersSplitLayout();
+
+  tbody.children[0].click();
+  assert.equal(harness.sandbox.selectedWorkerId, 'h1');
+  currentData = {
+    page: 1,
+    size: 10,
+    total: 2,
+    workers: [
+      Object.assign({}, baseData.workers[0], { state: 'waiting' }),
+      baseData.workers[1]
+    ]
+  };
+  await harness.sandbox.refreshWorkers(true);
+  assert.equal(harness.sandbox.selectedWorkerId, 'h1', 'refresh must keep the selected Worker');
+  assert.equal(harness.elements['worker-panel'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+  assert.equal(harness.elements['worker-panel-state'].children[0].textContent, 'Waiting');
+  assert.equal(tbody.children[0].className, 'worker-row selected');
+
+  currentData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [baseData.workers[1]]
+  };
+  await harness.sandbox.refreshWorkers(true);
+  assert.equal(harness.sandbox.selectedWorkerId, '', 'a disappeared selected Worker clears the selection');
+  assert.equal(harness.elements['worker-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
+  assert.equal(tbody.children.length, 1);
+
+  const workersChangedStart = index.indexOf("ticketEvents.addEventListener('workers-changed'");
+  assert.ok(workersChangedStart !== -1, 'missing workers-changed listener');
+  const workersChangedEnd = index.indexOf('});', workersChangedStart) + 3;
+  const workersChangedSnippet = index.slice(workersChangedStart, workersChangedEnd);
+  const refreshCalls = [];
+  const listenerSandbox = {
+    TicketboxTicketLogic: logic,
+    state: { tab: logic.TAB_AGENTS },
+    refreshWorkers(quiet) {
+      refreshCalls.push(quiet);
+      return Promise.resolve();
+    },
+    ticketEvents: {
+      addEventListener(name, handler) {
+        listenerSandbox.handler = handler;
+      }
+    }
+  };
+  vm.createContext(listenerSandbox);
+  vm.runInContext(workersChangedSnippet, listenerSandbox, { filename: 'index.htm#workers-changed' });
+  listenerSandbox.handler({ data: '' });
+  assert.deepEqual(refreshCalls, []);
+  listenerSandbox.state.tab = logic.TAB_WORKERS;
+  listenerSandbox.handler({ data: '' });
+  assert.deepEqual(refreshCalls, [true]);
+
+  const ticketsChanged = index.slice(
+    index.indexOf("ticketEvents.addEventListener('tickets-changed'"),
+    index.indexOf("ticketEvents.addEventListener('agent-attachments-changed'")
+  );
+  assert.match(ticketsChanged, /TicketboxTicketLogic\.workersRefreshEligible\(state\.tab, TicketboxTicketLogic\.TRIGGER_EVENT\)\) \{\s*refreshWorkers\(true\);\s*\}/);
+  const attachmentsChanged = index.slice(
+    index.indexOf("ticketEvents.addEventListener('agent-attachments-changed'"),
+    index.indexOf("ticketEvents.addEventListener('agent-chats-changed'")
+  );
+  assert.match(attachmentsChanged, /TicketboxTicketLogic\.workersRefreshEligible\(state\.tab, TicketboxTicketLogic\.TRIGGER_EVENT\)\) \{\s*refreshWorkers\(true\);\s*\}/);
+  const chatsChanged = index.slice(
+    index.indexOf("ticketEvents.addEventListener('agent-chats-changed'"),
+    index.indexOf("ticketEvents.addEventListener('agent-chat', onAgentChatEvent)")
+  );
+  assert.match(chatsChanged, /TicketboxTicketLogic\.workersRefreshEligible\(state\.tab, TicketboxTicketLogic\.TRIGGER_EVENT\)\) \{\s*refreshWorkers\(true\);\s*\}/);
+  const openHandler = index.slice(
+    index.indexOf("ticketEvents.addEventListener('open'"),
+    index.indexOf("ticketEvents.addEventListener('error'")
+  );
+  assert.match(openHandler, /TicketboxTicketLogic\.workersRefreshEligible\(state\.tab, TicketboxTicketLogic\.TRIGGER_OPEN\)\) \{\s*refreshWorkers\(true\);\s*\}/);
+});
+
+test('workerSessionsView groups sessions by ticket with live sessions first and finished session display fields', () => {
+  const t2Start = new Date(1700000030000).toLocaleString();
+  const t2Finish = new Date(1700000035000).toLocaleString();
+  const data = {
+    page: 1,
+    size: 10,
+    total: 4,
+    sessions: [
+      {
+        sessionId: 'ses_c',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't1', title: 'First ticket', status: 'followed', deleted: false },
+        state: 'finished',
+        finishReason: 'done',
+        startedAt: 1700000040000,
+        finishedAt: 1700000045000
+      },
+      {
+        sessionId: 'ses_b',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't2', title: 'Second ticket', status: 'followed', deleted: false },
+        state: 'active',
+        finishReason: '',
+        startedAt: 1700000030000,
+        finishRequestedAt: null,
+        finishedAt: null
+      },
+      {
+        sessionId: 'ses_d',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't2', title: 'Second ticket', status: 'followed', deleted: false },
+        state: 'finished',
+        finishReason: 'done',
+        startedAt: 1700000020000,
+        finishedAt: 1700000025000
+      },
+      {
+        sessionId: 'ses_e',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't3', title: 'Deleted ticket', status: 'closed', deleted: true },
+        state: 'finish_requested',
+        finishReason: 'handover',
+        startedAt: 1700000010000,
+        finishRequestedAt: 1700000015000,
+        finishedAt: null
+      }
+    ]
+  };
+  const groups = logic.workerSessionsView(data);
+  assert.deepEqual(groups.map((group) => [group.ticketId, group.ticketTitle, group.ticketStatus, group.ticketDeleted, group.live]), [
+    ['t2', 'Second ticket', 'followed', false, true],
+    ['t3', 'Deleted ticket', 'closed', true, true],
+    ['t1', 'First ticket', 'followed', false, false]
+  ]);
+  assert.deepEqual(groups[0].sessions.map((session) => session.sessionId), ['ses_b', 'ses_d']);
+  const live = groups[0].sessions[0];
+  assert.equal(live.state, 'active');
+  assert.equal(live.stateLabel, 'Active');
+  assert.equal(live.stateTone, 'working');
+  assert.equal(live.live, true);
+  assert.equal(live.finished, false);
+  assert.equal(live.startedLabel, 'Started ' + t2Start);
+  assert.equal(live.finishedLabel, '');
+  assert.equal(live.timeLabel, 'Started ' + t2Start);
+  const finished = groups[0].sessions[1];
+  assert.equal(finished.state, 'finished');
+  assert.equal(finished.stateLabel, 'Finished');
+  assert.equal(finished.stateTone, 'gray');
+  assert.equal(finished.live, false);
+  assert.equal(finished.finished, true);
+  assert.equal(finished.startedLabel, 'Started ' + new Date(1700000020000).toLocaleString());
+  assert.equal(finished.finishedLabel, 'Finished ' + new Date(1700000025000).toLocaleString());
+  assert.equal(finished.timeLabel, 'Started ' + new Date(1700000020000).toLocaleString() + ' \u00b7 Finished ' + new Date(1700000025000).toLocaleString());
+  const finishing = groups[1].sessions[0];
+  assert.equal(finishing.stateLabel, 'Finishing');
+  assert.equal(finishing.stateTone, 'waiting');
+  assert.equal(finishing.live, true);
+  assert.equal(finishing.finished, false);
+  assert.equal(finishing.finishReason, 'handover');
+  assert.equal(groups[0].sessions[0].home, 'ticketbox');
+
+  assert.equal(logic.workerSessionsContainSession(data, ' ses_b '), true);
+  assert.equal(logic.workerSessionsContainSession(data, 'ses_missing'), false);
+  assert.equal(logic.workerSessionsUrl(' h1 ', 2, 10), '/ticket/workers/sessions?homeOptionId=h1&page=2&size=10');
+  assert.equal(logic.workerSessionsUrl('', 1, 10), '');
+  assert.deepEqual(logic.workerSessionsData(null), { page: 1, size: 0, total: 0, sessions: [] });
+  assert.deepEqual(logic.workerSessionsView({ sessions: [] }), []);
+});
+
+test('worker-marked Agent Chats map a Worker marker from createdByWorker and workerState', () => {
+  assert.equal(logic.workerMarkerView(null), null);
+  assert.equal(logic.workerMarkerView({ createdByWorker: false, workerState: 'active' }), null);
+  assert.equal(logic.workerMarkerView({ createdByWorker: 'true', workerState: 'active' }), null);
+  const active = logic.workerMarkerView({ createdByWorker: true, workerState: 'active' });
+  assert.deepEqual(active, {
+    visible: true,
+    label: 'Worker',
+    state: 'active',
+    stateLabel: 'Active',
+    tone: 'working',
+    tooltip: 'Worker \u00b7 Active',
+    accessibleLabel: 'Worker \u00b7 Active'
+  });
+  const finishing = logic.workerMarkerView({ createdByWorker: true, workerState: 'finish_requested' });
+  assert.equal(finishing.label, 'Worker');
+  assert.equal(finishing.stateLabel, 'Finishing');
+  assert.equal(finishing.tone, 'waiting');
+  assert.equal(finishing.tooltip, 'Worker \u00b7 Finishing');
+  const finished = logic.workerMarkerView({ createdByWorker: true, workerState: 'finished' });
+  assert.equal(finished.stateLabel, 'Finished');
+  assert.equal(finished.tone, 'gray');
+  assert.equal(finished.tooltip, 'Worker \u00b7 Finished');
+  const unknown = logic.workerMarkerView({ createdByWorker: true, workerState: 'paused' });
+  assert.equal(unknown.stateLabel, 'paused');
+  assert.equal(unknown.tone, 'gray');
+  assert.equal(unknown.tooltip, 'Worker \u00b7 paused');
+  const noState = logic.workerMarkerView({ createdByWorker: true });
+  assert.equal(noState.stateLabel, '');
+  assert.equal(noState.tooltip, 'Worker');
+
+  const view = logic.agentChatView({ sessionId: 'ses_w', createdByWorker: true, workerState: 'finished' });
+  assert.equal(view.worker.tooltip, 'Worker \u00b7 Finished');
+  assert.equal(logic.agentChatView({ sessionId: 'ses_m' }).worker, null);
+  const page = { chats: [{ sessionId: 'ses_w', createdByWorker: true, workerState: 'active' }] };
+  assert.equal(logic.agentChatHeaderWorker('ses_w', page, null).stateLabel, 'Active');
+  assert.equal(
+    logic.agentChatHeaderWorker('ses_w', { chats: [] }, { sessionId: 'ses_w', createdByWorker: true, workerState: 'finished' }).stateLabel,
+    'Finished'
+  );
+  assert.equal(logic.agentChatHeaderWorker('ses_manual', { chats: [{ sessionId: 'ses_manual' }] }, null), null);
+});
+
+test('worker session panel selection and Agent Chat split host pick the Workers panel only for its loaded session', () => {
+  const sessions = {
+    page: 1,
+    size: 10,
+    total: 1,
+    sessions: [{ sessionId: 'ses_w', ticket: { id: 't1', title: 'Ticket', status: 'followed' }, state: 'active', startedAt: 1700000000000 }]
+  };
+  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, 'h1', sessions, ' ses_w ', false), 'panel');
+  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, 'h1', sessions, 'ses_w', true), 'dialog');
+  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, 'h1', sessions, 'ses_other', false), 'none');
+  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, '', sessions, 'ses_w', false), 'none');
+  assert.equal(logic.workerSessionChatMode(logic.TAB_AGENTS, 'h1', sessions, 'ses_w', false), 'none');
+
+  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, false, '', null, 'ses_a', ''), 'agents');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, false, '', null, '', 'home-a'), 'agents');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_TICKETS, false, '', null, 'ses_a', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_TICKETS, false, '', null, '', 'home-a'), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, 'h1', sessions, 'ses_w', ''), 'workers');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, true, 'h1', sessions, 'ses_w', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, 'h1', sessions, 'ses_other', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, '', sessions, 'ses_w', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, 'h1', sessions, '', 'home-a'), '');
+
+  assert.equal(logic.agentChatActivityReadTarget('ses_w', 'ses_w', true, logic.TAB_WORKERS), 'ses_w');
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_w', type: 'refresh' }, 'ses_w', true, logic.TAB_WORKERS), 'ses_w');
+  assert.equal(logic.agentChatVisibilityReadTarget('ses_w', true, logic.TAB_WORKERS), 'ses_w');
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_w', unread: true }, 'ses_w', true, logic.TAB_WORKERS), false);
+});
+
+test('agentChatDiffBackTab returns Workers-opened Diff Back to Workers and keeps existing Agents and narrow behavior', () => {
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_TICKETS, false), logic.TAB_AGENTS);
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_AGENTS, false), logic.TAB_AGENTS);
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_WORKERS, false), logic.TAB_WORKERS);
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_WORKERS, true), logic.TAB_WORKERS);
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_TICKETS, true), logic.TAB_TICKETS);
+  assert.equal(logic.agentChatDiffBackTab('', false), logic.TAB_TICKETS);
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_DIFF, false), logic.TAB_TICKETS);
+});
+
+test('embedded Agent Chat header carries a hidden Worker badge and Workers panel chat CSS scopes the shared dialog inside the Worker panel', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  assert.match(
+    dialog[1],
+    /<h2>Agent Chat<\/h2>[\s\S]*<span id="agent-chat-session">[\s\S]*<\/span>\s*<span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden><\/span>\s*<span id="agent-chat-status">/
+  );
+  const badgeRule = index.match(/\.agent-chat-worker-badge\s*\{([^}]*)\}/);
+  assert.ok(badgeRule, 'missing .agent-chat-worker-badge CSS rule');
+  assert.match(badgeRule[1], /border-radius:\s*999px/);
+  assert.match(badgeRule[1], /background:\s*var\(--session-bg\)/);
+  assert.match(badgeRule[1], /color:\s*var\(--session-text\)/);
+  assert.match(badgeRule[1], /border:\s*1px solid var\(--session-border\)/);
+
+  const narrow = narrowCss(index);
+  assert.match(narrow, /#agent-chat-dialog #agent-chat-worker\s*\{[^}]*order:\s*1/);
+  assert.match(narrow, /#agent-chat-dialog #agent-chat-worker\s*\{[^}]*flex:\s*0 0 auto/);
+
+  const desktop = desktopCss(index);
+  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog\s*\{[^}]*position:\s*static/);
+  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog\s*\{[^}]*max-height:\s*none/);
+  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog>\.dialog-body\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog>\.dialog-body>\.agent-chat-messages\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(index, /\.worker-session-row\s*\{[^}]*display:\s*flex/);
+  assert.match(index, /\.worker-session-row\.selected\s*\{[^}]*background:\s*var\(--accent-bg-soft\)/);
+  assert.match(index, /\.worker-session-group\s*\{[^}]*border:\s*1px solid var\(--border-soft\)/);
+});
+
+test('selecting a Worker loads its Worker Sessions grouped by ticket with live first and finished session details', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const workers = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [{
+      homeOptionId: 'h1',
+      home: 'ticketbox',
+      state: 'running',
+      started: true,
+      draining: false,
+      blocked: false,
+      blockedReason: '',
+      currentTicket: { id: 't2', title: 'Live ticket', status: 'followed' },
+      queuedCount: 0,
+      nextTicket: null
+    }]
+  };
+  const sessions = {
+    page: 1,
+    size: 10,
+    total: 3,
+    sessions: [
+      {
+        sessionId: 'ses_done',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't1', title: 'Finished ticket', status: 'done', deleted: false },
+        state: 'finished',
+        finishReason: 'done',
+        startedAt: 1700000010000,
+        finishedAt: 1700000020000
+      },
+      {
+        sessionId: 'ses_live',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't2', title: 'Live ticket', status: 'followed', deleted: false },
+        state: 'active',
+        finishReason: '',
+        startedAt: 1700000030000,
+        finishedAt: null
+      },
+      {
+        sessionId: 'ses_done2',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't3', title: 'Another ticket', status: 'closed', deleted: true },
+        state: 'finished',
+        finishReason: 'handover',
+        startedAt: 1700000005000,
+        finishedAt: 1700000009000
+      }
+    ]
+  };
+  const harness = makeWorkersHarness(index, {
+    state: { tab: logic.TAB_WORKERS, page: 1, statuses: [] },
+    requestData(url) {
+      if (url.indexOf('/ticket/workers?') === 0) {
+        return Promise.resolve(workers);
+      }
+      if (url.indexOf('/ticket/workers/sessions?') === 0) {
+        return Promise.resolve(sessions);
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  harness.sandbox.selectWorker('h1');
+  await harness.settle();
+  assert.equal(
+    harness.requests[harness.requests.length - 1],
+    '/ticket/workers/sessions?homeOptionId=h1&page=1&size=10'
+  );
+  const host = harness.elements['worker-panel-sessions'];
+  assert.equal(host.children.length, 3, 'expected two ticket groups and one live group');
+  const groups = host.children;
+  assert.equal(groups[0].className, 'worker-session-group live');
+  assert.equal(groups[1].className, 'worker-session-group');
+  assert.equal(groups[2].className, 'worker-session-group');
+  const liveHeader = groups[0].children[0];
+  assert.equal(liveHeader.className, 'worker-session-ticket');
+  assert.equal(liveHeader.children[0].textContent, 'Live ticket');
+  assert.ok(liveHeader.children[1].className.includes('status-pill'), 'missing ticket status pill');
+  const liveRow = groups[0].children[1];
+  assert.equal(liveRow.className, 'worker-session-row');
+  assert.equal(liveRow.children[0].textContent, 'Active');
+  assert.equal(liveRow.children[1].textContent, 'ses_live');
+  const finishedRow = groups[1].children[1];
+  assert.equal(finishedRow.children[0].textContent, 'Finished');
+  assert.ok(finishedRow.children[0].className.includes('session-tone-gray'));
+  assert.equal(finishedRow.children[1].textContent, 'ses_done');
+  assert.match(finishedRow.children[2].textContent, /^Started .* \u00b7 Finished .*$/);
+  finishedRow.click();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
+});
+
+function makeWorkerChatHarness(indexSource, options) {
+  const config = options || {};
+  const workersResponse = config.workers || {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [{
+      homeOptionId: 'h1',
+      home: 'ticketbox',
+      state: 'running',
+      started: true,
+      draining: false,
+      blocked: false,
+      blockedReason: '',
+      currentTicket: { id: 't2', title: 'Live ticket', status: 'followed' },
+      queuedCount: 0,
+      nextTicket: null
+    }]
+  };
+  const sessionsResponse = config.sessions || {
+    page: 1,
+    size: 10,
+    total: 2,
+    sessions: [
+      {
+        sessionId: 'ses_done',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't1', title: 'Finished ticket', status: 'done', deleted: false },
+        state: 'finished',
+        finishReason: 'done',
+        startedAt: 1700000010000,
+        finishedAt: 1700000020000
+      },
+      {
+        sessionId: 'ses_live',
+        homeOptionId: 'h1',
+        home: 'ticketbox',
+        ticket: { id: 't2', title: 'Live ticket', status: 'followed', deleted: false },
+        state: 'active',
+        finishReason: '',
+        startedAt: 1700000030000,
+        finishedAt: null
+      }
+    ]
+  };
+  const harness = makeAgentChatSplitHarness(indexSource, {
+    state: Object.assign({ tab: logic.TAB_WORKERS }, config.state || {}),
+    narrow: config.narrow === true,
+    agentChats: config.agentChats || {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        {
+          sessionId: 'ses_live',
+          sessionName: 'Live session',
+          running: true,
+          sessionStatus: 'working',
+          createdByWorker: true,
+          workerState: 'active',
+          attachedTicketIds: ['t2']
+        },
+        {
+          sessionId: 'ses_done',
+          sessionName: 'Done session',
+          running: false,
+          createdByWorker: true,
+          workerState: 'finished',
+          attachedTicketIds: ['t1']
+        }
+      ]
+    }
+  });
+  const sandbox = harness.sandbox;
+  const byId = sandbox.byId;
+  [
+    'workers-view', 'workers-split', 'workers-list-panel', 'worker-panel', 'workers-table', 'workers',
+    'workers-error', 'workers-page-info', 'workers-prev', 'workers-next', 'worker-panel-back',
+    'worker-panel-title', 'worker-panel-error', 'worker-panel-state', 'worker-panel-current-ticket',
+    'worker-panel-queued', 'worker-panel-next-ticket', 'worker-panel-blocked-reason',
+    'worker-panel-start', 'worker-panel-stop', 'worker-panel-sessions', 'worker-panel-chat',
+    'agent-chat-worker'
+  ].forEach((id) => {
+    const element = byId(id);
+    if (id === 'worker-panel' || id === 'worker-panel-chat' || id === 'worker-panel-back' || id === 'agent-chat-worker') {
+      element.hidden = true;
+    }
+  });
+  if (!Array.isArray(sandbox.state.statuses)) {
+    sandbox.state.statuses = [];
+  }
+  Object.assign(sandbox, {
+    workerPage: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
+    workersData: config.workersData !== undefined ? config.workersData : null,
+    workersSeq: 0,
+    selectedWorkerId: config.selectedWorkerId || '',
+    workerPending: {},
+    workerConfirming: {},
+    workerSessionsData: config.workerSessionsData !== undefined ? config.workerSessionsData : null,
+    workerSessionsWorkerId: config.workerSessionsWorkerId || '',
+    workerSessionsSeq: 0,
+    workerSessionPage: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 }
+  });
+  const workerRequests = [];
+  sandbox.requestData = function (url) {
+    workerRequests.push(url);
+    harness.requests.push(url);
+    if (config.requestData) {
+      return config.requestData(url, sandbox);
+    }
+    if (url.indexOf('/ticket/workers?') === 0) {
+      return Promise.resolve(workersResponse);
+    }
+    if (url.indexOf('/ticket/workers/sessions?') === 0) {
+      return Promise.resolve(sessionsResponse);
+    }
+    if (url.indexOf('/ticket/agent-chats?') === 0) {
+      return Promise.resolve(sandbox.agentChats);
+    }
+    if (url.indexOf('/ticket/agent-chats/entry?') === 0) {
+      return Promise.resolve({});
+    }
+    return Promise.resolve({});
+  };
+  const workerPosts = [];
+  sandbox.postJson = function (url, payload) {
+    workerPosts.push({ url, payload });
+    harness.posts.push({ url, body: payload });
+    return Promise.resolve({});
+  };
+  const workerSource = [
+    extractEmbeddedFunction(indexSource, 'function agentSessionIconNode(status) {'),
+    extractEmbeddedFunction(indexSource, 'function agentSessionPillNode(status) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatWorkerBadge(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function statusLabel(value) {'),
+    extractEmbeddedFunction(indexSource, 'function statusPill(status, text) {'),
+    extractEmbeddedFunction(indexSource, 'function workerPillNode(label, tone, tooltip) {'),
+    extractEmbeddedFunction(indexSource, 'function workerStatePillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerDrainingPillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerBlockedPillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerBlockedReasonNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerBlockedCellNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkersPager() {'),
+    extractEmbeddedFunction(indexSource, 'function workerSessionStatePillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkerSessions() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkersList() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkerPanel() {'),
+    extractEmbeddedFunction(indexSource, 'function applyWorkersSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkersSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function renderWorkers() {'),
+    extractEmbeddedFunction(indexSource, 'function selectWorker(homeOptionId) {'),
+    extractEmbeddedFunction(indexSource, 'function backToWorkersList() {'),
+    extractEmbeddedFunction(indexSource, 'function showWorkersError(message) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadWorkers(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadWorkerSessions(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshWorkerSessions(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshWorkers(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function runWorkerAction(homeOptionId, action) {')
+  ].join('\n\n');
+  vm.runInContext(workerSource, sandbox, { filename: 'index.htm#workers-chat' });
+  return Object.assign(harness, {
+    workerRequests,
+    workerPosts,
+    async loadWorker(homeOptionId) {
+      await sandbox.refreshWorkers(false);
+      sandbox.selectWorker(homeOptionId || 'h1');
+      await harness.settle();
+    },
+    findWorkerSessionRow(sessionId) {
+      const host = harness.elements['worker-panel-sessions'];
+      const groups = host.children || [];
+      for (const group of groups) {
+        for (const child of group.children || []) {
+          if (child.className === 'worker-session-row' || child.className === 'worker-session-row selected') {
+            if (child.children[1] && child.children[1].textContent === sessionId) {
+              return child;
+            }
+          }
+        }
+      }
+      return null;
+    }
+  });
+}
+
+test('Workers panel reuses the single Agent Chat dialog in its panel on desktop, returns to sessions on close, opens finished sessions and moves between tabs', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeWorkerChatHarness(index);
+  await harness.loadWorker('h1');
+  const liveRow = harness.findWorkerSessionRow('ses_live');
+  assert.ok(liveRow, 'missing live Worker Session row');
+  liveRow.dispatchEvent({ type: 'click', target: liveRow });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
+  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
+  assert.equal(harness.elements['worker-panel-chat'].hidden, false);
+  assert.equal(harness.elements['worker-panel-sessions'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.dialog.open, true);
+  assert.deepEqual(harness.showDialogCalls, [], 'desktop Workers panel chat must not open a modal dialog');
+  assert.ok(harness.reads.includes('ses_live'), 'opening a Worker Session on the Workers tab must mark it read');
+  assert.ok(harness.chatLoads.some((call) => call[0] === 'ses_live' && call[1] === true));
+
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.dialog.open, false);
+  assert.equal(harness.dialog.parentNode, harness.body);
+  assert.equal(harness.elements['worker-panel-chat'].hidden, true);
+  assert.equal(harness.elements['worker-panel-sessions'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+  assert.equal(harness.findWorkerSessionRow('ses_live').className, 'worker-session-row');
+
+  const doneRow = harness.findWorkerSessionRow('ses_done');
+  assert.ok(doneRow, 'missing finished Worker Session row');
+  doneRow.dispatchEvent({ type: 'click', target: doneRow });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
+  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
+  assert.equal(harness.dialog.open, true);
+  assert.ok(harness.chatLoads.some((call) => call[0] === 'ses_done' && call[1] === true));
+
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.elements['worker-panel-chat'].hidden, true);
+
+  await harness.sandbox.switchTab(logic.TAB_WORKERS);
+  await harness.settle();
+  assert.equal(harness.sandbox.selectedWorkerId, 'h1');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
+  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
+  assert.equal(harness.elements['worker-panel-chat'].hidden, false);
+  assert.equal(harness.elements['worker-panel-sessions'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+});
+
+test('Workers panel Agent Chat uses the existing full-screen dialog presentation across the narrow breakpoint', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeWorkerChatHarness(index);
+  await harness.loadWorker('h1');
+  const liveRow = harness.findWorkerSessionRow('ses_live');
+  liveRow.dispatchEvent({ type: 'click', target: liveRow });
+  await harness.settle();
+  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
+
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.onNarrowMediaChange();
+  await harness.settle();
+  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
+  assert.equal(harness.dialog.parentNode, harness.body);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['worker-panel-chat'].hidden, true);
+  assert.equal(harness.elements['worker-panel-sessions'].hidden, false);
+  assert.equal(harness.elements['workers-view'].classList.contains('worker-focused'), true);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
+  assert.ok(harness.showDialogCalls.includes('agent-chat-dialog'), 'narrow Workers Agent Chat must use the full-screen dialog');
+
+  const showCallsBefore = harness.showDialogCalls.length;
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.onNarrowMediaChange();
+  await harness.settle();
+  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
+  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['worker-panel-chat'].hidden, false);
+  assert.equal(harness.elements['worker-panel-sessions'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+  assert.equal(harness.showDialogCalls.length, showCallsBefore, 'widening must not reopen a modal dialog');
+});
+
+test('Workers-opened Agent Chat Diff Back returns to the Workers tab with the session open in the Worker panel', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const sessions = {
+    page: 1,
+    size: 10,
+    total: 1,
+    sessions: [{
+      sessionId: 'ses_live',
+      homeOptionId: 'h1',
+      home: 'ticketbox',
+      ticket: { id: 't2', title: 'Live ticket', status: 'followed', deleted: false },
+      state: 'active',
+      finishReason: '',
+      startedAt: 1700000030000,
+      finishedAt: null
+    }]
+  };
+  const harness = makeWorkerChatHarness(index, {
+    state: { tab: logic.TAB_DIFF },
+    selectedWorkerId: 'h1',
+    workerSessionsData: sessions,
+    workerSessionsWorkerId: 'h1'
+  });
+  harness.sandbox.agentChatDiffReturnTab = logic.TAB_WORKERS;
+  harness.sandbox.diffState = { sessionId: 'ses_live', loading: false, errorMessage: '', files: [], selectedFile: '' };
+  await harness.sandbox.backFromAgentChatDiff();
+  await harness.settle();
+  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
+  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
+});
+
+test('embedded Agents list and Agent Chat header render Worker markers from createdByWorker and workerState', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    'var agentRowLongPressTimer = null;',
+    extractEmbeddedFunction(index, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(index, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(index, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(index, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(index, 'function agentChatSplitVisible(presentation) {'),
+    extractEmbeddedFunction(index, 'function currentAgentChatPresentation() {'),
+    extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
+    extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
+    extractEmbeddedFunction(index, 'function renderAgentChats() {')
+  ].join('\n\n');
+  const tbody = fakeDomElement('tbody');
+  const elements = { 'agent-chats': tbody };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { hidden: false, createElement: fakeDomElement },
+    openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = fakeDomElement('div');
+      }
+      return elements[id];
+    },
+    renderAgentChatPager() {},
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        { sessionId: 'ses_worker', sessionName: 'Worker chat', unread: false, running: false, createdByWorker: true, workerState: 'active', attachedTicketIds: ['t1'] },
+        { sessionId: 'ses_manual', sessionName: 'Manual chat', unread: false, running: false, attachedTicketIds: [] }
+      ]
+    },
+    agentChatClosePending: false,
+    agentChatRemovePending: false,
+    openAgentChat() {},
+    closeAgentRowTmux() {},
+    removeAgentChat() {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agents-worker-marker' });
+  sandbox.renderAgentChats();
+  assert.equal(tbody.children.length, 2);
+  const workerNodes = flattenFakeDom(tbody.children[0]).filter((node) => (node.className || '').includes('agent-chat-worker-badge'));
+  assert.equal(workerNodes.length, 1, 'worker-created row must show one Worker marker');
+  const marker = workerNodes[0];
+  assert.equal(marker.textContent, 'Worker');
+  assert.equal(marker.title, 'Worker \u00b7 Active');
+  assert.equal(marker.getAttribute('aria-label'), 'Worker \u00b7 Active');
+  assert.ok(marker.className.includes('session-tone-working'));
+  assert.ok(marker.className.includes('agent-chat-worker-badge'));
+  const sessionButton = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON');
+  assert.ok(flattenFakeDom(tbody.children[0]).indexOf(sessionButton) < flattenFakeDom(tbody.children[0]).indexOf(marker));
+  const manualNodes = flattenFakeDom(tbody.children[1]).filter((node) => (node.className || '').includes('agent-chat-worker-badge'));
+  assert.equal(manualNodes.length, 0, 'manual Agent Chat must not show a Worker marker');
+
+  const headerHarness = makeWorkerChatHarness(index);
+  await headerHarness.loadWorker('h1');
+  assert.equal(headerHarness.elements['agent-chat-worker'].hidden, true);
+  headerHarness.sandbox.openAgentChat('ses_done');
+  await headerHarness.settle();
+  const badge = headerHarness.elements['agent-chat-worker'];
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, 'Worker');
+  assert.equal(badge.title, 'Worker \u00b7 Finished');
+  assert.equal(badge.getAttribute('aria-label'), 'Worker \u00b7 Finished');
+  assert.ok(badge.className.includes('agent-chat-worker-badge'));
+  assert.ok(badge.className.includes('session-tone-gray'));
+  headerHarness.sandbox.openAgentChat('ses_live');
+  await headerHarness.settle();
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.title, 'Worker \u00b7 Active');
+  assert.ok(badge.className.includes('session-tone-working'));
+  headerHarness.sandbox.closeAgentChat();
+  await headerHarness.settle();
+  assert.equal(badge.hidden, true);
+  assert.equal(badge.textContent, '');
+});
+
+test('Workers session rows open the shared Agent Chat row menu for Close Tmux and Remove actions', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeWorkerChatHarness(index);
+  await harness.loadWorker('h1');
+  const calls = [];
+  harness.sandbox.openAgentRowMenu = function (view, clientX, clientY) {
+    calls.push({ sessionId: view.sessionId, sessionName: view.sessionName, clientX: clientX, clientY: clientY });
+    return true;
+  };
+  const row = harness.findWorkerSessionRow('ses_live');
+  let prevented = false;
+  row.dispatchEvent({
+    type: 'contextmenu',
+    clientX: 12,
+    clientY: 34,
+    preventDefault() { prevented = true; }
+  });
+  assert.equal(prevented, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].sessionId, 'ses_live');
+  assert.equal(calls[0].clientX, 12);
+  assert.equal(calls[0].clientY, 34);
+});
+
+test('workerSessionChat derives a fallback Agent Chat row from a Worker Session for row actions', () => {
+  const live = logic.workerSessionView({
+    sessionId: 'ses_live',
+    ticket: { id: 't1', title: 'Live ticket', status: 'followed', deleted: false },
+    state: 'active',
+    startedAt: 1700000030000
+  });
+  assert.deepEqual(logic.workerSessionChat(live), {
+    sessionId: 'ses_live',
+    sessionName: 'Live ticket',
+    attachedTicketIds: ['t1'],
+    running: true,
+    canCloseTmux: true
+  });
+  const deletedFinished = logic.workerSessionView({
+    sessionId: 'ses_done',
+    ticket: { id: 't2', title: 'Done ticket', status: 'done', deleted: true },
+    state: 'finished',
+    startedAt: 1700000010000,
+    finishedAt: 1700000020000
+  });
+  assert.deepEqual(logic.workerSessionChat(deletedFinished), {
+    sessionId: 'ses_done',
+    sessionName: 'Done ticket',
+    attachedTicketIds: [],
+    running: false,
+    canCloseTmux: false
+  });
+  assert.equal(logic.workerSessionChat(null), null);
 });
 
 test('embedded page container caps content width at 1920px, stays centered with 24px padding', () => {

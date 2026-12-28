@@ -44,6 +44,14 @@ func (f *recordingLauncher) NewWindow(req WindowRequest) (string, error) {
 	return "@1", nil
 }
 
+func (f *recordingLauncher) NewSessionWindow(req WindowRequest) (string, error) {
+	return f.NewWindow(req)
+}
+
+func (f *recordingLauncher) KillSession(string, string) error {
+	return nil
+}
+
 func (f *recordingLauncher) ListWindows(string) ([]AgentWindow, error) {
 	return nil, nil
 }

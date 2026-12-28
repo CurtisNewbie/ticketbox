@@ -13,6 +13,7 @@ import (
 	"github.com/CurtisNewbie/ticketbox/internal/static"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/CurtisNewbie/ticketbox/internal/web"
+	"github.com/CurtisNewbie/ticketbox/internal/worker"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
@@ -45,6 +46,9 @@ func init() {
 				return err
 			}
 			if err := remote.AutoMigrate(sqlite.GetDB()); err != nil {
+				return err
+			}
+			if err := worker.AutoMigrate(sqlite.GetDB()); err != nil {
 				return err
 			}
 			return ticket.EnsureArtifactDir()
@@ -143,6 +147,7 @@ func BootstrapServer(embeddedConf string) {
 
 	var stopAgentChecker func()
 	var stopAgentChatEvents func()
+	var stopWorkers func()
 	miso.AddAsyncShutdownHook(func() {
 		if stopAgentChecker != nil {
 			stopAgentChecker()
@@ -150,10 +155,14 @@ func BootstrapServer(embeddedConf string) {
 		if stopAgentChatEvents != nil {
 			stopAgentChatEvents()
 		}
+		if stopWorkers != nil {
+			stopWorkers()
+		}
 	})
 	miso.PostServerBootstrap(func(rail miso.Rail) error {
 		stopAgentChecker = web.StartAgentChecker(rail)
 		stopAgentChatEvents = web.StartAgentChatEvents(rail)
+		stopWorkers = web.StartWorkers(rail)
 		return nil
 	})
 

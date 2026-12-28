@@ -28,6 +28,8 @@ const (
 	EnvPrompt    = "TICKETBOX_PROMPT"
 )
 
+const WorkerTmuxSessionPrefix = "ticketbox-worker-"
+
 const (
 	WindowCommand = `exec "$TICKETBOX_OPENCODE" --session "$TICKETBOX_SESSION_ID" --prompt "$TICKETBOX_PROMPT"`
 
@@ -37,6 +39,7 @@ const (
 	windowTitleTruncatedSuffix = " ..."
 
 	builtinTicketboxPrompt = "This session is initiated by Ticketbox. Follow the ticketbox skill to manage the session conversation. When you create or use a worktree, or modify another repository, report its directory to Ticketbox with the ticketbox skill so Branch diff can include it."
+	BuiltinTicketboxPrompt = builtinTicketboxPrompt
 )
 
 const (
@@ -127,6 +130,8 @@ type Launcher interface {
 	ResolveBinary(tool string) (string, error)
 	ListSessions(tmuxPath string) ([]Session, error)
 	NewWindow(req WindowRequest) (string, error)
+	NewSessionWindow(req WindowRequest) (string, error)
+	KillSession(tmuxPath, session string) error
 	ListWindows(tmuxPath string) ([]AgentWindow, error)
 	ListProcesses() ([]AgentProcess, error)
 	ListClients(tmuxPath string) ([]string, error)
@@ -401,12 +406,19 @@ func resolveLaunchTools(launcher Launcher) (string, string, string, error) {
 	if err != nil {
 		return "", "", "", codedWrapErr(ErrCodeOpencodeUnavailable, err, "opencode is unavailable: %v", err)
 	}
-	sessions, err := launcher.ListSessions(tmuxPath)
+	allSessions, err := launcher.ListSessions(tmuxPath)
 	if err != nil {
 		if errors.Is(err, ErrToolUnavailable) {
 			return "", "", "", codedWrapErr(ErrCodeTmuxUnavailable, err, "tmux could not be executed: %v", err)
 		}
 		return "", "", "", codedWrapErr(ErrCodeNoTmuxSession, err, "No tmux session is available: %v", err)
+	}
+	sessions := make([]Session, 0, len(allSessions))
+	for _, s := range allSessions {
+		if strings.HasPrefix(s.Name, WorkerTmuxSessionPrefix) {
+			continue
+		}
+		sessions = append(sessions, s)
 	}
 	if len(sessions) == 0 {
 		return "", "", "", codedErr(ErrCodeNoTmuxSession, "No tmux session is available")
@@ -471,6 +483,10 @@ func newSessionId() (string, error) {
 	}
 	encoded := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
 	return SessionIdPrefix + strings.ToLower(encoded), nil
+}
+
+func NewSessionId() (string, error) {
+	return newSessionId()
 }
 
 func buildPrompt(tickets []ticket.Ticket, extraPrompt string) string {

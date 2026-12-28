@@ -58,14 +58,14 @@ func findOpencodeProcess(processes []AgentProcess, sessionId string) (AgentProce
 		return AgentProcess{}, false
 	}
 	for _, process := range processes {
-		if processRunsOpencode(process.Args, sessionId) {
+		if ProcessRunsOpencode(process.Args, sessionId) {
 			return process, true
 		}
 	}
 	return AgentProcess{}, false
 }
 
-func processRunsOpencode(args, sessionId string) bool {
+func ProcessRunsOpencode(args, sessionId string) bool {
 	fields := strings.Fields(args)
 	if len(fields) == 0 || filepath.Base(fields[0]) != AgentOpencode {
 		return false

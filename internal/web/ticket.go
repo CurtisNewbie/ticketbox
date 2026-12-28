@@ -129,6 +129,8 @@ func TicketEvents(inb *miso.Inbound) {
 	defer unsubscribeAgentChat()
 	agentChatEvents, unsubscribeAgentChatEvents := ticket.SubscribeAgentChatEvents()
 	defer unsubscribeAgentChatEvents()
+	workerChanges, unsubscribeWorker := ticket.SubscribeWorkerChanges()
+	defer unsubscribeWorker()
 	linkUsed, unsubscribeLinkUsed := remote.SubscribeLinkUsed()
 	defer unsubscribeLinkUsed()
 
@@ -232,6 +234,13 @@ func TicketEvents(inb *miso.Inbound) {
 				return
 			}
 			if !writeAgentChatEvent(event) {
+				return
+			}
+		case _, ok := <-workerChanges:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			if !writeEvent(ticket.EventWorkersChanged, "worker change", []byte("changed")) {
 				return
 			}
 		case _, ok := <-linkUsed:

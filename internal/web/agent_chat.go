@@ -6,9 +6,11 @@ import (
 
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/CurtisNewbie/ticketbox/internal/worker"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
+	"gorm.io/gorm"
 )
 
 type NewAgentChatReq struct {
@@ -145,7 +147,7 @@ func NewAgentChat(inb *miso.Inbound, req NewAgentChatReq) (spawn.NewChatResult, 
 }
 
 // misoapi-http: GET /ticket/agent-chats
-// misoapi-desc: List Agent Chats, paged, with current attachments and cached agent status
+// misoapi-desc: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
 func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {
 	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
 		return ListAgentChatsRes{}, err
@@ -154,7 +156,28 @@ func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes
 	if err != nil {
 		return ListAgentChatsRes{}, err
 	}
+	if err := applyAgentChatWorkerMetadata(inb.Rail(), sqlite.GetDB(), res.Chats); err != nil {
+		return ListAgentChatsRes{}, err
+	}
 	return ListAgentChatsRes{Page: res.Page, Size: res.Size, Total: res.Total, Chats: res.Chats}, nil
+}
+
+func applyAgentChatWorkerMetadata(rail miso.Rail, db *gorm.DB, entries []ticket.AgentChatEntry) error {
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		ids = append(ids, entry.SessionId)
+	}
+	states, err := worker.SessionStatesBySessionIds(rail, db, ids)
+	if err != nil {
+		return err
+	}
+	for i := range entries {
+		if state, ok := states[entries[i].SessionId]; ok {
+			entries[i].CreatedByWorker = true
+			entries[i].WorkerState = state
+		}
+	}
+	return nil
 }
 
 // misoapi-http: GET /ticket/agent-chats/unknown
@@ -177,7 +200,7 @@ func AttachUnknownAgentChat(inb *miso.Inbound, req AttachUnknownAgentChatReq) (s
 }
 
 // misoapi-http: GET /ticket/agent-chats/entry
-// misoapi-desc: Get one Agent Chat with current attachments and cached agent status
+// misoapi-desc: Get one Agent Chat with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
 func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentChatEntryRes, error) {
 	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
 		return GetAgentChatEntryRes{}, err
@@ -186,7 +209,11 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 	if err != nil {
 		return GetAgentChatEntryRes{}, err
 	}
-	return GetAgentChatEntryRes{Chat: chat}, nil
+	entries := []ticket.AgentChatEntry{chat}
+	if err := applyAgentChatWorkerMetadata(inb.Rail(), sqlite.GetDB(), entries); err != nil {
+		return GetAgentChatEntryRes{}, err
+	}
+	return GetAgentChatEntryRes{Chat: entries[0]}, nil
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages

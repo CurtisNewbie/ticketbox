@@ -31,6 +31,14 @@ func (failLauncher) NewWindow(WindowRequest) (string, error) {
 	return "", errors.New("unexpected NewWindow call")
 }
 
+func (failLauncher) NewSessionWindow(WindowRequest) (string, error) {
+	return "", errors.New("unexpected NewSessionWindow call")
+}
+
+func (failLauncher) KillSession(string, string) error {
+	return errors.New("unexpected KillSession call")
+}
+
 func (failLauncher) ListWindows(string) ([]AgentWindow, error) {
 	return nil, errors.New("unexpected ListWindows call")
 }

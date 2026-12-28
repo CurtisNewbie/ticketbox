@@ -66,6 +66,11 @@
 - [GET /ticket/deleted](#get-ticketdeleted)
 - [POST /ticket/delete](#post-ticketdelete)
 - [POST /ticket/restore](#post-ticketrestore)
+- [GET /ticket/workers](#get-ticketworkers)
+- [GET /ticket/workers/sessions](#get-ticketworkerssessions)
+- [POST /ticket/workers/start](#post-ticketworkersstart)
+- [POST /ticket/workers/stop](#post-ticketworkersstop)
+- [POST /ticket/agent/session/finish](#post-ticketagentsessionfinish)
 
 ## POST /ticket/agent-chats/new
 
@@ -188,7 +193,7 @@
 
 ## GET /ticket/agent-chats
 
-- Description: List Agent Chats, paged, with current attachments and cached agent status
+- Description: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
 - Query Parameter:
   - "page": 
   - "size": 
@@ -213,6 +218,8 @@
           - "id": (string) 
           - "title": (string) 
           - "home": (string) 
+        - "createdByWorker": (bool) 
+        - "workerState": (string) 
         - "running": (bool) 
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
@@ -253,6 +260,8 @@
   	Unread bool `json:"unread"`
   	AttachedTicketIds []string `json:"attachedTicketIds"`
   	AttachedTickets []AgentChatAttachedTicket `json:"attachedTickets"`
+  	CreatedByWorker bool `json:"createdByWorker"`
+  	WorkerState string `json:"workerState"`
   	Running bool `json:"running"`
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
@@ -284,7 +293,7 @@
   	OutputTokens int64 `json:"outputTokens,omitempty"`
   }
 
-  // List Agent Chats, paged, with current attachments and cached agent status
+  // List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
   func ListAgentChats(rail miso.Rail, page string, size string, home string) (ListAgentChatsRes, error) {
   	var res miso.GnResp[ListAgentChatsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats", "ticketbox").
@@ -326,6 +335,8 @@
     unread?: boolean;
     attachedTicketIds?: string[];
     attachedTickets?: AgentChatAttachedTicket[];
+    createdByWorker?: boolean;
+    workerState?: string;
     running?: boolean;
     canCloseTmux?: boolean;
     sessionStatus?: string;
@@ -577,7 +588,7 @@
 
 ## GET /ticket/agent-chats/entry
 
-- Description: Get one Agent Chat with current attachments and cached agent status
+- Description: Get one Agent Chat with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
 - Query Parameter:
   - "sessionId": 
 - JSON Response:
@@ -597,6 +608,8 @@
           - "id": (string) 
           - "title": (string) 
           - "home": (string) 
+        - "createdByWorker": (bool) 
+        - "workerState": (string) 
         - "running": (bool) 
         - "canCloseTmux": (bool) 
         - "sessionStatus": (string) 
@@ -634,6 +647,8 @@
   	Unread bool `json:"unread"`
   	AttachedTicketIds []string `json:"attachedTicketIds"`
   	AttachedTickets []AgentChatAttachedTicket `json:"attachedTickets"`
+  	CreatedByWorker bool `json:"createdByWorker"`
+  	WorkerState string `json:"workerState"`
   	Running bool `json:"running"`
   	CanCloseTmux bool `json:"canCloseTmux"`
   	SessionStatus string `json:"sessionStatus"`
@@ -665,7 +680,7 @@
   	OutputTokens int64 `json:"outputTokens,omitempty"`
   }
 
-  // Get one Agent Chat with current attachments and cached agent status
+  // Get one Agent Chat with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
   func GetAgentChatEntry(rail miso.Rail, sessionId string) (GetAgentChatEntryRes, error) {
   	var res miso.GnResp[GetAgentChatEntryRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/entry", "ticketbox").
@@ -702,6 +717,8 @@
     unread?: boolean;
     attachedTicketIds?: string[];
     attachedTickets?: AgentChatAttachedTicket[];
+    createdByWorker?: boolean;
+    workerState?: string;
     running?: boolean;
     canCloseTmux?: boolean;
     sessionStatus?: string;
@@ -3935,7 +3952,7 @@
 
 ## POST /home-option/delete
 
-- Description: Delete a Home Option
+- Description: Delete a Home Option; fails with HOME_OPTION_WORKER_ACTIVE and changes nothing when the target Home Option's Worker is started or has an unfinished Worker Session
 - JSON Request:
     - "id": (string) 
 - JSON Response:
@@ -3971,7 +3988,7 @@
   	UpdatedAt atom.Time `json:"updatedAt"`
   }
 
-  // Delete a Home Option
+  // Delete a Home Option; fails with HOME_OPTION_WORKER_ACTIVE and changes nothing when the target Home Option's Worker is started or has an unfinished Worker Session
   func DeleteHomeOption(rail miso.Rail, req HomeOptionIDReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/home-option/delete", "ticketbox").
@@ -7842,6 +7859,694 @@
             return;
           }
           let dat: Entry = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/workers
+
+- Description: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+- Query Parameter:
+  - "page": 
+  - "size": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ListWorkersRes) response data
+      - "page": (int) 
+      - "size": (int) 
+      - "total": (int64) 
+      - "workers": ([]worker.Entry) 
+        - "homeOptionId": (string) 
+        - "home": (string) 
+        - "state": (string) 
+        - "started": (bool) 
+        - "draining": (bool) 
+        - "blocked": (bool) 
+        - "blockedReason": (string) 
+        - "currentTicket": (*worker.CurrentTicket) 
+          - "id": (string) 
+          - "title": (string) 
+          - "status": (string) 
+        - "queuedCount": (int) 
+        - "nextTicket": (*worker.NextTicket) 
+          - "id": (string) 
+          - "title": (string) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/workers?page=&size='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ListWorkersRes struct {
+  	Page int `json:"page"`
+  	Size int `json:"size"`
+  	Total int64 `json:"total"`
+  	Workers []Entry `json:"workers"`
+  }
+
+  type Entry struct {
+  	HomeOptionId string `json:"homeOptionId"`
+  	Home string `json:"home"`
+  	State string `json:"state"`
+  	Started bool `json:"started"`
+  	Draining bool `json:"draining"`
+  	Blocked bool `json:"blocked"`
+  	BlockedReason string `json:"blockedReason"`
+  	CurrentTicket *CurrentTicket `json:"currentTicket"`
+  	QueuedCount int `json:"queuedCount"`
+  	NextTicket *NextTicket `json:"nextTicket"`
+  }
+
+  type CurrentTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  	Status string `json:"status"`
+  }
+
+  type NextTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  }
+
+  // List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+  func ListWorkers(rail miso.Rail, page string, size string) (ListWorkersRes, error) {
+  	var res miso.GnResp[ListWorkersRes]
+  	err := miso.NewDynClient(rail, "/ticket/workers", "ticketbox").
+  		AddQuery("page", page).
+  		AddQuery("size", size).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat ListWorkersRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ListWorkersRes;
+  }
+
+  export interface ListWorkersRes {
+    page?: number;
+    size?: number;
+    total?: number;
+    workers?: Entry[];
+  }
+
+  export interface Entry {
+    homeOptionId?: string;
+    home?: string;
+    state?: string;
+    started?: boolean;
+    draining?: boolean;
+    blocked?: boolean;
+    blockedReason?: string;
+    currentTicket?: CurrentTicket;
+    queuedCount?: number;
+    nextTicket?: NextTicket;
+  }
+
+  export interface CurrentTicket {
+    id?: string;
+    title?: string;
+    status?: string;
+  }
+
+  export interface NextTicket {
+    id?: string;
+    title?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  listWorkers() {
+    let page: any | null = null;
+    let size: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/workers?page=${page}&size=${size}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ListWorkersRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/workers/sessions
+
+- Description: List a Home Option's Worker Sessions newest first by started time then record id with existing list paging defaults and limits; each entry carries sessionId, homeOptionId, home name snapshot, ticket {id,title,status,deleted} joined from the ticket row including deleted tickets, state (active, finish_requested or finished), finishReason (empty when none), startedAt, finishRequestedAt and finishedAt; returns VALIDATION_FAILED for blank homeOptionId or invalid paging and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
+- Query Parameter:
+  - "homeOptionId": 
+  - "page": 
+  - "size": 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ListWorkerSessionsRes) response data
+      - "page": (int) 
+      - "size": (int) 
+      - "total": (int64) 
+      - "sessions": ([]worker.SessionEntry) 
+        - "sessionId": (string) 
+        - "homeOptionId": (string) 
+        - "home": (string) 
+        - "ticket": (SessionTicket) 
+          - "id": (string) 
+          - "title": (string) 
+          - "status": (string) 
+          - "deleted": (bool) 
+        - "state": (string) 
+        - "finishReason": (string) 
+        - "startedAt": (int64) 
+        - "finishRequestedAt": (*int64) 
+        - "finishedAt": (*int64) 
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/workers/sessions?homeOptionId=&page=&size='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ListWorkerSessionsRes struct {
+  	Page int `json:"page"`
+  	Size int `json:"size"`
+  	Total int64 `json:"total"`
+  	Sessions []SessionEntry `json:"sessions"`
+  }
+
+  type SessionEntry struct {
+  	SessionId string `json:"sessionId"`
+  	HomeOptionId string `json:"homeOptionId"`
+  	Home string `json:"home"`
+  	Ticket SessionTicket `json:"ticket"`
+  	State string `json:"state"`
+  	FinishReason string `json:"finishReason"`
+  	StartedAt atom.Time `json:"startedAt"`
+  	FinishRequestedAt *atom.Time `json:"finishRequestedAt"`
+  	FinishedAt *atom.Time `json:"finishedAt"`
+  }
+
+  type SessionTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  	Status string `json:"status"`
+  	Deleted bool `json:"deleted"`
+  }
+
+  // List a Home Option's Worker Sessions newest first by started time then record id with existing list paging defaults and limits; each entry carries sessionId, homeOptionId, home name snapshot, ticket {id,title,status,deleted} joined from the ticket row including deleted tickets, state (active, finish_requested or finished), finishReason (empty when none), startedAt, finishRequestedAt and finishedAt; returns VALIDATION_FAILED for blank homeOptionId or invalid paging and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
+  func ListWorkerSessions(rail miso.Rail, homeOptionId string, page string, size string) (ListWorkerSessionsRes, error) {
+  	var res miso.GnResp[ListWorkerSessionsRes]
+  	err := miso.NewDynClient(rail, "/ticket/workers/sessions", "ticketbox").
+  		AddQuery("homeOptionId", homeOptionId).
+  		AddQuery("page", page).
+  		AddQuery("size", size).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		var dat ListWorkerSessionsRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ListWorkerSessionsRes;
+  }
+
+  export interface ListWorkerSessionsRes {
+    page?: number;
+    size?: number;
+    total?: number;
+    sessions?: SessionEntry[];
+  }
+
+  export interface SessionEntry {
+    sessionId?: string;
+    homeOptionId?: string;
+    home?: string;
+    ticket?: SessionTicket;
+    state?: string;
+    finishReason?: string;
+    startedAt?: number;
+    finishRequestedAt?: number;
+    finishedAt?: number;
+  }
+
+  export interface SessionTicket {
+    id?: string;
+    title?: string;
+    status?: string;
+    deleted?: boolean;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  listWorkerSessions() {
+    let homeOptionId: any | null = null;
+    let page: any | null = null;
+    let size: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/workers/sessions?homeOptionId=${homeOptionId}&page=${page}&size=${size}`)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ListWorkerSessionsRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/workers/start
+
+- Description: Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a blocked Home Option, and WORKER_DRAINING while a stopped Worker still drains its current session
+- JSON Request:
+    - "homeOptionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (Entry) response data
+      - "homeOptionId": (string) 
+      - "home": (string) 
+      - "state": (string) 
+      - "started": (bool) 
+      - "draining": (bool) 
+      - "blocked": (bool) 
+      - "blockedReason": (string) 
+      - "currentTicket": (*worker.CurrentTicket) 
+        - "id": (string) 
+        - "title": (string) 
+        - "status": (string) 
+      - "queuedCount": (int) 
+      - "nextTicket": (*worker.NextTicket) 
+        - "id": (string) 
+        - "title": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/workers/start' \
+    -H 'Content-Type: application/json' \
+    -d '{"homeOptionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type WorkerHomeOptionReq struct {
+  	HomeOptionId string `json:"homeOptionId"`
+  }
+
+  type Entry struct {
+  	HomeOptionId string `json:"homeOptionId"`
+  	Home string `json:"home"`
+  	State string `json:"state"`
+  	Started bool `json:"started"`
+  	Draining bool `json:"draining"`
+  	Blocked bool `json:"blocked"`
+  	BlockedReason string `json:"blockedReason"`
+  	CurrentTicket *CurrentTicket `json:"currentTicket"`
+  	QueuedCount int `json:"queuedCount"`
+  	NextTicket *NextTicket `json:"nextTicket"`
+  }
+
+  type CurrentTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  	Status string `json:"status"`
+  }
+
+  type NextTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  }
+
+  // Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a blocked Home Option, and WORKER_DRAINING while a stopped Worker still drains its current session
+  func StartWorker(rail miso.Rail, req WorkerHomeOptionReq) (Entry, error) {
+  	var res miso.GnResp[Entry]
+  	err := miso.NewDynClient(rail, "/ticket/workers/start", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat Entry
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface WorkerHomeOptionReq {
+    homeOptionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: Entry;
+  }
+
+  export interface Entry {
+    homeOptionId?: string;
+    home?: string;
+    state?: string;
+    started?: boolean;
+    draining?: boolean;
+    blocked?: boolean;
+    blockedReason?: string;
+    currentTicket?: CurrentTicket;
+    queuedCount?: number;
+    nextTicket?: NextTicket;
+  }
+
+  export interface CurrentTicket {
+    id?: string;
+    title?: string;
+    status?: string;
+  }
+
+  export interface NextTicket {
+    id?: string;
+    title?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  startWorker() {
+    let req: WorkerHomeOptionReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/workers/start`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: Entry = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/workers/stop
+
+- Description: Stop a Home Option's Worker; persists started=false and lets its current Worker Session continue draining without claiming new tickets; idempotent when already stopped or idle; returns the Worker entry; failure codes VALIDATION_FAILED for blank id and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
+- JSON Request:
+    - "homeOptionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (Entry) response data
+      - "homeOptionId": (string) 
+      - "home": (string) 
+      - "state": (string) 
+      - "started": (bool) 
+      - "draining": (bool) 
+      - "blocked": (bool) 
+      - "blockedReason": (string) 
+      - "currentTicket": (*worker.CurrentTicket) 
+        - "id": (string) 
+        - "title": (string) 
+        - "status": (string) 
+      - "queuedCount": (int) 
+      - "nextTicket": (*worker.NextTicket) 
+        - "id": (string) 
+        - "title": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/workers/stop' \
+    -H 'Content-Type: application/json' \
+    -d '{"homeOptionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type WorkerHomeOptionReq struct {
+  	HomeOptionId string `json:"homeOptionId"`
+  }
+
+  type Entry struct {
+  	HomeOptionId string `json:"homeOptionId"`
+  	Home string `json:"home"`
+  	State string `json:"state"`
+  	Started bool `json:"started"`
+  	Draining bool `json:"draining"`
+  	Blocked bool `json:"blocked"`
+  	BlockedReason string `json:"blockedReason"`
+  	CurrentTicket *CurrentTicket `json:"currentTicket"`
+  	QueuedCount int `json:"queuedCount"`
+  	NextTicket *NextTicket `json:"nextTicket"`
+  }
+
+  type CurrentTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  	Status string `json:"status"`
+  }
+
+  type NextTicket struct {
+  	ID string `json:"id"`
+  	Title string `json:"title"`
+  }
+
+  // Stop a Home Option's Worker; persists started=false and lets its current Worker Session continue draining without claiming new tickets; idempotent when already stopped or idle; returns the Worker entry; failure codes VALIDATION_FAILED for blank id and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
+  func StopWorker(rail miso.Rail, req WorkerHomeOptionReq) (Entry, error) {
+  	var res miso.GnResp[Entry]
+  	err := miso.NewDynClient(rail, "/ticket/workers/stop", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat Entry
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface WorkerHomeOptionReq {
+    homeOptionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: Entry;
+  }
+
+  export interface Entry {
+    homeOptionId?: string;
+    home?: string;
+    state?: string;
+    started?: boolean;
+    draining?: boolean;
+    blocked?: boolean;
+    blockedReason?: string;
+    currentTicket?: CurrentTicket;
+    queuedCount?: number;
+    nextTicket?: NextTicket;
+  }
+
+  export interface CurrentTicket {
+    id?: string;
+    title?: string;
+    status?: string;
+  }
+
+  export interface NextTicket {
+    id?: string;
+    title?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  stopWorker() {
+    let req: WorkerHomeOptionReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/workers/stop`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: Entry = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent/session/finish
+
+- Description: Request finish for a Worker Session without changing ticket status; validates a non-deleted ticket and matching Worker Session, rejects non-worker sessions with AGENT_SESSION_NOT_WORKER and Worker Sessions of another ticket with WORKER_SESSION_MISMATCH, rejects blank fields with VALIDATION_FAILED and unknown or deleted tickets with TICKET_NOT_FOUND, requires the ticket to be Done for an active session and otherwise fails with WORKER_TICKET_NOT_DONE and a merge-and-finish hint without changing state, moves an active Done-ticket session to finish_requested with trimmed reason, returns success unchanged for an already finish_requested or finished matching session, and responds {id, sessionId, state}
+- JSON Request:
+    - "id": (string) 
+    - "sessionId": (string) 
+    - "reason": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (FinishResult) response data
+      - "id": (string) 
+      - "sessionId": (string) 
+      - "state": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent/session/finish' \
+    -H 'Content-Type: application/json' \
+    -d '{"id":"","reason":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type FinishAgentSessionReq struct {
+  	RecordId string `json:"id"`
+  	SessionId string `json:"sessionId"`
+  	Reason string `json:"reason"`
+  }
+
+  type FinishResult struct {
+  	TicketId string `json:"id"`
+  	SessionId string `json:"sessionId"`
+  	State string `json:"state"`
+  }
+
+  // Request finish for a Worker Session without changing ticket status; validates a non-deleted ticket and matching Worker Session, rejects non-worker sessions with AGENT_SESSION_NOT_WORKER and Worker Sessions of another ticket with WORKER_SESSION_MISMATCH, rejects blank fields with VALIDATION_FAILED and unknown or deleted tickets with TICKET_NOT_FOUND, requires the ticket to be Done for an active session and otherwise fails with WORKER_TICKET_NOT_DONE and a merge-and-finish hint without changing state, moves an active Done-ticket session to finish_requested with trimmed reason, returns success unchanged for an already finish_requested or finished matching session, and responds {id, sessionId, state}
+  func FinishAgentSession(rail miso.Rail, req FinishAgentSessionReq) (FinishResult, error) {
+  	var res miso.GnResp[FinishResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent/session/finish", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat FinishResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface FinishAgentSessionReq {
+    id?: string;
+    sessionId?: string;
+    reason?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: FinishResult;
+  }
+
+  export interface FinishResult {
+    id?: string;
+    sessionId?: string;
+    state?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  finishAgentSession() {
+    let req: FinishAgentSessionReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent/session/finish`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: FinishResult = resp.data;
         },
         error: (err) => {
           console.log(err)

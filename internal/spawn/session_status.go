@@ -624,6 +624,13 @@ func (c *Checker) sessionStatus(sessionId string) string {
 	return c.sessionSnapshot.statuses[sessionId]
 }
 
+func (c *Checker) SessionStatus(sessionId string) string {
+	if c == nil {
+		return ""
+	}
+	return c.sessionStatus(sessionId)
+}
+
 func (c *Checker) spawnStatus(spawnId string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

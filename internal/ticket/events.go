@@ -7,6 +7,7 @@ const (
 	EventAgentAttachmentsChanged = "agent-attachments-changed"
 	EventAgentChatsChanged       = "agent-chats-changed"
 	EventAgentChat               = "agent-chat"
+	EventWorkersChanged          = "workers-changed"
 )
 
 const (
@@ -31,6 +32,8 @@ type AgentChatsChanged struct {
 }
 
 var ticketChanges = &changeHub{subscribers: make(map[chan struct{}]struct{})}
+
+var workerChanges = &changeHub{subscribers: make(map[chan struct{}]struct{})}
 
 var agentAttachmentChanges = newAgentChangeHub()
 
@@ -195,6 +198,32 @@ func TicketChangeSubscriberCount() int {
 	ticketChanges.mu.Lock()
 	defer ticketChanges.mu.Unlock()
 	return len(ticketChanges.subscribers)
+}
+
+func SubscribeWorkerChanges() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	workerChanges.mu.Lock()
+	workerChanges.subscribers[ch] = struct{}{}
+	workerChanges.mu.Unlock()
+	return ch, func() {
+		workerChanges.mu.Lock()
+		defer workerChanges.mu.Unlock()
+		if _, ok := workerChanges.subscribers[ch]; ok {
+			delete(workerChanges.subscribers, ch)
+			close(ch)
+		}
+	}
+}
+
+func NotifyWorkersChanged() {
+	workerChanges.mu.Lock()
+	defer workerChanges.mu.Unlock()
+	for ch := range workerChanges.subscribers {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func notifyTicketChanged() {
