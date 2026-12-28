@@ -23436,8 +23436,11 @@ test('embedded Diff page renders a desktop workbench with the changed-file tree 
   assert.equal(tbody.children[3].className, 'ins');
   assert.deepEqual(tbody.children[3].children.map((cell) => cell.textContent), ['', '2', '+more']);
 
+  sidebar.scrollTop = 160;
   rows[1].click();
   const nextPane = root.children[0].children[1];
+  const nextSidebar = root.children[0].children[0];
+  assert.equal(nextSidebar.scrollTop, 160, 'selecting a file must keep the sidebar scroll position');
   const nextNodes = flattenFakeDom(nextPane.children[0]);
   assert.equal(byClass(nextNodes, 'diff-file-path').textContent, 'logo.png');
   assert.equal(byClass(nextNodes, 'diff-file-status').textContent, 'Added');

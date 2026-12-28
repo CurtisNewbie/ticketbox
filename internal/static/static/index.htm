@@ -7843,6 +7843,15 @@
     byId('diff-retry').disabled = loading || !hasError;
     byId('diff-refresh').disabled = loading || id === '';
     var filesRoot = byId('diff-files');
+    var sidebarScrollTop = 0;
+    if (!narrowMedia.matches && filesRoot.children.length > 0) {
+      var previousWorkbench = filesRoot.children[0];
+      var previousSidebar = previousWorkbench && previousWorkbench.className === 'diff-workbench' &&
+        previousWorkbench.children.length > 0 ? previousWorkbench.children[0] : null;
+      if (previousSidebar && typeof previousSidebar.scrollTop === 'number') {
+        sidebarScrollTop = previousSidebar.scrollTop;
+      }
+    }
     filesRoot.textContent = '';
     filesRoot.hidden = !hasFiles;
     if (hasFiles) {
@@ -7855,7 +7864,11 @@
         }
       } else {
         var desktopSelected = TicketboxTicketLogic.agentChatDiffFindFile(files, diffState.selectedFile) || files[0];
-        filesRoot.appendChild(agentChatDiffWorkbenchNode(files, desktopSelected));
+        var workbench = agentChatDiffWorkbenchNode(files, desktopSelected);
+        filesRoot.appendChild(workbench);
+        if (sidebarScrollTop > 0 && workbench.children.length > 0) {
+          workbench.children[0].scrollTop = sidebarScrollTop;
+        }
       }
     }
   }
