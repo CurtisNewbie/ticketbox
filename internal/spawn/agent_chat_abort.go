@@ -98,7 +98,7 @@ func fetchOpenCodeActiveSessions(endpoint openCodeEndpoint) (map[string]bool, er
 func interruptOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
-	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/interrupt?" + url.Values{"resume": {"false"}}.Encode()
+	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/interrupt?" + url.Values{"resume": {"true"}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
 	if err != nil {
 		return false, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode interrupt request")

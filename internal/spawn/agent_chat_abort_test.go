@@ -219,7 +219,7 @@ func seedAbortFixture(t *testing.T, oc *fakeAbortOpenCode) string {
 	return home
 }
 
-func TestAbortAgentChatInterruptsActiveRootThenDescendantsWithResumeFalse(t *testing.T) {
+func TestAbortAgentChatInterruptsActiveRootThenDescendantsWithResumeTrue(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_root")
@@ -254,8 +254,8 @@ func TestAbortAgentChatInterruptsActiveRootThenDescendantsWithResumeFalse(t *tes
 		if req.Method == http.MethodPost && strings.HasSuffix(req.Path, "/interrupt") {
 			id := strings.TrimSuffix(strings.TrimPrefix(req.Path, "/api/session/"), "/interrupt")
 			interruptIds = append(interruptIds, id)
-			if req.RawQuery != "resume=false" {
-				t.Fatalf("interrupt query = %q, want resume=false", req.RawQuery)
+			if req.RawQuery != "resume=true" {
+				t.Fatalf("interrupt query = %q, want resume=true", req.RawQuery)
 			}
 		}
 	}

@@ -1776,7 +1776,7 @@
 
 ## POST /ticket/agent-chats/messages/abort
 
-- Description: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=false for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+- Description: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
 - JSON Request:
     - "sessionId": (string) 
 - JSON Response:
@@ -1804,7 +1804,7 @@
   	Interrupted bool `json:"interrupted"`
   }
 
-  // Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=false for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+  // Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
   func AbortAgentChat(rail miso.Rail, req AbortAgentChatReq) (AbortAgentChatRes, error) {
   	var res miso.GnResp[AbortAgentChatRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages/abort", "ticketbox").

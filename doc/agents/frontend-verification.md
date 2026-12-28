@@ -57,7 +57,7 @@ a seeded row:
   `parentID`, `title`, `location.directory`, `time.updated`), `GET /api/session/{id}`, `GET
   /api/session/active` (`{data:{<id>:{}}}`), `GET /api/form?location[directory]=...`, `GET
   /api/permission/request?location[directory]=...`, `GET /api/command`, `GET
-  /api/session/{id}/message`, `GET /api/session/{id}/inbox`, `POST /api/session/{id}/interrupt?resume=false`
+  /api/session/{id}/message`, `GET /api/session/{id}/inbox`, `POST /api/session/{id}/interrupt?resume=true`
   (`{interrupted:boolean}`), `POST /api/session/{id}/permission/{requestId}/reply` (`204`), and a
   persistent `GET /api/event` SSE stream. A `404` for `GET
   /api/experimental/session/{id}/context/usage` is normal.

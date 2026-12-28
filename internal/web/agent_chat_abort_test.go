@@ -74,8 +74,8 @@ func TestAgentChatAbortEndpointInterruptsActiveTreeAndReturnsInterrupted(t *test
 	wantOrder := []string{"ses_abort", "ses_child", "ses_grand"}
 	for i, want := range wantOrder {
 		req := interrupts[i]
-		if req.SessionId != want || req.Path != "/api/session/"+want+"/interrupt" || req.RawQuery != "resume=false" || req.Resume != "false" {
-			t.Fatalf("interrupt[%d] = %+v, want %s interrupt with resume=false", i, req, want)
+		if req.SessionId != want || req.Path != "/api/session/"+want+"/interrupt" || req.RawQuery != "resume=true" || req.Resume != "true" {
+			t.Fatalf("interrupt[%d] = %+v, want %s interrupt with resume=true", i, req, want)
 		}
 		if !req.AuthOK || req.Username != "opencode" || req.Password != oc.password {
 			t.Fatalf("interrupt[%d] auth = %+v, want opencode basic auth", i, req)
