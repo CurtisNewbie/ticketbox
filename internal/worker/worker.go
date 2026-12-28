@@ -322,7 +322,7 @@ func (s *Service) Finish(rail miso.Rail, db *gorm.DB, p FinishParam) (FinishResu
 		return FinishResult{}, err
 	}
 	if ticketRow.Status != ticket.StatusDone {
-		return FinishResult{}, codedErr(ErrCodeWorkerTicketNotDone, "Ticket %s is not Done; merge and finish the ticket first, then move it to Done before calling finish.", ticketId)
+		return FinishResult{}, codedErr(ErrCodeWorkerTicketNotDone, "Ticket %s is not Done; merge the code and get the user's agreement that the task is done, then move the ticket to Done before calling finish.", ticketId)
 	}
 	now := atom.Now()
 	reason := strings.TrimSpace(p.Reason)
@@ -1008,8 +1008,8 @@ func workerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt string) st
 		fmt.Sprintf("You are the Ticketbox Worker for Home \"%s\". Work on ticket %s (%s). The ticket is already Followed with followed remark session=%s; do not move it to Followed.", home, ticketId, ticketTitle, sessionId),
 		"Load the ticketbox skill. Read the ticket description and its comments newest first, then implement, test and verify the ticket in the Home Option path.",
 		"Rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).",
-		"Commit the verified change, append a concise handover comment to the ticket, and move the ticket to done with the required remark.",
-		fmt.Sprintf(`When your turn is complete, call POST /ticket/agent/session/finish with {"id":"%s","sessionId":"%s","reason":"<short reason>"} so the Worker releases this session. Call finish only after moving the ticket to done. If you leave the ticket Followed awaiting user review or hand it back to ready, stop without calling finish; the Worker closes the session when the ticket leaves Followed. Do not call finish while still working, and do not change the ticket status only to finish.`, ticketId, sessionId),
+		"Commit the verified change on its branch and append a concise handover comment to the ticket. Keep the ticket Followed and stop this turn without calling finish; the Worker keeps the session while the ticket stays Followed and waits for the user's review.",
+		fmt.Sprintf(`Only after the code is merged and the user explicitly agrees that the task is done, move the ticket to done with the required remark and call POST /ticket/agent/session/finish with {"id":"%s","sessionId":"%s","reason":"<short reason>"} so the Worker releases this session. Do not move the ticket to done or call finish earlier. Never move a completed ticket back to ready; hand it back to ready only when the user agrees the task is not done (for example wrong, unclear, blocked or already solved), and confirm with the user first. If the ticket leaves Followed, stop without calling finish; the Worker closes the session when the ticket leaves Followed. Do not call finish while still working, and do not change the ticket status only to finish.`, ticketId, sessionId),
 		"After finish, the Worker waits for this turn to become idle and then closes the tmux window; the Agent Chat remains viewable.",
 	}
 	if extra := strings.TrimSpace(extraPrompt); extra != "" {

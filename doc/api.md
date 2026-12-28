@@ -8457,7 +8457,7 @@
 
 ## POST /ticket/agent/session/finish
 
-- Description: Request finish for a Worker Session without changing ticket status; validates a non-deleted ticket and matching Worker Session, rejects non-worker sessions with AGENT_SESSION_NOT_WORKER and Worker Sessions of another ticket with WORKER_SESSION_MISMATCH, rejects blank fields with VALIDATION_FAILED and unknown or deleted tickets with TICKET_NOT_FOUND, requires the ticket to be Done for an active session and otherwise fails with WORKER_TICKET_NOT_DONE and a merge-and-finish hint without changing state, moves an active Done-ticket session to finish_requested with trimmed reason, returns success unchanged for an already finish_requested or finished matching session, and responds {id, sessionId, state}
+- Description: Request finish for a Worker Session without changing ticket status; validates a non-deleted ticket and matching Worker Session, rejects non-worker sessions with AGENT_SESSION_NOT_WORKER and Worker Sessions of another ticket with WORKER_SESSION_MISMATCH, rejects blank fields with VALIDATION_FAILED and unknown or deleted tickets with TICKET_NOT_FOUND, requires the ticket to be Done for an active session and otherwise fails with WORKER_TICKET_NOT_DONE and a merge-and-user-agreement hint without changing state, moves an active Done-ticket session to finish_requested with trimmed reason, returns success unchanged for an already finish_requested or finished matching session, and responds {id, sessionId, state}
 - JSON Request:
     - "id": (string) 
     - "sessionId": (string) 
@@ -8491,7 +8491,7 @@
   	State string `json:"state"`
   }
 
-  // Request finish for a Worker Session without changing ticket status; validates a non-deleted ticket and matching Worker Session, rejects non-worker sessions with AGENT_SESSION_NOT_WORKER and Worker Sessions of another ticket with WORKER_SESSION_MISMATCH, rejects blank fields with VALIDATION_FAILED and unknown or deleted tickets with TICKET_NOT_FOUND, requires the ticket to be Done for an active session and otherwise fails with WORKER_TICKET_NOT_DONE and a merge-and-finish hint without changing state, moves an active Done-ticket session to finish_requested with trimmed reason, returns success unchanged for an already finish_requested or finished matching session, and responds {id, sessionId, state}
+  // Request finish for a Worker Session without changing ticket status; validates a non-deleted ticket and matching Worker Session, rejects non-worker sessions with AGENT_SESSION_NOT_WORKER and Worker Sessions of another ticket with WORKER_SESSION_MISMATCH, rejects blank fields with VALIDATION_FAILED and unknown or deleted tickets with TICKET_NOT_FOUND, requires the ticket to be Done for an active session and otherwise fails with WORKER_TICKET_NOT_DONE and a merge-and-user-agreement hint without changing state, moves an active Done-ticket session to finish_requested with trimmed reason, returns success unchanged for an already finish_requested or finished matching session, and responds {id, sessionId, state}
   func FinishAgentSession(rail miso.Rail, req FinishAgentSessionReq) (FinishResult, error) {
   	var res miso.GnResp[FinishResult]
   	err := miso.NewDynClient(rail, "/ticket/agent/session/finish", "ticketbox").

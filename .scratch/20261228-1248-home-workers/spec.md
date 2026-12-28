@@ -161,8 +161,8 @@ under the existing retention rules.
   You are the Ticketbox Worker for Home "<home>". Work on ticket <ticket id> (<ticket title>). The ticket is already Followed with followed remark session=<session id>; do not move it to Followed.
   Load the ticketbox skill. Read the ticket description and its comments newest first, then implement, test and verify the ticket in the Home Option path.
   Rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).
-  Commit the verified change, append a concise handover comment to the ticket, and move the ticket to done with the required remark.
-  When your turn is complete, call POST /ticket/agent/session/finish with {"id":"<ticket id>","sessionId":"<session id>","reason":"<short reason>"} so the Worker releases this session. Call finish only after moving the ticket to done. If you leave the ticket Followed awaiting user review or hand it back to ready, stop without calling finish; the Worker closes the session when the ticket leaves Followed. Do not call finish while still working, and do not change the ticket status only to finish.
+  Commit the verified change on its branch and append a concise handover comment to the ticket. Keep the ticket Followed and stop this turn without calling finish; the Worker keeps the session while the ticket stays Followed and waits for the user's review.
+  Only after the code is merged and the user explicitly agrees that the task is done, move the ticket to done with the required remark and call POST /ticket/agent/session/finish with {"id":"<ticket id>","sessionId":"<session id>","reason":"<short reason>"} so the Worker releases this session. Do not move the ticket to done or call finish earlier. Never move a completed ticket back to ready; hand it back to ready only when the user agrees the task is not done (for example wrong, unclear, blocked or already solved), and confirm with the user first. If the ticket leaves Followed, stop without calling finish; the Worker closes the session when the ticket leaves Followed. Do not call finish while still working, and do not change the ticket status only to finish.
   After finish, the Worker waits for this turn to become idle and then closes the tmux window; the Agent Chat remains viewable.
   <Home Option extra prompt, when non-empty>
   ```
@@ -170,8 +170,9 @@ under the existing retention rules.
   id and an optional reason. It does not change ticket status. It validates the ticket and that the
   session belongs to that ticket's Worker Session; non-worker sessions are rejected. For an active
   matching session the ticket must have status Done; otherwise the call fails with
-  `WORKER_TICKET_NOT_DONE` and a message hinting to merge and finish the ticket first, leaving
-  persisted state unchanged. The first valid call on an active session moves it to finish_requested
+  `WORKER_TICKET_NOT_DONE` and a message hinting to merge the code and get the user's agreement that
+  the task is done before moving the ticket to Done, leaving persisted state unchanged. The first
+  valid call on an active session moves it to finish_requested
   and records the trimmed reason; a call on an already finish_requested or finished matching
   session is an idempotent success and changes nothing. The dispatcher then waits until opencode
   reports the session turn idle or errored (or loses the session) and closes the tmux window; there
@@ -409,8 +410,9 @@ known.
 
 - claim: create `active`.
 - finish API on active with ticket Done: `active` → `finish_requested` with reason.
-- finish API on active with ticket not Done: `WORKER_TICKET_NOT_DONE` with hint to merge and finish
-  the ticket first, no state change.
+- finish API on active with ticket not Done: `WORKER_TICKET_NOT_DONE` with hint to merge the code
+  and get the user's agreement that the task is done before moving the ticket to Done, no state
+  change.
 - finish API on `finish_requested` or `finished`, or on a non-matching ticket: error/idempotent as
   specified above, no state change.
 - turn reaches idle/error while `finish_requested`: close tmux window, `finish_requested` →
@@ -513,7 +515,7 @@ The full suite and repository checks run in the integration worktree before hand
       error when none other exists.
 - [x] `POST /ticket/agent/session/finish` changes no ticket status, accepts only matching Worker
       Sessions for an active session whose ticket is Done (otherwise `WORKER_TICKET_NOT_DONE` with a
-      merge-and-finish hint), is idempotent, waits for the turn to become idle with no timeout, then
+      merge-and-user-agreement hint), is idempotent, waits for the turn to become idle with no timeout, then
       closes tmux; a session finishing while the ticket stays Followed keeps its Agent Chat link and
       Agent Attachment.
 - [x] A ticket moving to Done, Ready or Closed (or being deleted) closes its current Worker Session
@@ -560,3 +562,6 @@ The full suite and repository checks run in the integration worktree before hand
 - At User Handover review the user required `POST /ticket/agent/session/finish` on an active session
   to require the ticket status Done and to return `WORKER_TICKET_NOT_DONE` with a hint message to
   merge and finish the ticket first; the earlier awaiting-review finish path is removed.
+- A later Worker guard requires the Worker to keep the ticket Followed and stop after its handover
+  comment: it must not move the ticket to done or call finish until the code is merged and the user
+  explicitly agrees the task is done, and must not move a completed ticket back to ready.

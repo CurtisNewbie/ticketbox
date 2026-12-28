@@ -169,8 +169,8 @@ func TestWorkerFinishEndpointValidationIdempotencyAndNoStatusChange(t *testing.T
 		})
 	}
 	notDone := postFinishSession(t, engine, first.RecordId, sessionId, "  turn complete  ")
-	if notDone.ErrorCode != worker.ErrCodeWorkerTicketNotDone || !strings.Contains(notDone.Msg, "merge and finish") || !strings.Contains(notDone.Msg, "Done") {
-		t.Fatalf("finish before Done = %+v, want %s with merge-and-finish Done hint", notDone, worker.ErrCodeWorkerTicketNotDone)
+	if notDone.ErrorCode != worker.ErrCodeWorkerTicketNotDone || !strings.Contains(notDone.Msg, "merge the code") || !strings.Contains(notDone.Msg, "user's agreement") || !strings.Contains(notDone.Msg, "Done") {
+		t.Fatalf("finish before Done = %+v, want %s with merge-and-user-agreement Done hint", notDone, worker.ErrCodeWorkerTicketNotDone)
 	}
 	if done := postStatusRemark(t, engine, first.RecordId, ticket.StatusDone, "merged"); done.Error {
 		t.Fatalf("move ticket to done: %+v", done)

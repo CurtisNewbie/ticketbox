@@ -76,8 +76,8 @@ func TestWorkerFinishRequiresDoneTicketForActiveSession(t *testing.T) {
 			if workerErrorCode(err) != ErrCodeWorkerTicketNotDone {
 				t.Fatalf("Finish on %s ticket error = %v, want %s", target, err, ErrCodeWorkerTicketNotDone)
 			}
-			if err == nil || !strings.Contains(err.Error(), "merge and finish") || !strings.Contains(err.Error(), "Done") {
-				t.Fatalf("Finish on %s ticket error message = %v, want merge-and-finish Done hint", target, err)
+			if err == nil || !strings.Contains(err.Error(), "merge the code") || !strings.Contains(err.Error(), "user's agreement") || !strings.Contains(err.Error(), "Done") {
+				t.Fatalf("Finish on %s ticket error message = %v, want merge-and-user-agreement Done hint", target, err)
 			}
 			var session WorkerSession
 			if err := db.Where("session_id = ?", sessionId).First(&session).Error; err != nil {

@@ -9,7 +9,7 @@ the Home Option path in a dedicated detached per-Home `ticketbox-worker-` tmux s
 Session uses the dedicated prompt (builtin Ticketbox prompt, Worker lifecycle/finish instructions,
 trimmed Home Option extra prompt), records the existing Agent Attachment and Agent Chat link, and
 supports the finish API for worker sessions only (requires the ticket status Done for an active
-session, returns `WORKER_TICKET_NOT_DONE` with a merge-and-finish hint otherwise, is idempotent,
+session, returns `WORKER_TICKET_NOT_DONE` with a merge-and-user-agreement hint otherwise, is idempotent,
 does not change ticket status, waits for the opencode turn to become idle with no timeout, then
 closes tmux). Ticket transitions out of
 Followed close tmux immediately; dead active sessions add a failure comment, leave the ticket
@@ -40,9 +40,9 @@ ignores Worker tmux sessions. Generated API documentation and tests are updated.
 - [x] Manual Spawn ignores `ticketbox-worker-` tmux sessions and returns the existing no-tmux error
       when no other tmux session exists.
 - [x] The finish API validates matching worker sessions, requires ticket Done for an active session
-      (`WORKER_TICKET_NOT_DONE` merge-and-finish hint otherwise), is idempotent, does not change
-      ticket status, drains until opencode reports idle/error (or the session is lost) with no
-      timeout, closes tmux, and keeps the Agent Chat link/Agent Attachment when the ticket stays
+      (`WORKER_TICKET_NOT_DONE` merge-and-user-agreement hint otherwise), is idempotent, does not
+      change ticket status, drains until opencode reports idle/error (or the session is lost) with
+      no timeout, closes tmux, and keeps the Agent Chat link/Agent Attachment when the ticket stays
       Followed.
 - [x] Ticket transitions out of Followed (or deletion) close tmux immediately and let a started
       Worker claim the next ticket; unexpected active-session death comments, finishes the session,

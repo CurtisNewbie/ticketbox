@@ -90,6 +90,11 @@ id. A remark is written only by the move that enters
 followed or done, and there is no way to edit it afterwards — `done` is terminal — so say the true
 thing the first time.
 
+A Ticketbox Worker Session follows its Worker prompt instead of finishing immediately: after its
+handover comment it keeps the ticket Followed and waits for the user's review. It must not move the
+ticket to done or call the Worker finish API until the code is merged and the user explicitly
+agrees that the task is done; a completed ticket is never moved back to ready.
+
 ## 5. Hand it back to ready
 
 A ticket that is wrong, unclear, already solved, not worth doing, or blocked does not belong in
@@ -468,4 +473,5 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
   meant.
 - Do not move a ticket to `closed`; that is the user's judgement.
 - Do not mark a ticket `done` before the work is verified. A false `done` is unrecoverable, because
-  `done` is terminal.
+  `done` is terminal. A Ticketbox Worker Session also waits for the code to be merged and the
+  user's explicit agreement that the task is done before moving the ticket to `done`.
