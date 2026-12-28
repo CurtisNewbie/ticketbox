@@ -232,7 +232,8 @@ type AgentChatMessages struct {
 type openCodeMessagePage struct {
 	Data   []openCodeMessage `json:"data"`
 	Cursor struct {
-		Next string `json:"next"`
+		Previous string `json:"previous"`
+		Next     string `json:"next"`
 	} `json:"cursor"`
 }
 
@@ -341,19 +342,12 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		if err != nil {
 			return AgentChatMessages{}, err
 		}
-		pages := []openCodeMessagePage{page}
-		requestedIndex := 0
-		if len(commands) > 0 {
-			chain, index, err := fetchOpenCodeMessagePageChain(endpoint, id, trimmedCursor, page)
-			if err != nil {
-				return AgentChatMessages{}, err
-			}
-			pages = chain
-			requestedIndex = index
-		}
-		next := pages[requestedIndex].Cursor.Next
+		next := page.Cursor.Next
 		workspace := newAgentChatWorkspace(endpoint, id)
-		messages, settledForms := mergeAgentChatCommandMessages(rail, pages, requestedIndex, id, trimmedCursor, commands, workspace)
+		messages, settledForms, err := mergeAgentChatCommandMessages(rail, endpoint, id, trimmedCursor, page, commands, workspace)
+		if err != nil {
+			return AgentChatMessages{}, err
+		}
 		queuedMessages := mapOpenCodeQueuedMessages(rail, inboxItems, messages, id)
 		var nextCursor *string
 		if next != "" {
@@ -417,6 +411,9 @@ func openCodeGetJSON(endpoint openCodeEndpoint, spec openCodeGetSpec, out any) e
 	}
 	if resp.StatusCode != http.StatusOK {
 		return codedErr(spec.errorCode, "OpenCode %s request returned status %d", spec.name, resp.StatusCode)
+	}
+	if out == nil {
+		return nil
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		if spec.decodeErr != nil {
@@ -492,6 +489,27 @@ func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor strin
 		return openCodeMessagePage{}, err
 	}
 	return page, nil
+}
+
+func openCodeMessageExists(endpoint openCodeEndpoint, sessionId, messageId string) (bool, error) {
+	exists := true
+	err := openCodeGetJSON(endpoint, openCodeGetSpec{
+		path:      "/api/session/" + url.PathEscape(sessionId) + "/message/" + url.PathEscape(messageId),
+		name:      "message",
+		errorCode: ErrCodeAgentChatFailed,
+		notFound: func(resp *http.Response) error {
+			payload := readOpenCodeErrorResponse(resp)
+			if payload.Tag == openCodeErrorTagMessageNotFound {
+				exists = false
+				return nil
+			}
+			return openCodeNotFoundFailure(payload, sessionId)
+		},
+	}, nil)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
 }
 
 func fetchOpenCodeMessagePageChain(endpoint openCodeEndpoint, sessionId, requestedCursor string, requestedPage openCodeMessagePage) ([]openCodeMessagePage, int, error) {

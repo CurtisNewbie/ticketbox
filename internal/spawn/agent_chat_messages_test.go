@@ -57,15 +57,27 @@ type fakeAgentChatOpenCode struct {
 	messageStatus int
 	messageBody   string
 
-	sessionListBody string
-	rootOutcomes    map[string]string
+	singleMessageStatus int
+	singleMessageBody   string
+	pageStatusByCursor  map[string]int
+	pageBodyByCursor    map[string]string
+	sessionListBody     string
+	rootOutcomes        map[string]string
 
 	persistLocationFailureAfterMove bool
 }
 
 func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
 	t.Helper()
-	f := &fakeAgentChatOpenCode{password: "chat-secret", pages: map[string]string{}, messages: map[string]map[string]string{}, inboxBodies: map[string]string{}, rootOutcomes: map[string]string{}}
+	f := &fakeAgentChatOpenCode{
+		password:           "chat-secret",
+		pages:              map[string]string{},
+		messages:           map[string]map[string]string{},
+		inboxBodies:        map[string]string{},
+		pageStatusByCursor: map[string]int{},
+		pageBodyByCursor:   map[string]string{},
+		rootOutcomes:       map[string]string{},
+	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
 	return f
@@ -99,6 +111,10 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 			f.inboxBody = ""
 			f.inboxDeleteStatus = 0
 			f.inboxDeleteBody = ""
+			f.singleMessageStatus = 0
+			f.singleMessageBody = ""
+			f.pageStatusByCursor = map[string]int{}
+			f.pageBodyByCursor = map[string]string{}
 		}
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
@@ -121,11 +137,19 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if singleMessagePath && status == 0 && bodyText == "" {
-		if messageBody := f.messages[singleMessageSessionId][singleMessageId]; messageBody != "" {
-			singleMessage = `{"data":` + messageBody + `}`
-		} else {
-			status = http.StatusNotFound
-			bodyText = `{"_tag":"MessageNotFoundError"}`
+		if f.singleMessageStatus != 0 {
+			status = f.singleMessageStatus
+		}
+		if f.singleMessageBody != "" {
+			bodyText = f.singleMessageBody
+		}
+		if status == 0 && bodyText == "" {
+			if messageBody := f.messages[singleMessageSessionId][singleMessageId]; messageBody != "" {
+				singleMessage = `{"data":` + messageBody + `}`
+			} else {
+				status = http.StatusNotFound
+				bodyText = `{"_tag":"MessageNotFoundError"}`
+			}
 		}
 	}
 	inboxBody := ""
@@ -158,6 +182,12 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		}
 		if f.messageBody != "" {
 			bodyText = f.messageBody
+		}
+		if cursorStatus := f.pageStatusByCursor[r.URL.Query().Get("cursor")]; cursorStatus != 0 {
+			status = cursorStatus
+		}
+		if cursorBody := f.pageBodyByCursor[r.URL.Query().Get("cursor")]; cursorBody != "" {
+			bodyText = cursorBody
 		}
 		page = f.pages[r.URL.Query().Get("cursor")]
 		if page == "" && r.URL.Query().Get("cursor") == "" {

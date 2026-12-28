@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
 	"github.com/gin-gonic/gin"
 )
 
@@ -347,6 +349,10 @@ func TestAgentChatCompactCommandEchoPagedHistoryShowsEachOnceInPosition(t *testi
 				"cursor": {"previous":"","next":""}
 			}`,
 		}
+		f.messages[sessionId] = map[string]string{
+			"msg_hidden": `{"id":"msg_hidden","time":{"created":` + jsonInt(base+15000) + `},"type":"assistant","content":[{"type":"reasoning","text":"hidden reasoning"}]}`,
+			"msg_old2":   `{"id":"msg_old2","time":{"created":` + jsonInt(base-10000) + `},"type":"assistant","content":[{"type":"text","text":"Old answer"}]}`,
+		}
 	})
 
 	newest := getAgentChatHistory(t, engine, sessionId, "")
@@ -552,6 +558,9 @@ func TestAgentChatCompactCommandEchoAnchoredRecordNotDuplicatedOnNewestPage(t *t
 				"cursor": {"previous":"","next":""}
 			}`,
 		}
+		f.messages[sessionId] = map[string]string{
+			"msg_old_anchor": `{"id":"msg_old_anchor","time":{"created":` + jsonInt(base-20000) + `},"type":"assistant","content":[{"type":"text","text":"Anchor answer"}]}`,
+		}
 	})
 
 	newest := getAgentChatHistory(t, engine, sessionId, "")
@@ -613,5 +622,111 @@ func TestAgentChatCompactCommandEchoEmptyAnchorAcrossPagesAppearsBeforeLaterMess
 	if len(older.Messages) != 3 || older.Messages[0].Text != "/compact" ||
 		older.Messages[1].ID != "msg_old1" || older.Messages[2].ID != "msg_old2" {
 		t.Fatalf("older messages = %+v, want /compact before all later messages", older.Messages)
+	}
+}
+
+func TestAgentChatMessagesEndpointCommandOnNewestPageSkipsOlderPages(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	const sessionId = "ses_web_command_newest"
+	seedWebAgentChat(t, sessionId)
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/dir-agent-chat"}}
+		f.messagePages[sessionId] = map[string]string{
+			"":        `{"data":[{"id":"msg_latest","time":{"created":5000},"type":"assistant","content":[{"type":"text","text":"Latest"}]}],"cursor":{"previous":"","next":"older-1"}}`,
+			"older-1": `{"data":[{"id":"msg_older1","time":{"created":3000},"type":"user","text":"Older one"}],"cursor":{"previous":"","next":"older-2"}}`,
+			"older-2": `{"data":[{"id":"msg_older2","time":{"created":1000},"type":"user","text":"Older two"}],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+	command, err := ticket.AppendAgentChatCommandMessage(miso.EmptyRail(), testDB, ticket.AppendAgentChatCommandMessageParam{
+		SessionId:      sessionId,
+		Text:           "/compact",
+		AfterMessageId: "msg_latest",
+		CreatedAt:      atom.WrapTime(time.UnixMilli(4000)),
+	})
+	if err != nil {
+		t.Fatalf("AppendAgentChatCommandMessage: %v", err)
+	}
+
+	history := getAgentChatHistory(t, engine, sessionId, "")
+	if len(history.Messages) != 2 || history.Messages[0].ID != "msg_latest" ||
+		history.Messages[1].ID != command.RecordId || history.Messages[1].Text != "/compact" {
+		t.Fatalf("messages = %+v, want msg_latest then anchored /compact %s", history.Messages, command.RecordId)
+	}
+	oc.mu.Lock()
+	requests := append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
+	lookups := append([]webFakeOpenCodeMessageGetRequest(nil), oc.messageGetRequests...)
+	oc.mu.Unlock()
+	if len(requests) != 1 || requests[0].SessionId != sessionId || requests[0].Cursor != "" || !requests[0].AuthOK {
+		t.Fatalf("message page requests = %+v, want only authenticated newest page", requests)
+	}
+	if len(lookups) != 0 {
+		t.Fatalf("single message requests = %+v, want none for anchor on requested page", lookups)
+	}
+}
+
+func TestAgentChatMessagesEndpointCommandAnchorOnAnotherPageUsesSingleLookup(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	const sessionId = "ses_web_command_other_page"
+	seedWebAgentChat(t, sessionId)
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/dir-agent-chat"}}
+		f.messagePages[sessionId] = map[string]string{
+			"":      `{"data":[{"id":"msg_new","time":{"created":5000},"type":"assistant","content":[{"type":"text","text":"New"}]}],"cursor":{"previous":"","next":"older"}}`,
+			"older": `{"data":[{"id":"msg_old","time":{"created":1000},"type":"user","text":"Old"}],"cursor":{"previous":"","next":""}}`,
+		}
+		f.messages[sessionId] = map[string]string{
+			"msg_old": `{"id":"msg_old","time":{"created":1000},"type":"user","text":"Old"}`,
+		}
+	})
+	command, err := ticket.AppendAgentChatCommandMessage(miso.EmptyRail(), testDB, ticket.AppendAgentChatCommandMessageParam{
+		SessionId:      sessionId,
+		Text:           "/compact",
+		AfterMessageId: "msg_old",
+		CreatedAt:      atom.WrapTime(time.UnixMilli(6000)),
+	})
+	if err != nil {
+		t.Fatalf("AppendAgentChatCommandMessage: %v", err)
+	}
+
+	newest := getAgentChatHistory(t, engine, sessionId, "")
+	if len(newest.Messages) != 1 || newest.Messages[0].ID != "msg_new" {
+		t.Fatalf("newest messages = %+v, want only msg_new without anchored command from another page", newest.Messages)
+	}
+	oc.mu.Lock()
+	requests := append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
+	lookups := append([]webFakeOpenCodeMessageGetRequest(nil), oc.messageGetRequests...)
+	oc.mu.Unlock()
+	if len(requests) != 1 || requests[0].Cursor != "" {
+		t.Fatalf("newest page requests = %+v, want only newest page", requests)
+	}
+	if len(lookups) != 1 || lookups[0].SessionId != sessionId || lookups[0].MessageId != "msg_old" ||
+		!lookups[0].AuthOK || lookups[0].Username != "opencode" || lookups[0].Password != oc.password {
+		t.Fatalf("single message requests = %+v, want one authenticated msg_old lookup", lookups)
+	}
+
+	oc.set(func(f *webFakeOpenCode) {
+		f.messageRequests = nil
+		f.messageGetRequests = nil
+	})
+	older := getAgentChatHistory(t, engine, sessionId, "older")
+	if len(older.Messages) != 2 || older.Messages[0].ID != "msg_old" ||
+		older.Messages[1].ID != command.RecordId || older.Messages[1].Text != "/compact" {
+		t.Fatalf("older messages = %+v, want msg_old then anchored /compact %s", older.Messages, command.RecordId)
+	}
+	oc.mu.Lock()
+	requests = append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
+	lookups = append([]webFakeOpenCodeMessageGetRequest(nil), oc.messageGetRequests...)
+	oc.mu.Unlock()
+	if len(requests) != 1 || requests[0].Cursor != "older" {
+		t.Fatalf("older page requests = %+v, want only requested older page without previous boundary read", requests)
+	}
+	if len(lookups) != 0 {
+		t.Fatalf("older single message requests = %+v, want none for anchor on requested page", lookups)
 	}
 }
