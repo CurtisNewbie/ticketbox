@@ -6759,7 +6759,7 @@ test('agentChatRestoredScrollTop keeps the anchored message in place and returns
   assert.equal(logic.agentChatRestoredScrollTop(null, 420, 1400, 300), 0);
 });
 
-test('agentChatMarkdownHtml wires the vendored renderer and sanitizer and escapes fallback text', () => {
+test('markdownHtml wires the vendored renderer and sanitizer and escapes fallback text', () => {
   const parsed = [];
   const sanitized = [];
   const fakeMarked = {
@@ -6774,15 +6774,15 @@ test('agentChatMarkdownHtml wires the vendored renderer and sanitizer and escape
       return '<p><strong>hi</strong></p>';
     }
   };
-  assert.equal(logic.agentChatMarkdownHtml('**hi**', fakeMarked, fakePurify), '<p><strong>hi</strong></p>');
+  assert.equal(logic.markdownHtml('**hi**', fakeMarked, fakePurify), '<p><strong>hi</strong></p>');
   assert.deepEqual(parsed, ['**hi**']);
   assert.deepEqual(sanitized, ['<p><strong>hi</strong><script>alert(1)</script></p>']);
 
-  const fallback = logic.agentChatMarkdownHtml('<img src=x onerror=alert(1)>', fakeMarked, null);
+  const fallback = logic.markdownHtml('<img src=x onerror=alert(1)>', fakeMarked, null);
   assert.equal(fallback, '&lt;img src=x onerror=alert(1)&gt;');
   assert.equal(parsed.length, 1);
-  assert.equal(logic.agentChatMarkdownHtml(null, fakeMarked, fakePurify), '<p><strong>hi</strong></p>');
-  assert.equal(logic.agentChatMarkdownHtml('<b>x</b>', null, fakePurify), '&lt;b&gt;x&lt;/b&gt;');
+  assert.equal(logic.markdownHtml(null, fakeMarked, fakePurify), '<p><strong>hi</strong></p>');
+  assert.equal(logic.markdownHtml('<b>x</b>', null, fakePurify), '&lt;b&gt;x&lt;/b&gt;');
 });
 
 test('embedded Agent Chat history uses vendored marked and DOMPurify with licenses and safe wiring', () => {
@@ -6824,14 +6824,14 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /TicketboxTicketLogic\.agentChatMessagesUrl\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatMessagesData\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatMergeMessages\(/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatMarkdownHtml\(/);
+  assert.match(index, /TicketboxTicketLogic\.markdownHtml\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatInputDisabled\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatButtonState\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatErrorView\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatLoadOlderDue\(/);
   assert.match(index, /\.agent-chat-message\.user[\s\S]*?white-space:\s*pre-wrap/);
   assert.match(index, /node\.textContent = message\.text/);
-  assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.agentChatMarkdownHtml\(/);
+  assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.markdownHtml\(/);
   assert.match(index, /setAttribute\('target', '_blank'\)/);
   assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
   assert.equal(/addEventListener\('click', loadOlderAgentChat\)/.test(index), false, 'older-messages button click handler must be removed');
@@ -11352,7 +11352,7 @@ test('agentChatAttachSettledForms attaches settled cards to owning messages and 
 test('embedded Agent Chat renders compaction messages as read-only summary cards', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /\.agent-chat-compaction-card[\s\S]*?border: 1px solid var\(--border-soft\)/);
-  assert.match(index, /function agentChatCompactionNode\(message\) \{[\s\S]*?title\.textContent = 'Compaction';[\s\S]*?summary\.className = 'agent-chat-markdown';[\s\S]*?agentChatMarkdownHtml\(message\.text, window\.marked, window\.DOMPurify\)/);
+  assert.match(index, /function agentChatCompactionNode\(message\) \{[\s\S]*?title\.textContent = 'Compaction';[\s\S]*?summary\.className = 'agent-chat-markdown';[\s\S]*?markdownHtml\(message\.text, window\.marked, window\.DOMPurify\)/);
   assert.match(index, /function agentChatMessageNode\(message\) \{[\s\S]*?AGENT_CHAT_ROLE_COMPACTION\) \{[\s\S]*?agentChatCompactionNode\(message\)\);\s*return wrap;\s*\}\s*var settledForms/);
   const start = index.indexOf('function agentChatCompactionNode(message)');
   const end = index.indexOf('function agentChatMessageNode(message)', start);
@@ -25852,6 +25852,33 @@ test('ticketArtifacts normalizes artifact metadata and defaults missing urls', (
   assert.equal(logic.normalizeTicketArtifact(null), null);
 });
 
+function makeCommentRenderHarness(index) {
+  const harness = makeArtifactFrontendHarness(index, {
+    extraFunctions: [
+      'function imageThumbOpenNode(image, fallbackLabel, selection) {',
+      'function imageThumbNode(image, label, onRemove, selection) {',
+      'function renderViewComments(comments) {'
+    ],
+    globals: {
+      currentViewComments: [],
+      openedViewTicket: { restorable: false },
+      openCommentActionsId: '',
+      editingCommentId: '',
+      commentMutationPending() { return false; },
+      applyCommentActionsEntryOpen() {},
+      setupCommentEditForm() {},
+      renderCommentEditImages() {},
+      autoGrowDescription() {},
+      openImagePreview() {}
+    }
+  });
+  ['v-comment-form', 'v-comments', 'v-comments-list'].forEach((id) => {
+    harness.elements[id] = harness.sandbox.document.createElement('div');
+  });
+  harness.elements['view-dialog'] = harness.dialog;
+  return harness;
+}
+
 function makeArtifactFrontendHarness(indexSource, options) {
   const config = options || {};
   const extraFunctions = config.extraFunctions || [];
@@ -26189,29 +26216,7 @@ test('embedded comment cards render artifacts under content and images in order 
     { id: 'art-b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=art-b' }
   ];
   const image = { id: 'img-a', filename: 'shot.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
-  const harness = makeArtifactFrontendHarness(index, {
-    extraFunctions: [
-      'function imageThumbOpenNode(image, fallbackLabel, selection) {',
-      'function imageThumbNode(image, label, onRemove, selection) {',
-      'function renderViewComments(comments) {'
-    ],
-    globals: {
-      currentViewComments: [],
-      openedViewTicket: { restorable: false },
-      openCommentActionsId: '',
-      editingCommentId: '',
-      commentMutationPending() { return false; },
-      applyCommentActionsEntryOpen() {},
-      setupCommentEditForm() {},
-      renderCommentEditImages() {},
-      autoGrowDescription() {},
-      openImagePreview() {}
-    }
-  });
-  ['v-comment-form', 'v-comments', 'v-comments-list'].forEach((id) => {
-    harness.elements[id] = harness.sandbox.document.createElement('div');
-  });
-  harness.elements['view-dialog'] = harness.dialog;
+  const harness = makeCommentRenderHarness(index);
   harness.sandbox.renderViewComments([{
     id: 'c1',
     source: 'user',
@@ -26275,6 +26280,70 @@ test('comment editing payloads omit artifactIds and keep artifacts outside the i
   const imagesAt = viewBlock[1].indexOf('item.images.forEach');
   const artifactsAt = viewBlock[1].indexOf('item.artifacts.forEach');
   assert.ok(imagesAt !== -1 && artifactsAt > imagesAt, 'comment artifacts must render after comment images');
+});
+
+test('embedded comment content renders markdown through the shared marked and DOMPurify renderer', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const parsed = [];
+  const sanitized = [];
+  const fakeMarked = {
+    parse(source) {
+      parsed.push(source);
+      if (source === '') {
+        return '';
+      }
+      return '<p><strong>' + source + '</strong><a href="https://example.com">link</a></p><script>alert(1)</script>';
+    }
+  };
+  const fakePurify = {
+    sanitize(html) {
+      sanitized.push(html);
+      return html.replace(/<script>[\s\S]*?<\/script>/g, '');
+    }
+  };
+  const harness = makeCommentRenderHarness(index);
+  harness.window.marked = fakeMarked;
+  harness.window.DOMPurify = fakePurify;
+  const image = { id: 'img-a', filename: 'shot.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+  const artifact = { id: 'art-a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=art-a' };
+  harness.sandbox.renderViewComments([
+    { id: 'c1', source: 'agent', sourceLabel: 'Agent', time: 1, content: '**bold**', images: [image], artifacts: [artifact] },
+    { id: 'c2', source: 'user', sourceLabel: 'User', time: 2, content: '', images: [], artifacts: [] }
+  ]);
+  const list = harness.elements['v-comments-list'];
+  assert.equal(list.children.length, 2);
+  const content = list.children[0].children.find((node) => node.className === 'comment-content');
+  assert.ok(content, 'missing comment content');
+  assert.equal(content.tagName, 'DIV');
+  assert.equal(content.innerHTML, '<p><strong>**bold**</strong><a href="https://example.com">link</a></p>');
+  assert.equal(content.textContent, '', 'markdown must be rendered as HTML, not assigned as plain text');
+  const contentIndex = list.children[0].children.findIndex((node) => node.className === 'comment-content');
+  const imagesIndex = list.children[0].children.findIndex((node) => String(node.className).split(/\s+/).includes('comment-images'));
+  const artifactsIndex = list.children[0].children.findIndex((node) => String(node.className).split(/\s+/).includes('comment-artifacts'));
+  assert.ok(contentIndex >= 0, 'missing comment content');
+  assert.ok(imagesIndex > contentIndex, 'comment images must render under markdown content');
+  assert.ok(artifactsIndex > imagesIndex, 'comment artifacts must render under markdown content and images');
+  assert.deepEqual(parsed, ['**bold**', '']);
+  assert.deepEqual(sanitized, [
+    '<p><strong>**bold**</strong><a href="https://example.com">link</a></p><script>alert(1)</script>',
+    ''
+  ]);
+  const empty = list.children[1].children.find((node) => node.className === 'comment-content');
+  assert.ok(empty, 'empty comment content must still render its content node');
+  assert.equal(empty.innerHTML, '');
+
+  assert.match(index, /TicketboxTicketLogic\.markdownHtml\(item\.content, window\.marked, window\.DOMPurify\)/);
+  assert.match(index, /node\.tagName === 'A' && node\.hasAttribute\('href'\)[\s\S]*?setAttribute\('target', '_blank'\)[\s\S]*?setAttribute\('rel', 'noopener noreferrer'\)/);
+  assert.equal(/\.comment-content \{[^}]*white-space:\s*pre-wrap/.test(index), false);
+  assert.match(index, /\.comment-content,\s*\n?\s*\.agent-chat-markdown \{ overflow-wrap: anywhere; \}/);
+  assert.match(index, /\.comment-content > :first-child,\s*\n?\s*\.agent-chat-markdown > :first-child \{ margin-top: 0; \}/);
+  assert.match(index, /\.comment-content > :last-child,\s*\n?\s*\.agent-chat-markdown > :last-child \{ margin-bottom: 0; \}/);
+  assert.match(index, /\.comment-content pre,\s*\n?\s*\.agent-chat-markdown pre \{ overflow-x: auto; padding: 8px; border-radius: 6px; background: var\(--surface-alt\); \}/);
+  assert.match(index, /\.comment-content code,\s*\n?\s*\.agent-chat-markdown code \{ font-family:/);
+  assert.match(index, /\.comment-content code:not\(pre code\),\s*\n?\s*\.agent-chat-markdown code:not\(pre code\)/);
+  assert.match(index, /\.comment-content img,\s*\n?\s*\.agent-chat-markdown img \{ max-width: 100%; height: auto; \}/);
+  assert.match(index, /\.comment-content table,\s*\n?\s*\.agent-chat-markdown table \{ min-width: 0; display: block; overflow-x: auto; \}/);
+  assert.match(index, /#agent-chat-dialog \.agent-chat-markdown pre,\s*\n\s*#agent-chat-dialog \.agent-chat-markdown table,\s*\n\s*#view-dialog \.comment-content pre,\s*\n\s*#view-dialog \.comment-content table \{[^}]*max-width: 100%;[^}]*overflow-x: auto;[^}]*overflow-wrap: normal;/);
 });
 
 test('embedded Artifact Preview overlay places over the calling dialog, makes siblings inert and closes on button, backdrop, Escape and host close', () => {

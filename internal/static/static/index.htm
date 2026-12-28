@@ -553,13 +553,21 @@
     align-self: flex-end;
     justify-content: flex-end;
   }
+  .comment-content,
   .agent-chat-markdown { overflow-wrap: anywhere; }
+  .comment-content > :first-child,
   .agent-chat-markdown > :first-child { margin-top: 0; }
+  .comment-content > :last-child,
   .agent-chat-markdown > :last-child { margin-bottom: 0; }
+  .comment-content pre,
   .agent-chat-markdown pre { overflow-x: auto; padding: 8px; border-radius: 6px; background: var(--surface-alt); }
+  .comment-content code,
   .agent-chat-markdown code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+  .comment-content code:not(pre code),
   .agent-chat-markdown code:not(pre code) { padding: 1px 4px; border-radius: 4px; background: var(--surface-alt); }
+  .comment-content img,
   .agent-chat-markdown img { max-width: 100%; height: auto; }
+  .comment-content table,
   .agent-chat-markdown table { min-width: 0; display: block; overflow-x: auto; }
   .agent-chat-tool-row {
     align-self: flex-start;
@@ -796,7 +804,9 @@
       max-width: 100%;
     }
     #agent-chat-dialog .agent-chat-markdown pre,
-    #agent-chat-dialog .agent-chat-markdown table {
+    #agent-chat-dialog .agent-chat-markdown table,
+    #view-dialog .comment-content pre,
+    #view-dialog .comment-content table {
       max-width: 100%;
       overflow-x: auto;
       overflow-wrap: normal;
@@ -1564,7 +1574,6 @@
     .comment.comment-actions-open .comment-actions-toggle { opacity: 1; pointer-events: auto; }
   }
   .comment-edit-form { margin-top: 4px; }
-  .comment-content { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   @media (max-width: 54rem) {
     #view-dialog.t-comments .dialog-body { grid-template-columns: minmax(0, 1fr); }
     .comments-panel {
@@ -5706,7 +5715,7 @@
     card.appendChild(title);
     var summary = document.createElement('div');
     summary.className = 'agent-chat-markdown';
-    summary.innerHTML = TicketboxTicketLogic.agentChatMarkdownHtml(message.text, window.marked, window.DOMPurify);
+    summary.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify);
     card.appendChild(summary);
     return card;
   }
@@ -5863,7 +5872,7 @@
             textBubble.className = 'agent-chat-bubble';
             var textMarkdown = document.createElement('div');
             textMarkdown.className = 'agent-chat-markdown';
-            textMarkdown.innerHTML = TicketboxTicketLogic.agentChatMarkdownHtml(part.text, window.marked, window.DOMPurify);
+            textMarkdown.innerHTML = TicketboxTicketLogic.markdownHtml(part.text, window.marked, window.DOMPurify);
             textBubble.appendChild(textMarkdown);
             wrap.appendChild(textBubble);
             return;
@@ -5878,7 +5887,7 @@
         if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT) {
           var container = document.createElement('div');
           container.className = 'agent-chat-markdown';
-          container.innerHTML = TicketboxTicketLogic.agentChatMarkdownHtml(message.text, window.marked, window.DOMPurify);
+          container.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify);
           node.appendChild(container);
         } else {
           node.textContent = message.text;
@@ -12155,9 +12164,9 @@
       entry.appendChild(meta);
       applyCommentActionsEntryOpen(entry, item.id !== '' && item.id === openCommentActionsId);
       if (!editing) {
-        var content = document.createElement('p');
+        var content = document.createElement('div');
         content.className = 'comment-content';
-        content.textContent = item.content;
+        content.innerHTML = TicketboxTicketLogic.markdownHtml(item.content, window.marked, window.DOMPurify);
         entry.appendChild(content);
         if (item.images.length > 0) {
           var images = document.createElement('div');

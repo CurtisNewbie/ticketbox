@@ -3637,7 +3637,7 @@
     return { unavailable: true, retryVisible: true, message: fallback };
   }
 
-  function escapeAgentChatHtml(text) {
+  function escapeMarkdownHtml(text) {
     return String(text)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -3646,10 +3646,10 @@
       .replace(/'/g, '&#39;');
   }
 
-  function agentChatMarkdownHtml(text, markedLib, purifyLib) {
+  function markdownHtml(text, markedLib, purifyLib) {
     var source = typeof text === 'string' ? text : '';
     if (!markedLib || typeof markedLib.parse !== 'function' || !purifyLib || typeof purifyLib.sanitize !== 'function') {
-      return escapeAgentChatHtml(source);
+      return escapeMarkdownHtml(source);
     }
     var rendered = markedLib.parse(source);
     if (typeof rendered !== 'string') {
@@ -6112,7 +6112,7 @@
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
     agentChatButtonState: agentChatButtonState,
     agentChatErrorView: agentChatErrorView,
-    agentChatMarkdownHtml: agentChatMarkdownHtml,
+    markdownHtml: markdownHtml,
     agentChatFormView: agentChatFormView,
     agentChatFormDefaultValues: agentChatFormDefaultValues,
     agentChatFormHasValue: agentChatFormHasValue,
