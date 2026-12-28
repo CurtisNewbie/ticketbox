@@ -26655,3 +26655,12 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(empty.hidden, false);
   assert.equal(protoDialog.open, true);
 });
+
+test('embedded page container caps content width at 1920px, stays centered with 24px padding', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rule = index.match(/(?:^|\n)\s*main\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing page container rule');
+  assert.match(rule[1], /max-width:\s*1920px/);
+  assert.match(rule[1], /margin:\s*0 auto/);
+  assert.match(rule[1], /padding:\s*24px/);
+});
