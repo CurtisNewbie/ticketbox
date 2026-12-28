@@ -401,11 +401,25 @@
     margin-left: 2px;
     padding: 0 4px;
     border-radius: 999px;
-    background: var(--accent-bg);
-    color: var(--accent-text);
+    background: var(--danger);
+    color: var(--on-solid);
     font-size: 10px;
     font-weight: 600;
     line-height: 1;
+    animation: agent-chat-prototypes-count-shake 2.2s ease-in-out infinite;
+  }
+  @keyframes agent-chat-prototypes-count-shake {
+    0%, 68%, 100% { transform: rotate(0deg); }
+    72% { transform: rotate(-14deg); }
+    76% { transform: rotate(11deg); }
+    80% { transform: rotate(-9deg); }
+    84% { transform: rotate(7deg); }
+    88% { transform: rotate(-5deg); }
+    92% { transform: rotate(3deg); }
+    96% { transform: rotate(-1deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .agent-chat-prototypes-count { animation: none; }
   }
   .agent-chat-error-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent-chat-error-row .error { margin: 0; }

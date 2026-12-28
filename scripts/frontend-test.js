@@ -25000,6 +25000,21 @@ test('embedded loadAgentChat replaces chat artifacts and updates the Prototypes 
   assert.match(index, /AGENT_CHAT_EVENT_REFRESH\)[\s\S]*?loadAgentChat\(payload\.sessionId, false\);/);
 });
 
+test('embedded Prototypes count badge is red and shakes with varying angles unless reduced motion', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rule = index.match(/\.agent-chat-prototypes-count\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing Prototypes count badge rule');
+  assert.match(rule[1], /background:\s*var\(--danger\);/);
+  assert.match(rule[1], /color:\s*var\(--on-solid\);/);
+  assert.match(rule[1], /animation:\s*agent-chat-prototypes-count-shake\s+[\d.]+s\s+ease-in-out\s+infinite;/);
+  const keyframes = index.match(/@keyframes agent-chat-prototypes-count-shake\s*\{([\s\S]*?)\n  \}/);
+  assert.ok(keyframes, 'missing Prototypes count shake keyframes');
+  const angles = [...keyframes[1].matchAll(/rotate\((-?[\d.]+)deg\)/g)].map((m) => Number(m[1]));
+  assert.ok(new Set(angles.map(Math.abs).filter((angle) => angle > 0)).size >= 3, 'shake must use varying angles');
+  assert.ok(new Set(angles.filter((angle) => angle !== 0)).size >= 3, 'shake must alternate directions');
+  assert.match(index, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.agent-chat-prototypes-count\s*\{\s*animation:\s*none;\s*\}\s*\}/);
+});
+
 test('embedded open Prototypes list re-renders when loadAgentChat refreshes chat artifacts', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const makeNode = (tag) => {
