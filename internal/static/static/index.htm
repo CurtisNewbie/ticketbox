@@ -7787,6 +7787,15 @@
     byId('diff-empty').hidden = !isEmpty;
     byId('diff-branch-no-repos').hidden = !hasNoRepos;
     byId('diff-branch-incomplete').hidden = !hasIncomplete;
+    if (hasIncomplete) {
+      var incompleteHint = 'Select a Base Branch and a Target Branch to compare.';
+      if (branchMode && selectedRepo && pair.target !== '' && pair.base === '') {
+        incompleteHint = 'Select a Base Branch to compare with the Target Branch.';
+      } else if (branchMode && selectedRepo && pair.base !== '' && pair.target === '') {
+        incompleteHint = 'Select a Target Branch to compare with the Base Branch.';
+      }
+      byId('diff-branch-incomplete').textContent = incompleteHint;
+    }
     showError('diff-error', hasError ? errorMessage : '');
     byId('diff-error-row').hidden = !hasError;
     byId('diff-retry').hidden = !hasError;

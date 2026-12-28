@@ -469,9 +469,14 @@
           branches.push(branchName);
         });
       }
+      var currentBranch = typeof entry.currentBranch === 'string' ? entry.currentBranch.trim() : '';
+      if (branches.indexOf(currentBranch) === -1) {
+        currentBranch = '';
+      }
       repositories.push({
         directory: directory,
         name: name !== '' ? name : directory,
+        currentBranch: currentBranch,
         branches: branches
       });
     });
@@ -507,8 +512,11 @@
     var stored = selections && typeof selections === 'object' && repo &&
       Object.prototype.hasOwnProperty.call(selections, repo.directory) ? selections[repo.directory] : null;
     var branches = repo && Array.isArray(repo.branches) ? repo.branches : [];
+    var currentBranch = repo && typeof repo.currentBranch === 'string' && branches.indexOf(repo.currentBranch) !== -1
+      ? repo.currentBranch
+      : '';
     var base = stored && typeof stored.base === 'string' && branches.indexOf(stored.base) !== -1 ? stored.base : '';
-    var target = stored && typeof stored.target === 'string' && branches.indexOf(stored.target) !== -1 ? stored.target : '';
+    var target = stored && typeof stored.target === 'string' && branches.indexOf(stored.target) !== -1 ? stored.target : currentBranch;
     return { base: base, target: target };
   }
 

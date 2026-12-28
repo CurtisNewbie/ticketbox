@@ -431,12 +431,14 @@ func TestListAgentChatRepositoriesListsHomeRepositoryFirstWithSortedLocalBranche
 		t.Fatalf("repositories = %+v, want home repository only", got.Repositories)
 	}
 	want := AgentChatBranchRepository{
-		Directory: evalPath(t, repo),
-		Name:      "home-repo",
-		Branches:  []string{"alpha", "feature/x", "main", "zeta"},
+		Directory:     evalPath(t, repo),
+		Name:          "home-repo",
+		CurrentBranch: "main",
+		Branches:      []string{"alpha", "feature/x", "main", "zeta"},
 	}
 	gotRepo := got.Repositories[0]
-	if gotRepo.Directory != want.Directory || gotRepo.Name != want.Name || !slices.Equal(gotRepo.Branches, want.Branches) {
+	if gotRepo.Directory != want.Directory || gotRepo.Name != want.Name ||
+		gotRepo.CurrentBranch != want.CurrentBranch || !slices.Equal(gotRepo.Branches, want.Branches) {
 		t.Fatalf("home repository = %+v, want %+v", gotRepo, want)
 	}
 }
@@ -461,13 +463,48 @@ func TestListAgentChatRepositoriesCanonicalizesLinkedWorktreeHomeOption(t *testi
 		t.Fatalf("ListAgentChatRepositories: %v", err)
 	}
 	want := AgentChatBranchRepository{
-		Directory: evalPath(t, repo),
-		Name:      "main-repo",
-		Branches:  []string{"feature", "linked", "main"},
+		Directory:     evalPath(t, repo),
+		Name:          "main-repo",
+		CurrentBranch: "main",
+		Branches:      []string{"feature", "linked", "main"},
 	}
 	if len(got.Repositories) != 1 || got.Repositories[0].Directory != want.Directory ||
-		got.Repositories[0].Name != want.Name || !slices.Equal(got.Repositories[0].Branches, want.Branches) {
+		got.Repositories[0].Name != want.Name || got.Repositories[0].CurrentBranch != want.CurrentBranch ||
+		!slices.Equal(got.Repositories[0].Branches, want.Branches) {
 		t.Fatalf("repositories = %+v, want linked worktree canonicalized to %+v", got.Repositories, want)
+	}
+}
+
+func TestListAgentChatRepositoriesReportsCurrentBranchAndEmptyWhenDetached(t *testing.T) {
+	rail, db := newBranchDiffFixture(t)
+	repo := filepath.Join(t.TempDir(), "checked-out")
+	initBranchDiffRepo(t, repo)
+	runGit(t, repo, "branch", "feature")
+	runGit(t, repo, "checkout", "-q", "feature")
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "workspace", AbsolutePath: repo}); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{SessionId: "ses_current_branch", Home: "workspace"}); err != nil {
+		t.Fatalf("create home chat: %v", err)
+	}
+
+	got, err := ListAgentChatRepositories(rail, db, "ses_current_branch")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories: %v", err)
+	}
+	if len(got.Repositories) != 1 || got.Repositories[0].CurrentBranch != "feature" ||
+		!slices.Equal(got.Repositories[0].Branches, []string{"feature", "main"}) {
+		t.Fatalf("repositories = %+v, want current branch feature", got.Repositories)
+	}
+
+	runGit(t, repo, "checkout", "-q", "--detach", "HEAD")
+	got, err = ListAgentChatRepositories(rail, db, "ses_current_branch")
+	if err != nil {
+		t.Fatalf("ListAgentChatRepositories detached: %v", err)
+	}
+	if len(got.Repositories) != 1 || got.Repositories[0].CurrentBranch != "" ||
+		!slices.Equal(got.Repositories[0].Branches, []string{"feature", "main"}) {
+		t.Fatalf("detached repositories = %+v, want empty current branch", got.Repositories)
 	}
 }
 
@@ -510,12 +547,13 @@ func TestListAgentChatRepositoriesOrdersReportedRepositoriesByFirstReportTimeThe
 	}
 	for i, name := range wantOrder {
 		want := AgentChatBranchRepository{
-			Directory: repos[name],
-			Name:      name,
-			Branches:  []string{"main"},
+			Directory:     repos[name],
+			Name:          name,
+			CurrentBranch: "main",
+			Branches:      []string{"main"},
 		}
 		if got.Repositories[i].Directory != want.Directory || got.Repositories[i].Name != want.Name ||
-			!slices.Equal(got.Repositories[i].Branches, want.Branches) {
+			got.Repositories[i].CurrentBranch != want.CurrentBranch || !slices.Equal(got.Repositories[i].Branches, want.Branches) {
 			t.Fatalf("repositories[%d] = %+v, want %+v", i, got.Repositories[i], want)
 		}
 	}

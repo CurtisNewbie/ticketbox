@@ -1174,7 +1174,7 @@
 
 ## GET /ticket/agent-chats/diff/repositories
 
-- Description: List Git repositories associated with an Agent Chat with their local branches; returns the Current Repository first, resolved from the active Home Option of the Agent Chat Home snapshot or attached ticket Homes, or from the OpenCode session location directory when no Home resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid, disappeared, or unresolvable fallback repositories, and calls OpenCode only for the session location fallback
+- Description: List Git repositories associated with an Agent Chat with their local branches; returns the Current Repository first, resolved from the active Home Option of the Agent Chat Home snapshot or attached ticket Homes, or from the OpenCode session location directory when no Home resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending and each repository's checked-out local currentBranch (empty when detached); validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid, disappeared, or unresolvable fallback repositories, and calls OpenCode only for the session location fallback
 - Query Parameter:
   - "sessionId": 
 - JSON Response:
@@ -1185,6 +1185,7 @@
       - "repositories": ([]spawn.AgentChatBranchRepository) 
         - "directory": (string) 
         - "name": (string) 
+        - "currentBranch": (string) 
         - "branches": ([]string) 
 - cURL:
   ```sh
@@ -1200,10 +1201,11 @@
   type AgentChatBranchRepository struct {
   	Directory string `json:"directory"`
   	Name string `json:"name"`
+  	CurrentBranch string `json:"currentBranch"`
   	Branches []string `json:"branches"`
   }
 
-  // List Git repositories associated with an Agent Chat with their local branches; returns the Current Repository first, resolved from the active Home Option of the Agent Chat Home snapshot or attached ticket Homes, or from the OpenCode session location directory when no Home resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending; validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid, disappeared, or unresolvable fallback repositories, and calls OpenCode only for the session location fallback
+  // List Git repositories associated with an Agent Chat with their local branches; returns the Current Repository first, resolved from the active Home Option of the Agent Chat Home snapshot or attached ticket Homes, or from the OpenCode session location directory when no Home resolves to Git, then reported repositories ordered by first report time then directory and deduplicated by repository, with non-null repositories and branches arrays of local branches sorted ascending and each repository's checked-out local currentBranch (empty when detached); validates the session id, maps unknown chats to AGENT_CHAT_NOT_FOUND, maps git failures to AGENT_CHAT_FAILED, omits invalid, disappeared, or unresolvable fallback repositories, and calls OpenCode only for the session location fallback
   func ListAgentChatDiffRepositories(rail miso.Rail, sessionId string) (ListAgentChatDiffRepositoriesRes, error) {
   	var res miso.GnResp[ListAgentChatDiffRepositoriesRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/diff/repositories", "ticketbox").
@@ -1234,6 +1236,7 @@
   export interface AgentChatBranchRepository {
     directory?: string;
     name?: string;
+    currentBranch?: string;
     branches?: string[];
   }
   ```

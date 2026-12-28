@@ -21787,11 +21787,13 @@ test('agentChatDiffRepositories normalizes repository entries, keeps returned br
       {
         directory: ' /tmp/repo-a ',
         name: ' repo-a ',
+        currentBranch: ' feature/x ',
         branches: ['main', ' feature/x ', 'alpha', 'main', '']
       },
       {
         directory: '/tmp/repo-b',
         name: '   ',
+        currentBranch: 'ghost',
         branches: null
       },
       {
@@ -21800,12 +21802,12 @@ test('agentChatDiffRepositories normalizes repository entries, keeps returned br
         branches: ['main']
       },
       null,
-      { directory: '/tmp/repo-a', name: 'dup', branches: ['main'] }
+      { directory: '/tmp/repo-a', name: 'dup', currentBranch: 'main', branches: ['main'] }
     ]
   });
   assert.deepEqual(repositories, [
-    { directory: '/tmp/repo-a', name: 'repo-a', branches: ['main', 'feature/x', 'alpha'] },
-    { directory: '/tmp/repo-b', name: '/tmp/repo-b', branches: [] }
+    { directory: '/tmp/repo-a', name: 'repo-a', currentBranch: 'feature/x', branches: ['main', 'feature/x', 'alpha'] },
+    { directory: '/tmp/repo-b', name: '/tmp/repo-b', currentBranch: '', branches: [] }
   ]);
   assert.deepEqual(logic.agentChatDiffRepositories(null), []);
   assert.deepEqual(logic.agentChatDiffRepositories({ repositories: null }), []);
@@ -21813,13 +21815,14 @@ test('agentChatDiffRepositories normalizes repository entries, keeps returned br
 
 test('agentChatDiffBranchSelection remembers per-repository choices and clears branches or repositories that vanished', () => {
   const repositories = [
-    { directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] },
-    { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+    { directory: '/repo-a', name: 'repo-a', currentBranch: 'feature', branches: ['main', 'feature'] },
+    { directory: '/repo-b', name: 'repo-b', currentBranch: 'release', branches: ['main', 'release'] }
   ];
   assert.equal(logic.agentChatDiffBranchRepo(repositories, '/repo-a').name, 'repo-a');
   assert.equal(logic.agentChatDiffBranchRepo(repositories, '/missing'), null);
   let selections = {};
-  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-a'), { base: '', target: '' });
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-a'), { base: '', target: 'feature' });
+  assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-b'), { base: '', target: 'release' });
   selections = logic.agentChatDiffStoreSelection(selections, '/repo-a', ' main ', 'feature');
   selections = logic.agentChatDiffStoreSelection(selections, '/repo-b', 'release', 'main');
   assert.deepEqual(selections, {
@@ -21829,6 +21832,10 @@ test('agentChatDiffBranchSelection remembers per-repository choices and clears b
   assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-a'), { base: 'main', target: 'feature' });
   assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/repo-b'), { base: 'release', target: 'main' });
   assert.deepEqual(logic.agentChatDiffBranchSelection(selections, repositories, '/missing'), { base: '', target: '' });
+  assert.deepEqual(
+    logic.agentChatDiffBranchSelection({ '/repo-a': { base: 'main', target: '' } }, repositories, '/repo-a'),
+    { base: 'main', target: 'feature' }
+  );
   const changed = [
     { directory: '/repo-a', name: 'repo-a', branches: ['main'] },
     { directory: '/repo-c', name: 'repo-c', branches: ['main', 'dev'] }
@@ -22237,7 +22244,7 @@ test('embedded Diff page starts in Normal mode, switches to Branch to load repos
   assert.equal(harness.requests.length, 2, 'switching back to Normal must reuse the loaded Normal diff');
 });
 
-test('embedded Diff page Branch mode lists repositories with the first selected and leaves Base and Target empty with a hint until both are selected', async () => {
+test('embedded Diff page Branch mode defaults Target to the repository current branch and keeps a hint until Base is selected', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatDiffHarness(index, {
     state: { tab: logic.TAB_AGENTS },
@@ -22245,8 +22252,8 @@ test('embedded Diff page Branch mode lists repositories with the first selected 
       if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
         return Promise.resolve({
           repositories: [
-            { directory: '/repo-a', name: 'repo-a', branches: ['alpha', 'main'] },
-            { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+            { directory: '/repo-a', name: 'repo-a', currentBranch: 'main', branches: ['alpha', 'main'] },
+            { directory: '/repo-b', name: 'repo-b', currentBranch: 'release', branches: ['main', 'release'] }
           ]
         });
       }
@@ -22266,7 +22273,9 @@ test('embedded Diff page Branch mode lists repositories with the first selected 
     [['/repo-a', 'repo-a'], ['/repo-b', 'repo-b']]
   );
   assert.equal(base.value, '');
-  assert.equal(target.value, '');
+  assert.equal(target.value, 'main');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.elements['diff-branch-incomplete'].textContent, 'Select a Base Branch to compare with the Target Branch.');
   assert.deepEqual(base.children.map((option) => [option.value, option.textContent]), [
     ['', 'Select Branch'],
     ['alpha', 'alpha'],
@@ -22277,7 +22286,6 @@ test('embedded Diff page Branch mode lists repositories with the first selected 
     ['alpha', 'alpha'],
     ['main', 'main']
   ]);
-  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
   assert.equal(harness.elements['diff-branch-no-repos'].hidden, true);
   assert.equal(harness.requests.length, 2);
 
@@ -22290,16 +22298,20 @@ test('embedded Diff page Branch mode lists repositories with the first selected 
     ['release', 'release']
   ]);
   assert.equal(base.value, '');
-  assert.equal(target.value, '');
+  assert.equal(target.value, 'release');
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
   assert.equal(harness.requests.length, 2);
 
-  base.value = 'release';
+  base.value = 'main';
   base.dispatchEvent('change');
   await harness.settle();
-  assert.equal(target.value, '');
-  assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
-  assert.equal(harness.requests.length, 2, 'selecting only Base Branch must not fetch a branch diff');
+  assert.equal(target.value, 'release');
+  assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
+  assert.equal(harness.requests.length, 3);
+  assert.equal(
+    harness.requests[2],
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo-b&base=main&target=release'
+  );
 });
 
 test('embedded Diff page Branch mode repository select offers only real repositories and keeps the controls visible with the first selected', async () => {
@@ -22412,8 +22424,8 @@ test('embedded Diff page Branch mode remembers selections per repository while o
       if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
         return Promise.resolve({
           repositories: [
-            { directory: '/repo-a', name: 'repo-a', branches: ['alpha', 'feature', 'main'] },
-            { directory: '/repo-b', name: 'repo-b', branches: ['main', 'release'] }
+            { directory: '/repo-a', name: 'repo-a', currentBranch: 'main', branches: ['alpha', 'feature', 'main'] },
+            { directory: '/repo-b', name: 'repo-b', currentBranch: 'release', branches: ['main', 'release'] }
           ]
         });
       }
@@ -22432,15 +22444,16 @@ test('embedded Diff page Branch mode remembers selections per repository while o
   target.dispatchEvent('change');
   await harness.settle();
   assert.equal(
-    harness.requests[2],
+    harness.requests[harness.requests.length - 1],
     '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo-a&base=alpha&target=main'
   );
   repository.value = '/repo-b';
   repository.dispatchEvent('change');
   await harness.settle();
   assert.equal(base.value, '');
-  assert.equal(target.value, '');
+  assert.equal(target.value, 'release');
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
+  assert.equal(harness.elements['diff-branch-incomplete'].textContent, 'Select a Base Branch to compare with the Target Branch.');
   base.value = 'release';
   base.dispatchEvent('change');
   target.value = 'main';
@@ -22469,7 +22482,7 @@ test('embedded Diff page Branch mode remembers selections per repository while o
   await harness.settle();
   assert.equal(harness.elements['diff-branch-repository'].value, '/repo-a');
   assert.equal(harness.elements['diff-branch-base'].value, '');
-  assert.equal(harness.elements['diff-branch-target'].value, '');
+  assert.equal(harness.elements['diff-branch-target'].value, 'main');
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
 });
 

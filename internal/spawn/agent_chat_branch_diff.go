@@ -23,9 +23,10 @@ const (
 )
 
 type AgentChatBranchRepository struct {
-	Directory string   `json:"directory"`
-	Name      string   `json:"name"`
-	Branches  []string `json:"branches"`
+	Directory     string   `json:"directory"`
+	Name          string   `json:"name"`
+	CurrentBranch string   `json:"currentBranch"`
+	Branches      []string `json:"branches"`
 }
 
 type AgentChatBranchRepositories struct {
@@ -70,10 +71,15 @@ func ListAgentChatRepositories(rail miso.Rail, db *gorm.DB, sessionId string) (A
 		if !available {
 			continue
 		}
+		currentBranch, err := currentLocalBranch(rail, directory, branches)
+		if err != nil {
+			return AgentChatBranchRepositories{}, err
+		}
 		repositories = append(repositories, AgentChatBranchRepository{
-			Directory: directory,
-			Name:      filepath.Base(directory),
-			Branches:  branches,
+			Directory:     directory,
+			Name:          filepath.Base(directory),
+			CurrentBranch: currentBranch,
+			Branches:      branches,
 		})
 	}
 	return AgentChatBranchRepositories{Repositories: repositories}, nil
@@ -344,6 +350,22 @@ func listLocalBranches(rail miso.Rail, root string) ([]string, bool, error) {
 	}
 	sort.Strings(branches)
 	return branches, true, nil
+}
+
+func currentLocalBranch(rail miso.Rail, root string, branches []string) (string, error) {
+	out, err := gitRawOutput(root, "branch", "--show-current")
+	if err != nil {
+		if errorCode(err) == ErrCodeAgentChatFailed {
+			return "", err
+		}
+		rail.Warnf("Failed to read current branch in %q: %v", root, err)
+		return "", nil
+	}
+	name := strings.TrimSpace(out)
+	if !slices.Contains(branches, name) {
+		return "", nil
+	}
+	return name, nil
 }
 
 func errorCode(err error) string {

@@ -21,9 +21,10 @@ import (
 
 type agentChatDiffRepositoriesData struct {
 	Repositories []struct {
-		Directory string   `json:"directory"`
-		Name      string   `json:"name"`
-		Branches  []string `json:"branches"`
+		Directory     string   `json:"directory"`
+		Name          string   `json:"name"`
+		CurrentBranch string   `json:"currentBranch"`
+		Branches      []string `json:"branches"`
 	} `json:"repositories"`
 }
 
@@ -68,16 +69,17 @@ func TestAgentChatDiffRepositoriesEndpointReturnsHomeAndReportedRepositoriesAndV
 		t.Fatalf("repositories = %+v, want home and reported", resp.Data.Repositories)
 	}
 	first := resp.Data.Repositories[0]
-	if first.Directory != webEvalPath(t, home) || first.Name != "z-home" ||
+	if first.Directory != webEvalPath(t, home) || first.Name != "z-home" || first.CurrentBranch != "main" ||
 		!slices.Equal(first.Branches, []string{"alpha", "main", "zeta"}) {
-		t.Fatalf("repositories[0] = %+v, want home z-home with sorted local branches", first)
+		t.Fatalf("repositories[0] = %+v, want home z-home on main with sorted local branches", first)
 	}
 	second := resp.Data.Repositories[1]
-	if second.Directory != webEvalPath(t, reported) || second.Name != "beta" || !slices.Equal(second.Branches, []string{"main"}) {
-		t.Fatalf("repositories[1] = %+v, want reported beta", second)
+	if second.Directory != webEvalPath(t, reported) || second.Name != "beta" || second.CurrentBranch != "main" ||
+		!slices.Equal(second.Branches, []string{"main"}) {
+		t.Fatalf("repositories[1] = %+v, want reported beta on main", second)
 	}
 	body := raw.Body.String()
-	for _, want := range []string{`"repositories":[`, `"directory":"`, `"name":"z-home"`, `"branches":["alpha","main","zeta"]`} {
+	for _, want := range []string{`"repositories":[`, `"directory":"`, `"name":"z-home"`, `"currentBranch":"main"`, `"branches":["alpha","main","zeta"]`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("response body = %s, want %s", body, want)
 		}
