@@ -257,8 +257,9 @@
   #workers-table td.worker-state-cell .session-pill { max-width: 100%; }
   #workers-table td.worker-state-cell .session-pill + .session-pill,
   #worker-panel-state .session-pill + .session-pill { margin-left: 4px; }
-  .worker-blocked-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .worker-blocked-reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .worker-blocked-cell { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+  .worker-blocked-cell .session-pill { flex: 0 0 auto; }
+  .worker-blocked-reason { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .worker-row { cursor: pointer; -webkit-user-select: none; user-select: none; }
   #workers-table.workers-card-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
   #workers-table.workers-card-table thead { display: none; }
@@ -279,15 +280,14 @@
   .worker-panel-summary { margin-bottom: 12px; }
   .worker-panel-controls { margin-bottom: 12px; }
   .worker-panel-sessions { margin-top: 12px; }
+  .worker-panel-footer { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; padding: 8px 0 4px; border-top: 1px solid var(--border-inner); }
   .worker-session-group { border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); margin-bottom: 8px; overflow: hidden; }
   .worker-session-group:last-child { margin-bottom: 0; }
   .worker-session-ticket { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-bottom: 1px solid var(--border-inner); background: var(--surface-muted); }
   .worker-session-ticket-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .worker-session-ticket .status-pill { flex: 0 0 auto; }
-  .worker-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; min-width: 0; padding: 8px 10px; border: none; border-bottom: 1px solid var(--border-inner); border-radius: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+  .worker-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; min-width: 0; padding: 8px 10px; border-bottom: 1px solid var(--border-inner); color: var(--text); }
   .worker-session-row:last-child { border-bottom: none; }
-  .worker-session-row:hover { background: var(--surface-muted); }
-  .worker-session-row.selected { background: var(--accent-bg-soft); box-shadow: inset 3px 0 0 var(--accent); }
   .worker-session-row .session-pill { flex: 0 0 auto; }
   .worker-session-id { flex: 0 0 auto; white-space: nowrap; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
   .worker-session-time { flex: 1 1 8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; text-align: right; }
@@ -970,54 +970,12 @@
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
+      padding: 0 16px 12px;
     }
-    main.workers-split #worker-panel>.worker-panel-chat {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
+    main.workers-split #worker-panel>.worker-panel-footer {
+      flex: 0 0 auto;
+      padding: 8px 16px 12px;
     }
-    main.workers-split #worker-panel-chat #agent-chat-dialog {
-      position: static;
-      inset: auto;
-      width: auto;
-      max-width: none;
-      height: auto;
-      max-height: none;
-      margin: 0;
-      padding: 0;
-      border: none;
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      flex: 1 1 auto;
-      min-height: 0;
-    }
-    main.workers-split #worker-panel-chat #agent-chat-dialog>.dialog-header,
-    main.workers-split #worker-panel-chat #agent-chat-dialog>.dialog-footer { flex: 0 0 auto; }
-    main.workers-split #worker-panel-chat #agent-chat-dialog>.dialog-body {
-      flex: 1 1 auto;
-      min-height: 0;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      overflow: clip;
-    }
-    main.workers-split #worker-panel-chat #agent-chat-dialog>.dialog-body>.agent-chat-error-row { flex: 0 0 auto; }
-    main.workers-split #worker-panel-chat #agent-chat-dialog>.dialog-body>.agent-chat-messages {
-      flex: 1 1 auto;
-      min-height: 0;
-      max-height: none;
-      overflow-x: hidden;
-      overflow-x: clip;
-      overflow-y: auto;
-    }
-    main.workers-split #worker-panel-chat #agent-chat-dialog>.dialog-body>.agent-chat-composer { flex: 0 0 auto; min-width: 0; }
     main.workers-split #workers-table.workers-card-table tbody tr.worker-row.selected {
       background: var(--accent-bg-soft);
       box-shadow: inset 3px 0 0 var(--accent);
@@ -2587,7 +2545,11 @@
           <button id="worker-panel-stop" type="button">Stop</button>
         </div>
         <div id="worker-panel-sessions" class="worker-panel-sessions"></div>
-        <div id="worker-panel-chat" class="worker-panel-chat" hidden></div>
+        <div class="worker-panel-footer">
+          <button id="worker-panel-close" class="copy-icon-button" type="button" aria-label="Close Worker panel" title="Close Worker panel">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -3283,9 +3245,6 @@
     }
     return TicketboxTicketLogic.agentChatSplitHost(
       agentChatActiveTab(),
-      agentChatNarrow(),
-      typeof selectedWorkerId === 'string' ? selectedWorkerId : '',
-      typeof workerSessionsData !== 'undefined' ? workerSessionsData : null,
       typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
       typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
     ) !== '';
@@ -3311,12 +3270,9 @@
     var split = presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT &&
       TicketboxTicketLogic.agentChatSplitHost(
         agentChatActiveTab(),
-        agentChatNarrow(),
-        typeof selectedWorkerId === 'string' ? selectedWorkerId : '',
-        typeof workerSessionsData !== 'undefined' ? workerSessionsData : null,
         typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
         typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
-      ) === TicketboxTicketLogic.TAB_AGENTS;
+      ) !== '';
     var panel = byId('agent-chat-panel');
     if (panel) {
       panel.hidden = !split;
@@ -3341,32 +3297,13 @@
   }
 
   function showAgentChatPanel(dialog) {
-    var target = TicketboxTicketLogic.agentChatSplitHost(
-      agentChatActiveTab(),
-      agentChatNarrow(),
-      typeof selectedWorkerId === 'string' ? selectedWorkerId : '',
-      typeof workerSessionsData !== 'undefined' ? workerSessionsData : null,
-      typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
-      typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
-    );
-    var workers = target === TicketboxTicketLogic.TAB_WORKERS;
-    var panel = byId(workers ? 'worker-panel-chat' : 'agent-chat-panel');
+    var panel = byId('agent-chat-panel');
     if (panel) {
       panel.hidden = false;
     }
-    if (workers) {
-      var sessions = byId('worker-panel-sessions');
-      if (sessions) {
-        sessions.hidden = true;
-      }
-    }
     var main = byId('app-main');
     if (main && main.classList) {
-      if (workers) {
-        main.classList.add('workers-split');
-      } else {
-        main.classList.add('agents-split');
-      }
+      main.classList.add('agents-split');
     }
     if (dialog) {
       if (panel) {
@@ -3396,17 +3333,7 @@
       return;
     }
     if (presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT) {
-      var hostTab = TicketboxTicketLogic.agentChatSplitHost(
-        agentChatActiveTab(),
-        agentChatNarrow(),
-        typeof selectedWorkerId === 'string' ? selectedWorkerId : '',
-        typeof workerSessionsData !== 'undefined' ? workerSessionsData : null,
-        typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
-        typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
-      );
-      if (hostTab !== TicketboxTicketLogic.TAB_WORKERS) {
-        hostTab = TicketboxTicketLogic.TAB_AGENTS;
-      }
+      var hostTab = TicketboxTicketLogic.TAB_AGENTS;
       agentChatBreakpointTransfer = true;
       closeDialogElement(dialog);
       var showSplit = function () {
@@ -5273,14 +5200,12 @@
   }
 
   async function removeAgentChat(sessionId) {
-    if (agentChatRemovePending ||
-      (state.tab !== TicketboxTicketLogic.TAB_AGENTS && state.tab !== TicketboxTicketLogic.TAB_WORKERS)) {
+    if (agentChatRemovePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
       return;
     }
     var confirm = TicketboxTicketLogic.agentChatRemoveConfirm(sessionId);
     var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
-    if (!ok || agentChatRemovePending ||
-      (state.tab !== TicketboxTicketLogic.TAB_AGENTS && state.tab !== TicketboxTicketLogic.TAB_WORKERS)) {
+    if (!ok || agentChatRemovePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
       return;
     }
     agentChatRemovePending = true;
@@ -5290,15 +5215,9 @@
       await loadAgentChats(false);
     } catch (err) {
       showError('agents-error', err && err.message ? err.message : 'Remove failed');
-      if (state.tab === TicketboxTicketLogic.TAB_WORKERS) {
-        showWorkersError(err && err.message ? err.message : 'Remove failed');
-      }
     } finally {
       agentChatRemovePending = false;
       renderAgentChats();
-    }
-    if (state.tab === TicketboxTicketLogic.TAB_WORKERS) {
-      await refreshWorkers(true);
     }
   }
 
@@ -5431,17 +5350,6 @@
       return null;
     }
     var raw = agentChatStatusFor(id);
-    if (!raw && typeof workerSessionsData !== 'undefined' && typeof TicketboxTicketLogic.workerSessionsView === 'function') {
-      var groups = TicketboxTicketLogic.workerSessionsView(workerSessionsData);
-      for (var i = 0; i < groups.length && !raw; i++) {
-        for (var j = 0; j < groups[i].sessions.length; j++) {
-          if (groups[i].sessions[j].sessionId === id) {
-            raw = TicketboxTicketLogic.workerSessionChat(groups[i].sessions[j]);
-            break;
-          }
-        }
-      }
-    }
     return TicketboxTicketLogic.agentChatView(raw);
   }
 
@@ -5717,8 +5625,7 @@
   }
 
   async function closeAgentRowTmux(sessionId) {
-    if (agentChatClosePending ||
-      (state.tab !== TicketboxTicketLogic.TAB_AGENTS && state.tab !== TicketboxTicketLogic.TAB_WORKERS)) {
+    if (agentChatClosePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
       return;
     }
     var view = agentChatEntryView(sessionId);
@@ -5728,8 +5635,7 @@
     }
     var confirm = TicketboxTicketLogic.agentChatCloseTmuxConfirm(view.sessionName);
     var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
-    if (!ok || agentChatClosePending ||
-      (state.tab !== TicketboxTicketLogic.TAB_AGENTS && state.tab !== TicketboxTicketLogic.TAB_WORKERS)) {
+    if (!ok || agentChatClosePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
       return;
     }
     agentChatClosePending = true;
@@ -5739,18 +5645,12 @@
       await postJson('/ticket/agent-chats/tmux/close', { sessionId: sessionId });
     } catch (err) {
       showError('agents-error', TicketboxTicketLogic.agentChatCloseTmuxErrorMessage(err));
-      if (state.tab === TicketboxTicketLogic.TAB_WORKERS) {
-        showWorkersError(TicketboxTicketLogic.agentChatCloseTmuxErrorMessage(err));
-      }
       return;
     } finally {
       agentChatClosePending = false;
       renderAgentChats();
     }
     await refreshAgentChats(false);
-    if (state.tab === TicketboxTicketLogic.TAB_WORKERS) {
-      await refreshWorkers(true);
-    }
   }
 
   function agentChatSettledFormNode(form) {
@@ -9668,14 +9568,8 @@
       }
       section.appendChild(header);
       group.sessions.forEach(function (session) {
-        var row = document.createElement('button');
-        row.type = 'button';
-        var selected = TicketboxTicketLogic.agentChatSessionSelected(openedAgentChatSessionId, session.sessionId);
-        row.className = selected ? 'worker-session-row selected' : 'worker-session-row';
-        if (selected) {
-          row.setAttribute('aria-current', 'true');
-        }
-        row.setAttribute('aria-label', 'Open Worker Session ' + session.sessionId);
+        var row = document.createElement('div');
+        row.className = 'worker-session-row';
         row.appendChild(workerSessionStatePillNode(session));
         var id = document.createElement('span');
         id.className = 'worker-session-id';
@@ -9687,55 +9581,6 @@
         time.textContent = session.timeLabel;
         time.title = session.timeLabel;
         row.appendChild(time);
-        var rowView = typeof agentChatEntryView === 'function' ? agentChatEntryView(session.sessionId) : null;
-        if (!rowView) {
-          rowView = TicketboxTicketLogic.agentChatView(TicketboxTicketLogic.workerSessionChat(session));
-        }
-        var longPressOpened = false;
-        row.addEventListener('contextmenu', function (event) {
-          if (openAgentRowMenu(rowView, event.clientX, event.clientY)) {
-            event.preventDefault();
-          }
-        });
-        row.addEventListener('keydown', function (event) {
-          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
-            return;
-          }
-          var rect = row.getBoundingClientRect ? row.getBoundingClientRect() : { left: 0, bottom: 0 };
-          if (openAgentRowMenu(rowView, rect.left, rect.bottom)) {
-            event.preventDefault();
-          }
-        });
-        row.addEventListener('pointerdown', function () {
-          longPressOpened = false;
-        });
-        row.addEventListener('touchstart', function (event) {
-          if (!event.touches || event.touches.length !== 1) {
-            return;
-          }
-          cancelAgentRowLongPress();
-          longPressOpened = false;
-          var touch = event.touches[0];
-          agentRowLongPressTimer = window.setTimeout(function () {
-            agentRowLongPressTimer = null;
-            if (openAgentRowMenu(rowView, touch.clientX, touch.clientY)) {
-              longPressOpened = true;
-            }
-          }, 500);
-        }, { passive: true });
-        row.addEventListener('touchmove', cancelAgentRowLongPress);
-        row.addEventListener('touchend', cancelAgentRowLongPress);
-        row.addEventListener('touchcancel', cancelAgentRowLongPress);
-        row.addEventListener('click', function (event) {
-          if (longPressOpened) {
-            longPressOpened = false;
-            if (event && typeof event.preventDefault === 'function') {
-              event.preventDefault();
-            }
-            return;
-          }
-          openAgentChat(session.sessionId);
-        });
         section.appendChild(row);
       });
       host.appendChild(section);
@@ -9916,31 +9761,6 @@
     if (back) {
       back.hidden = presentation.mode !== TicketboxTicketLogic.WORKER_PANEL_MODE_FOCUS;
     }
-    var chatMode = TicketboxTicketLogic.workerSessionChatMode(
-      state.tab,
-      selectedWorkerId,
-      typeof workerSessionsData !== 'undefined' ? workerSessionsData : null,
-      typeof openedAgentChatSessionId !== 'undefined' ? openedAgentChatSessionId : '',
-      agentChatNarrow()
-    );
-    var chatVisible = chatMode === 'panel';
-    var chatHost = byId('worker-panel-chat');
-    if (chatHost) {
-      chatHost.hidden = !chatVisible;
-    }
-    var sessionsHost = byId('worker-panel-sessions');
-    if (sessionsHost) {
-      sessionsHost.hidden = chatVisible;
-    }
-    var dialog = byId('agent-chat-dialog');
-    if (chatVisible) {
-      if (chatHost && typeof moveAgentChatDialog === 'function') {
-        moveAgentChatDialog(chatHost);
-      }
-    } else if ((!dialog || !dialog.open) && typeof document !== 'undefined' && document.body &&
-      typeof moveAgentChatDialog === 'function') {
-      moveAgentChatDialog(document.body);
-    }
     return presentation;
   }
 
@@ -9968,13 +9788,7 @@
     if (id === '') {
       return;
     }
-    var previous = selectedWorkerId;
-    var previousHadChat = openedAgentChatSessionId !== '' &&
-      TicketboxTicketLogic.workerSessionsContainSession(workerSessionsData, openedAgentChatSessionId);
     selectedWorkerId = id;
-    if (previous !== '' && previous !== id && previousHadChat && typeof closeAgentChat === 'function') {
-      closeAgentChat();
-    }
     workerSessionsData = null;
     workerSessionsWorkerId = '';
     workerSessionsSeq++;
@@ -9988,8 +9802,6 @@
   }
 
   function backToWorkersList() {
-    var hadChat = openedAgentChatSessionId !== '' &&
-      TicketboxTicketLogic.workerSessionsContainSession(workerSessionsData, openedAgentChatSessionId);
     selectedWorkerId = '';
     workerSessionsData = null;
     workerSessionsWorkerId = '';
@@ -9997,9 +9809,6 @@
     workerSessionPage.page = 1;
     workerSessionPage.total = 0;
     showError('worker-panel-error', '');
-    if (hadChat && typeof closeAgentChat === 'function') {
-      closeAgentChat();
-    }
     renderWorkers();
   }
 
@@ -10025,8 +9834,6 @@
       workerPage.total = normalized.total;
       workersData = data;
       var previousSelected = selectedWorkerId;
-      var previousHadChat = openedAgentChatSessionId !== '' &&
-        TicketboxTicketLogic.workerSessionsContainSession(workerSessionsData, openedAgentChatSessionId);
       var views = TicketboxTicketLogic.workerListView(data, workerPending);
       selectedWorkerId = TicketboxTicketLogic.reconcileWorkerSelection(selectedWorkerId, views);
       if (previousSelected !== '' && selectedWorkerId === '') {
@@ -10035,9 +9842,6 @@
         workerSessionsSeq++;
         workerSessionPage.page = 1;
         workerSessionPage.total = 0;
-        if (previousHadChat && typeof closeAgentChat === 'function') {
-          closeAgentChat();
-        }
       }
       showError('workers-error', '');
       showError('worker-panel-error', '');
@@ -14000,6 +13804,7 @@
       refreshWorkers(false, workerPage.page + 1);
     });
     byId('worker-panel-back').addEventListener('click', backToWorkersList);
+    byId('worker-panel-close').addEventListener('click', backToWorkersList);
     byId('worker-panel-start').addEventListener('click', function () {
       runWorkerAction(selectedWorkerId, TicketboxTicketLogic.WORKER_ACTION_START);
     });

@@ -5040,7 +5040,8 @@ test('embedded Agents row action wires Close Tmux and Remove menu handlers with 
   const end = index.indexOf('function agentChatSettledFormNode(form)', start);
   assert.ok(start !== -1 && end !== -1, 'missing closeAgentRowTmux');
   const body = index.slice(start, end);
-  assert.match(body, /try \{\s*await postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: sessionId \}\);\s*\} catch \(err\) \{\s*showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*if \(state\.tab === TicketboxTicketLogic\.TAB_WORKERS\) \{\s*showWorkersError\(TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*\}\s*return;\s*\} finally \{\s*agentChatClosePending = false;\s*renderAgentChats\(\);\s*\}\s*await refreshAgentChats\(false\);/);
+  assert.match(body, /try \{\s*await postJson\('\/ticket\/agent-chats\/tmux\/close', \{ sessionId: sessionId \}\);\s*\} catch \(err\) \{\s*showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\);\s*return;\s*\} finally \{\s*agentChatClosePending = false;\s*renderAgentChats\(\);\s*\}\s*await refreshAgentChats\(false\);/);
+  assert.equal(body.includes('TAB_WORKERS'), false, 'Agent Chat row actions run only on the Agents tab');
   assert.match(body, /showError\('agents-error', TicketboxTicketLogic\.agentChatCloseTmuxErrorMessage\(err\)\)/);
   assert.equal(body.includes('await loadAgentChats(false)'), false);
   assert.equal(body.includes('closeAgentChat('), false);
@@ -5053,7 +5054,8 @@ test('embedded Agents row action wires Close Tmux and Remove menu handlers with 
   assert.match(removeBody, /var confirm = TicketboxTicketLogic\.agentChatRemoveConfirm\(sessionId\);/);
   assert.match(removeBody, /var ok = await askConfirm\(confirm\.title, confirm\.message, confirm\.okLabel, true, false\);/);
   assert.match(removeBody, /agentChatRemovePending = true;\s*renderAgentChats\(\);/);
-  assert.match(removeBody, /try \{\s*await postJson\('\/ticket\/agent-chats\/remove', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Remove failed'\);\s*if \(state\.tab === TicketboxTicketLogic\.TAB_WORKERS\) \{\s*showWorkersError\(err && err\.message \? err\.message : 'Remove failed'\);\s*\}\s*\} finally \{\s*agentChatRemovePending = false;\s*renderAgentChats\(\);/);
+  assert.match(removeBody, /try \{\s*await postJson\('\/ticket\/agent-chats\/remove', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Remove failed'\);\s*\} finally \{\s*agentChatRemovePending = false;\s*renderAgentChats\(\);/);
+  assert.equal(removeBody.includes('TAB_WORKERS'), false, 'Remove runs only on the Agents tab');
 });
 
 test('embedded Agents row context menu opens on context menu, long press and keyboard and closes on dismiss', () => {
@@ -26967,7 +26969,8 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(panel[2], /<button id="worker-panel-start" type="button">Start<\/button>/);
   assert.match(panel[2], /<button id="worker-panel-stop" type="button">Stop<\/button>/);
   assert.match(panel[2], /id="worker-panel-sessions"/);
-  assert.match(panel[2], /id="worker-panel-chat"/);
+  assert.match(panel[2], /<div class="worker-panel-footer">\s*<button id="worker-panel-close" class="copy-icon-button" type="button" aria-label="Close Worker panel" title="Close Worker panel">/);
+  assert.equal(panel[2].includes('worker-panel-chat'), false, 'Workers panel must not embed Agent Chat');
 
   const desktop = [...index.matchAll(/@media \(min-width: 48\.0625rem\) \{([\s\S]*?)\n  \}/g)]
     .map((match) => match[1])
@@ -26986,6 +26989,7 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(index, /byId\('workers-prev'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshWorkers\(false, workerPage\.page - 1\);/);
   assert.match(index, /byId\('workers-next'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshWorkers\(false, workerPage\.page \+ 1\);/);
   assert.match(index, /byId\('worker-panel-back'\)\.addEventListener\('click', backToWorkersList\);/);
+  assert.match(index, /byId\('worker-panel-close'\)\.addEventListener\('click', backToWorkersList\);/);
   assert.match(index, /byId\('worker-panel-start'\)\.addEventListener\('click', function \(\) \{\s*runWorkerAction\(selectedWorkerId, TicketboxTicketLogic\.WORKER_ACTION_START\);\s*\}\);/);
   assert.match(index, /byId\('worker-panel-stop'\)\.addEventListener\('click', function \(\) \{\s*runWorkerAction\(selectedWorkerId, TicketboxTicketLogic\.WORKER_ACTION_STOP\);\s*\}\);/);
   assert.match(index, /function onNarrowMediaChange\(\) \{[\s\S]*?if \(typeof renderWorkersSplitLayout === 'function'\) \{\s*renderWorkersSplitLayout\(\);\s*\}/);
@@ -27072,7 +27076,7 @@ function makeWorkersHarness(indexSource, options) {
     }
     return elements[id];
   };
-  ['app-main', 'workers-view', 'workers-split', 'workers-list-panel', 'worker-panel', 'workers-table', 'workers', 'workers-error', 'workers-page-info', 'workers-prev', 'workers-next', 'worker-panel-back', 'worker-panel-title', 'worker-panel-error', 'worker-panel-state', 'worker-panel-current-ticket', 'worker-panel-queued', 'worker-panel-next-ticket', 'worker-panel-blocked-reason', 'worker-panel-start', 'worker-panel-stop', 'worker-panel-sessions', 'worker-panel-chat', 'agents-view', 'tickets-view'].forEach((id) => {
+  ['app-main', 'workers-view', 'workers-split', 'workers-list-panel', 'worker-panel', 'workers-table', 'workers', 'workers-error', 'workers-page-info', 'workers-prev', 'workers-next', 'worker-panel-back', 'worker-panel-close', 'worker-panel-title', 'worker-panel-error', 'worker-panel-state', 'worker-panel-current-ticket', 'worker-panel-queued', 'worker-panel-next-ticket', 'worker-panel-blocked-reason', 'worker-panel-start', 'worker-panel-stop', 'worker-panel-sessions', 'agents-view', 'tickets-view'].forEach((id) => {
     byId(id);
   });
   elements['worker-panel'].hidden = true;
@@ -27553,7 +27557,8 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
   assert.equal(panelReason.textContent, 'Home Option path is not a directory');
   assert.equal(panelReason.title, 'Home Option path is not a directory');
   assert.match(index, /\.worker-blocked-cell\s*\{[^}]*display:\s*flex/);
-  assert.match(index, /\.worker-blocked-reason\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(index, /\.worker-blocked-cell \.session-pill\s*\{[^}]*flex:\s*0 0 auto/);
+  assert.match(index, /\.worker-blocked-reason\s*\{[^}]*flex:\s*1 1 auto[^}]*text-overflow:\s*ellipsis/);
 });
 
 test('worker draining shows a separate Draining indicator beside the state in list and panel', async () => {
@@ -27984,8 +27989,6 @@ test('workerSessionsView groups sessions by ticket with live sessions first and 
   assert.equal(finishing.finishReason, 'handover');
   assert.equal(groups[0].sessions[0].home, 'ticketbox');
 
-  assert.equal(logic.workerSessionsContainSession(data, ' ses_b '), true);
-  assert.equal(logic.workerSessionsContainSession(data, 'ses_missing'), false);
   assert.equal(logic.workerSessionsUrl(' h1 ', 2, 10), '/ticket/workers/sessions?homeOptionId=h1&page=2&size=10');
   assert.equal(logic.workerSessionsUrl('', 1, 10), '');
   assert.deepEqual(logic.workerSessionsData(null), { page: 1, size: 0, total: 0, sessions: [] });
@@ -28035,46 +28038,32 @@ test('worker-marked Agent Chats map a Worker marker from createdByWorker and wor
   assert.equal(logic.agentChatHeaderWorker('ses_manual', { chats: [{ sessionId: 'ses_manual' }] }, null), null);
 });
 
-test('worker session panel selection and Agent Chat split host pick the Workers panel only for its loaded session', () => {
-  const sessions = {
-    page: 1,
-    size: 10,
-    total: 1,
-    sessions: [{ sessionId: 'ses_w', ticket: { id: 't1', title: 'Ticket', status: 'followed' }, state: 'active', startedAt: 1700000000000 }]
-  };
-  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, 'h1', sessions, ' ses_w ', false), 'panel');
-  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, 'h1', sessions, 'ses_w', true), 'dialog');
-  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, 'h1', sessions, 'ses_other', false), 'none');
-  assert.equal(logic.workerSessionChatMode(logic.TAB_WORKERS, '', sessions, 'ses_w', false), 'none');
-  assert.equal(logic.workerSessionChatMode(logic.TAB_AGENTS, 'h1', sessions, 'ses_w', false), 'none');
+test('Agent Chat split host and read targets apply only to the Agents tab', () => {
+  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, 'ses_a', ''), 'agents');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, '', 'home-a'), 'agents');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, '', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_TICKETS, 'ses_a', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_TICKETS, '', 'home-a'), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, 'ses_w', ''), '');
+  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, '', 'home-a'), '');
 
-  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, false, '', null, 'ses_a', ''), 'agents');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_AGENTS, false, '', null, '', 'home-a'), 'agents');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_TICKETS, false, '', null, 'ses_a', ''), '');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_TICKETS, false, '', null, '', 'home-a'), '');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, 'h1', sessions, 'ses_w', ''), 'workers');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, true, 'h1', sessions, 'ses_w', ''), '');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, 'h1', sessions, 'ses_other', ''), '');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, '', sessions, 'ses_w', ''), '');
-  assert.equal(logic.agentChatSplitHost(logic.TAB_WORKERS, false, 'h1', sessions, '', 'home-a'), '');
-
-  assert.equal(logic.agentChatActivityReadTarget('ses_w', 'ses_w', true, logic.TAB_WORKERS), 'ses_w');
-  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_w', type: 'refresh' }, 'ses_w', true, logic.TAB_WORKERS), 'ses_w');
-  assert.equal(logic.agentChatVisibilityReadTarget('ses_w', true, logic.TAB_WORKERS), 'ses_w');
-  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_w', unread: true }, 'ses_w', true, logic.TAB_WORKERS), false);
+  assert.equal(logic.agentChatActivityReadTarget('ses_w', 'ses_w', true, logic.TAB_WORKERS), '');
+  assert.equal(logic.agentChatEventReadTarget({ sessionId: 'ses_w', type: 'refresh' }, 'ses_w', true, logic.TAB_WORKERS), '');
+  assert.equal(logic.agentChatVisibilityReadTarget('ses_w', true, logic.TAB_WORKERS), '');
+  assert.equal(logic.agentChatUnreadDotVisible({ sessionId: 'ses_w', unread: true }, 'ses_w', true, logic.TAB_WORKERS), true);
 });
 
-test('agentChatDiffBackTab returns Workers-opened Diff Back to Workers and keeps existing Agents and narrow behavior', () => {
+test('agentChatDiffBackTab returns desktop Diff Back to Agents and keeps narrow tab behavior', () => {
   assert.equal(logic.agentChatDiffBackTab(logic.TAB_TICKETS, false), logic.TAB_AGENTS);
   assert.equal(logic.agentChatDiffBackTab(logic.TAB_AGENTS, false), logic.TAB_AGENTS);
-  assert.equal(logic.agentChatDiffBackTab(logic.TAB_WORKERS, false), logic.TAB_WORKERS);
+  assert.equal(logic.agentChatDiffBackTab(logic.TAB_WORKERS, false), logic.TAB_AGENTS);
   assert.equal(logic.agentChatDiffBackTab(logic.TAB_WORKERS, true), logic.TAB_WORKERS);
   assert.equal(logic.agentChatDiffBackTab(logic.TAB_TICKETS, true), logic.TAB_TICKETS);
   assert.equal(logic.agentChatDiffBackTab('', false), logic.TAB_TICKETS);
   assert.equal(logic.agentChatDiffBackTab(logic.TAB_DIFF, false), logic.TAB_TICKETS);
 });
 
-test('embedded Agent Chat header carries a hidden Worker badge and Workers panel chat CSS scopes the shared dialog inside the Worker panel', () => {
+test('embedded Agent Chat header carries a hidden Worker badge and the Workers panel embeds no Agent Chat', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing agent-chat-dialog markup');
@@ -28093,15 +28082,11 @@ test('embedded Agent Chat header carries a hidden Worker badge and Workers panel
   assert.match(narrow, /#agent-chat-dialog #agent-chat-worker\s*\{[^}]*order:\s*1/);
   assert.match(narrow, /#agent-chat-dialog #agent-chat-worker\s*\{[^}]*flex:\s*0 0 auto/);
 
-  const desktop = desktopCss(index);
-  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog\s*\{[^}]*position:\s*static/);
-  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog\s*\{[^}]*max-height:\s*none/);
-  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog\s*\{[^}]*flex-direction:\s*column/);
-  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog>\.dialog-body\s*\{[^}]*overflow:\s*hidden/);
-  assert.match(desktop, /main\.workers-split #worker-panel-chat #agent-chat-dialog>\.dialog-body>\.agent-chat-messages\s*\{[^}]*overflow-y:\s*auto/);
+  assert.equal(index.includes('worker-panel-chat'), false, 'Workers panel must not host the Agent Chat dialog');
   assert.match(index, /\.worker-session-row\s*\{[^}]*display:\s*flex/);
-  assert.match(index, /\.worker-session-row\.selected\s*\{[^}]*background:\s*var\(--accent-bg-soft\)/);
+  assert.equal(/\.worker-session-row\.selected\s*\{/.test(index), false, 'Worker Session rows are read-only');
   assert.match(index, /\.worker-session-group\s*\{[^}]*border:\s*1px solid var\(--border-soft\)/);
+  assert.match(index, /\.worker-panel-footer\s*\{[^}]*justify-content:\s*flex-end/);
 });
 
 test('selecting a Worker loads its Worker Sessions grouped by ticket with live first and finished session details', async () => {
@@ -28190,17 +28175,26 @@ test('selecting a Worker loads its Worker Sessions grouped by ticket with live f
   assert.equal(liveHeader.children[0].textContent, 'Live ticket');
   assert.ok(liveHeader.children[1].className.includes('status-pill'), 'missing ticket status pill');
   const liveRow = groups[0].children[1];
+  assert.equal(liveRow.tagName, 'DIV');
   assert.equal(liveRow.className, 'worker-session-row');
   assert.equal(liveRow.children[0].textContent, 'Active');
   assert.equal(liveRow.children[1].textContent, 'ses_live');
   const finishedRow = groups[1].children[1];
+  assert.equal(finishedRow.tagName, 'DIV');
   assert.equal(finishedRow.children[0].textContent, 'Finished');
   assert.ok(finishedRow.children[0].className.includes('session-tone-gray'));
   assert.equal(finishedRow.children[1].textContent, 'ses_done');
   assert.match(finishedRow.children[2].textContent, /^Started .* \u00b7 Finished .*$/);
   finishedRow.click();
   await harness.settle();
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'Worker Session rows are read-only and do not open chat');
+  const renderStart = index.indexOf('function renderWorkerSessions() {');
+  const renderEnd = index.indexOf('function renderWorkersList() {', renderStart);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderWorkerSessions');
+  const sessionRenderSource = index.slice(renderStart, renderEnd);
+  assert.equal(sessionRenderSource.includes('openAgentChat'), false, 'Workers tab must not open Agent Chat');
+  assert.equal(sessionRenderSource.includes('createElement(\'button\')'), false, 'Worker Session rows must not be buttons');
+  assert.equal(sessionRenderSource.includes('openAgentRowMenu'), false, 'Worker Session rows must not expose Agent Chat actions');
 });
 
 function makeWorkerChatHarness(indexSource, options) {
@@ -28284,11 +28278,11 @@ function makeWorkerChatHarness(indexSource, options) {
     'workers-error', 'workers-page-info', 'workers-prev', 'workers-next', 'worker-panel-back',
     'worker-panel-title', 'worker-panel-error', 'worker-panel-state', 'worker-panel-current-ticket',
     'worker-panel-queued', 'worker-panel-next-ticket', 'worker-panel-blocked-reason',
-    'worker-panel-start', 'worker-panel-stop', 'worker-panel-sessions', 'worker-panel-chat',
+    'worker-panel-start', 'worker-panel-stop', 'worker-panel-sessions', 'worker-panel-close',
     'agent-chat-worker'
   ].forEach((id) => {
     const element = byId(id);
-    if (id === 'worker-panel' || id === 'worker-panel-chat' || id === 'worker-panel-back' || id === 'agent-chat-worker') {
+    if (id === 'worker-panel' || id === 'worker-panel-back' || id === 'agent-chat-worker') {
       element.hidden = true;
     }
   });
@@ -28389,134 +28383,6 @@ function makeWorkerChatHarness(indexSource, options) {
   });
 }
 
-test('Workers panel reuses the single Agent Chat dialog in its panel on desktop, returns to sessions on close, opens finished sessions and moves between tabs', async () => {
-  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeWorkerChatHarness(index);
-  await harness.loadWorker('h1');
-  const liveRow = harness.findWorkerSessionRow('ses_live');
-  assert.ok(liveRow, 'missing live Worker Session row');
-  liveRow.dispatchEvent({ type: 'click', target: liveRow });
-  await harness.settle();
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
-  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
-  assert.equal(harness.elements['worker-panel-chat'].hidden, false);
-  assert.equal(harness.elements['worker-panel-sessions'].hidden, true);
-  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
-  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
-  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
-  assert.equal(harness.dialog.open, true);
-  assert.deepEqual(harness.showDialogCalls, [], 'desktop Workers panel chat must not open a modal dialog');
-  assert.ok(harness.reads.includes('ses_live'), 'opening a Worker Session on the Workers tab must mark it read');
-  assert.ok(harness.chatLoads.some((call) => call[0] === 'ses_live' && call[1] === true));
-
-  harness.sandbox.closeAgentChat();
-  await harness.settle();
-  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
-  assert.equal(harness.dialog.open, false);
-  assert.equal(harness.dialog.parentNode, harness.body);
-  assert.equal(harness.elements['worker-panel-chat'].hidden, true);
-  assert.equal(harness.elements['worker-panel-sessions'].hidden, false);
-  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
-  assert.equal(harness.findWorkerSessionRow('ses_live').className, 'worker-session-row');
-
-  const doneRow = harness.findWorkerSessionRow('ses_done');
-  assert.ok(doneRow, 'missing finished Worker Session row');
-  doneRow.dispatchEvent({ type: 'click', target: doneRow });
-  await harness.settle();
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
-  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
-  assert.equal(harness.dialog.open, true);
-  assert.ok(harness.chatLoads.some((call) => call[0] === 'ses_done' && call[1] === true));
-
-  await harness.sandbox.switchTab(logic.TAB_AGENTS);
-  await harness.settle();
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
-  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
-  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
-  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
-  assert.equal(harness.elements['worker-panel-chat'].hidden, true);
-
-  await harness.sandbox.switchTab(logic.TAB_WORKERS);
-  await harness.settle();
-  assert.equal(harness.sandbox.selectedWorkerId, 'h1');
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_done');
-  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
-  assert.equal(harness.elements['worker-panel-chat'].hidden, false);
-  assert.equal(harness.elements['worker-panel-sessions'].hidden, true);
-  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
-  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
-});
-
-test('Workers panel Agent Chat uses the existing full-screen dialog presentation across the narrow breakpoint', async () => {
-  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeWorkerChatHarness(index);
-  await harness.loadWorker('h1');
-  const liveRow = harness.findWorkerSessionRow('ses_live');
-  liveRow.dispatchEvent({ type: 'click', target: liveRow });
-  await harness.settle();
-  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
-
-  harness.sandbox.narrowMedia.matches = true;
-  harness.sandbox.onNarrowMediaChange();
-  await harness.settle();
-  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
-  assert.equal(harness.dialog.parentNode, harness.body);
-  assert.equal(harness.dialog.open, true);
-  assert.equal(harness.elements['worker-panel-chat'].hidden, true);
-  assert.equal(harness.elements['worker-panel-sessions'].hidden, false);
-  assert.equal(harness.elements['workers-view'].classList.contains('worker-focused'), true);
-  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
-  assert.ok(harness.showDialogCalls.includes('agent-chat-dialog'), 'narrow Workers Agent Chat must use the full-screen dialog');
-
-  const showCallsBefore = harness.showDialogCalls.length;
-  harness.sandbox.narrowMedia.matches = false;
-  harness.sandbox.onNarrowMediaChange();
-  await harness.settle();
-  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
-  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
-  assert.equal(harness.dialog.open, true);
-  assert.equal(harness.elements['worker-panel-chat'].hidden, false);
-  assert.equal(harness.elements['worker-panel-sessions'].hidden, true);
-  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
-  assert.equal(harness.showDialogCalls.length, showCallsBefore, 'widening must not reopen a modal dialog');
-});
-
-test('Workers-opened Agent Chat Diff Back returns to the Workers tab with the session open in the Worker panel', async () => {
-  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const sessions = {
-    page: 1,
-    size: 10,
-    total: 1,
-    sessions: [{
-      sessionId: 'ses_live',
-      homeOptionId: 'h1',
-      home: 'ticketbox',
-      ticket: { id: 't2', title: 'Live ticket', status: 'followed', deleted: false },
-      state: 'active',
-      finishReason: '',
-      startedAt: 1700000030000,
-      finishedAt: null
-    }]
-  };
-  const harness = makeWorkerChatHarness(index, {
-    state: { tab: logic.TAB_DIFF },
-    selectedWorkerId: 'h1',
-    workerSessionsData: sessions,
-    workerSessionsWorkerId: 'h1'
-  });
-  harness.sandbox.agentChatDiffReturnTab = logic.TAB_WORKERS;
-  harness.sandbox.diffState = { sessionId: 'ses_live', loading: false, errorMessage: '', files: [], selectedFile: '' };
-  await harness.sandbox.backFromAgentChatDiff();
-  await harness.settle();
-  assert.equal(harness.sandbox.state.tab, logic.TAB_WORKERS);
-  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_live');
-  assert.equal(harness.dialog.parentNode, harness.elements['worker-panel-chat']);
-  assert.equal(harness.dialog.open, true);
-  assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
-});
-
 test('embedded Agents list and Agent Chat header render Worker markers from createdByWorker and workerState', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
@@ -28598,61 +28464,6 @@ test('embedded Agents list and Agent Chat header render Worker markers from crea
   await headerHarness.settle();
   assert.equal(badge.hidden, true);
   assert.equal(badge.textContent, '');
-});
-
-test('Workers session rows open the shared Agent Chat row menu for Close Tmux and Remove actions', async () => {
-  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeWorkerChatHarness(index);
-  await harness.loadWorker('h1');
-  const calls = [];
-  harness.sandbox.openAgentRowMenu = function (view, clientX, clientY) {
-    calls.push({ sessionId: view.sessionId, sessionName: view.sessionName, clientX: clientX, clientY: clientY });
-    return true;
-  };
-  const row = harness.findWorkerSessionRow('ses_live');
-  let prevented = false;
-  row.dispatchEvent({
-    type: 'contextmenu',
-    clientX: 12,
-    clientY: 34,
-    preventDefault() { prevented = true; }
-  });
-  assert.equal(prevented, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].sessionId, 'ses_live');
-  assert.equal(calls[0].clientX, 12);
-  assert.equal(calls[0].clientY, 34);
-});
-
-test('workerSessionChat derives a fallback Agent Chat row from a Worker Session for row actions', () => {
-  const live = logic.workerSessionView({
-    sessionId: 'ses_live',
-    ticket: { id: 't1', title: 'Live ticket', status: 'followed', deleted: false },
-    state: 'active',
-    startedAt: 1700000030000
-  });
-  assert.deepEqual(logic.workerSessionChat(live), {
-    sessionId: 'ses_live',
-    sessionName: 'Live ticket',
-    attachedTicketIds: ['t1'],
-    running: true,
-    canCloseTmux: true
-  });
-  const deletedFinished = logic.workerSessionView({
-    sessionId: 'ses_done',
-    ticket: { id: 't2', title: 'Done ticket', status: 'done', deleted: true },
-    state: 'finished',
-    startedAt: 1700000010000,
-    finishedAt: 1700000020000
-  });
-  assert.deepEqual(logic.workerSessionChat(deletedFinished), {
-    sessionId: 'ses_done',
-    sessionName: 'Done ticket',
-    attachedTicketIds: [],
-    running: false,
-    canCloseTmux: false
-  });
-  assert.equal(logic.workerSessionChat(null), null);
 });
 
 test('embedded page container caps content width at 1920px, stays centered with 24px padding', () => {

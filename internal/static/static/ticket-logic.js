@@ -1496,7 +1496,7 @@
 
   function agentChatTabActive(activeTab) {
     var tab = typeof activeTab === 'string' ? activeTab.trim() : '';
-    return tab === '' || tab === TAB_AGENTS || tab === TAB_WORKERS;
+    return tab === '' || tab === TAB_AGENTS;
   }
 
   function agentChatActivityReadTarget(sessionId, selectedSessionId, documentVisible, activeTab) {
@@ -2142,62 +2142,11 @@
     return liveGroups.concat(finishedGroups);
   }
 
-  function workerSessionsContainSession(data, sessionId) {
-    var id = workerTrim(sessionId);
-    if (id === '') {
-      return false;
-    }
-    var sessions = workerSessionsData(data).sessions;
-    for (var i = 0; i < sessions.length; i++) {
-      if (isPlainObject(sessions[i]) && workerTrim(sessions[i].sessionId) === id) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function workerSessionChat(session) {
-    if (!isPlainObject(session)) {
-      return null;
-    }
-    var sessionId = workerTrim(session.sessionId);
-    if (sessionId === '') {
-      return null;
-    }
-    var ticketId = workerTrim(session.ticketId);
-    var live = session.live === true;
-    return {
-      sessionId: sessionId,
-      sessionName: workerTrim(session.ticketTitle) !== '' ? workerTrim(session.ticketTitle) : sessionId,
-      attachedTicketIds: session.ticketDeleted === true || ticketId === '' ? [] : [ticketId],
-      running: live,
-      canCloseTmux: live
-    };
-  }
-
-  function workerSessionChatMode(tab, selectedWorkerId, sessionsData, openedSessionId, narrow) {
-    var panel = workerPanelPresentation(tab, selectedWorkerId, narrow);
-    var id = workerTrim(openedSessionId);
-    if (!panel.visible || id === '' || !workerSessionsContainSession(sessionsData, id)) {
-      return 'none';
-    }
-    return narrow === true ? 'dialog' : 'panel';
-  }
-
-  function agentChatSplitHost(tab, narrow, selectedWorkerId, sessionsData, openedSessionId, draftHome) {
-    if (workerTrim(draftHome) !== '') {
-      return tab === TAB_AGENTS ? TAB_AGENTS : '';
-    }
-    if (workerTrim(openedSessionId) === '') {
+  function agentChatSplitHost(tab, openedSessionId, draftHome) {
+    if (tab !== TAB_AGENTS) {
       return '';
     }
-    if (tab === TAB_AGENTS) {
-      return TAB_AGENTS;
-    }
-    if (tab === TAB_WORKERS && workerSessionChatMode(tab, selectedWorkerId, sessionsData, openedSessionId, narrow) === 'panel') {
-      return TAB_WORKERS;
-    }
-    return '';
+    return workerTrim(draftHome) !== '' || workerTrim(openedSessionId) !== '' ? TAB_AGENTS : '';
   }
 
   function workerMarkerView(chat) {
@@ -2226,9 +2175,6 @@
     var tab = workerTrim(returnTab);
     if (tab === '' || tab === TAB_DIFF) {
       return TAB_TICKETS;
-    }
-    if (tab === TAB_WORKERS) {
-      return TAB_WORKERS;
     }
     return narrow === true ? tab : TAB_AGENTS;
   }
@@ -5955,9 +5901,6 @@
     workerSessionsUrl: workerSessionsUrl,
     workerSessionView: workerSessionView,
     workerSessionsView: workerSessionsView,
-    workerSessionsContainSession: workerSessionsContainSession,
-    workerSessionChat: workerSessionChat,
-    workerSessionChatMode: workerSessionChatMode,
     agentChatSplitHost: agentChatSplitHost,
     workerActionConfirm: workerActionConfirm,
     workerMarkerView: workerMarkerView,

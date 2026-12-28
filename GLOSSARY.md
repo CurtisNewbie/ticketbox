@@ -129,7 +129,7 @@ Agent Chat; it stays listed after its **Agent Attachment** clears until the user
 clears when the **Ticket** is **Deleted**, and a linked non-deleted **Ticket** counts as attached to
 the **Agent Chat**. A ticketless Agent Chat started for a **Home Option** records that Home's name
 and stays attached to its Home while its tmux window exists; closing or losing the tmux window
-detaches it. A chat with an attached **Ticket** or an existing tmux window cannot be removed. A chat created by a **Worker Session** is marked as worker-created and stays listed in both **Agents** and the **Workers** tab after that session finishes.
+detaches it. A chat with an attached **Ticket** or an existing tmux window cannot be removed. A chat created by a **Worker Session** is marked as worker-created and stays listed in **Agents** after that session finishes; its **Worker Session** stays in the **Workers** tab's session history.
 _Avoid_: Agent link, chat session, agent log
 
 **Unknown Session**:

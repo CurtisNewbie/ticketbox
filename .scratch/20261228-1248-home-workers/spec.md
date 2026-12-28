@@ -217,15 +217,16 @@ under the existing retention rules.
   running/waiting is an active session not waiting/waiting on question or permission, stopped is not
   started with no active session), current ticket, queued count and next ticket, Start/Stop and a
   blocked state with reason when the Home Option has no usable absolute path. Start is disabled for
-  blocked or draining Workers; Stop is disabled while draining. Desktop uses a list and selected
-  Worker panel; mobile uses the narrow list and focused panel pattern used by Agents. Worker state
-  changes arrive through the existing event stream so open tabs refresh.
+  blocked or draining Workers; Stop is disabled while draining. The Blocked pill and reason stay
+  separate and the reason truncates with an ellipsis. Desktop uses a list and selected Worker panel
+  with a close button at the bottom right of the panel; mobile uses the narrow list and focused
+  panel pattern used by Agents. Worker state changes arrive through the existing event stream so
+  open tabs refresh.
 - **Worker session history panel.** Selecting a Worker shows its Worker Sessions grouped by ticket,
   live/current first, then finished sessions with ticket title, ticket status, started/finished time
-  and finished indicator. Selecting any session opens the Agent Chat view in that panel. Live
-  sessions have full Agent Chat parity. Finished sessions open the same Agent Chat view as-is with
-  the same controls as any Agent Chat session; no special read-only mode is added. On narrow screens
-  the same flow uses the existing responsive Agent Chat presentation.
+  and finished indicator. The list is read-only: no Agent Chat is embedded in the Workers tab and
+  selecting a session does not open chat. Agent Chats are viewed in the Agents tab, where
+  worker-created sessions show the Worker marker.
 - **Agents tab marker and retention.** Existing Agent Chat entries gain worker metadata and show a
   worker-created marker; no new filter control is added in the Agents tab. Worker-created Agent
   Chats stay listed under existing retention and remove rules. The Worker never deletes Agent Chat
@@ -483,8 +484,8 @@ Proposed seams:
    Catches contract, error-code and route/annotation drift; misses internal dispatch timing.
 3. **Frontend seam** — pure logic tests for worker state/list view, queue display, session grouping
    by ticket, blocked/draining controls and Agent Chat marker, plus the existing embedded markup/VM
-   harness tests for the Workers tab, responsive layout, reused Agent Chat panel, Start/Stop
-   requests, event refresh and marker rendering. Catches UI mapping and wiring regressions; misses
+   harness tests for the Workers tab, responsive layout, read-only session list, close button,
+   Start/Stop requests, event refresh and marker rendering. Catches UI mapping and wiring regressions; misses
    real browser rendering, which existing frontend verification covers when needed.
 
 The full suite and repository checks run in the integration worktree before handover.
@@ -527,8 +528,8 @@ The full suite and repository checks run in the integration worktree before hand
 - [x] Workers tab sits after Agents, lists active Home Options with state, current ticket, queued
       count, next ticket, blocked state and Start/Stop controls, and works on desktop and mobile.
 - [x] Selecting a Worker shows Worker Sessions grouped by ticket with live/current first and
-      finished sessions with title/status/time; selecting a session opens the reused Agent Chat
-      view with full parity as-is, including on mobile.
+      finished sessions with title/status/time as a read-only list; no Agent Chat is embedded in
+      the Workers tab, and the panel has a close button at the bottom right.
 - [x] Worker-created Agent Chats are marked in Agents without adding a filter control; finished
       Worker Sessions stay visible in Agents and Workers, and no Agent Chat row or opencode session
       data is deleted by the Worker.
