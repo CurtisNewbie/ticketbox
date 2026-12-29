@@ -4,6 +4,7 @@ package spawn
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -493,6 +494,76 @@ func TestResolveBinaryFindsExecutableThroughFakeLoginShell(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "absent was not found in login shell PATH") {
 		t.Fatalf("absent error = %v, want missing tool message", err)
+	}
+}
+
+func countingToolLauncher(t *testing.T, shellBody string) (Launcher, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("create bin dir: %v", err)
+	}
+	toolPath := filepath.Join(binDir, "mytool")
+	if err := os.WriteFile(toolPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatalf("write tool: %v", err)
+	}
+	countFile := filepath.Join(root, "shell-count")
+	shell := writeFakeExecutable(t, "counting-shell", "#!/bin/sh\n"+shellBody+"\nprintf '%s\\n' \"$FAKE_LOGIN_PATH\"\n")
+	t.Setenv("SHELL", shell)
+	t.Setenv("FAKE_LOGIN_PATH", binDir)
+	t.Setenv("FAKE_SHELL_COUNT", countFile)
+	return NewSystemLauncher(), toolPath, countFile
+}
+
+func countShellCalls(t *testing.T, countFile string) int {
+	t.Helper()
+	data, err := os.ReadFile(countFile)
+	if err != nil {
+		t.Fatalf("read shell count: %v", err)
+	}
+	return strings.Count(string(data), "call")
+}
+
+func TestSystemLauncherCachesResolvedBinaryAcrossCalls(t *testing.T) {
+	launcher, toolPath, countFile := countingToolLauncher(t, `echo call >> "$FAKE_SHELL_COUNT"`)
+	for i := 0; i < 2; i++ {
+		got, err := launcher.ResolveBinary("mytool")
+		if err != nil {
+			t.Fatalf("ResolveBinary call %d: %v", i+1, err)
+		}
+		if got != toolPath {
+			t.Fatalf("ResolveBinary call %d = %q, want %q", i+1, got, toolPath)
+		}
+	}
+	if calls := countShellCalls(t, countFile); calls != 1 {
+		t.Fatalf("login shell calls = %d, want 1", calls)
+	}
+}
+
+func TestSystemLauncherCoalescesConcurrentResolveCalls(t *testing.T) {
+	launcher, toolPath, countFile := countingToolLauncher(t, "echo call >> \"$FAKE_SHELL_COUNT\"\nsleep 0.05")
+	const callers = 4
+	start := make(chan struct{})
+	results := make(chan error, callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			<-start
+			got, err := launcher.ResolveBinary("mytool")
+			if err == nil && got != toolPath {
+				err = fmt.Errorf("resolved = %q, want %q", got, toolPath)
+			}
+			results <- err
+		}()
+	}
+	close(start)
+	for i := 0; i < callers; i++ {
+		if err := <-results; err != nil {
+			t.Fatalf("ResolveBinary: %v", err)
+		}
+	}
+	if calls := countShellCalls(t, countFile); calls != 1 {
+		t.Fatalf("login shell calls = %d, want 1", calls)
 	}
 }
 

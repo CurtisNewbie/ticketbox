@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/curtisnewbie/miso/errs"
 )
@@ -19,13 +20,41 @@ const windowListFormat = "#{session_name}\t#{window_id}\t#{window_name}\t#{pane_
 
 const clientListFormat = "#{client_tty}"
 
-type SystemLauncher struct{}
-
-func NewSystemLauncher() Launcher {
-	return SystemLauncher{}
+type SystemLauncher struct {
+	binaries *binaryCache
 }
 
-func (SystemLauncher) ResolveBinary(tool string) (string, error) {
+type binaryCache struct {
+	mu    sync.Mutex
+	paths map[string]string
+}
+
+func (c *binaryCache) resolve(tool string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if path, ok := c.paths[tool]; ok {
+		return path, nil
+	}
+	path, err := resolveBinary(tool)
+	if err != nil {
+		return "", err
+	}
+	c.paths[tool] = path
+	return path, nil
+}
+
+func NewSystemLauncher() Launcher {
+	return SystemLauncher{binaries: &binaryCache{paths: make(map[string]string)}}
+}
+
+func (l SystemLauncher) ResolveBinary(tool string) (string, error) {
+	if l.binaries == nil {
+		return resolveBinary(tool)
+	}
+	return l.binaries.resolve(tool)
+}
+
+func resolveBinary(tool string) (string, error) {
 	cmd := exec.Command(loginShell(), "-lic", `printf '%s\n' "$PATH"`)
 	cmd.Env = os.Environ()
 	out, err := cmd.Output()
