@@ -30545,9 +30545,10 @@ test('embedded Agent Chat header carries a hidden Worker badge and the Workers p
   const badgeRule = index.match(/\.agent-chat-worker-badge\s*\{([^}]*)\}/);
   assert.ok(badgeRule, 'missing .agent-chat-worker-badge CSS rule');
   assert.match(badgeRule[1], /border-radius:\s*999px/);
-  assert.match(badgeRule[1], /background:\s*var\(--status-purple-bg\)/);
-  assert.match(badgeRule[1], /color:\s*var\(--status-purple-text\)/);
-  assert.match(badgeRule[1], /border:\s*1px solid var\(--status-purple-border\)/);
+  assert.match(badgeRule[1], /background:\s*var\(--session-bg\)/);
+  assert.match(badgeRule[1], /color:\s*var\(--session-text\)/);
+  assert.match(badgeRule[1], /border:\s*1px solid var\(--session-border\)/);
+  assert.equal(/status-purple/.test(badgeRule[1]), false, 'Worker badge must follow the session tone, not hardcoded purple');
 
   const narrow = narrowCss(index);
   assert.match(narrow, /#agent-chat-dialog #agent-chat-worker\s*\{[^}]*order:\s*1/);
@@ -30891,10 +30892,14 @@ test('embedded Agents list and Agent Chat header render Worker markers from crea
     agentChats: {
       page: 1,
       size: 10,
-      total: 2,
+      total: 6,
       chats: [
         { sessionId: 'ses_worker', sessionName: 'Worker chat', unread: false, running: false, createdByWorker: true, workerState: 'active', attachedTicketIds: ['t1'] },
-        { sessionId: 'ses_manual', sessionName: 'Manual chat', unread: false, running: false, attachedTicketIds: [] }
+        { sessionId: 'ses_manual', sessionName: 'Manual chat', unread: false, running: false, attachedTicketIds: [] },
+        { sessionId: 'ses_finishing', sessionName: 'Finishing chat', unread: false, running: false, createdByWorker: true, workerState: 'finish_requested', attachedTicketIds: [] },
+        { sessionId: 'ses_finished', sessionName: 'Finished chat', unread: false, running: false, createdByWorker: true, workerState: 'finished', attachedTicketIds: [] },
+        { sessionId: 'ses_unknown', sessionName: 'Unknown chat', unread: false, running: false, createdByWorker: true, workerState: 'paused', attachedTicketIds: [] },
+        { sessionId: 'ses_nostate', sessionName: 'No state chat', unread: false, running: false, createdByWorker: true, attachedTicketIds: [] }
       ]
     },
     agentChatClosePending: false,
@@ -30906,37 +30911,58 @@ test('embedded Agents list and Agent Chat header render Worker markers from crea
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agents-worker-marker' });
   sandbox.renderAgentChats();
-  assert.equal(tbody.children.length, 2);
-  const workerNodes = flattenFakeDom(tbody.children[0]).filter((node) => (node.className || '').includes('agent-chat-worker-badge'));
-  assert.equal(workerNodes.length, 1, 'worker-created row must show one Worker marker');
+  assert.equal(tbody.children.length, 6);
+  const rowFor = (sessionId) => tbody.children.find((row) => flattenFakeDom(row).some((node) => node.tagName === 'BUTTON' && node.title === sessionId));
+  const badgeFor = (sessionId) => flattenFakeDom(rowFor(sessionId)).filter((node) => (node.className || '').includes('agent-chat-worker-badge'));
+  [['ses_worker', 'Worker \u00b7 Active', 'working'], ['ses_finishing', 'Worker \u00b7 Finishing', 'waiting'], ['ses_finished', 'Worker \u00b7 Finished', 'gray'], ['ses_unknown', 'Worker \u00b7 paused', 'gray'], ['ses_nostate', 'Worker', 'gray']].forEach(([sessionId, expectedTitle, expectedTone]) => {
+    const badgeNodes = badgeFor(sessionId);
+    assert.equal(badgeNodes.length, 1, sessionId + ' must show one Worker marker');
+    const rowBadge = badgeNodes[0];
+    assert.equal(rowBadge.textContent, 'Worker');
+    assert.equal(rowBadge.title, expectedTitle);
+    assert.equal(rowBadge.getAttribute('aria-label'), expectedTitle);
+    assert.ok(rowBadge.className.includes('agent-chat-worker-badge'));
+    assert.ok(rowBadge.className.includes('session-tone-' + expectedTone), sessionId + ' must use session-tone-' + expectedTone);
+  });
+  const workerNodes = badgeFor('ses_worker');
   const marker = workerNodes[0];
-  assert.equal(marker.textContent, 'Worker');
-  assert.equal(marker.title, 'Worker \u00b7 Active');
-  assert.equal(marker.getAttribute('aria-label'), 'Worker \u00b7 Active');
-  assert.ok(marker.className.includes('session-tone-working'));
-  assert.ok(marker.className.includes('agent-chat-worker-badge'));
-  const sessionButton = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON');
-  assert.ok(flattenFakeDom(tbody.children[0]).indexOf(sessionButton) < flattenFakeDom(tbody.children[0]).indexOf(marker));
-  const manualNodes = flattenFakeDom(tbody.children[1]).filter((node) => (node.className || '').includes('agent-chat-worker-badge'));
-  assert.equal(manualNodes.length, 0, 'manual Agent Chat must not show a Worker marker');
+  const workerRowNodes = flattenFakeDom(rowFor('ses_worker'));
+  const sessionButton = workerRowNodes.find((node) => node.tagName === 'BUTTON');
+  assert.ok(workerRowNodes.indexOf(sessionButton) < workerRowNodes.indexOf(marker));
+  assert.equal(badgeFor('ses_manual').length, 0, 'manual Agent Chat must not show a Worker marker');
 
-  const headerHarness = makeWorkerChatHarness(index);
+  const headerHarness = makeWorkerChatHarness(index, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 5,
+      chats: [
+        { sessionId: 'ses_live', sessionName: 'Live session', running: true, sessionStatus: 'working', createdByWorker: true, workerState: 'active', attachedTicketIds: ['t2'] },
+        { sessionId: 'ses_done', sessionName: 'Done session', running: false, createdByWorker: true, workerState: 'finished', attachedTicketIds: ['t1'] },
+        { sessionId: 'ses_finishing', sessionName: 'Finishing session', running: false, createdByWorker: true, workerState: 'finish_requested', attachedTicketIds: [] },
+        { sessionId: 'ses_unknown', sessionName: 'Unknown session', running: false, createdByWorker: true, workerState: 'paused', attachedTicketIds: [] },
+        { sessionId: 'ses_nostate', sessionName: 'No state session', running: false, createdByWorker: true, attachedTicketIds: [] }
+      ]
+    }
+  });
   await headerHarness.loadWorker('h1');
   assert.equal(headerHarness.elements['agent-chat-worker'].hidden, true);
-  headerHarness.sandbox.openAgentChat('ses_done');
-  await headerHarness.settle();
   const badge = headerHarness.elements['agent-chat-worker'];
-  assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, 'Worker');
-  assert.equal(badge.title, 'Worker \u00b7 Finished');
-  assert.equal(badge.getAttribute('aria-label'), 'Worker \u00b7 Finished');
-  assert.ok(badge.className.includes('agent-chat-worker-badge'));
-  assert.ok(badge.className.includes('session-tone-gray'));
-  headerHarness.sandbox.openAgentChat('ses_live');
-  await headerHarness.settle();
-  assert.equal(badge.hidden, false);
-  assert.equal(badge.title, 'Worker \u00b7 Active');
-  assert.ok(badge.className.includes('session-tone-working'));
+  const expectHeaderBadge = async (sessionId, expectedTitle, expectedTone) => {
+    headerHarness.sandbox.openAgentChat(sessionId);
+    await headerHarness.settle();
+    assert.equal(badge.hidden, false, sessionId + ' header badge must be visible');
+    assert.equal(badge.textContent, 'Worker');
+    assert.equal(badge.title, expectedTitle);
+    assert.equal(badge.getAttribute('aria-label'), expectedTitle);
+    assert.ok(badge.className.includes('agent-chat-worker-badge'));
+    assert.ok(badge.className.includes('session-tone-' + expectedTone), sessionId + ' header must use session-tone-' + expectedTone);
+  };
+  await expectHeaderBadge('ses_done', 'Worker \u00b7 Finished', 'gray');
+  await expectHeaderBadge('ses_live', 'Worker \u00b7 Active', 'working');
+  await expectHeaderBadge('ses_finishing', 'Worker \u00b7 Finishing', 'waiting');
+  await expectHeaderBadge('ses_unknown', 'Worker \u00b7 paused', 'gray');
+  await expectHeaderBadge('ses_nostate', 'Worker', 'gray');
   headerHarness.sandbox.closeAgentChat();
   await headerHarness.settle();
   assert.equal(badge.hidden, true);
