@@ -126,7 +126,7 @@ func TestWorkerLiveCheckLogsWarnWhenResolveOrListWindowsFails(t *testing.T) {
 		t.Fatalf("logs after list windows error = %q, want warn naming session and error", logs)
 	}
 	list, err := svc.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil {
+	if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 {
 		t.Fatalf("worker after live check errors = %+v, %v; want running unchanged", list.Workers, err)
 	}
 }

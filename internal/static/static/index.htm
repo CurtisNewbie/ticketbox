@@ -9707,6 +9707,13 @@
     return workerPillNode(view.drainingLabel, view.drainingTone, view.drainingLabel);
   }
 
+  function workerCountPillNode(view) {
+    if (!view || !view.activeCountLabel) {
+      return null;
+    }
+    return workerPillNode(view.activeCountLabel, 'gray', view.activeCountLabel);
+  }
+
   function workerBlockedPillNode(view) {
     if (!view || !view.blockedLabel) {
       return null;
@@ -9860,6 +9867,10 @@
       if (drainingPill) {
         stateCell.appendChild(drainingPill);
       }
+      var countPill = workerCountPillNode(view);
+      if (countPill) {
+        stateCell.appendChild(countPill);
+      }
       tr.appendChild(stateCell);
       var currentCell = document.createElement('td');
       currentCell.className = 'cut';
@@ -9945,6 +9956,10 @@
     var drainingPill = workerDrainingPillNode(view);
     if (drainingPill) {
       stateHost.appendChild(drainingPill);
+    }
+    var countPill = workerCountPillNode(view);
+    if (countPill) {
+      stateHost.appendChild(countPill);
     }
     var current = byId('worker-panel-current-ticket');
     current.textContent = view.currentTicketLabel || 'None';
@@ -10166,7 +10181,7 @@
     if (action === TicketboxTicketLogic.WORKER_ACTION_STOP && target.controls.stopDisabled) {
       return;
     }
-    var confirm = TicketboxTicketLogic.workerActionConfirm(target.home, action);
+    var confirm = TicketboxTicketLogic.workerActionConfirm(target.home, action, target.maxWorkers);
     workerConfirming[id] = true;
     var confirmed = false;
     try {

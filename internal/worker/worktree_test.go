@@ -192,7 +192,7 @@ func TestWorkerMultiWorkerClaimCreatesSiblingWorktreeFromHeadAndLaunchesThere(t 
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if started.CurrentTicket == nil || started.CurrentTicket.ID != tk.RecordId || started.State != StateRunning {
+	if len(started.CurrentTickets) != 1 || started.CurrentTickets[0].ID != tk.RecordId || started.State != StateRunning {
 		t.Fatalf("started entry = %+v, want running on ticket %s", started, tk.RecordId)
 	}
 

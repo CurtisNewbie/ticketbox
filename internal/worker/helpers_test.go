@@ -69,10 +69,10 @@ func startWorkerClaim(t *testing.T, rail miso.Rail, db *gorm.DB, opt homeoption.
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil {
+	if len(list.Workers) != 1 || len(list.Workers[0].CurrentTickets) != 1 {
 		t.Fatalf("workers after Start = %+v, want one worker with current ticket", list.Workers)
 	}
-	ticketId := list.Workers[0].CurrentTicket.ID
+	ticketId := list.Workers[0].CurrentTickets[0].ID
 	claimed, err := ticket.Get(rail, db, ticketId)
 	if err != nil {
 		t.Fatalf("Get claimed ticket: %v", err)

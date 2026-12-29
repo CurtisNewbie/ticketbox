@@ -207,7 +207,7 @@ func TestWorkerFinishRequestedDrainsUntilIdleThenClosesTmuxAndKeepsLink(t *testi
 				if alive == spawn.SessionStatusWaiting {
 					wantState = StateWaiting
 				}
-				if len(list.Workers) != 1 || !list.Workers[0].Started || list.Workers[0].State != wantState || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != claimed.RecordId {
+				if len(list.Workers) != 1 || !list.Workers[0].Started || list.Workers[0].State != wantState || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != claimed.RecordId {
 					t.Fatalf("worker while drain status %q = %+v, want started %s with current ticket %s", alive, list.Workers, wantState, claimed.RecordId)
 				}
 				var session WorkerSession
@@ -233,7 +233,7 @@ func TestWorkerFinishRequestedDrainsUntilIdleThenClosesTmuxAndKeepsLink(t *testi
 			if err != nil {
 				t.Fatalf("List final: %v", err)
 			}
-			if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != next.RecordId {
+			if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != next.RecordId {
 				t.Fatalf("worker after drain = %+v, want running with next ticket %s claimed", list.Workers, next.RecordId)
 			}
 			launcher.mu.Lock()

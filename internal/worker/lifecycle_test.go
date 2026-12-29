@@ -56,7 +56,7 @@ func TestWorkerTicketTransitionsCloseTmuxAndClaimNext(t *testing.T) {
 			if err != nil {
 				t.Fatalf("List: %v", err)
 			}
-			if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+			if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != second.RecordId {
 				t.Fatalf("worker after transition = %+v, want running on second ticket", list.Workers)
 			}
 			comments, err := ticket.ListComments(rail, db, first.RecordId)
@@ -109,7 +109,7 @@ func TestWorkerTicketDoneWhileActiveWithoutFinishClosesImmediately(t *testing.T)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+	if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != second.RecordId {
 		t.Fatalf("worker after Done without finish = %+v, want running on second ticket", list.Workers)
 	}
 	comments, err := ticket.ListComments(rail, db, first.RecordId)
@@ -150,7 +150,7 @@ func TestWorkerTransitionToReadyClosesTmuxWhileStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list.Workers) != 1 || list.Workers[0].State != StateStopped || list.Workers[0].CurrentTicket != nil || list.Workers[0].Draining {
+	if len(list.Workers) != 1 || list.Workers[0].State != StateStopped || len(list.Workers[0].CurrentTickets) != 0 || list.Workers[0].Draining {
 		t.Fatalf("worker = %+v, want stopped without current ticket", list.Workers)
 	}
 	secondNow, err := ticket.Get(rail, db, second.RecordId)
@@ -196,7 +196,7 @@ func TestWorkerUnexpectedDeadActiveSessionCommentsFinishesLeavesFollowedAndStops
 		t.Fatalf("workers = %+v, want one", list.Workers)
 	}
 	w := list.Workers[0]
-	if w.Started || w.State != StateStopped || w.Draining || w.CurrentTicket != nil {
+	if w.Started || w.State != StateStopped || w.Draining || len(w.CurrentTickets) != 0 {
 		t.Fatalf("worker after dead session = %+v, want stopped without current ticket", w)
 	}
 	if w.QueuedCount != 1 || w.NextTicket == nil || w.NextTicket.ID != second.RecordId {
@@ -251,7 +251,7 @@ func TestWorkerTmuxWindowCloseKeepsActiveSessionRunning(t *testing.T) {
 				t.Fatalf("List: %v", err)
 			}
 			if len(list.Workers) != 1 || !list.Workers[0].Started || list.Workers[0].State != StateRunning ||
-				list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+				len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 				t.Fatalf("worker after tmux close = %+v, want still running on first ticket", list.Workers)
 			}
 			var session WorkerSession
@@ -274,7 +274,7 @@ func TestWorkerTmuxWindowCloseKeepsActiveSessionRunning(t *testing.T) {
 			if err != nil {
 				t.Fatalf("List after Done: %v", err)
 			}
-			if len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+			if len(list.Workers) != 1 || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != second.RecordId {
 				t.Fatalf("worker after Done with tmux closed = %+v, want next ticket claimed", list.Workers)
 			}
 			comments, err := ticket.ListComments(rail, db, first.RecordId)
@@ -307,7 +307,7 @@ func TestWorkerFinishRequestedTmuxWindowCloseWaitsForOpenCodeStatus(t *testing.T
 		t.Fatalf("Reconcile working: %v", err)
 	}
 	list, err := svc.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+	if err != nil || len(list.Workers) != 1 || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("worker while finishing pty closed = %+v, %v; want waiting on first ticket", list.Workers, err)
 	}
 	var session WorkerSession
@@ -322,7 +322,7 @@ func TestWorkerFinishRequestedTmuxWindowCloseWaitsForOpenCodeStatus(t *testing.T
 		t.Fatalf("Reconcile idle: %v", err)
 	}
 	list, err = svc.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+	if err != nil || len(list.Workers) != 1 || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != second.RecordId {
 		t.Fatalf("worker after finish pty closed = %+v, %v; want next ticket claimed", list.Workers, err)
 	}
 	if comments, err := ticket.ListComments(rail, db, first.RecordId); err != nil || len(comments) != 0 {
@@ -396,7 +396,7 @@ func TestWorkerActiveSessionNeverTimesOutOrFailsOnIdleOrError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || !list.Workers[0].Started || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+	if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || !list.Workers[0].Started || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("worker after idle/error polls = %+v, want still running on first ticket", list.Workers)
 	}
 	comments, err := ticket.ListComments(rail, db, first.RecordId)
@@ -427,14 +427,14 @@ func TestWorkerStopDrainsCurrentSessionIncludingWaitingQuestionForm(t *testing.T
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if stopped.Started || !stopped.Draining || stopped.State != StateRunning || stopped.CurrentTicket == nil || stopped.CurrentTicket.ID != first.RecordId {
+	if stopped.Started || !stopped.Draining || stopped.State != StateRunning || len(stopped.CurrentTickets) != 1 || stopped.CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("stopped draining entry = %+v, want started false draining running on first", stopped)
 	}
 	if err := svc.Reconcile(rail, db); err != nil {
 		t.Fatalf("Reconcile working: %v", err)
 	}
 	list, err := svc.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+	if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("worker while draining working = %+v, %v", list.Workers, err)
 	}
 
@@ -443,7 +443,7 @@ func TestWorkerStopDrainsCurrentSessionIncludingWaitingQuestionForm(t *testing.T
 		t.Fatalf("Reconcile waiting: %v", err)
 	}
 	list, err = svc.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateWaiting || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+	if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateWaiting || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("worker while draining waiting = %+v, %v", list.Workers, err)
 	}
 	if _, err := svc.Stop(rail, db, opt.RecordId); err != nil {
@@ -472,7 +472,7 @@ func TestWorkerStopDrainsCurrentSessionIncludingWaitingQuestionForm(t *testing.T
 			t.Fatalf("Reconcile finish waiting: %v", err)
 		}
 		list, err = svc.List(rail, db, 0, 0)
-		if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateWaiting || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+		if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateWaiting || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 			t.Fatalf("worker finish waiting = %+v, %v; want still draining waiting current", list.Workers, err)
 		}
 	}
@@ -482,7 +482,7 @@ func TestWorkerStopDrainsCurrentSessionIncludingWaitingQuestionForm(t *testing.T
 		t.Fatalf("Reconcile idle drain: %v", err)
 	}
 	list, err = svc.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || list.Workers[0].Started || list.Workers[0].Draining || list.Workers[0].State != StateStopped || list.Workers[0].CurrentTicket != nil {
+	if err != nil || len(list.Workers) != 1 || list.Workers[0].Started || list.Workers[0].Draining || list.Workers[0].State != StateStopped || len(list.Workers[0].CurrentTickets) != 0 {
 		t.Fatalf("worker after drain = %+v, %v; want stopped", list.Workers, err)
 	}
 	launcher.mu.Lock()
@@ -540,7 +540,7 @@ func TestWorkerFinishRequestedLostSessionFinishesAndContinues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+	if len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != second.RecordId {
 		t.Fatalf("worker after lost finish_requested = %+v, want next ticket claimed", list.Workers)
 	}
 	comments, err := ticket.ListComments(rail, db, first.RecordId)
@@ -574,7 +574,7 @@ func TestWorkerRestartReconcileResumesLiveActiveSession(t *testing.T) {
 		t.Fatalf("restart Reconcile: %v", err)
 	}
 	list, err := svc2.List(rail, db, 0, 0)
-	if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || !list.Workers[0].Started || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+	if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || !list.Workers[0].Started || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("restarted live active worker = %+v, %v; want resumed running", list.Workers, err)
 	}
 	if comments, err := ticket.ListComments(rail, db, first.RecordId); err != nil || len(comments) != 0 {
@@ -623,7 +623,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("restart Reconcile: %v", err)
 		}
 		list, err := svc2.List(rail, db, 0, 0)
-		if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+		if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != second.RecordId {
 			t.Fatalf("restarted worker = %+v, %v; want next ticket claimed", list.Workers, err)
 		}
 		if comments, err := ticket.ListComments(rail, db, first.RecordId); err != nil || len(comments) != 0 {
@@ -662,7 +662,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("restart Reconcile: %v", err)
 		}
 		list, err := svc2.List(rail, db, 0, 0)
-		if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil {
+		if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 {
 			t.Fatalf("restarted live finish_requested = %+v, %v; want still running", list.Workers, err)
 		}
 		res, err := svc2.Finish(rail, db, FinishParam{TicketId: first.RecordId, SessionId: sessionId})
@@ -710,7 +710,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("comments = %+v, %v; want one failure comment", comments, err)
 		}
 		list, err := svc2.List(rail, db, 0, 0)
-		if err != nil || len(list.Workers) != 1 || list.Workers[0].Started || list.Workers[0].State != StateStopped || list.Workers[0].CurrentTicket != nil || list.Workers[0].NextTicket == nil || list.Workers[0].NextTicket.ID != second.RecordId {
+		if err != nil || len(list.Workers) != 1 || list.Workers[0].Started || list.Workers[0].State != StateStopped || len(list.Workers[0].CurrentTickets) != 0 || list.Workers[0].NextTicket == nil || list.Workers[0].NextTicket.ID != second.RecordId {
 			t.Fatalf("restarted dead worker = %+v, %v; want stopped not retried", list.Workers, err)
 		}
 	})
@@ -734,7 +734,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("restart Reconcile: %v", err)
 		}
 		list, err := svc2.List(rail, db, 0, 0)
-		if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+		if err != nil || len(list.Workers) != 1 || !list.Workers[0].Draining || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 			t.Fatalf("restarted draining worker = %+v, %v", list.Workers, err)
 		}
 		if _, err := ticket.Transition(rail, db, first.RecordId, ticket.StatusDone, "finished"); err != nil {
@@ -775,7 +775,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("restart Reconcile: %v", err)
 		}
 		list, err := svc2.List(rail, db, 0, 0)
-		if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+		if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateRunning || len(list.Workers[0].CurrentTickets) != 1 || list.Workers[0].CurrentTickets[0].ID != first.RecordId {
 			t.Fatalf("worker after restart = %+v, %v; want first claimed", list.Workers, err)
 		}
 	})

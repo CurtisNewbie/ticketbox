@@ -27264,7 +27264,12 @@ test('workerListView maps Worker entries into state, current ticket, queue and c
         draining: false,
         blocked: false,
         blockedReason: '',
-        currentTicket: { id: 't1', title: 'Fix bug', status: 'followed' },
+        maxWorkers: 3,
+        activeCount: 2,
+        currentTickets: [
+          { id: 't1', title: 'Fix bug', status: 'followed' },
+          { id: 't5', title: 'Another bug', status: 'followed' }
+        ],
         queuedCount: 2,
         nextTicket: { id: 't2', title: 'Next ticket' }
       },
@@ -27276,7 +27281,9 @@ test('workerListView maps Worker entries into state, current ticket, queue and c
         draining: true,
         blocked: false,
         blockedReason: '',
-        currentTicket: { id: 't3', title: 'Write doc', status: 'followed' },
+        maxWorkers: 2,
+        activeCount: 1,
+        currentTickets: [{ id: 't3', title: 'Write doc', status: 'followed' }],
         queuedCount: 1,
         nextTicket: { id: 't4', title: 'Another' }
       },
@@ -27288,7 +27295,9 @@ test('workerListView maps Worker entries into state, current ticket, queue and c
         draining: false,
         blocked: true,
         blockedReason: 'Home Option has no absolute path',
-        currentTicket: null,
+        maxWorkers: 1,
+        activeCount: 0,
+        currentTickets: [],
         queuedCount: 0,
         nextTicket: null
       }
@@ -27308,9 +27317,15 @@ test('workerListView maps Worker entries into state, current ticket, queue and c
     blockedReason: '',
     blockedLabel: '',
     blockedTone: '',
-    currentTicket: { id: 't1', title: 'Fix bug', status: 'followed' },
-    currentTicketLabel: 'Fix bug',
-    currentTicketTooltip: 't1 \u00b7 followed',
+    maxWorkers: 3,
+    activeCount: 2,
+    activeCountLabel: '2/3',
+    currentTickets: [
+      { id: 't1', title: 'Fix bug', status: 'followed' },
+      { id: 't5', title: 'Another bug', status: 'followed' }
+    ],
+    currentTicketLabel: 'Fix bug +1 more',
+    currentTicketTooltip: 'Fix bug, Another bug',
     queuedCount: 2,
     queuedLabel: '2 tickets',
     nextTicket: { id: 't2', title: 'Next ticket' },
@@ -27338,9 +27353,12 @@ test('workerListView maps Worker entries into state, current ticket, queue and c
     blockedReason: '',
     blockedLabel: '',
     blockedTone: '',
-    currentTicket: { id: 't3', title: 'Write doc', status: 'followed' },
+    maxWorkers: 2,
+    activeCount: 1,
+    activeCountLabel: '1/2',
+    currentTickets: [{ id: 't3', title: 'Write doc', status: 'followed' }],
     currentTicketLabel: 'Write doc',
-    currentTicketTooltip: 't3 \u00b7 followed',
+    currentTicketTooltip: 'Write doc',
     queuedCount: 1,
     queuedLabel: '1 ticket',
     nextTicket: { id: 't4', title: 'Another' },
@@ -27368,8 +27386,11 @@ test('workerListView maps Worker entries into state, current ticket, queue and c
     blockedReason: 'Home Option has no absolute path',
     blockedLabel: 'Blocked',
     blockedTone: 'error',
-    currentTicket: null,
-    currentTicketLabel: '',
+    maxWorkers: 1,
+    activeCount: 0,
+    activeCountLabel: '0/1',
+    currentTickets: [],
+    currentTicketLabel: 'None',
     currentTicketTooltip: '',
     queuedCount: 0,
     queuedLabel: '0 tickets',
@@ -27430,27 +27451,141 @@ test('blocked Worker keeps its session state label and exposes a separate Blocke
 });
 
 test('workerActionConfirm names the Home and consequence for Start and Stop', () => {
-  assert.deepEqual(logic.workerActionConfirm('ticketbox', logic.WORKER_ACTION_START), {
+  assert.deepEqual(logic.workerActionConfirm('ticketbox', logic.WORKER_ACTION_START, 3), {
     title: 'Start Worker',
     okLabel: 'Start',
-    message: 'Start the Worker for Home "ticketbox"? It will claim the oldest Ready ticket for this Home.'
+    message: 'Start the Worker for Home "ticketbox"? It will claim up to 3 Ready tickets for this Home.'
   });
   assert.deepEqual(logic.workerActionConfirm('docs', logic.WORKER_ACTION_STOP), {
     title: 'Stop Worker',
     okLabel: 'Stop',
-    message: 'Stop the Worker for Home "docs"? The current Worker Session keeps running until it ends and no new ticket is claimed.'
+    message: 'Stop the Worker for Home "docs"? Active Worker Sessions keep running until they end and no new tickets are claimed.'
   });
   assert.deepEqual(logic.workerActionConfirm('   ', logic.WORKER_ACTION_START), {
     title: 'Start Worker',
     okLabel: 'Start',
-    message: 'Start the Worker for this Home? It will claim the oldest Ready ticket for this Home.'
+    message: 'Start the Worker for this Home? It will claim up to 1 Ready ticket for this Home.'
   });
   assert.deepEqual(logic.workerActionConfirm('', logic.WORKER_ACTION_STOP), {
     title: 'Stop Worker',
     okLabel: 'Stop',
-    message: 'Stop the Worker for this Home? The current Worker Session keeps running until it ends and no new ticket is claimed.'
+    message: 'Stop the Worker for this Home? Active Worker Sessions keep running until they end and no new tickets are claimed.'
   });
   assert.equal(logic.workerActionConfirm('ticketbox', 'unknown'), null);
+});
+
+test('workerView maps ordered currentTickets, capacity counts and current ticket labels', () => {
+  const view = logic.workerView({
+    homeOptionId: 'h1',
+    home: 'ticketbox',
+    state: 'running',
+    started: true,
+    draining: false,
+    blocked: false,
+    blockedReason: '',
+    maxWorkers: 3,
+    activeCount: 2,
+    currentTickets: [
+      { id: 't1', title: 'Fix bug', status: 'followed' },
+      { id: 't2', title: 'Write doc', status: 'done' }
+    ],
+    queuedCount: 0,
+    nextTicket: null
+  }, '');
+  assert.equal(view.maxWorkers, 3);
+  assert.equal(view.activeCount, 2);
+  assert.equal(view.activeCountLabel, '2/3');
+  assert.deepEqual(view.currentTickets, [
+    { id: 't1', title: 'Fix bug', status: 'followed' },
+    { id: 't2', title: 'Write doc', status: 'done' }
+  ]);
+  assert.equal(view.currentTicketLabel, 'Fix bug +1 more');
+  assert.equal(view.currentTicketTooltip, 'Fix bug, Write doc');
+
+  const single = logic.workerView({
+    homeOptionId: 'h2',
+    home: 'docs',
+    state: 'waiting',
+    maxWorkers: 2,
+    activeCount: 1,
+    currentTickets: [{ id: 't3', title: 'Only ticket', status: 'followed' }]
+  }, '');
+  assert.equal(single.currentTicketLabel, 'Only ticket');
+  assert.equal(single.currentTicketTooltip, 'Only ticket');
+  assert.equal(single.activeCountLabel, '1/2');
+
+  const empty = logic.workerView({
+    homeOptionId: 'h3',
+    home: 'broken',
+    state: 'stopped',
+    maxWorkers: 2,
+    activeCount: 0,
+    currentTickets: []
+  }, '');
+  assert.equal(empty.currentTicketLabel, 'None');
+  assert.equal(empty.currentTicketTooltip, '');
+  assert.equal(empty.activeCountLabel, '0/2');
+
+  const missing = logic.workerView({ homeOptionId: 'h4', home: 'minimal', state: 'stopped' }, '');
+  assert.equal(missing.maxWorkers, 1);
+  assert.equal(missing.activeCount, 0);
+  assert.equal(missing.activeCountLabel, '0/1');
+  assert.equal(missing.currentTicketLabel, 'None');
+  assert.equal(logic.workerActionConfirm('', logic.WORKER_ACTION_START, 2).message,
+    'Start the Worker for this Home? It will claim up to 2 Ready tickets for this Home.');
+});
+
+test('embedded Workers tab shows multi current ticket label, count pill and multi Start confirmation', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const data = {
+    page: 1,
+    size: 10,
+    total: 1,
+    workers: [{
+      homeOptionId: 'h1',
+      home: 'ticketbox',
+      state: 'running',
+      started: true,
+      draining: false,
+      blocked: false,
+      blockedReason: '',
+      maxWorkers: 3,
+      activeCount: 2,
+      currentTickets: [
+        { id: 't1', title: 'First ticket', status: 'followed' },
+        { id: 't2', title: 'Second ticket', status: 'followed' }
+      ],
+      queuedCount: 1,
+      nextTicket: { id: 't3', title: 'Third ticket' }
+    }]
+  };
+  const harness = makeWorkersHarness(index, {
+    workersData: data,
+    selectedWorkerId: 'h1',
+    requestData() {
+      return Promise.resolve(data);
+    }
+  });
+  await harness.sandbox.refreshWorkers(false);
+  const row = harness.elements.workers.children[0];
+  const rowPills = flattenFakeDom(row.children[1]).filter((node) => (node.className || '').includes('session-pill'));
+  assert.deepEqual(rowPills.map((pill) => [pill.textContent, pill.className]), [
+    ['Running', 'session-pill session-tone-working'],
+    ['2/3', 'session-pill session-tone-gray']
+  ]);
+  assert.equal(row.children[2].textContent, 'First ticket +1 more');
+  assert.equal(row.children[2].title, 'First ticket, Second ticket');
+  const panelPills = harness.elements['worker-panel-state'].children;
+  assert.deepEqual(panelPills.map((pill) => [pill.textContent, pill.className]), [
+    ['Running', 'session-pill session-tone-working'],
+    ['2/3', 'session-pill session-tone-gray']
+  ]);
+  assert.equal(harness.elements['worker-panel-current-ticket'].textContent, 'First ticket +1 more');
+  assert.equal(harness.elements['worker-panel-current-ticket'].title, 'First ticket, Second ticket');
+  await harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_START);
+  await harness.settle();
+  assert.equal(harness.confirms[0].message, 'Start the Worker for Home "ticketbox"? It will claim up to 3 Ready tickets for this Home.');
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.posts)), [{ url: '/ticket/workers/start', payload: { homeOptionId: 'h1' } }]);
 });
 
 test('workersRefreshEligible refreshes only the Workers tab on events and reconnect', () => {
@@ -27758,6 +27893,7 @@ function makeWorkersHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function workerPillNode(label, tone, tooltip) {'),
     extractEmbeddedFunction(indexSource, 'function workerStatePillNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerDrainingPillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerCountPillNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerBlockedPillNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerBlockedReasonNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerBlockedCellNode(view) {'),
@@ -27841,7 +27977,9 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
         draining: false,
         blocked: false,
         blockedReason: '',
-        currentTicket: null,
+        maxWorkers: 1,
+        activeCount: 0,
+        currentTickets: [],
         queuedCount: 2,
         nextTicket: { id: 't2', title: 'Next ticket' }
       },
@@ -27853,7 +27991,9 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
         draining: false,
         blocked: true,
         blockedReason: 'Home Option has no absolute path',
-        currentTicket: null,
+        maxWorkers: 1,
+        activeCount: 0,
+        currentTickets: [],
         queuedCount: 0,
         nextTicket: null
       }
@@ -27886,7 +28026,9 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
         draining: false,
         blocked: false,
         blockedReason: '',
-        currentTicket: { id: 't9', title: 'Working ticket', status: 'followed' },
+        maxWorkers: 1,
+        activeCount: 1,
+        currentTickets: [{ id: 't9', title: 'Working ticket', status: 'followed' }],
         queuedCount: 0,
         nextTicket: null
       }
@@ -27924,7 +28066,8 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   assert.ok(firstPill, 'missing State pill');
   assert.equal(firstPill.className, 'session-pill session-tone-gray');
   assert.equal(firstPill.textContent, 'Stopped');
-  assert.equal(firstRow.children[2].textContent, '');
+  assert.equal(firstRow.children[2].textContent, 'None');
+  assert.equal(firstRow.children[2].title, 'None');
   assert.equal(firstRow.children[3].textContent, '2 tickets');
   assert.equal(firstRow.children[4].textContent, 'Next ticket');
   assert.equal(firstRow.children[4].title, 't2');
@@ -27958,7 +28101,7 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   assert.deepEqual(JSON.parse(JSON.stringify(harness.confirms)), [{
     title: 'Start Worker',
     okLabel: 'Start',
-    message: 'Start the Worker for Home "ticketbox"? It will claim the oldest Ready ticket for this Home.',
+    message: 'Start the Worker for Home "ticketbox"? It will claim up to 1 Ready ticket for this Home.',
     danger: false
   }]);
   assert.deepEqual(JSON.parse(JSON.stringify(harness.posts)), [{ url: '/ticket/workers/start', payload: { homeOptionId: 'h1' } }]);
@@ -27987,7 +28130,7 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   assert.equal(runningPill.className, 'session-pill session-tone-working');
   assert.equal(runningPill.textContent, 'Running');
   assert.equal(tbody.children[0].children[2].textContent, 'Working ticket');
-  assert.equal(tbody.children[0].children[2].title, 't9 \u00b7 followed');
+  assert.equal(tbody.children[0].children[2].title, 'Working ticket');
 
   firstStop = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
   firstStop.click();
@@ -27995,7 +28138,7 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   assert.deepEqual(JSON.parse(JSON.stringify(harness.confirms[1])), {
     title: 'Stop Worker',
     okLabel: 'Stop',
-    message: 'Stop the Worker for Home "ticketbox"? The current Worker Session keeps running until it ends and no new ticket is claimed.',
+    message: 'Stop the Worker for Home "ticketbox"? Active Worker Sessions keep running until they end and no new tickets are claimed.',
     danger: false
   });
   assert.deepEqual(JSON.parse(JSON.stringify(harness.posts[1])), { url: '/ticket/workers/stop', payload: { homeOptionId: 'h1' } });
@@ -28013,6 +28156,7 @@ test('Worker pill helpers render nothing when presentation labels are missing', 
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeWorkersHarness(index, {});
   assert.equal(harness.sandbox.workerDrainingPillNode({}), null);
+  assert.equal(harness.sandbox.workerCountPillNode({}), null);
   assert.equal(harness.sandbox.workerBlockedPillNode({}), null);
   assert.equal(harness.sandbox.workerBlockedReasonNode({}), null);
 });
@@ -28032,7 +28176,9 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
         draining: false,
         blocked: true,
         blockedReason: 'Home Option has no absolute path',
-        currentTicket: null,
+        maxWorkers: 1,
+        activeCount: 0,
+        currentTickets: [],
         queuedCount: 0,
         nextTicket: null
       },
@@ -28044,7 +28190,9 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
         draining: false,
         blocked: true,
         blockedReason: 'Home Option path is missing',
-        currentTicket: { id: 't2', title: 'Running ticket', status: 'followed' },
+        maxWorkers: 1,
+        activeCount: 1,
+        currentTickets: [{ id: 't2', title: 'Running ticket', status: 'followed' }],
         queuedCount: 0,
         nextTicket: null
       },
@@ -28056,7 +28204,9 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
         draining: false,
         blocked: true,
         blockedReason: 'Home Option path is a file',
-        currentTicket: { id: 't3', title: 'Waiting ticket', status: 'followed' },
+        maxWorkers: 1,
+        activeCount: 1,
+        currentTickets: [{ id: 't3', title: 'Waiting ticket', status: 'followed' }],
         queuedCount: 0,
         nextTicket: null
       },
@@ -28068,7 +28218,9 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
         draining: true,
         blocked: true,
         blockedReason: 'Home Option path is not a directory',
-        currentTicket: { id: 't4', title: 'Draining ticket', status: 'followed' },
+        maxWorkers: 1,
+        activeCount: 1,
+        currentTickets: [{ id: 't4', title: 'Draining ticket', status: 'followed' }],
         queuedCount: 0,
         nextTicket: null
       }
@@ -28085,22 +28237,25 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
   const rows = harness.elements.workers.children;
   assert.equal(rows.length, 4);
   const expected = [
-    ['Stopped', 'gray', null],
-    ['Running', 'working', null],
-    ['Waiting', 'waiting', null],
-    ['Waiting', 'waiting', 'Draining']
+    ['Stopped', 'gray', null, '0/1'],
+    ['Running', 'working', null, '1/1'],
+    ['Waiting', 'waiting', null, '1/1'],
+    ['Waiting', 'waiting', 'Draining', '1/1']
   ];
   rows.forEach((row, i) => {
     const pills = flattenFakeDom(row.children[1]).filter((node) => (node.className || '').includes('session-pill'));
     assert.equal(pills[0].textContent, expected[i][0]);
     assert.equal(pills[0].className, 'session-pill session-tone-' + expected[i][1]);
     if (expected[i][2] === null) {
-      assert.equal(pills.length, 1);
-    } else {
       assert.equal(pills.length, 2);
+    } else {
+      assert.equal(pills.length, 3);
       assert.equal(pills[1].textContent, expected[i][2]);
       assert.equal(pills[1].className, 'session-pill session-tone-waiting');
     }
+    const countPill = pills[pills.length - 1];
+    assert.equal(countPill.textContent, expected[i][3]);
+    assert.equal(countPill.className, 'session-pill session-tone-gray');
     const blockedPill = flattenFakeDom(row.children[5]).find((node) => (node.className || '').includes('session-pill'));
     assert.ok(blockedPill, 'missing Blocked indicator in row ' + i);
     assert.equal(blockedPill.textContent, 'Blocked');
@@ -28117,7 +28272,8 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
   const panelStatePills = harness.elements['worker-panel-state'].children;
   assert.deepEqual(panelStatePills.map((pill) => [pill.textContent, pill.className]), [
     ['Waiting', 'session-pill session-tone-waiting'],
-    ['Draining', 'session-pill session-tone-waiting']
+    ['Draining', 'session-pill session-tone-waiting'],
+    ['1/1', 'session-pill session-tone-gray']
   ]);
   const panelBlockedHost = harness.elements['worker-panel-blocked-reason'];
   const panelBlockedCell = flattenFakeDom(panelBlockedHost).find((node) => node.className === 'worker-blocked-cell');
@@ -28158,7 +28314,9 @@ test('worker draining shows a separate Draining indicator beside the state in li
       draining: true,
       blocked: false,
       blockedReason: '',
-      currentTicket: { id: 't1', title: 'Working', status: 'followed' },
+      maxWorkers: 1,
+      activeCount: 1,
+      currentTickets: [{ id: 't1', title: 'Working', status: 'followed' }],
       queuedCount: 0,
       nextTicket: null
     }]
@@ -28175,15 +28333,19 @@ test('worker draining shows a separate Draining indicator beside the state in li
     .filter((node) => (node.className || '').includes('session-pill'));
   assert.deepEqual(rowPills.map((pill) => [pill.textContent, pill.className]), [
     ['Waiting', 'session-pill session-tone-waiting'],
-    ['Draining', 'session-pill session-tone-waiting']
+    ['Draining', 'session-pill session-tone-waiting'],
+    ['1/1', 'session-pill session-tone-gray']
   ]);
   const panelPills = harness.elements['worker-panel-state'].children;
   assert.deepEqual(panelPills.map((pill) => [pill.textContent, pill.className]), [
     ['Waiting', 'session-pill session-tone-waiting'],
-    ['Draining', 'session-pill session-tone-waiting']
+    ['Draining', 'session-pill session-tone-waiting'],
+    ['1/1', 'session-pill session-tone-gray']
   ]);
   assert.equal(panelPills[1].title, 'Draining');
   assert.equal(panelPills[1].getAttribute('aria-label'), 'Draining');
+  assert.equal(panelPills[2].title, '1/1');
+  assert.equal(panelPills[2].getAttribute('aria-label'), '1/1');
   assert.match(index, /#workers-table td\.worker-state-cell \.session-pill \+ \.session-pill/);
   assert.match(index, /#worker-panel-state \.session-pill \+ \.session-pill/);
 });
@@ -28202,7 +28364,9 @@ test('Workers tab cancels Start and Stop from rows and panel without sending req
       draining: false,
       blocked: false,
       blockedReason: '',
-      currentTicket: { id: 't1', title: 'Working', status: 'followed' },
+      maxWorkers: 1,
+      activeCount: 1,
+      currentTickets: [{ id: 't1', title: 'Working', status: 'followed' }],
       queuedCount: 0,
       nextTicket: null
     }]
@@ -28279,7 +28443,9 @@ test('Workers tab ignores repeated Start clicks while the confirmation is open',
       draining: false,
       blocked: false,
       blockedReason: '',
-      currentTicket: null,
+      maxWorkers: 1,
+      activeCount: 0,
+      currentTickets: [],
       queuedCount: 0,
       nextTicket: null
     }]
@@ -28322,7 +28488,9 @@ test('Workers tab activates, renders desktop split and narrow focused layouts, a
         draining: false,
         blocked: false,
         blockedReason: '',
-        currentTicket: { id: 't1', title: 'Fix bug', status: 'followed' },
+        maxWorkers: 1,
+        activeCount: 1,
+        currentTickets: [{ id: 't1', title: 'Fix bug', status: 'followed' }],
         queuedCount: 2,
         nextTicket: { id: 't2', title: 'Next ticket' }
       },
@@ -28334,7 +28502,9 @@ test('Workers tab activates, renders desktop split and narrow focused layouts, a
         draining: false,
         blocked: false,
         blockedReason: '',
-        currentTicket: null,
+        maxWorkers: 1,
+        activeCount: 0,
+        currentTickets: [],
         queuedCount: 0,
         nextTicket: null
       }
@@ -28685,7 +28855,9 @@ test('selecting a Worker loads its Worker Sessions grouped by ticket with live f
       draining: false,
       blocked: false,
       blockedReason: '',
-      currentTicket: { id: 't2', title: 'Live ticket', status: 'followed' },
+      maxWorkers: 1,
+      activeCount: 1,
+      currentTickets: [{ id: 't2', title: 'Live ticket', status: 'followed' }],
       queuedCount: 0,
       nextTicket: null
     }]
@@ -28793,7 +28965,9 @@ function makeWorkerChatHarness(indexSource, options) {
       draining: false,
       blocked: false,
       blockedReason: '',
-      currentTicket: { id: 't2', title: 'Live ticket', status: 'followed' },
+      maxWorkers: 1,
+      activeCount: 1,
+      currentTickets: [{ id: 't2', title: 'Live ticket', status: 'followed' }],
       queuedCount: 0,
       nextTicket: null
     }]
@@ -28919,6 +29093,7 @@ function makeWorkerChatHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function workerPillNode(label, tone, tooltip) {'),
     extractEmbeddedFunction(indexSource, 'function workerStatePillNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerDrainingPillNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function workerCountPillNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerBlockedPillNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerBlockedReasonNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function workerBlockedCellNode(view) {'),

@@ -260,8 +260,8 @@ func TestWorkerClaimsPrioritizedReadyTicketsFirstOldestFirstAndKeepsEligibility(
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if started.CurrentTicket == nil || started.CurrentTicket.ID != prioritizedOld.RecordId {
-		t.Fatalf("started currentTicket = %+v, want prioritized old %s", started.CurrentTicket, prioritizedOld.RecordId)
+	if len(started.CurrentTickets) != 1 || started.CurrentTickets[0].ID != prioritizedOld.RecordId {
+		t.Fatalf("started currentTickets = %+v, want prioritized old %s", started.CurrentTickets, prioritizedOld.RecordId)
 	}
 	if started.QueuedCount != 3 || started.NextTicket == nil || started.NextTicket.ID != prioritizedNew.RecordId {
 		t.Fatalf("started queue = %d %+v, want queued 3 and next prioritized new", started.QueuedCount, started.NextTicket)
@@ -298,13 +298,13 @@ func TestWorkerClaimsPrioritizedReadyTicketsFirstOldestFirstAndKeepsEligibility(
 		if len(list.Workers) != 1 {
 			t.Fatalf("workers after %s = %+v, want one worker", step.current.Title, list.Workers)
 		}
-		current := list.Workers[0].CurrentTicket
+		currentTickets := list.Workers[0].CurrentTickets
 		if step.expectedCurrent == nil {
-			if current != nil {
-				t.Fatalf("current ticket after %s = %+v, want nil", step.current.Title, current)
+			if len(currentTickets) != 0 {
+				t.Fatalf("current tickets after %s = %+v, want none", step.current.Title, currentTickets)
 			}
-		} else if current == nil || current.ID != step.expectedCurrent.RecordId {
-			t.Fatalf("current ticket after %s = %+v, want %s", step.current.Title, current, step.expectedCurrent.Title)
+		} else if len(currentTickets) != 1 || currentTickets[0].ID != step.expectedCurrent.RecordId {
+			t.Fatalf("current tickets after %s = %+v, want %s", step.current.Title, currentTickets, step.expectedCurrent.Title)
 		}
 		if list.Workers[0].QueuedCount != step.queue {
 			t.Fatalf("queued count after %s = %d, want %d", step.current.Title, list.Workers[0].QueuedCount, step.queue)
@@ -385,8 +385,8 @@ func TestWorkerStartClaimsOldestEligibleTicketWithExactPromptAndDedicatedSession
 	if started.State != StateRunning || !started.Started || started.Draining {
 		t.Fatalf("started entry = %+v, want running started not draining", started)
 	}
-	if started.CurrentTicket == nil || started.CurrentTicket.ID != older.RecordId || started.CurrentTicket.Title != "Old title" || started.CurrentTicket.Status != ticket.StatusFollowed {
-		t.Fatalf("currentTicket = %+v, want claimed oldest ticket %s", started.CurrentTicket, older.RecordId)
+	if len(started.CurrentTickets) != 1 || started.CurrentTickets[0].ID != older.RecordId || started.CurrentTickets[0].Title != "Old title" || started.CurrentTickets[0].Status != ticket.StatusFollowed {
+		t.Fatalf("currentTickets = %+v, want claimed oldest ticket %s", started.CurrentTickets, older.RecordId)
 	}
 	if started.QueuedCount != 1 || started.NextTicket == nil || started.NextTicket.ID != newer.RecordId || started.NextTicket.Title != "New title" {
 		t.Fatalf("queue = %d %+v, want newer ticket queued", started.QueuedCount, started.NextTicket)

@@ -1895,21 +1895,22 @@
     return view ? view.worker : null;
   }
 
-  function workerActionConfirm(home, action) {
+  function workerActionConfirm(home, action, maxWorkers) {
     var name = workerTrim(home);
     var target = name !== '' ? 'Home "' + name + '"' : 'this Home';
     if (action === WORKER_ACTION_START) {
+      var limit = homeOptionMaxWorkers({ maxWorkers: maxWorkers });
       return {
         title: 'Start Worker',
         okLabel: 'Start',
-        message: 'Start the Worker for ' + target + '? It will claim the oldest Ready ticket for this Home.'
+        message: 'Start the Worker for ' + target + '? It will claim up to ' + limit + ' Ready ' + (limit === 1 ? 'ticket' : 'tickets') + ' for this Home.'
       };
     }
     if (action === WORKER_ACTION_STOP) {
       return {
         title: 'Stop Worker',
         okLabel: 'Stop',
-        message: 'Stop the Worker for ' + target + '? The current Worker Session keeps running until it ends and no new ticket is claimed.'
+        message: 'Stop the Worker for ' + target + '? Active Worker Sessions keep running until they end and no new tickets are claimed.'
       };
     }
     return null;
@@ -2038,17 +2039,28 @@
     var stateView = workerStateView(e);
     var blocked = e.blocked === true;
     var draining = e.draining === true;
-    var currentTicket = workerTicketView(e.currentTicket, true);
+    var maxWorkers = homeOptionMaxWorkers(e);
+    var activeCount = nonNegativeCount(e.activeCount);
+    var currentTickets = [];
+    if (Array.isArray(e.currentTickets)) {
+      e.currentTickets.forEach(function (raw) {
+        var ticket = workerTicketView(raw, true);
+        if (ticket) {
+          currentTickets.push(ticket);
+        }
+      });
+    }
     var nextTicket = workerTicketView(e.nextTicket, false);
     var queuedCount = nonNegativeCount(e.queuedCount);
-    var currentTicketTooltip = '';
-    if (currentTicket) {
-      if (currentTicket.id !== '' && currentTicket.status !== '') {
-        currentTicketTooltip = currentTicket.id + ' \u00b7 ' + currentTicket.status;
-      } else {
-        currentTicketTooltip = currentTicket.id || currentTicket.status;
-      }
+    var currentTicketLabel = 'None';
+    if (currentTickets.length === 1) {
+      currentTicketLabel = currentTickets[0].title;
+    } else if (currentTickets.length > 1) {
+      currentTicketLabel = currentTickets[0].title + ' +' + (currentTickets.length - 1) + ' more';
     }
+    var currentTicketTooltip = currentTickets.map(function (ticket) {
+      return ticket.title;
+    }).join(', ');
     var nextTicketTooltip = '';
     if (nextTicket) {
       nextTicketTooltip = nextTicket.id || nextTicket.title;
@@ -2067,8 +2079,11 @@
       blockedReason: blocked ? workerTrim(e.blockedReason) : '',
       blockedLabel: blocked ? WORKER_BLOCKED_PRESENTATION.label : '',
       blockedTone: blocked ? WORKER_BLOCKED_PRESENTATION.tone : '',
-      currentTicket: currentTicket,
-      currentTicketLabel: currentTicket ? currentTicket.title : '',
+      maxWorkers: maxWorkers,
+      activeCount: activeCount,
+      activeCountLabel: activeCount + '/' + maxWorkers,
+      currentTickets: currentTickets,
+      currentTicketLabel: currentTicketLabel,
       currentTicketTooltip: currentTicketTooltip,
       queuedCount: queuedCount,
       queuedLabel: queuedCount + (queuedCount === 1 ? ' ticket' : ' tickets'),

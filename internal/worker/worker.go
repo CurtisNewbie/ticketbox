@@ -106,16 +106,18 @@ type NextTicket struct {
 }
 
 type Entry struct {
-	HomeOptionId  string         `json:"homeOptionId"`
-	Home          string         `json:"home"`
-	State         string         `json:"state"`
-	Started       bool           `json:"started"`
-	Draining      bool           `json:"draining"`
-	Blocked       bool           `json:"blocked"`
-	BlockedReason string         `json:"blockedReason"`
-	CurrentTicket *CurrentTicket `json:"currentTicket"`
-	QueuedCount   int            `json:"queuedCount"`
-	NextTicket    *NextTicket    `json:"nextTicket"`
+	HomeOptionId   string          `json:"homeOptionId"`
+	Home           string          `json:"home"`
+	State          string          `json:"state"`
+	Started        bool            `json:"started"`
+	Draining       bool            `json:"draining"`
+	Blocked        bool            `json:"blocked"`
+	BlockedReason  string          `json:"blockedReason"`
+	MaxWorkers     int             `json:"maxWorkers"`
+	ActiveCount    int             `json:"activeCount"`
+	CurrentTickets []CurrentTicket `json:"currentTickets"`
+	QueuedCount    int             `json:"queuedCount"`
+	NextTicket     *NextTicket     `json:"nextTicket"`
 }
 
 type ListResult struct {
@@ -229,16 +231,19 @@ func (s *Service) Start(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry
 		return Entry{}, err
 	}
 	if found && state.Started {
+		if err := s.advanceHomeLocked(rail, db, opt); err != nil {
+			return Entry{}, err
+		}
 		return s.entryForOption(rail, db, opt)
 	}
 	if blocked, reason, code := homePathBlock(opt); blocked {
 		return Entry{}, codedErr(code, "%s", reason)
 	}
-	session, err := unfinishedSessionForHome(rail, db, id)
+	sessions, err := unfinishedSessionsForHome(rail, db, id)
 	if err != nil {
 		return Entry{}, err
 	}
-	if session != nil && !state.Started {
+	if len(sessions) > 0 && !state.Started {
 		return Entry{}, codedErr(ErrCodeWorkerDraining, "Worker for Home Option %s is still draining", id)
 	}
 	now := atom.Now()
@@ -411,17 +416,19 @@ func (s *Service) Reconcile(rail miso.Rail, db *gorm.DB) error {
 }
 
 func entryChangeKey(entry Entry) string {
-	currentId, currentTitle, currentStatus := "", "", ""
-	if entry.CurrentTicket != nil {
-		currentId, currentTitle, currentStatus = entry.CurrentTicket.ID, entry.CurrentTicket.Title, entry.CurrentTicket.Status
-	}
 	nextId, nextTitle := "", ""
 	if entry.NextTicket != nil {
 		nextId, nextTitle = entry.NextTicket.ID, entry.NextTicket.Title
 	}
-	return fmt.Sprintf("%q|%t|%t|%t|%q|%q|%q|%q|%q|%d|%q|%q",
+	var b strings.Builder
+	fmt.Fprintf(&b, "%q|%t|%t|%t|%q|%q|%d|%d|%d|",
 		entry.State, entry.Started, entry.Draining, entry.Blocked, entry.BlockedReason, entry.Home,
-		currentId, currentTitle, currentStatus, entry.QueuedCount, nextId, nextTitle)
+		entry.MaxWorkers, entry.ActiveCount, entry.QueuedCount)
+	for _, t := range entry.CurrentTickets {
+		fmt.Fprintf(&b, "%q|%q|%q|", t.ID, t.Title, t.Status)
+	}
+	fmt.Fprintf(&b, "|%q|%q", nextId, nextTitle)
+	return b.String()
 }
 
 func (s *Service) Wake() {
@@ -499,11 +506,11 @@ func ensureHomeOptionDeletableLocked(rail miso.Rail, db *gorm.DB, id string) err
 	if found && state.Started {
 		return codedErr(ErrCodeHomeOptionWorkerActive, "Home Option %s has a started Worker", id)
 	}
-	session, err := unfinishedSessionForHome(rail, db, id)
+	sessions, err := unfinishedSessionsForHome(rail, db, id)
 	if err != nil {
 		return err
 	}
-	if session != nil {
+	if len(sessions) > 0 {
 		return codedErr(ErrCodeHomeOptionWorkerActive, "Home Option %s has an unfinished Worker Session", id)
 	}
 	return nil
@@ -535,50 +542,68 @@ func sanitizeTmuxName(name string) string {
 }
 
 func (s *Service) advanceHomeLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption) error {
-	session, err := unfinishedSessionForHome(rail, db, opt.RecordId)
+	fresh, err := loadActiveHomeOption(rail, db, opt.RecordId)
+	if err != nil {
+		if errorsAsMisoCode(err, ErrCodeHomeOptionNotFound) {
+			return nil
+		}
+		return err
+	}
+	opt = fresh
+	sessions, err := unfinishedSessionsForHome(rail, db, opt.RecordId)
 	if err != nil {
 		return err
 	}
-	if session != nil {
-		finished, err := s.processSessionLocked(rail, db, opt, session)
+	for i := range sessions {
+		session := sessions[i]
+		if _, err := s.processSessionLocked(rail, db, opt, &session); err != nil {
+			return err
+		}
+	}
+	for {
+		state, found, err := loadWorkerState(rail, db, opt.RecordId)
 		if err != nil {
 			return err
 		}
-		if !finished {
+		if !found || !state.Started {
 			return nil
 		}
-	}
-	state, found, err := loadWorkerState(rail, db, opt.RecordId)
-	if err != nil {
-		return err
-	}
-	if !found || !state.Started {
-		return nil
-	}
-	if blocked, _ := homePathBlocked(opt); blocked {
-		return nil
-	}
-	session, err = unfinishedSessionForHome(rail, db, opt.RecordId)
-	if err != nil {
-		return err
-	}
-	if session != nil {
-		return nil
-	}
-	ready, err := readyTickets(rail, db)
-	if err != nil {
-		return err
-	}
-	for _, candidate := range claimableTicketsForHome(opt.Name, ready) {
-		claimed, err := s.claimTicketLocked(rail, db, opt, candidate)
+		opt, err = loadActiveHomeOption(rail, db, opt.RecordId)
+		if err != nil {
+			if errorsAsMisoCode(err, ErrCodeHomeOptionNotFound) {
+				return nil
+			}
+			return err
+		}
+		if blocked, _ := homePathBlocked(opt); blocked {
+			return nil
+		}
+		sessions, err := unfinishedSessionsForHome(rail, db, opt.RecordId)
 		if err != nil {
 			return err
 		}
-		if claimed {
+		if len(sessions) >= opt.MaxWorkers {
+			return nil
+		}
+		ready, err := readyTickets(rail, db)
+		if err != nil {
+			return err
+		}
+		claimedAny := false
+		for _, candidate := range claimableTicketsForHome(opt.Name, ready) {
+			claimed, err := s.claimTicketLocked(rail, db, opt, candidate)
+			if err != nil {
+				return err
+			}
+			if claimed {
+				claimedAny = true
+				break
+			}
+		}
+		if !claimedAny {
 			return nil
 		}
 	}
-	return nil
 }
 
 func (s *Service) processSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, session *WorkerSession) (bool, error) {
@@ -886,11 +911,11 @@ func (s *Service) claimTicketLocked(rail miso.Rail, db *gorm.DB, opt homeoption.
 			if !strings.EqualFold(strings.TrimSpace(t.Home), strings.TrimSpace(current.Name)) {
 				return false, nil
 			}
-			existing, err := unfinishedSessionForHome(rail, tx, opt.RecordId)
+			sessions, err := unfinishedSessionsForHome(rail, tx, opt.RecordId)
 			if err != nil {
 				return false, err
 			}
-			if existing != nil {
+			if len(sessions) >= current.MaxWorkers {
 				return false, nil
 			}
 			byTicket, err := unfinishedSessionForTicket(rail, tx, t.RecordId)
@@ -919,13 +944,17 @@ func (s *Service) claimTicketLocked(rail miso.Rail, db *gorm.DB, opt homeoption.
 	if !claimed {
 		return false, nil
 	}
-	launchErr := s.launchSessionLocked(rail, db, opt, candidate, sessionId)
+	launchOpt := opt
+	if current, err := loadActiveHomeOption(rail, db, opt.RecordId); err == nil {
+		launchOpt = current
+	}
+	launchErr := s.launchSessionLocked(rail, db, launchOpt, candidate, sessionId)
 	if launchErr != nil {
 		session := &WorkerSession{
 			SessionId: sessionId,
 			TicketId:  candidate.RecordId,
 		}
-		if err := s.handleUnexpectedDeathLocked(rail, db, opt, session, fmt.Sprintf("Worker failed to launch the session: %v", launchErr)); err != nil {
+		if err := s.handleUnexpectedDeathLocked(rail, db, launchOpt, session, fmt.Sprintf("Worker failed to launch the session: %v", launchErr)); err != nil {
 			return false, err
 		}
 	}
@@ -1139,32 +1168,45 @@ func (s *Service) buildEntries(rail miso.Rail, db *gorm.DB, options []homeoption
 	entries := make([]Entry, 0, len(options))
 	for _, opt := range options {
 		state := states[opt.RecordId]
-		session := unfinished[opt.RecordId]
+		sessions := unfinished[opt.RecordId]
 		blocked, reason := homePathBlocked(opt)
+		activeCount := len(sessions)
 		entry := Entry{
-			HomeOptionId:  opt.RecordId,
-			Home:          opt.Name,
-			Started:       state.Started,
-			Draining:      session != nil && !state.Started,
-			Blocked:       blocked,
-			BlockedReason: reason,
+			HomeOptionId:   opt.RecordId,
+			Home:           opt.Name,
+			Started:        state.Started,
+			Draining:       activeCount > 0 && !state.Started,
+			Blocked:        blocked,
+			BlockedReason:  reason,
+			MaxWorkers:     opt.MaxWorkers,
+			ActiveCount:    activeCount,
+			CurrentTickets: make([]CurrentTicket, 0, activeCount),
 		}
-		if session != nil {
-			entry.State = StateRunning
-			if s.sessionStatus != nil && s.sessionStatus(session.SessionId) == spawn.SessionStatusWaiting {
-				entry.State = StateWaiting
+		waiting := false
+		for i := range sessions {
+			if s.sessionStatus != nil && s.sessionStatus(sessions[i].SessionId) == spawn.SessionStatusWaiting {
+				waiting = true
+				break
 			}
-		} else if blocked || !state.Started {
+		}
+		switch {
+		case activeCount > 0 && waiting:
+			entry.State = StateWaiting
+		case activeCount > 0:
+			entry.State = StateRunning
+		case blocked || !state.Started:
 			entry.State = StateStopped
-		} else {
+		default:
 			entry.State = StateIdle
 		}
-		if session != nil {
-			current, err := loadCurrentTicket(rail, db, session.TicketId)
+		for i := range sessions {
+			current, err := loadCurrentTicket(rail, db, sessions[i].TicketId)
 			if err != nil {
 				return nil, err
 			}
-			entry.CurrentTicket = current
+			if current != nil {
+				entry.CurrentTickets = append(entry.CurrentTickets, *current)
+			}
 		}
 		claimable := claimableTicketsForHome(opt.Name, ready)
 		entry.QueuedCount = len(claimable)
@@ -1229,23 +1271,18 @@ func allWorkerStates(rail miso.Rail, db *gorm.DB) (map[string]WorkerState, error
 	return result, nil
 }
 
-func unfinishedSessionForHome(rail miso.Rail, db *gorm.DB, homeOptionId string) (*WorkerSession, error) {
-	var row WorkerSession
-	n, err := dbquery.NewQuery(rail, db).
+func unfinishedSessionsForHome(rail miso.Rail, db *gorm.DB, homeOptionId string) ([]WorkerSession, error) {
+	rows := make([]WorkerSession, 0)
+	if _, err := dbquery.NewQuery(rail, db).
 		Table(TableWorkerSession).
 		Eq("home_option_id", homeOptionId).
 		In("state", []string{SessionStateActive, SessionStateFinishRequested}).
-		OrderDesc("started_at").
-		OrderDesc("record_id").
-		Limit(1).
-		Scan(&row)
-	if err != nil {
-		return nil, errs.Wrapf(err, "failed to load unfinished Worker Session for Home Option %s", homeOptionId)
+		OrderAsc("started_at").
+		OrderAsc("record_id").
+		Scan(&rows); err != nil {
+		return nil, errs.Wrapf(err, "failed to list unfinished Worker Sessions for Home Option %s", homeOptionId)
 	}
-	if n < 1 {
-		return nil, nil
-	}
-	return &row, nil
+	return rows, nil
 }
 
 func unfinishedSessionForTicket(rail miso.Rail, db *gorm.DB, ticketId string) (*WorkerSession, error) {
@@ -1267,22 +1304,19 @@ func unfinishedSessionForTicket(rail miso.Rail, db *gorm.DB, ticketId string) (*
 	return &row, nil
 }
 
-func allUnfinishedSessions(rail miso.Rail, db *gorm.DB) (map[string]*WorkerSession, error) {
+func allUnfinishedSessions(rail miso.Rail, db *gorm.DB) (map[string][]WorkerSession, error) {
 	rows := make([]WorkerSession, 0)
 	if _, err := dbquery.NewQuery(rail, db).
 		Table(TableWorkerSession).
 		In("state", []string{SessionStateActive, SessionStateFinishRequested}).
-		OrderDesc("started_at").
-		OrderDesc("record_id").
+		OrderAsc("started_at").
+		OrderAsc("record_id").
 		Scan(&rows); err != nil {
 		return nil, errs.Wrapf(err, "failed to list unfinished Worker Sessions")
 	}
-	result := make(map[string]*WorkerSession)
+	result := make(map[string][]WorkerSession)
 	for i := range rows {
-		if _, ok := result[rows[i].HomeOptionId]; !ok {
-			copied := rows[i]
-			result[rows[i].HomeOptionId] = &copied
-		}
+		result[rows[i].HomeOptionId] = append(result[rows[i].HomeOptionId], rows[i])
 	}
 	return result, nil
 }

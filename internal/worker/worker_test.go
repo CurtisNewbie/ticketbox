@@ -77,7 +77,7 @@ func TestWorkerListCoversActiveHomeOptionsWithBlockedStateAndOrder(t *testing.T)
 	if !res.Workers[0].Blocked || res.Workers[0].BlockedReason == "" || res.Workers[0].State != StateStopped {
 		t.Fatalf("blocked worker = %+v, want blocked stopped with reason", res.Workers[0])
 	}
-	if res.Workers[0].Started || res.Workers[0].Draining || res.Workers[0].CurrentTicket != nil || res.Workers[0].NextTicket != nil || res.Workers[0].QueuedCount != 0 {
+	if res.Workers[0].Started || res.Workers[0].Draining || len(res.Workers[0].CurrentTickets) != 0 || res.Workers[0].NextTicket != nil || res.Workers[0].QueuedCount != 0 {
 		t.Fatalf("blocked worker fields = %+v, want zeroed state", res.Workers[0])
 	}
 	if res.Workers[1].Blocked || res.Workers[1].BlockedReason != "" || res.Workers[1].State != StateStopped {
@@ -216,7 +216,7 @@ func TestWorkerBlockedHomeWithUnfinishedSessionShowsSessionStateAndDraining(t *t
 		t.Fatalf("List = %+v, %v", list, err)
 	}
 	w := list.Workers[0]
-	if !w.Blocked || w.BlockedReason == "" || !w.Started || w.Draining || w.State != StateRunning || w.CurrentTicket == nil || w.CurrentTicket.ID != first.RecordId {
+	if !w.Blocked || w.BlockedReason == "" || !w.Started || w.Draining || w.State != StateRunning || len(w.CurrentTickets) != 1 || w.CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("blocked running worker = %+v, want blocked started running with current ticket", w)
 	}
 	status.set(sessionId, spawn.SessionStatusWaiting)
@@ -228,7 +228,7 @@ func TestWorkerBlockedHomeWithUnfinishedSessionShowsSessionStateAndDraining(t *t
 	if err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	if stopped.Blocked == false || stopped.Started || !stopped.Draining || stopped.State != StateWaiting || stopped.CurrentTicket == nil || stopped.CurrentTicket.ID != first.RecordId {
+	if stopped.Blocked == false || stopped.Started || !stopped.Draining || stopped.State != StateWaiting || len(stopped.CurrentTickets) != 1 || stopped.CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("blocked draining worker = %+v, want blocked draining waiting with current ticket", stopped)
 	}
 	status.set(sessionId, spawn.SessionStatusWorking)

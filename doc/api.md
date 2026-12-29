@@ -7993,7 +7993,7 @@
 
 ## GET /ticket/workers
 
-- Description: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+- Description: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (waiting if any unfinished Worker Session waits, otherwise running if any unfinished session exists, otherwise stopped when stopped or blocked, otherwise idle), persisted started intent, draining (started=false with activeCount greater than 0), blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, maxWorkers, activeCount, currentTickets as a non-null array of {id,title,status} ordered oldest unfinished session first by startedAt then record id, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
 - Query Parameter:
   - "page": 
   - "size": 
@@ -8013,7 +8013,9 @@
         - "draining": (bool) 
         - "blocked": (bool) 
         - "blockedReason": (string) 
-        - "currentTicket": (*worker.CurrentTicket) 
+        - "maxWorkers": (int) 
+        - "activeCount": (int) 
+        - "currentTickets": ([]worker.CurrentTicket) 
           - "id": (string) 
           - "title": (string) 
           - "status": (string) 
@@ -8043,7 +8045,9 @@
   	Draining bool `json:"draining"`
   	Blocked bool `json:"blocked"`
   	BlockedReason string `json:"blockedReason"`
-  	CurrentTicket *CurrentTicket `json:"currentTicket"`
+  	MaxWorkers int `json:"maxWorkers"`
+  	ActiveCount int `json:"activeCount"`
+  	CurrentTickets []CurrentTicket `json:"currentTickets"`
   	QueuedCount int `json:"queuedCount"`
   	NextTicket *NextTicket `json:"nextTicket"`
   }
@@ -8059,7 +8063,7 @@
   	Title string `json:"title"`
   }
 
-  // List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+  // List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (waiting if any unfinished Worker Session waits, otherwise running if any unfinished session exists, otherwise stopped when stopped or blocked, otherwise idle), persisted started intent, draining (started=false with activeCount greater than 0), blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, maxWorkers, activeCount, currentTickets as a non-null array of {id,title,status} ordered oldest unfinished session first by startedAt then record id, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
   func ListWorkers(rail miso.Rail, page string, size string) (ListWorkersRes, error) {
   	var res miso.GnResp[ListWorkersRes]
   	err := miso.NewDynClient(rail, "/ticket/workers", "ticketbox").
@@ -8099,7 +8103,9 @@
     draining?: boolean;
     blocked?: boolean;
     blockedReason?: string;
-    currentTicket?: CurrentTicket;
+    maxWorkers?: number;
+    activeCount?: number;
+    currentTickets?: CurrentTicket[];
     queuedCount?: number;
     nextTicket?: NextTicket;
   }
@@ -8294,7 +8300,7 @@
 
 ## POST /ticket/workers/start
 
-- Description: Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its current session
+- Description: Start a Home Option's Worker; persists started=true and claims Ready tickets into free Worker Session slots up to its maxWorkers; idempotent when already started and fills remaining free slots; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its unfinished Worker Sessions
 - JSON Request:
     - "homeOptionId": (string) 
 - JSON Response:
@@ -8309,7 +8315,9 @@
       - "draining": (bool) 
       - "blocked": (bool) 
       - "blockedReason": (string) 
-      - "currentTicket": (*worker.CurrentTicket) 
+      - "maxWorkers": (int) 
+      - "activeCount": (int) 
+      - "currentTickets": ([]worker.CurrentTicket) 
         - "id": (string) 
         - "title": (string) 
         - "status": (string) 
@@ -8338,7 +8346,9 @@
   	Draining bool `json:"draining"`
   	Blocked bool `json:"blocked"`
   	BlockedReason string `json:"blockedReason"`
-  	CurrentTicket *CurrentTicket `json:"currentTicket"`
+  	MaxWorkers int `json:"maxWorkers"`
+  	ActiveCount int `json:"activeCount"`
+  	CurrentTickets []CurrentTicket `json:"currentTickets"`
   	QueuedCount int `json:"queuedCount"`
   	NextTicket *NextTicket `json:"nextTicket"`
   }
@@ -8354,7 +8364,7 @@
   	Title string `json:"title"`
   }
 
-  // Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its current session
+  // Start a Home Option's Worker; persists started=true and claims Ready tickets into free Worker Session slots up to its maxWorkers; idempotent when already started and fills remaining free slots; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its unfinished Worker Sessions
   func StartWorker(rail miso.Rail, req WorkerHomeOptionReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/workers/start", "ticketbox").
@@ -8389,7 +8399,9 @@
     draining?: boolean;
     blocked?: boolean;
     blockedReason?: string;
-    currentTicket?: CurrentTicket;
+    maxWorkers?: number;
+    activeCount?: number;
+    currentTickets?: CurrentTicket[];
     queuedCount?: number;
     nextTicket?: NextTicket;
   }
@@ -8437,7 +8449,7 @@
 
 ## POST /ticket/workers/stop
 
-- Description: Stop a Home Option's Worker; persists started=false and lets its current Worker Session continue draining without claiming new tickets; idempotent when already stopped or idle; returns the Worker entry; failure codes VALIDATION_FAILED for blank id and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
+- Description: Stop a Home Option's Worker; persists started=false, claims no new tickets and lets all active Worker Sessions continue draining; idempotent when already stopped or idle; returns the Worker entry; failure codes VALIDATION_FAILED for blank id and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
 - JSON Request:
     - "homeOptionId": (string) 
 - JSON Response:
@@ -8452,7 +8464,9 @@
       - "draining": (bool) 
       - "blocked": (bool) 
       - "blockedReason": (string) 
-      - "currentTicket": (*worker.CurrentTicket) 
+      - "maxWorkers": (int) 
+      - "activeCount": (int) 
+      - "currentTickets": ([]worker.CurrentTicket) 
         - "id": (string) 
         - "title": (string) 
         - "status": (string) 
@@ -8481,7 +8495,9 @@
   	Draining bool `json:"draining"`
   	Blocked bool `json:"blocked"`
   	BlockedReason string `json:"blockedReason"`
-  	CurrentTicket *CurrentTicket `json:"currentTicket"`
+  	MaxWorkers int `json:"maxWorkers"`
+  	ActiveCount int `json:"activeCount"`
+  	CurrentTickets []CurrentTicket `json:"currentTickets"`
   	QueuedCount int `json:"queuedCount"`
   	NextTicket *NextTicket `json:"nextTicket"`
   }
@@ -8497,7 +8513,7 @@
   	Title string `json:"title"`
   }
 
-  // Stop a Home Option's Worker; persists started=false and lets its current Worker Session continue draining without claiming new tickets; idempotent when already stopped or idle; returns the Worker entry; failure codes VALIDATION_FAILED for blank id and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
+  // Stop a Home Option's Worker; persists started=false, claims no new tickets and lets all active Worker Sessions continue draining; idempotent when already stopped or idle; returns the Worker entry; failure codes VALIDATION_FAILED for blank id and HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option
   func StopWorker(rail miso.Rail, req WorkerHomeOptionReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/workers/stop", "ticketbox").
@@ -8532,7 +8548,9 @@
     draining?: boolean;
     blocked?: boolean;
     blockedReason?: string;
-    currentTicket?: CurrentTicket;
+    maxWorkers?: number;
+    activeCount?: number;
+    currentTickets?: CurrentTicket[];
     queuedCount?: number;
     nextTicket?: NextTicket;
   }

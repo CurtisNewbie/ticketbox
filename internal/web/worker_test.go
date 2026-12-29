@@ -110,13 +110,23 @@ func TestWorkerEndpointsListStartStopValidationAndDraining(t *testing.T) {
 			running = &all.Data.Workers[i]
 		}
 	}
-	if running == nil || running.State != worker.StateRunning || running.CurrentTicket == nil || running.CurrentTicket.ID != tk.RecordId || running.QueuedCount != 0 {
+	if running == nil || running.State != worker.StateRunning || len(running.CurrentTickets) != 1 || running.CurrentTickets[0].ID != tk.RecordId || running.QueuedCount != 0 {
 		t.Fatalf("worker with claimed ticket = %+v, want running with current ticket", running)
+	}
+	if running.MaxWorkers != 1 || running.ActiveCount != 1 {
+		t.Fatalf("worker counts = %+v, want maxWorkers 1 activeCount 1", running)
+	}
+	raw := serve(t, engine, http.MethodGet, "/ticket/workers?size=10", "")
+	if strings.Contains(raw.Body.String(), `"currentTicket":`) || !strings.Contains(raw.Body.String(), `"currentTickets":[`) {
+		t.Fatalf("workers body = %s, want currentTickets array and no currentTicket", raw.Body.String())
 	}
 
 	stopped := postWorkerAction(t, engine, "/ticket/workers/stop", usable.ID)
-	if stopped.Error || stopped.Data.Started || !stopped.Data.Draining || stopped.Data.State != worker.StateRunning || stopped.Data.CurrentTicket == nil || stopped.Data.CurrentTicket.ID != tk.RecordId {
+	if stopped.Error || stopped.Data.Started || !stopped.Data.Draining || stopped.Data.State != worker.StateRunning || len(stopped.Data.CurrentTickets) != 1 || stopped.Data.CurrentTickets[0].ID != tk.RecordId {
 		t.Fatalf("stop draining = %+v, want draining running on ticket", stopped)
+	}
+	if stopped.Data.MaxWorkers != 1 || stopped.Data.ActiveCount != 1 {
+		t.Fatalf("stopped draining counts = %+v, want maxWorkers 1 activeCount 1", stopped.Data)
 	}
 	if resp := postWorkerAction(t, engine, "/ticket/workers/start", usable.ID); !resp.Error || resp.ErrorCode != worker.ErrCodeWorkerDraining {
 		t.Fatalf("start draining = %+v, want %s", resp, worker.ErrCodeWorkerDraining)
@@ -140,7 +150,7 @@ func TestWorkerFinishEndpointValidationIdempotencyAndNoStatusChange(t *testing.T
 		t.Fatalf("start: %+v", resp)
 	}
 	list := getWorkers(t, engine, "?size=10")
-	if list.Error || len(list.Data.Workers) != 1 || list.Data.Workers[0].CurrentTicket == nil || list.Data.Workers[0].CurrentTicket.ID != first.RecordId {
+	if list.Error || len(list.Data.Workers) != 1 || len(list.Data.Workers[0].CurrentTickets) != 1 || list.Data.Workers[0].CurrentTickets[0].ID != first.RecordId {
 		t.Fatalf("workers after claim = %+v", list)
 	}
 	claimed := getTicketWeb(t, engine, first.RecordId)
