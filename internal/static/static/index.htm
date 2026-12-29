@@ -1493,6 +1493,9 @@
   .copy-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .copy-icon-button.copied { color: var(--status-green-text); border-color: var(--status-green-border); }
   .edit-form { display: flex; flex-direction: column; gap: 12px; }
+  .status-prioritized-row { display: flex; align-items: flex-end; gap: 16px; }
+  .status-prioritized-row .status-field { flex: 1; min-width: 0; }
+  .status-prioritized-row .prioritized-field { flex: none; padding-bottom: 6px; white-space: nowrap; }
   .prioritized-field { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
   .prioritized-field input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); }
   .prioritized-field input:disabled { opacity: .3; cursor: not-allowed; }
@@ -2917,9 +2920,14 @@
   </header>
   <div class="dialog-body">
     <form id="t-edit-form" class="edit-form">
-      <label>Status
-        <select id="t-status-select" aria-label="Status"></select>
-      </label>
+      <div class="status-prioritized-row">
+        <label class="status-field">Status
+          <select id="t-status-select" aria-label="Status"></select>
+        </label>
+        <label class="prioritized-field">
+          <input id="t-edit-prioritized" name="prioritized" type="checkbox"> Prioritized
+        </label>
+      </div>
       <label>Title
         <input id="t-edit-title" name="title" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       </label>
@@ -2931,9 +2939,6 @@
       </label>
       <label>Description
         <textarea id="t-edit-description" name="description" rows="1" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
-      </label>
-      <label class="prioritized-field">
-        <input id="t-edit-prioritized" name="prioritized" type="checkbox"> Prioritized
       </label>
       <div class="image-attach">
         <div id="t-image-actions" class="image-attach-actions">
