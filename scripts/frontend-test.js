@@ -5762,11 +5762,16 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
 
 test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, switch to its tab and open the View dialog', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const closeStart = index.indexOf("byId('view-dialog').addEventListener('close', function () {");
+  const closeEnd = index.indexOf("byId('agent-chat-dialog').addEventListener('cancel'", closeStart);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing view-dialog close handler');
   const source = [
+    "var viewReturnTab = '';\nvar openedViewTicket = null;\nvar viewCommentsSeq = 0;\nvar viewAttachmentSeq = 0;\nvar viewFollowUpSeq = 0;\nvar viewFollowUpTarget = null;",
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'async function openTicketFromAgentChat(ticketId) {'),
-    extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
+    extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {'),
+    index.slice(closeStart, closeEnd)
   ].join('\n\n');
   function interactiveElement(tag) {
     const element = fakeDomElement(tag);
@@ -5788,6 +5793,7 @@ test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, 
   const elements = {};
   const sandbox = {
     TicketboxTicketLogic: logic,
+    state: { tab: 'agents' },
     document: { hidden: false, createElement: interactiveElement },
     openedAgentChatSessionId: '',
     agentChatDraftHome: '',
@@ -5816,11 +5822,20 @@ test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, 
     },
     switchTab(tab) {
       switched.push(tab);
+      sandbox.state.tab = tab;
       return Promise.resolve();
     },
     openView(ticket) {
       opened.push(ticket);
-    }
+    },
+    applyViewFollowUpLink() {},
+    syncViewFollowUpButton() {},
+    clearViewCopyFeedback() {},
+    clearCommentEdit() {},
+    renderViewComments() {},
+    commentImageFlow: { reset() {} },
+    renderViewAgentAttachment() {},
+    syncAgentChatButton() {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-ticket-links' });
@@ -5872,6 +5887,12 @@ test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, 
   assert.equal(opened.length, 1);
   assert.equal(opened[0].id, 't1');
   assert.deepEqual(agentChatCalls, []);
+  assert.equal(sandbox.state.tab, 'tickets');
+  elements['view-dialog'].listeners.close();
+  assert.deepEqual(switched, ['tickets', 'agents']);
+  assert.equal(sandbox.state.tab, 'agents');
+  elements['view-dialog'].listeners.close();
+  assert.deepEqual(switched, ['tickets', 'agents']);
 
   nextRequest = () => Promise.resolve({ id: 't2', title: 'Second Ticket', status: 'draft', restorable: true });
   ticketButtons[1].listeners.click({
@@ -5879,9 +5900,11 @@ test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, 
     stopPropagation() {}
   });
   await settle();
-  assert.deepEqual(switched, ['tickets', 'deleted']);
+  assert.deepEqual(switched, ['tickets', 'agents', 'deleted']);
   assert.equal(opened.length, 2);
   assert.equal(opened[1].id, 't2');
+  elements['view-dialog'].listeners.close();
+  assert.deepEqual(switched, ['tickets', 'agents', 'deleted', 'agents']);
 
   nextRequest = () => Promise.reject(new Error('ticket missing'));
   ticketButtons[2].listeners.click({
@@ -5890,7 +5913,7 @@ test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, 
   });
   await settle();
   assert.deepEqual(requests, ['/ticket/get?id=t1', '/ticket/get?id=t2', '/ticket/get?id=t3']);
-  assert.deepEqual(switched, ['tickets', 'deleted']);
+  assert.deepEqual(switched, ['tickets', 'agents', 'deleted', 'agents']);
   assert.equal(opened.length, 2);
   assert.equal(errors['agents-error'], 'ticket missing');
 });

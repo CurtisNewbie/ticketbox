@@ -29,6 +29,7 @@ Each attached ticket name in the Tickets field of an Agent Chat card is a clicka
 - Each ticket item renders as a link-style button inside the Tickets cell, separated by `, ` text so the visual output stays comma-separated. Full joined titles remain the cell tooltip.
 - Clicking a ticket button stops propagation so the row click handler does not open the Agent Chat, fetches the ticket through the existing ticket get endpoint, then switches to the tab chosen from the ticket's deleted state (`restorable` true means Deleted, otherwise Tickets), then opens the existing View dialog with the fetched ticket.
 - Tab switch happens before opening the View dialog so the list tab matches the ticket being viewed while the dialog loads its comments and attachment data.
+- Closing a View dialog opened from an Agent Chat ticket link returns to the Agents tab; closing a View dialog opened elsewhere keeps its current tab.
 - If the ticket fetch fails, the error is shown on the Agents list error area and no tab switch or View dialog occurs.
 
 ## Contracts
@@ -54,7 +55,7 @@ N/A — no new configuration.
 
 ## States and failure
 
-Fetching the ticket is the first step. On success, switch tab then open View. On failure, stay on the Agents tab and show the error on the Agents list.
+Fetching the ticket is the first step. On success, switch tab then open View. Closing that View returns to the Agents tab. On failure, stay on the Agents tab and show the error on the Agents list.
 
 ## Boundaries
 
@@ -64,7 +65,7 @@ Read-only reads from the existing ticket API; no writes, locks or caches. The Ag
 
 - Test external behavior through existing frontend seams:
   - `ticket-logic.js` pure view mapping via `scripts/frontend-test.js` for ordered ticket link items, titles, multiple tickets, missing/blank titles and non-deleted/deleted destination tab selection.
-  - Embedded `index.htm` row rendering and click handler via `scripts/frontend-test.js`, following the existing pattern of extracting embedded functions and running them against fake DOM/elements: renders one button per attached ticket in order, click stops propagation, fetches the ticket, switches to Tickets or Deleted, opens View with fetched ticket; fetch failure shows error without navigating.
+  - Embedded `index.htm` row rendering and click handler via `scripts/frontend-test.js`, following the existing pattern of extracting embedded functions and running them against fake DOM/elements: renders one button per attached ticket in order, click stops propagation, fetches the ticket, switches to Tickets or Deleted, opens View with fetched ticket, closing returns to Agents, and fetch failure shows error without navigating.
 - Prior art: existing agentchat view and embedded Agents row tests in `scripts/frontend-test.js`.
 - Browser verification of the embedded frontend against isolated data per the repo's frontend verification doc.
 
@@ -76,6 +77,7 @@ None — AGENTS.md already requires `miso` for this repo.
 
 - [x] Each attached ticket title in an Agent Chat card's Tickets field is a clickable link-style button, in attached order, comma-separated.
 - [x] Clicking a ticket button stops row propagation, fetches `/ticket/get?id=<id>`, switches to Tickets tab (or Deleted tab when the ticket is deleted), and opens the View dialog for that ticket.
+- [x] Closing the View dialog opened from an Agent Chat ticket link returns to the Agents tab.
 - [x] Multiple attached tickets are each clickable.
 - [x] Fetch failure shows an error on the Agents list and stays on the Agents tab.
 - [x] Existing Agent Chat row, Session button, Tickets field text tooltip and tab behavior are preserved.

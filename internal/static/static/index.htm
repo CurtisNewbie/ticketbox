@@ -3408,6 +3408,7 @@
   var homeAutocompletes = {};
   var openedTicket = null;
   var openedViewTicket = null;
+  var viewReturnTab = '';
   var viewCommentsSeq = 0;
   var viewAttachmentSeq = 0;
   var currentViewComments = [];
@@ -8532,6 +8533,7 @@
       return;
     }
     var tab = TicketboxTicketLogic.ticketOpenTab(ticket);
+    viewReturnTab = state.tab === TicketboxTicketLogic.TAB_AGENTS ? state.tab : '';
     await switchTab(tab);
     openView(ticket);
   }
@@ -15360,6 +15362,11 @@
       renderViewAgentAttachment(null);
       syncAgentChatButton(null);
       showError('v-error', '');
+      var returnTab = viewReturnTab;
+      viewReturnTab = '';
+      if (returnTab !== '' && state.tab !== returnTab) {
+        switchTab(returnTab);
+      }
     });
     byId('agent-chat-dialog').addEventListener('cancel', function (event) {
       event.preventDefault();
