@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/paging"
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
@@ -210,24 +211,33 @@ func (s *Service) warmOpenCodeLocation(rail miso.Rail, directory string) {
 }
 
 func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult, error) {
-	res, err := homeoption.List(rail, db, homeoption.ListParam{Page: page, Size: size})
+	page, size, err := paging.Normalize(page, size)
 	if err != nil {
 		return ListResult{}, err
 	}
-	options := make([]homeoption.HomeOption, 0, len(res.HomeOptions))
-	for _, entry := range res.HomeOptions {
-		options = append(options, homeoption.HomeOption{
-			RecordId:     entry.RecordId,
-			Name:         entry.Name,
-			AbsolutePath: entry.AbsolutePath,
-			MaxWorkers:   entry.MaxWorkers,
-		})
+	options, err := activeHomeOptions(rail, db)
+	if err != nil {
+		return ListResult{}, err
 	}
 	entries, err := s.buildEntries(rail, db, options)
 	if err != nil {
 		return ListResult{}, err
 	}
-	return ListResult{Page: res.Page, Size: res.Size, Total: res.Total, Workers: entries}, nil
+	sort.SliceStable(entries, func(i, j int) bool {
+		return entries[i].State == StateRunning && entries[j].State != StateRunning
+	})
+	total := int64(len(entries))
+	start := (page - 1) * size
+	if start > len(entries) {
+		start = len(entries)
+	}
+	end := start + size
+	if end > len(entries) {
+		end = len(entries)
+	}
+	paged := make([]Entry, end-start)
+	copy(paged, entries[start:end])
+	return ListResult{Page: page, Size: size, Total: total, Workers: paged}, nil
 }
 
 func (s *Service) Start(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry, error) {

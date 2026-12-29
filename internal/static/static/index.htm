@@ -243,14 +243,13 @@
   #agent-chats-table tbody td { vertical-align: middle; }
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
-  #workers-table { min-width: 66rem; }
+  #workers-table { min-width: 56rem; }
   #workers-table th:nth-child(1), #workers-table td:nth-child(1) { width: 14%; }
-  #workers-table th:nth-child(2), #workers-table td:nth-child(2) { width: 16%; }
-  #workers-table th:nth-child(3), #workers-table td:nth-child(3) { width: 17%; }
-  #workers-table th:nth-child(4), #workers-table td:nth-child(4) { width: 8%; }
-  #workers-table th:nth-child(5), #workers-table td:nth-child(5) { width: 16%; }
-  #workers-table th:nth-child(6), #workers-table td:nth-child(6) { width: 13%; }
-  #workers-table th:nth-child(7), #workers-table td:nth-child(7) { width: 16%; }
+  #workers-table th:nth-child(2), #workers-table td:nth-child(2) { width: 18%; }
+  #workers-table th:nth-child(3), #workers-table td:nth-child(3) { width: 20%; }
+  #workers-table th:nth-child(4), #workers-table td:nth-child(4) { width: 10%; }
+  #workers-table th:nth-child(5), #workers-table td:nth-child(5) { width: 19%; }
+  #workers-table th:nth-child(6), #workers-table td:nth-child(6) { width: 19%; }
   #workers-table tbody tr { height: 44px; }
   #workers-table tbody td { vertical-align: middle; }
   #workers-table td.worker-state-cell { overflow: hidden; }
@@ -2704,7 +2703,6 @@
                 <th>Queued</th>
                 <th>Next Ticket</th>
                 <th>Blocked Reason</th>
-                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="workers"></tbody>
@@ -10017,7 +10015,7 @@
     if (views.length === 0) {
       var emptyRow = document.createElement('tr');
       var emptyCell = document.createElement('td');
-      emptyCell.colSpan = 7;
+      emptyCell.colSpan = 6;
       emptyCell.className = 'empty';
       emptyCell.textContent = 'No workers yet.';
       emptyRow.appendChild(emptyCell);
@@ -10086,37 +10084,6 @@
         blockedCell.title = '';
       }
       tr.appendChild(blockedCell);
-      var actionsCell = document.createElement('td');
-      actionsCell.className = 'worker-actions-cell';
-      actionsCell.setAttribute('data-label', 'Actions');
-      var actions = document.createElement('div');
-      actions.className = 'row-actions';
-      var startButton = document.createElement('button');
-      startButton.type = 'button';
-      startButton.className = 'worker-start-button';
-      startButton.textContent = view.controls.startLabel;
-      startButton.disabled = view.controls.startDisabled;
-      startButton.addEventListener('click', function (event) {
-        if (event && typeof event.stopPropagation === 'function') {
-          event.stopPropagation();
-        }
-        runWorkerAction(view.homeOptionId, TicketboxTicketLogic.WORKER_ACTION_START);
-      });
-      var stopButton = document.createElement('button');
-      stopButton.type = 'button';
-      stopButton.className = 'worker-stop-button';
-      stopButton.textContent = view.controls.stopLabel;
-      stopButton.disabled = view.controls.stopDisabled;
-      stopButton.addEventListener('click', function (event) {
-        if (event && typeof event.stopPropagation === 'function') {
-          event.stopPropagation();
-        }
-        runWorkerAction(view.homeOptionId, TicketboxTicketLogic.WORKER_ACTION_STOP);
-      });
-      actions.appendChild(startButton);
-      actions.appendChild(stopButton);
-      actionsCell.appendChild(actions);
-      tr.appendChild(actionsCell);
       tbody.appendChild(tr);
     });
   }

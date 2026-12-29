@@ -100,6 +100,74 @@ func TestWorkerListCoversActiveHomeOptionsWithBlockedStateAndOrder(t *testing.T)
 	}
 }
 
+func TestWorkerListOrdersRunningFirstBeforePagingAndKeepsHomeOptionOrder(t *testing.T) {
+	db := newWorkerTestDB(t)
+	rail := miso.EmptyRail()
+	launcher := newFakeWorkerLauncher()
+	status := newFakeWorkerStatus()
+	svc := NewService(launcher, status.get)
+
+	alpha := createWorkerHomeOption(t, rail, db, "alpha", t.TempDir())
+	settleTickets()
+	beta := createWorkerHomeOption(t, rail, db, "beta", t.TempDir())
+	settleTickets()
+	gamma := createWorkerHomeOption(t, rail, db, "gamma", t.TempDir())
+	settleTickets()
+	delta := createWorkerHomeOption(t, rail, db, "delta", t.TempDir())
+	readyTickets := map[string]ticket.Entry{}
+	for _, home := range []string{"alpha", "beta", "gamma"} {
+		readyTickets[home] = createWorkerTicket(t, rail, db, home, home+" ticket", ticket.StatusReady)
+	}
+
+	for _, opt := range []homeoption.Entry{alpha, beta, gamma} {
+		if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
+			t.Fatalf("Start %s: %v", opt.Name, err)
+		}
+	}
+	status.set(workerSessionIdForTicket(t, rail, db, readyTickets["alpha"].RecordId), spawn.SessionStatusIdle)
+	status.set(workerSessionIdForTicket(t, rail, db, readyTickets["beta"].RecordId), spawn.SessionStatusIdle)
+	status.set(workerSessionIdForTicket(t, rail, db, readyTickets["gamma"].RecordId), spawn.SessionStatusWaiting)
+
+	res, err := svc.List(rail, db, 0, 0)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	wantOrder := []string{beta.RecordId, alpha.RecordId, delta.RecordId, gamma.RecordId}
+	if len(res.Workers) != len(wantOrder) || res.Total != int64(len(wantOrder)) {
+		t.Fatalf("workers = %+v, total %d; want %d entries", res.Workers, res.Total, len(wantOrder))
+	}
+	for i, wantId := range wantOrder {
+		if res.Workers[i].HomeOptionId != wantId {
+			t.Fatalf("worker[%d] = %q (%s), want %q; order %+v", i, res.Workers[i].HomeOptionId, res.Workers[i].Home, wantId, res.Workers)
+		}
+	}
+	if res.Workers[0].State != StateRunning || res.Workers[1].State != StateRunning || res.Workers[2].State != StateStopped || res.Workers[3].State != StateWaiting {
+		t.Fatalf("states = %s, %s, %s, %s; want running, running, stopped, waiting", res.Workers[0].State, res.Workers[1].State, res.Workers[2].State, res.Workers[3].State)
+	}
+
+	pageOne, err := svc.List(rail, db, 1, 2)
+	if err != nil {
+		t.Fatalf("List page 1: %v", err)
+	}
+	if pageOne.Total != 4 || len(pageOne.Workers) != 2 || pageOne.Workers[0].HomeOptionId != beta.RecordId || pageOne.Workers[1].HomeOptionId != alpha.RecordId {
+		t.Fatalf("page 1 = %+v, want running beta then alpha", pageOne)
+	}
+	pageTwo, err := svc.List(rail, db, 2, 2)
+	if err != nil {
+		t.Fatalf("List page 2: %v", err)
+	}
+	if len(pageTwo.Workers) != 2 || pageTwo.Workers[0].HomeOptionId != delta.RecordId || pageTwo.Workers[1].HomeOptionId != gamma.RecordId {
+		t.Fatalf("page 2 = %+v, want delta then gamma", pageTwo)
+	}
+	pageThree, err := svc.List(rail, db, 3, 2)
+	if err != nil {
+		t.Fatalf("List page 3: %v", err)
+	}
+	if pageThree.Total != 4 || len(pageThree.Workers) != 0 || pageThree.Workers == nil {
+		t.Fatalf("page 3 = %+v, want empty non-nil page with total 4", pageThree)
+	}
+}
+
 func TestWorkerStartStopPersistAndAreIdempotent(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()

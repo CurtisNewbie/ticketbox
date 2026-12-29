@@ -100,17 +100,19 @@ func TestWorkerEndpointsListStartStopValidationAndDraining(t *testing.T) {
 		t.Fatalf("reconcile claim: %v", err)
 	}
 	list = getWorkers(t, engine, "?size=1")
-	if list.Error || len(list.Data.Workers) != 1 || list.Data.Workers[0].HomeOptionId != blocked.ID {
-		t.Fatalf("list page 1 = %+v, want blocked newest only", list)
+	if list.Error || list.Data.Total != 2 || len(list.Data.Workers) != 1 || list.Data.Workers[0].HomeOptionId != usable.ID || list.Data.Workers[0].State != worker.StateRunning {
+		t.Fatalf("list page 1 = %+v, want running usable first", list)
+	}
+	pageTwo := getWorkers(t, engine, "?page=2&size=1")
+	if pageTwo.Error || len(pageTwo.Data.Workers) != 1 || pageTwo.Data.Workers[0].HomeOptionId != blocked.ID || pageTwo.Data.Workers[0].State != worker.StateStopped {
+		t.Fatalf("list page 2 = %+v, want blocked stopped second", pageTwo)
 	}
 	all := getWorkers(t, engine, "?size=10")
-	var running *worker.Entry
-	for i := range all.Data.Workers {
-		if all.Data.Workers[i].HomeOptionId == usable.ID {
-			running = &all.Data.Workers[i]
-		}
+	if all.Error || len(all.Data.Workers) != 2 || all.Data.Workers[0].HomeOptionId != usable.ID || all.Data.Workers[1].HomeOptionId != blocked.ID {
+		t.Fatalf("all workers = %+v, want running usable first then blocked", all)
 	}
-	if running == nil || running.State != worker.StateRunning || len(running.CurrentTickets) != 1 || running.CurrentTickets[0].ID != tk.RecordId || running.QueuedCount != 0 {
+	running := all.Data.Workers[0]
+	if running.State != worker.StateRunning || len(running.CurrentTickets) != 1 || running.CurrentTickets[0].ID != tk.RecordId || running.QueuedCount != 0 {
 		t.Fatalf("worker with claimed ticket = %+v, want running with current ticket", running)
 	}
 	if running.MaxWorkers != 1 || running.ActiveCount != 1 {

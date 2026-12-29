@@ -28247,8 +28247,9 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(workersView[0], /<p id="workers-error" class="error" hidden><\/p>/);
   assert.match(
     workersView[0],
-    /<thead>\s*<tr>\s*<th>Home<\/th>\s*<th>State<\/th>\s*<th>Current Ticket<\/th>\s*<th>Queued<\/th>\s*<th>Next Ticket<\/th>\s*<th>Blocked Reason<\/th>\s*<th>Actions<\/th>\s*<\/tr>\s*<\/thead>/
+    /<thead>\s*<tr>\s*<th>Home<\/th>\s*<th>State<\/th>\s*<th>Current Ticket<\/th>\s*<th>Queued<\/th>\s*<th>Next Ticket<\/th>\s*<th>Blocked Reason<\/th>\s*<\/tr>\s*<\/thead>/
   );
+  assert.equal(workersView[0].includes('<th>Actions</th>'), false, 'Workers list must not have an Actions column');
   assert.match(workersView[0], /<tbody id="workers"><\/tbody>/);
   assert.match(
     workersView[0],
@@ -28504,6 +28505,12 @@ function makeWorkersHarness(indexSource, options) {
   ].join('\n\n');
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#workers-tab' });
+  byId('worker-panel-start').addEventListener('click', function () {
+    sandbox.runWorkerAction(sandbox.selectedWorkerId, logic.WORKER_ACTION_START);
+  });
+  byId('worker-panel-stop').addEventListener('click', function () {
+    sandbox.runWorkerAction(sandbox.selectedWorkerId, logic.WORKER_ACTION_STOP);
+  });
   return {
     sandbox,
     elements,
@@ -28519,7 +28526,7 @@ function makeWorkersHarness(indexSource, options) {
   };
 }
 
-test('Workers session ids stay whole and Actions and State columns fit their pills and buttons at the table minimum', () => {
+test('Workers session ids stay whole and the State column fits its pills at the table minimum', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const idRule = index.match(/\.worker-session-id\s*\{([^}]*)\}/);
   assert.ok(idRule, 'missing .worker-session-id CSS rule');
@@ -28540,14 +28547,14 @@ test('Workers session ids stay whole and Actions and State columns fit their pil
   const tablePx = Number(minWidth[1]) * 16;
   const widths = [...index.matchAll(/#workers-table th:nth-child\((\d+)\), #workers-table td:nth-child\(\1\)\s*\{[^}]*width:\s*(\d+(?:\.\d+)?)%/g)]
     .map((match) => Number(match[2]));
-  assert.equal(widths.length, 7, 'missing Workers column widths');
+  assert.equal(widths.length, 6, 'missing Workers column widths');
   assert.equal(widths.reduce((sum, width) => sum + width, 0), 100, 'Workers column widths must total 100%');
   assert.ok(widths[1] >= 16, 'State column must fit Running and Draining pills: ' + widths[1] + '%');
-  assert.ok(widths[6] >= 16, 'Actions column must fit Start and Stop with gap: ' + widths[6] + '%');
-  assert.ok(tablePx * widths[6] / 100 - 24 >= 122, 'Actions cell content must fit Start, Stop and 8px gap');
+  assert.ok(tablePx * widths[1] / 100 - 24 >= 122, 'State cell content must fit Running and Draining pills and gap');
+  assert.equal(minWidth[1], '56', 'Workers table minimum width must shrink for the six remaining columns');
 });
 
-test('embedded Workers tab renders rows, runs Start/Stop with pending guards, refetches and shows errors', async () => {
+test('embedded Workers tab renders rows without row Start/Stop, runs panel Start/Stop with pending guards, refetches and shows errors', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const initial = {
     page: 1,
@@ -28622,9 +28629,16 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   let resolveStart;
   const startDeferred = new Promise((resolve) => { resolveStart = resolve; });
   const responses = [initial, afterStart, running];
+  let listRequestCount = 0;
+  const listRequests = () => harness.requests.filter((url) => url.indexOf('/ticket/workers?') === 0);
   const harness = makeWorkersHarness(index, {
-    requestData(url, count) {
-      if (count === 1) {
+    selectedWorkerId: 'h1',
+    requestData(url) {
+      if (url.indexOf('/ticket/workers/sessions?') === 0) {
+        return Promise.resolve({ page: 1, size: 10, total: 0, sessions: [] });
+      }
+      listRequestCount++;
+      if (listRequestCount === 1) {
         return Promise.resolve(responses.shift());
       }
       return Promise.resolve(responses.shift() || running);
@@ -28636,15 +28650,18 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
       return Promise.reject(new Error('Stop failed'));
     }
   });
+  const panelStart = harness.elements['worker-panel-start'];
+  const panelStop = harness.elements['worker-panel-stop'];
   await harness.sandbox.refreshWorkers(false);
   assert.equal(harness.requests[0], '/ticket/workers?page=1&size=10');
   const tbody = harness.elements.workers;
   assert.equal(tbody.children.length, 2);
   const firstRow = tbody.children[0];
-  assert.equal(firstRow.className, 'worker-row');
+  assert.equal(firstRow.className, 'worker-row selected');
+  assert.equal(firstRow.getAttribute('aria-current'), 'true');
   assert.deepEqual(
     firstRow.children.map((cell) => cell.getAttribute('data-label')),
-    ['Home', 'State', 'Current Ticket', 'Queued', 'Next Ticket', 'Blocked Reason', 'Actions']
+    ['Home', 'State', 'Current Ticket', 'Queued', 'Next Ticket', 'Blocked Reason']
   );
   assert.equal(firstRow.children[0].textContent, 'ticketbox');
   const firstPill = flattenFakeDom(firstRow.children[1]).find((node) => (node.className || '').includes('session-pill'));
@@ -28657,11 +28674,11 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   assert.equal(firstRow.children[4].textContent, 'Next ticket');
   assert.equal(firstRow.children[4].title, 't2');
   assert.equal(firstRow.children[5].textContent, '');
-  let firstStart = flattenFakeDom(firstRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
-  let firstStop = flattenFakeDom(firstRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
-  assert.ok(firstStart && firstStop, 'missing Start/Stop buttons');
-  assert.equal(firstStart.disabled, false);
-  assert.equal(firstStop.disabled, false);
+  assert.deepEqual(flattenFakeDom(firstRow).filter((node) => node.tagName === 'BUTTON'), [], 'Workers list rows must not render Start/Stop buttons');
+  assert.equal(panelStart.textContent, 'Start');
+  assert.equal(panelStart.disabled, false);
+  assert.equal(panelStop.textContent, 'Stop');
+  assert.equal(panelStop.disabled, false);
 
   const secondRow = tbody.children[1];
   const secondPill = flattenFakeDom(secondRow.children[1]).find((node) => (node.className || '').includes('session-pill'));
@@ -28676,12 +28693,9 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   assert.ok(blockedReason, 'missing Blocked reason');
   assert.equal(blockedReason.textContent, 'Home Option has no absolute path');
   assert.equal(blockedReason.title, 'Home Option has no absolute path');
-  const secondStart = flattenFakeDom(secondRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
-  const secondStop = flattenFakeDom(secondRow).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
-  assert.equal(secondStart.disabled, true);
-  assert.equal(secondStop.disabled, false);
+  assert.deepEqual(flattenFakeDom(secondRow).filter((node) => node.tagName === 'BUTTON'), [], 'Blocked Workers list row must not render Start/Stop buttons');
 
-  firstStart.click();
+  panelStart.click();
   await harness.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(harness.confirms)), [{
     title: 'Start Worker',
@@ -28691,34 +28705,32 @@ test('embedded Workers tab renders rows, runs Start/Stop with pending guards, re
   }]);
   assert.deepEqual(JSON.parse(JSON.stringify(harness.posts)), [{ url: '/ticket/workers/start', payload: { homeOptionId: 'h1' } }]);
   assert.equal(harness.sandbox.workerPending.h1, 'start');
-  let pendingStart = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Starting...');
-  let pendingStop = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
-  assert.ok(pendingStart && pendingStop, 'pending Start must swap its label');
-  assert.equal(pendingStart.disabled, true);
-  assert.equal(pendingStop.disabled, true);
+  assert.equal(panelStart.textContent, 'Starting...');
+  assert.equal(panelStop.textContent, 'Stop');
+  assert.equal(panelStart.disabled, true);
+  assert.equal(panelStop.disabled, true);
   await harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_START);
   assert.equal(harness.posts.length, 1, 'pending Worker action must ignore duplicate submits');
 
   resolveStart({});
   await harness.settle();
   assert.equal(harness.posts.length, 1);
-  assert.equal(harness.requests.length, 2, 'successful Start must refetch the Worker list');
-  assert.equal(harness.requests[1], '/ticket/workers?page=1&size=10');
+  assert.equal(listRequests().length, 2, 'successful Start must refetch the Worker list');
+  assert.equal(listRequests()[1], '/ticket/workers?page=1&size=10');
   assert.equal(harness.sandbox.workerPending.h1, undefined);
   const refreshedPill = flattenFakeDom(tbody.children[0].children[1]).find((node) => (node.className || '').includes('session-pill'));
   assert.equal(refreshedPill.className, 'session-pill session-tone-idle');
   assert.equal(refreshedPill.textContent, 'Idle');
 
   await harness.sandbox.refreshWorkers(false);
-  assert.equal(harness.requests.length, 3);
+  assert.equal(listRequests().length, 3);
   const runningPill = flattenFakeDom(tbody.children[0].children[1]).find((node) => (node.className || '').includes('session-pill'));
   assert.equal(runningPill.className, 'session-pill session-tone-working');
   assert.equal(runningPill.textContent, 'Running');
   assert.equal(tbody.children[0].children[2].textContent, 'Working ticket');
   assert.equal(tbody.children[0].children[2].title, 'Working ticket');
 
-  firstStop = flattenFakeDom(tbody.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
-  firstStop.click();
+  panelStop.click();
   await harness.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(harness.confirms[1])), {
     title: 'Stop Worker',
@@ -28821,6 +28833,7 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
   await harness.sandbox.refreshWorkers(false);
   const rows = harness.elements.workers.children;
   assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map((row) => row.children[0].textContent), ['stopped-broken', 'running-broken', 'waiting-broken', 'draining-broken']);
   const expected = [
     ['Stopped', 'gray', null, '0/1'],
     ['Running', 'working', null, '1/1'],
@@ -28849,11 +28862,10 @@ test('blocked Workers with active sessions show Running or Waiting plus a separa
     const reason = flattenFakeDom(row.children[5]).find((node) => node.className === 'worker-blocked-reason');
     assert.ok(reason, 'missing Blocked reason in row ' + i);
     assert.equal(reason.textContent, data.workers[i].blockedReason);
-    const start = flattenFakeDom(row).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
-    assert.equal(start.disabled, true, 'Start must stay disabled for blocked row ' + i);
+    assert.deepEqual(flattenFakeDom(row).filter((node) => node.tagName === 'BUTTON'), [], 'blocked row ' + i + ' must not render Start/Stop buttons');
   });
-  const stop = flattenFakeDom(rows[3]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
-  assert.equal(stop.disabled, true, 'Stop must stay disabled for blocked draining row');
+  assert.equal(harness.elements['worker-panel-start'].disabled, true, 'panel Start must stay disabled for selected blocked row');
+  assert.equal(harness.elements['worker-panel-stop'].disabled, true, 'panel Stop must stay disabled for selected blocked draining row');
   const panelStatePills = harness.elements['worker-panel-state'].children;
   assert.deepEqual(panelStatePills.map((pill) => [pill.textContent, pill.className]), [
     ['Waiting', 'session-pill session-tone-waiting'],
@@ -28935,7 +28947,7 @@ test('worker draining shows a separate Draining indicator beside the state in li
   assert.match(index, /#worker-panel-state \.session-pill \+ \.session-pill/);
 });
 
-test('Workers tab cancels Start and Stop from rows and panel without sending requests and confirms panel actions', async () => {
+test('Workers tab cancels Start and Stop from the panel without sending requests and confirms panel actions', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const data = {
     page: 1,
@@ -28969,40 +28981,23 @@ test('Workers tab cancels Start and Stop from rows and panel without sending req
     }
   });
   await harness.sandbox.refreshWorkers(false);
-  const rowStart = flattenFakeDom(harness.elements.workers.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
-  const rowStop = flattenFakeDom(harness.elements.workers.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Stop');
-  assert.ok(rowStart && rowStop, 'missing row Start/Stop buttons');
+  assert.deepEqual(flattenFakeDom(harness.elements.workers.children[0]).filter((node) => node.tagName === 'BUTTON'), [], 'Workers list rows must not render Start/Stop buttons');
   const panelStart = harness.elements['worker-panel-start'];
   const panelStop = harness.elements['worker-panel-stop'];
-  panelStart.addEventListener('click', function () { harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_START); });
-  panelStop.addEventListener('click', function () { harness.sandbox.runWorkerAction('h1', logic.WORKER_ACTION_STOP); });
-
-  rowStart.click();
-  await harness.settle();
-  assert.equal(harness.posts.length, 0, 'cancelled row Start must send no request');
-  assert.equal(harness.confirms.length, 1);
-  assert.equal(harness.confirms[0].title, 'Start Worker');
-  assert.equal(harness.sandbox.workerPending.h1, undefined);
-
-  rowStop.click();
-  await harness.settle();
-  assert.equal(harness.posts.length, 0, 'cancelled row Stop must send no request');
-  assert.equal(harness.confirms.length, 2);
-  assert.equal(harness.confirms[1].title, 'Stop Worker');
 
   panelStart.click();
   await harness.settle();
   assert.equal(harness.posts.length, 0, 'cancelled panel Start must send no request');
-  assert.equal(harness.confirms.length, 3);
-  assert.equal(harness.confirms[2].title, 'Start Worker');
-  assert.match(harness.confirms[2].message, /Home "ticketbox"/);
+  assert.equal(harness.confirms.length, 1);
+  assert.equal(harness.confirms[0].title, 'Start Worker');
+  assert.equal(harness.sandbox.workerPending.h1, undefined);
 
   panelStop.click();
   await harness.settle();
   assert.equal(harness.posts.length, 0, 'cancelled panel Stop must send no request');
-  assert.equal(harness.confirms.length, 4);
-  assert.equal(harness.confirms[3].title, 'Stop Worker');
-  assert.match(harness.confirms[3].message, /Home "ticketbox"/);
+  assert.equal(harness.confirms.length, 2);
+  assert.equal(harness.confirms[1].title, 'Stop Worker');
+  assert.match(harness.confirms[1].message, /Home "ticketbox"/);
 
   answer = true;
   panelStart.click();
@@ -29047,9 +29042,10 @@ test('Workers tab ignores repeated Start clicks while the confirmation is open',
     }
   });
   await harness.sandbox.refreshWorkers(false);
-  const rowStart = flattenFakeDom(harness.elements.workers.children[0]).find((node) => node.tagName === 'BUTTON' && node.textContent === 'Start');
-  rowStart.click();
-  rowStart.click();
+  assert.deepEqual(flattenFakeDom(harness.elements.workers.children[0]).filter((node) => node.tagName === 'BUTTON'), [], 'Workers list rows must not render Start/Stop buttons');
+  const panelStart = harness.elements['worker-panel-start'];
+  panelStart.click();
+  panelStart.click();
   await harness.settle();
   assert.equal(harness.confirms.length, 1, 'repeated Start clicks must open one confirmation');
   answers[0](true);
@@ -29120,6 +29116,7 @@ test('Workers tab activates, renders desktop split and narrow focused layouts, a
   assert.equal(harness.elements['worker-panel'].hidden, true);
   assert.equal(harness.elements['workers-table'].classList.contains('workers-card-table'), false);
   assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
+  assert.deepEqual(flattenFakeDom(tbody.children[0]).filter((node) => node.tagName === 'BUTTON'), [], 'list layout rows must not render Start/Stop buttons');
   const requestsBeforeHeaderRefresh = harness.requests.length;
   harness.sandbox.refreshActiveTab();
   await harness.settle();
@@ -29133,6 +29130,7 @@ test('Workers tab activates, renders desktop split and narrow focused layouts, a
   assert.equal(harness.elements['app-main'].classList.contains('workers-split'), true);
   assert.equal(harness.elements['workers-table'].classList.contains('workers-card-table'), true);
   assert.equal(harness.elements['worker-panel-back'].hidden, true);
+  assert.deepEqual(flattenFakeDom(tbody.children[0]).filter((node) => node.tagName === 'BUTTON'), [], 'split layout rows must not render Start/Stop buttons');
   assert.equal(tbody.children[0].className, 'worker-row selected');
   assert.equal(tbody.children[0].getAttribute('aria-current'), 'true');
   assert.equal(tbody.children[1].className, 'worker-row');
@@ -29152,6 +29150,7 @@ test('Workers tab activates, renders desktop split and narrow focused layouts, a
   assert.equal(harness.elements['worker-panel-back'].hidden, false);
   assert.equal(harness.elements['app-main'].classList.contains('workers-split'), false);
   assert.equal(harness.elements['workers-table'].classList.contains('workers-card-table'), true);
+  assert.deepEqual(flattenFakeDom(tbody.children[0]).filter((node) => node.tagName === 'BUTTON'), [], 'narrow card rows must not render Start/Stop buttons');
 
   harness.sandbox.backToWorkersList();
   assert.equal(harness.sandbox.selectedWorkerId, '');
