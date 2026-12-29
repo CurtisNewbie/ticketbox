@@ -7628,7 +7628,7 @@ test('embedded Agent Chat previous user button markup and overlay CSS mirror the
 
 test('embedded Agent Chat jump pill shows away from bottom, counts distinct new rows and resets at bottom', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeAgentChatJumpHarness(index);
+  const harness = makeAgentChatJumpHarness(index, { clientHeight: 200 });
   const { container, sandbox, pill } = harness;
   const state = sandbox.agentChatState;
   state.messages = [
@@ -7638,7 +7638,7 @@ test('embedded Agent Chat jump pill shows away from bottom, counts distinct new 
   state.followBottom = true;
   sandbox.renderAgentChatMessages();
   assert.equal(container.scrollHeight, 400);
-  assert.equal(container.scrollTop, 100);
+  assert.equal(container.scrollTop, 200);
   assert.equal(pill.hidden, true);
 
   container.scrollTop = 0;
@@ -7673,9 +7673,52 @@ test('embedded Agent Chat jump pill shows away from bottom, counts distinct new 
   assert.equal(pill.textContent, 'Jump to latest', 'scrolling away after returning to bottom starts counting from zero');
 });
 
-test('embedded Agent Chat jump pill ignores prepended older rows and counts queued display messages', () => {
+test('embedded Agent Chat jump pill stays hidden within one viewport of bottom and shows the count once scrolled past it', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatJumpHarness(index);
+  const { container, sandbox, pill } = harness;
+  const state = sandbox.agentChatState;
+  state.messages = [1, 2, 3, 4, 5].map((n) => ({
+    id: 'm' + n,
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: String(n),
+    createdAt: 0
+  }));
+  state.followBottom = true;
+  sandbox.renderAgentChatMessages();
+  assert.equal(container.scrollHeight, 1000);
+  assert.equal(container.clientHeight, 300);
+  assert.equal(container.scrollTop, 700);
+  assert.equal(pill.hidden, true, 'at bottom the pill is hidden');
+
+  container.scrollTop = 650;
+  sandbox.syncAgentChatFollowBottom();
+  assert.equal(state.followBottom, false);
+  assert.equal(pill.hidden, true, 'within one viewport of bottom the pill stays hidden');
+
+  state.messages = state.messages.concat([{ id: 'm6', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: '6', createdAt: 0 }]);
+  sandbox.renderAgentChatMessages();
+  assert.equal(pill.hidden, true, 'new rows while hidden within one viewport keep the pill hidden');
+  assert.equal(state.jumpCount, 1, 'new rows still count while away from bottom');
+
+  container.scrollTop = 601;
+  sandbox.syncAgentChatFollowBottom();
+  assert.equal(pill.hidden, true, 'less than one viewport above bottom stays hidden');
+
+  container.scrollTop = 600;
+  sandbox.syncAgentChatFollowBottom();
+  assert.equal(pill.hidden, false, 'exactly one viewport above bottom shows the pill');
+  assert.equal(pill.textContent, 'Jump to latest (1)', 'the accumulated count appears with the pill');
+
+  container.scrollTop = 0;
+  sandbox.syncAgentChatFollowBottom();
+  assert.equal(pill.hidden, false);
+  assert.equal(pill.textContent, 'Jump to latest (1)');
+});
+
+test('embedded Agent Chat jump pill ignores prepended older rows and counts queued display messages', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatJumpHarness(index, { clientHeight: 200 });
   const { container, sandbox, pill } = harness;
   const state = sandbox.agentChatState;
   state.messages = [
@@ -7708,7 +7751,7 @@ test('embedded Agent Chat jump pill ignores prepended older rows and counts queu
 
 test('embedded Agent Chat jump pill ignores compaction cards and drops a count when a new row disappears', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeAgentChatJumpHarness(index);
+  const harness = makeAgentChatJumpHarness(index, { clientHeight: 200 });
   const { container, sandbox, pill } = harness;
   const state = sandbox.agentChatState;
   state.messages = [
@@ -7736,7 +7779,7 @@ test('embedded Agent Chat jump pill ignores compaction cards and drops a count w
 
 test('embedded Agent Chat resize to a non-overflowing list hides the pill and resumes follow-bottom', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeAgentChatJumpHarness(index);
+  const harness = makeAgentChatJumpHarness(index, { clientHeight: 200 });
   const { container, sandbox, pill } = harness;
   const state = sandbox.agentChatState;
   state.messages = [
@@ -7758,7 +7801,7 @@ test('embedded Agent Chat resize to a non-overflowing list hides the pill and re
 
 test('embedded Agent Chat jump pill click jumps instantly to bottom, resets count and resumes follow-bottom', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const harness = makeAgentChatJumpHarness(index);
+  const harness = makeAgentChatJumpHarness(index, { clientHeight: 200 });
   const { container, sandbox, pill } = harness;
   const state = sandbox.agentChatState;
   state.messages = [
@@ -7774,7 +7817,7 @@ test('embedded Agent Chat jump pill click jumps instantly to bottom, resets coun
   assert.equal(pill.textContent, 'Jump to latest (1)');
 
   pill.click();
-  assert.equal(container.scrollTop, 300, 'pill click must jump to the bottom scroll position');
+  assert.equal(container.scrollTop, 400, 'pill click must jump to the bottom scroll position');
   assert.equal(state.followBottom, true);
   assert.equal(state.jumpCount, 0);
   assert.equal(pill.hidden, true);
@@ -7790,6 +7833,8 @@ test('embedded Agent Chat previous user button wiring computes targets, scrolls 
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const syncJump = extractEmbeddedFunction(index, 'function syncAgentChatJumpState() {');
   assert.match(syncJump, /syncAgentChatPrevUserButton\(\)/);
+  assert.match(syncJump, /TicketboxTicketLogic\.agentChatScrolledUpOneViewport/);
+  assert.match(syncJump, /agentChatJumpPillState\(!scrolledUp, agentChatState\.jumpCount\)/);
   const renderJump = extractEmbeddedFunction(index, 'function renderAgentChatJumpPill(view) {');
   assert.equal(/data-scrolled-up/.test(renderJump), false, 'jump pill renderer must not own prev-user scroll depth');
   const syncPrev = extractEmbeddedFunction(index, 'function syncAgentChatPrevUserButton() {');
@@ -32943,7 +32988,7 @@ test('embedded Agent Chat revert card and hidden messages survive reload, reopen
 
 test('embedded Agent Chat jump pill and previous-user navigation ignore reverted messages', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const jump = makeAgentChatJumpHarness(index);
+  const jump = makeAgentChatJumpHarness(index, { clientHeight: 200 });
   jump.sandbox.agentChatState.messages = [
     { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'one', createdAt: 0 },
     { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'two', createdAt: 0 },

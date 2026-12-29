@@ -7780,7 +7780,13 @@
     );
     agentChatState.seenMessageIds = reconciled.seenIds;
     agentChatState.jumpCount = reconciled.count;
-    renderAgentChatJumpPill(TicketboxTicketLogic.agentChatJumpPillState(atBottom, agentChatState.jumpCount));
+    var scrolledUp = !atBottom && container &&
+      TicketboxTicketLogic.agentChatScrolledUpOneViewport(
+        container.scrollTop,
+        container.scrollHeight,
+        container.clientHeight
+      );
+    renderAgentChatJumpPill(TicketboxTicketLogic.agentChatJumpPillState(!scrolledUp, agentChatState.jumpCount));
     if (typeof syncAgentChatPrevUserButton === 'function') {
       syncAgentChatPrevUserButton();
     }
