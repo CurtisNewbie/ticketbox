@@ -730,7 +730,8 @@
     opacity: 0;
     pointer-events: none;
   }
-  .agent-chat-prev-user:focus-visible {
+  .agent-chat-prev-user:focus-visible,
+  .agent-chat-prev-user[data-scrolled-up="true"] {
     opacity: 1;
     pointer-events: auto;
   }
@@ -2659,18 +2660,6 @@
   }
   @media (max-width: 48rem) and (hover: none) and (pointer: coarse) {
     input, select, textarea { font-size: 16px; }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .agent-chat-transcript:hover .agent-chat-prev-user {
-      opacity: 1;
-      pointer-events: auto;
-    }
-  }
-  @media (hover: none) {
-    .agent-chat-prev-user[data-scrolled-up="true"] {
-      opacity: 1;
-      pointer-events: auto;
-    }
   }
 </style>
 <script src="marked.umd.js"></script>
@@ -7754,15 +7743,11 @@
   }
 
   function renderAgentChatJumpPill(view) {
-    var visible = !!(view && view.visible === true);
-    var prev = byId('agent-chat-prev-user');
-    if (prev) {
-      prev.setAttribute('data-scrolled-up', visible ? 'true' : 'false');
-    }
     var pill = byId('agent-chat-jump');
     if (!pill) {
       return;
     }
+    var visible = !!(view && view.visible === true);
     pill.hidden = !visible;
     pill.textContent = visible ? view.label : 'Jump to latest';
   }
@@ -7846,6 +7831,13 @@
     }
     var container = byId('agent-chat-messages');
     button.hidden = agentChatPrevUserTarget(container) === null;
+    var scrolledUp = container &&
+      TicketboxTicketLogic.agentChatScrolledUpOneViewport(
+        container.scrollTop,
+        container.scrollHeight,
+        container.clientHeight
+      );
+    button.setAttribute('data-scrolled-up', scrolledUp === true ? 'true' : 'false');
   }
 
   function jumpAgentChatToPrevUser() {

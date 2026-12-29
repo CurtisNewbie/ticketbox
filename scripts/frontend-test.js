@@ -7354,6 +7354,23 @@ test('agentChatPrevUserScrollTop picks the nearest loaded user message strictly 
   assert.equal(logic.agentChatPrevUserScrollTop(500, [NaN, 'bad', null]), null);
 });
 
+test('agentChatScrolledUpOneViewport is true only at least one viewport height above the bottom', () => {
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, 1000, 300), true);
+  assert.equal(logic.agentChatScrolledUpOneViewport(400, 1000, 300), true);
+  assert.equal(logic.agentChatScrolledUpOneViewport(401, 1000, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(500, 1000, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(700, 1000, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, 300, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, 200, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, 1000, 0), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(undefined, 1000, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(null, 1000, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(NaN, 1000, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, Infinity, 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, '1000', 300), false);
+  assert.equal(logic.agentChatScrolledUpOneViewport(0, 1000, null), false);
+});
+
 test('agentChatReconcileJumpCount counts distinct new message rows while away from bottom and ignores prepends and updates', () => {
   assert.deepEqual(
     logic.agentChatReconcileJumpCount(['a', 'b'], ['a', 'b', 'c'], true, 2),
@@ -7599,9 +7616,9 @@ test('embedded Agent Chat previous user button markup and overlay CSS mirror the
   assert.match(prevRule[1], /box-shadow:\s*0 4px 12px var\(--shadow\)/);
   assert.match(prevRule[1], /opacity:\s*0/);
   assert.match(prevRule[1], /pointer-events:\s*none/);
-  assert.match(index, /\.agent-chat-prev-user:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
-  assert.match(index, /@media \(hover: hover\) and \(pointer: fine\) \{\s*\.agent-chat-transcript:hover \.agent-chat-prev-user\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
-  assert.match(index, /@media \(hover: none\) \{\s*\.agent-chat-prev-user\[data-scrolled-up="true"\]\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
+  assert.match(index, /\.agent-chat-prev-user:focus-visible,\s*\.agent-chat-prev-user\[data-scrolled-up="true"\]\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
+  assert.equal(/\.agent-chat-transcript:hover\s+\.agent-chat-prev-user/.test(index), false, 'hover must not reveal the button');
+  assert.equal(/@media \(hover: none\) \{\s*\.agent-chat-prev-user/.test(index), false, 'touch reveal must not be media-gated');
   assert.match(index, /\.agent-chat-prev-user:hover\s*\{[^}]*background:\s*var\(--surface-alt\)/);
   assert.match(index, /\.agent-chat-prev-user:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
   const narrow = narrowCss(index);
@@ -7774,11 +7791,12 @@ test('embedded Agent Chat previous user button wiring computes targets, scrolls 
   const syncJump = extractEmbeddedFunction(index, 'function syncAgentChatJumpState() {');
   assert.match(syncJump, /syncAgentChatPrevUserButton\(\)/);
   const renderJump = extractEmbeddedFunction(index, 'function renderAgentChatJumpPill(view) {');
-  assert.match(renderJump, /byId\('agent-chat-prev-user'\)/);
-  assert.match(renderJump, /prev\.setAttribute\('data-scrolled-up', visible \? 'true' : 'false'\);/);
+  assert.equal(/data-scrolled-up/.test(renderJump), false, 'jump pill renderer must not own prev-user scroll depth');
   const syncPrev = extractEmbeddedFunction(index, 'function syncAgentChatPrevUserButton() {');
   assert.match(syncPrev, /agentChatPrevUserTarget\(container\)/);
   assert.match(syncPrev, /\.hidden\s*=/);
+  assert.match(syncPrev, /TicketboxTicketLogic\.agentChatScrolledUpOneViewport/);
+  assert.match(syncPrev, /setAttribute\('data-scrolled-up'/);
   const prevTarget = extractEmbeddedFunction(index, 'function agentChatPrevUserTarget(container) {');
   assert.match(prevTarget, /TicketboxTicketLogic\.agentChatPrevUserScrollTop/);
   assert.match(prevTarget, /captureAgentChatUserMessageTops\(container\)/);
@@ -7842,17 +7860,17 @@ test('embedded Agent Chat previous user button stays in sync on scroll, render, 
   sandbox.renderAgentChatMessages();
   assert.equal(container.scrollTop, 300);
   assert.equal(button.hidden, false, 'render shows button when a user message is above');
-  assert.equal(button.getAttribute('data-scrolled-up'), 'false', 'at bottom the jump pill is hidden');
+  assert.equal(button.getAttribute('data-scrolled-up'), 'false', 'at bottom the button stays hidden by scroll depth');
 
   container.scrollTop = 0;
   sandbox.syncAgentChatFollowBottom();
   assert.equal(button.hidden, true, 'scroll to viewport top hides button');
-  assert.equal(button.getAttribute('data-scrolled-up'), 'true', 'scrolled away from bottom marks the button');
+  assert.equal(button.getAttribute('data-scrolled-up'), 'true', 'scrolled one viewport up marks the button');
 
   container.scrollTop = 100;
   sandbox.syncAgentChatFollowBottom();
   assert.equal(button.hidden, false, 'scrolling down shows button');
-  assert.equal(button.getAttribute('data-scrolled-up'), 'true');
+  assert.equal(button.getAttribute('data-scrolled-up'), 'false', 'within one viewport of bottom hides by scroll depth');
 
   container.clientHeight = 600;
   container.clamp();

@@ -4005,6 +4005,15 @@
     return target;
   }
 
+  function agentChatScrolledUpOneViewport(scrollTop, scrollHeight, clientHeight) {
+    if (typeof scrollTop !== 'number' || !isFinite(scrollTop) ||
+        typeof scrollHeight !== 'number' || !isFinite(scrollHeight) ||
+        typeof clientHeight !== 'number' || !isFinite(clientHeight) || clientHeight <= 0) {
+      return false;
+    }
+    return scrollHeight - clientHeight - scrollTop >= clientHeight;
+  }
+
   function agentChatJumpPillState(atBottom, count) {
     if (atBottom !== false) {
       return { visible: false, count: 0, label: '' };
@@ -6659,6 +6668,7 @@
     agentChatQuestionStartScrollTop: agentChatQuestionStartScrollTop,
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
     agentChatPrevUserScrollTop: agentChatPrevUserScrollTop,
+    agentChatScrolledUpOneViewport: agentChatScrolledUpOneViewport,
     agentChatJumpPillState: agentChatJumpPillState,
     agentChatReconcileJumpCount: agentChatReconcileJumpCount,
     agentChatButtonState: agentChatButtonState,
