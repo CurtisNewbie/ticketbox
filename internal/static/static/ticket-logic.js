@@ -1008,7 +1008,7 @@
       running: running,
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
-      subagentBadge: running ? agentChatSubagentBadgeView(chat.runningSubagentCount) : null,
+      subagentBadge: running ? agentChatSubagentBadgeView(chat.runningSubagentCount, chat.runningSubagentNames) : null,
       worker: workerMarkerView(chat),
       stateLabel: stateLabel,
       removeVisible: attachedCount === 0 && !homeAttached,
@@ -1161,9 +1161,36 @@
     return parts.join(' ');
   }
 
-  function agentChatSubagentBadgeView(count) {
+  var AGENT_CHAT_SUBAGENT_NAME_LIMIT = 3;
+
+  function agentChatSubagentNames(names) {
+    if (!Array.isArray(names)) {
+      return [];
+    }
+    var normalized = [];
+    for (var i = 0; i < names.length; i++) {
+      var name = typeof names[i] === 'string' ? names[i].trim() : '';
+      if (name !== '') {
+        normalized.push(name);
+      }
+    }
+    return normalized;
+  }
+
+  function agentChatSubagentBadgeView(count, names) {
     if (!positiveInteger(count)) {
       return null;
+    }
+    var normalized = agentChatSubagentNames(names);
+    if (normalized.length > 0 && normalized.length === count) {
+      var shown = normalized.slice(0, AGENT_CHAT_SUBAGENT_NAME_LIMIT);
+      var overflow = normalized.length - shown.length;
+      var list = shown.join(', ') + (overflow > 0 ? ' +' + overflow + ' more' : '');
+      return {
+        text: list,
+        tooltip: list,
+        accessibleLabel: (count === 1 ? '1 subagent running: ' : count + ' subagents running: ') + list
+      };
     }
     var label = count === 1 ? '1 subagent running' : count + ' subagents running';
     return {

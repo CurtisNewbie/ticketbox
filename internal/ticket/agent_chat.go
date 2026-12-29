@@ -84,6 +84,7 @@ type AgentChatEntry struct {
 	SessionStatus        string                    `json:"sessionStatus"`
 	SessionStatusLabel   string                    `json:"sessionStatusLabel"`
 	RunningSubagentCount int                       `json:"runningSubagentCount,omitempty"`
+	RunningSubagentNames []string                  `json:"runningSubagentNames,omitempty"`
 	ContextUsage         *AgentChatContextUsage    `json:"contextUsage,omitempty"`
 	ContextUsageError    bool                      `json:"contextUsageError,omitempty"`
 	LastResponse         *AgentChatLastResponse    `json:"lastResponse,omitempty"`

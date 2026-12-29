@@ -411,6 +411,7 @@
     justify-content: center;
     flex: 0 0 auto;
     min-width: 18px;
+    max-width: min(18rem, 50vw);
     height: 18px;
     padding: 0 5px;
     border: 1px solid var(--status-gray-border);
@@ -422,6 +423,8 @@
     font-variant-numeric: tabular-nums;
     line-height: 16px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .agent-chat-worker-badge {
     display: inline-flex;
@@ -757,7 +760,7 @@
     #agent-chat-dialog .dialog-header h2 { flex: 0 0 auto; }
     #agent-chat-dialog #agent-chat-session { order: 2; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #agent-chat-dialog #agent-chat-status { order: 1; flex: 0 0 auto; min-width: 0; }
-    #agent-chat-dialog #agent-chat-subagent-count { order: 1; flex: 0 0 auto; min-width: 0; }
+    #agent-chat-dialog #agent-chat-subagent-count { order: 1; flex: 0 0 auto; min-width: 0; max-width: 20%; }
     #agent-chat-dialog #agent-chat-worker { order: 1; flex: 0 0 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
     #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }

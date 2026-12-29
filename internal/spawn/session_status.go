@@ -263,6 +263,7 @@ type sessionStatusSnapshot struct {
 	spawnStatuses  map[string]string
 	tickets        map[string][]string
 	subagentCounts map[string]int
+	subagentNames  map[string][]string
 }
 
 func newSessionStatusSnapshot() sessionStatusSnapshot {
@@ -271,6 +272,7 @@ func newSessionStatusSnapshot() sessionStatusSnapshot {
 		spawnStatuses:  map[string]string{},
 		tickets:        map[string][]string{},
 		subagentCounts: map[string]int{},
+		subagentNames:  map[string][]string{},
 	}
 }
 
@@ -279,6 +281,7 @@ func (c *Checker) applySessionStatusSnapshot(next sessionStatusSnapshot, running
 	defer c.mu.Unlock()
 	previous := c.sessionSnapshot
 	previousCounts := previous.subagentCounts
+	previousNames := previous.subagentNames
 	seenIds := make(map[string]bool, len(previous.statuses)+len(next.statuses))
 	for sessionId := range previous.statuses {
 		seenIds[sessionId] = true
@@ -290,6 +293,12 @@ func (c *Checker) applySessionStatusSnapshot(next sessionStatusSnapshot, running
 		seenIds[sessionId] = true
 	}
 	for sessionId := range next.subagentCounts {
+		seenIds[sessionId] = true
+	}
+	for sessionId := range previousNames {
+		seenIds[sessionId] = true
+	}
+	for sessionId := range next.subagentNames {
 		seenIds[sessionId] = true
 	}
 	sessionIds := make([]string, 0, len(seenIds))
@@ -311,7 +320,8 @@ func (c *Checker) applySessionStatusSnapshot(next sessionStatusSnapshot, running
 	}
 	for _, sessionId := range sessionIds {
 		statusChanged := previous.statuses[sessionId] != next.statuses[sessionId]
-		if !statusChanged && previousCounts[sessionId] == next.subagentCounts[sessionId] {
+		namesChanged := !slices.Equal(previousNames[sessionId], next.subagentNames[sessionId])
+		if !statusChanged && previousCounts[sessionId] == next.subagentCounts[sessionId] && !namesChanged {
 			continue
 		}
 		changedSessions = append(changedSessions, sessionId)
@@ -383,6 +393,7 @@ func readOpenCodeEndpoint(rail miso.Rail) (openCodeEndpoint, bool) {
 type sessionStatusNode struct {
 	outcome   string
 	directory string
+	title     string
 }
 
 type sessionStatusTree struct {
@@ -402,6 +413,7 @@ func buildSessionStatusTree(sessions []openCodeSessionSummary, roots []string, r
 		nodes[id] = sessionStatusNode{
 			outcome:   strings.TrimSpace(session.Outcome),
 			directory: session.Location.Directory,
+			title:     strings.TrimSpace(session.Title),
 		}
 		if parent := strings.TrimSpace(session.ParentID); parent != "" {
 			children[parent] = append(children[parent], id)
@@ -469,10 +481,11 @@ func fetchSessionWaitingIds(oc openCodeClient, directories []string) map[string]
 	return waiting
 }
 
-func evaluateSessionSubtree(root string, tree []string, waiting, active map[string]bool, outcome string) (string, int) {
+func evaluateSessionSubtree(root string, tree []string, nodes map[string]sessionStatusNode, waiting, active map[string]bool, outcome string) (string, int, []string) {
 	waitingInTree := false
 	activeInTree := false
 	activeDescendants := 0
+	var names []string
 	for _, id := range tree {
 		if waiting[id] {
 			waitingInTree = true
@@ -481,6 +494,9 @@ func evaluateSessionSubtree(root string, tree []string, waiting, active map[stri
 			activeInTree = true
 			if id != root && !waiting[id] {
 				activeDescendants++
+				if title := nodes[id].title; title != "" {
+					names = append(names, title)
+				}
 			}
 		}
 	}
@@ -493,7 +509,7 @@ func evaluateSessionSubtree(root string, tree []string, waiting, active map[stri
 	case outcome == sessionOutcomeFailed:
 		status = SessionStatusError
 	}
-	return status, activeDescendants
+	return status, activeDescendants, names
 }
 
 func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningAttachmentSession) sessionStatusSnapshot {
@@ -527,9 +543,12 @@ func deriveSessionStatusSnapshot(oc openCodeClient, running map[string]*runningA
 	tree := buildSessionStatusTree(*sessionsEnvelope.Data, roots, oc.rail, true)
 	waiting := fetchSessionWaitingIds(oc, tree.directories)
 	for sessionId, subtree := range tree.subtrees {
-		status, count := evaluateSessionSubtree(sessionId, subtree, waiting, active, tree.nodes[sessionId].outcome)
+		status, count, names := evaluateSessionSubtree(sessionId, subtree, tree.nodes, waiting, active, tree.nodes[sessionId].outcome)
 		if count > 0 {
 			next.subagentCounts[sessionId] = count
+		}
+		if len(names) > 0 {
+			next.subagentNames[sessionId] = names
 		}
 		next.statuses[sessionId] = status
 	}
@@ -641,6 +660,16 @@ func (c *Checker) subagentCount(sessionId string) int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.sessionSnapshot.subagentCounts[sessionId]
+}
+
+func (c *Checker) subagentNames(sessionId string) []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	names := c.sessionSnapshot.subagentNames[sessionId]
+	if len(names) == 0 {
+		return nil
+	}
+	return append([]string(nil), names...)
 }
 
 func applyAttachmentSessionStatus(attachment *ticket.AgentAttachment, status string) {

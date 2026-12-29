@@ -75,7 +75,7 @@ func deriveUnknownSessionStatuses(rail miso.Rail, endpoint openCodeEndpoint, ses
 	}
 	waiting := fetchSessionWaitingIds(oc, tree.directories)
 	for root, subtree := range tree.subtrees {
-		status, _ := evaluateSessionSubtree(root, subtree, waiting, active, tree.nodes[root].outcome)
+		status, _, _ := evaluateSessionSubtree(root, subtree, tree.nodes, waiting, active, tree.nodes[root].outcome)
 		result[root] = status
 	}
 	return result

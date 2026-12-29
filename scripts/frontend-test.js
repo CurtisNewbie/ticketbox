@@ -4092,6 +4092,28 @@ test('agentChatSubagentBadgeView shows positive counts with singular and plural 
   });
 });
 
+test('agentChatSubagentBadgeView lists trimmed Subagent names with a cap and falls back to count wording', () => {
+  assert.deepEqual(logic.agentChatSubagentBadgeView(2, ['  Explore ', ' Review  ']), {
+    text: 'Explore, Review',
+    tooltip: 'Explore, Review',
+    accessibleLabel: '2 subagents running: Explore, Review'
+  });
+  assert.deepEqual(logic.agentChatSubagentBadgeView(1, ['  Worker  ']), {
+    text: 'Worker',
+    tooltip: 'Worker',
+    accessibleLabel: '1 subagent running: Worker'
+  });
+  assert.deepEqual(logic.agentChatSubagentBadgeView(5, ['A', 'B', 'C', 'D', 'E']), {
+    text: 'A, B, C +2 more',
+    tooltip: 'A, B, C +2 more',
+    accessibleLabel: '5 subagents running: A, B, C +2 more'
+  });
+  assert.deepEqual(logic.agentChatSubagentBadgeView(2, ['Explore']), logic.agentChatSubagentBadgeView(2));
+  assert.deepEqual(logic.agentChatSubagentBadgeView(2, []), logic.agentChatSubagentBadgeView(2));
+  assert.deepEqual(logic.agentChatSubagentBadgeView(1, ['  ']), logic.agentChatSubagentBadgeView(1));
+  assert.equal(logic.agentChatSubagentBadgeView(0, ['Explore']), null);
+});
+
 test('agentChatView exposes the running Subagent badge only for running chats with positive counts', () => {
   assert.equal(logic.agentChatSubagentBadgeView(0), null);
   assert.equal(logic.agentChatSubagentBadgeView(-1), null);
@@ -4110,6 +4132,14 @@ test('agentChatView exposes the running Subagent badge only for running chats wi
   assert.equal(nonRunning.subagentBadge, null);
   const missing = logic.agentChatView({ sessionId: 'ses_a', running: true });
   assert.equal(missing.subagentBadge, null);
+  const named = logic.agentChatView({
+    sessionId: 'ses_a',
+    running: true,
+    runningSubagentCount: 2,
+    runningSubagentNames: ['Explore', 'Review']
+  });
+  assert.equal(named.subagentBadge.text, 'Explore, Review');
+  assert.equal(named.subagentBadge.tooltip, 'Explore, Review');
 });
 
 test('agentChatHeaderSubagentBadge prefers a matching opened entry over the list row and falls back when absent or different', () => {
@@ -12951,6 +12981,9 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.match(badgeRule[1], /border:\s*1px solid var\(--status-gray-border\)/);
   assert.match(badgeRule[1], /background:\s*var\(--status-gray-bg\)/);
   assert.match(badgeRule[1], /color:\s*var\(--status-gray-text\)/);
+  assert.match(badgeRule[1], /max-width:\s*min\(18rem,\s*50vw\)/);
+  assert.match(badgeRule[1], /overflow:\s*hidden/);
+  assert.match(badgeRule[1], /text-overflow:\s*ellipsis/);
   assert.equal(/danger|status-red|session-tone-error/i.test(badgeRule[1]), false, 'Subagent badge must use neutral styling, not unread or error tones');
   assert.match(index, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
 
@@ -12974,6 +13007,7 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.match(narrowBadge[1], /order:\s*1/);
   assert.match(narrowBadge[1], /flex:\s*0 0 auto/);
   assert.match(narrowBadge[1], /min-width:\s*0/);
+  assert.match(narrowBadge[1], /max-width:\s*20%/);
   const narrowSession = narrow.match(/#agent-chat-dialog #agent-chat-session\s*\{([^}]*)\}/);
   assert.ok(narrowSession, 'missing narrow Agent Chat session rule');
   assert.match(narrowSession[1], /order:\s*2/);
@@ -13125,6 +13159,67 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
   assert.equal(offPage.badge.textContent, '');
   assert.equal(offPage.badge.title, '');
   assert.equal(offPage.badge.getAttribute('aria-label'), '');
+});
+
+test('embedded Agent Chat header renders Subagent names and falls back to count when titles are incomplete', async () => {
+  const indexSource = fs.readFileSync(
+    path.join(__dirname, '..', 'internal/static/static/index.htm'),
+    'utf8'
+  );
+  const listData = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{
+      sessionId: 'ses_a',
+      sessionName: 'Chat A',
+      running: true,
+      runningSubagentCount: 2,
+      runningSubagentNames: ['  Explore  ', 'Review']
+    }]
+  };
+  const entryRequests = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: listData,
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats?') === 0) {
+        return Promise.resolve(listData);
+      }
+      const deferred = deferredPromise();
+      entryRequests.push({ url, resolve: deferred.resolve, reject: deferred.reject });
+      return deferred.promise;
+    }
+  });
+  const badge = harness.badge;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, 'Explore, Review');
+  assert.equal(badge.title, 'Explore, Review');
+  assert.equal(badge.getAttribute('aria-label'), '2 subagents running: Explore, Review');
+
+  entryRequests[0].resolve({
+    chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 2, runningSubagentNames: ['Explore'] }
+  });
+  await settle();
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '2', 'incomplete titles fall back to the count');
+  assert.equal(badge.title, '2 subagents running');
+  assert.equal(badge.getAttribute('aria-label'), '2 subagents running');
+
+  const refreshed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  entryRequests[1].resolve({
+    chat: {
+      sessionId: 'ses_a',
+      running: true,
+      runningSubagentCount: 2,
+      runningSubagentNames: ['Explore', 'Review']
+    }
+  });
+  await refreshed;
+  assert.equal(badge.textContent, 'Explore, Review');
+  assert.equal(badge.title, 'Explore, Review');
 });
 
 test('Agent Chat aligns User messages right at 85% and Assistant messages left at 95%', () => {
