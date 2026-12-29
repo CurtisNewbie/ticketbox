@@ -4175,6 +4175,22 @@
     return pager.nextEnabled ? pager.index + 1 : pager.index;
   }
 
+  function agentChatFormOtherValueKeyAction(event, value) {
+    if (!event || typeof event !== 'object') {
+      return 'ignore';
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return 'ignore';
+    }
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
+      return 'ignore';
+    }
+    if (typeof value !== 'string' || value.trim() === '') {
+      return 'ignore';
+    }
+    return 'advance';
+  }
+
   function agentChatFormErrorTargetIndex(form, values, errors, index) {
     var unchanged = typeof index === 'number' && isFinite(index) ? Math.floor(index) : 0;
     var keys = {};
@@ -6344,6 +6360,7 @@
     agentChatFormActiveFields: agentChatFormActiveFields,
     agentChatFormPager: agentChatFormPager,
     agentChatFormAdvanceIndex: agentChatFormAdvanceIndex,
+    agentChatFormOtherValueKeyAction: agentChatFormOtherValueKeyAction,
     agentChatFormErrorTargetIndex: agentChatFormErrorTargetIndex,
     agentChatFormFieldActive: agentChatFormFieldActive,
     agentChatFormBuildAnswer: agentChatFormBuildAnswer,

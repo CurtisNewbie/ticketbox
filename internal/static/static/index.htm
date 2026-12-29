@@ -6451,6 +6451,20 @@
           setAgentChatFormValue(view, field, customStringInput.value, true);
           renderAgentChatForms();
         });
+        customStringInput.addEventListener('keydown', function (event) {
+          if (TicketboxTicketLogic.agentChatFormOtherValueKeyAction(event, customStringInput.value) !== 'advance') {
+            return;
+          }
+          event.preventDefault();
+          setAgentChatFormValue(view, field, customStringInput.value, true);
+          var questionIndexes = agentChatFormQuestionIndexMap();
+          questionIndexes[view.id] = TicketboxTicketLogic.agentChatFormAdvanceIndex(
+            view,
+            values,
+            questionIndexes[view.id]
+          );
+          renderAgentChatForms();
+        });
         wrap.appendChild(customStringInput);
       }
     } else if (field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_NUMBER || field.type === TicketboxTicketLogic.FORM_FIELD_TYPE_INTEGER) {

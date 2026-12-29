@@ -11289,6 +11289,24 @@ test('agentChatFormAdvanceIndex advances one active question, stays on the last 
   assert.equal(logic.agentChatFormAdvanceIndex(null, {}, 1), 0, 'missing form stays');
 });
 
+test('agentChatFormOtherValueKeyAction advances only on plain Enter with a non-whitespace value', () => {
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter' }, 'custom'), 'advance');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', shiftKey: false }, '  custom  '), 'advance');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter' }, ''), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter' }, '   '), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter' }, null), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', shiftKey: true }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', ctrlKey: true }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', metaKey: true }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', altKey: true }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', isComposing: true }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter', keyCode: 229 }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'a' }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Escape' }, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction(null, 'custom'), 'ignore');
+  assert.equal(logic.agentChatFormOtherValueKeyAction({ key: 'Enter' }, 42), 'ignore');
+});
+
 test('agentChatFormErrorTargetIndex jumps to the first invalid active question and keeps the index when none', () => {
   const form = {
     id: 'frm_errors',
@@ -17729,6 +17747,10 @@ function makeQuestionFormNode(tagName) {
             if (current.tagName === 'INPUT' && current.type === 'radio') {
               matches.push(current);
             }
+          } else if (selector === 'input[data-agent-chat-form-custom="true"]') {
+            if (current.tagName === 'INPUT' && current.getAttribute('data-agent-chat-form-custom') === 'true') {
+              matches.push(current);
+            }
           }
         }
         (current.children || []).forEach((child) => visit(child, false));
@@ -18181,7 +18203,366 @@ test('embedded Agent Chat Question Form selecting a radio option stores the valu
   assert.equal(harness.posts.length, 0, 'selecting an option on the last question must not submit the form');
 });
 
-test('embedded Agent Chat Question Form non-radio inputs never change the pager index', () => {
+test('embedded Agent Chat Question Form Other value Enter stores the value, advances one active question, prevents default and never submits', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_other_enter',
+    sessionId: 'ses_root',
+    title: 'Custom answer',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], custom: true },
+      { key: 'target', type: 'string', title: 'Target', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_other_enter'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const customInput = () => cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+
+  assert.equal(counter(), '1 / 2');
+  const input = customInput();
+  input.value = 'custom-env';
+  const event = { type: 'keydown', key: 'Enter', prevented: false, preventDefault() { this.prevented = true; } };
+  input.dispatchEvent(event);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_enter.env, 'custom-env', 'custom value is stored');
+  assert.equal(counter(), '2 / 2', 'Enter advances one active question');
+  assert.deepEqual(labels(), ['Target']);
+  assert.equal(event.prevented, true, 'handled Enter prevents default');
+  assert.equal(harness.posts.length, 0, 'Enter must not submit or dismiss the form');
+  assert.equal(harness.refreshes.length, 0, 'Enter must not refresh the form');
+});
+
+test('embedded Agent Chat Question Form Other value Enter ignores empty, whitespace, modified, IME and non-Enter keys', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_other_ignored',
+    sessionId: 'ses_root',
+    title: 'Ignored keys',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }, { value: 'prod', label: 'Prod' }], default: 'dev', custom: true },
+      { key: 'target', type: 'string', title: 'Target' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_other_ignored'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const customInput = () => cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+
+  const cases = [
+    ['empty value', '', {}],
+    ['whitespace value', '   ', {}],
+    ['Shift+Enter', 'custom', { shiftKey: true }],
+    ['Ctrl+Enter', 'custom', { ctrlKey: true }],
+    ['Meta+Enter', 'custom', { metaKey: true }],
+    ['Alt+Enter', 'custom', { altKey: true }],
+    ['IME composing', 'custom', { isComposing: true }],
+    ['IME keyCode 229', 'custom', { keyCode: 229 }],
+    ['letter key', 'custom', { key: 'a' }],
+    ['Escape', 'custom', { key: 'Escape' }]
+  ];
+  cases.forEach(([name, value, overrides]) => {
+    const input = customInput();
+    input.value = value;
+    const event = Object.assign({
+      type: 'keydown',
+      key: 'Enter',
+      prevented: false,
+      preventDefault() { this.prevented = true; }
+    }, overrides);
+    input.dispatchEvent(event);
+    assert.equal(event.prevented, false, name + ' must not prevent default');
+    assert.equal(counter(), '1 / 2', name + ' must not advance');
+    assert.deepEqual(labels(), ['Env'], name + ' must stay on the current question');
+    assert.equal(harness.sandbox.agentChatState.formValues.frm_other_ignored.env, 'dev', name + ' must not store the value');
+    assert.equal(harness.posts.length, 0, name + ' must not submit or dismiss the form');
+  });
+});
+
+test('embedded Agent Chat Question Form Other value Enter on last and single questions stores the value and stays with footer actions', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const multi = {
+    id: 'frm_other_last',
+    sessionId: 'ses_root',
+    title: 'Last',
+    fields: [
+      { key: 'first', type: 'string', title: 'First', options: [{ value: 'a', label: 'A' }], default: 'a' },
+      { key: 'custom', type: 'string', title: 'Custom', options: [{ value: 'x', label: 'X' }], custom: true, required: true }
+    ]
+  };
+  const single = {
+    id: 'frm_other_single',
+    sessionId: 'ses_root',
+    title: 'Single',
+    fields: [
+      { key: 'custom', type: 'string', title: 'Custom', options: [{ value: 'x', label: 'X' }], custom: true }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, {
+    forms: [multi, single],
+    state: { formFieldErrors: { frm_other_last: { custom: 'This field is invalid' } } }
+  });
+  harness.render();
+  const cardNodes = (formId) => flattenFakeDom(harness.card(formId));
+  const counter = (formId) => cardNodes(formId).find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = (formId) => cardNodes(formId)
+    .filter((node) => node.className === 'agent-chat-form-field-label')
+    .map((node) => node.textContent);
+  const actionLabels = (formId) => cardNodes(formId)
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
+  const hasClass = (node, name) => String(node.className || '').split(/\s+/).includes(name);
+  const customInput = (formId) => cardNodes(formId).find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  const pressEnter = (input, value) => {
+    input.value = value;
+    const event = { type: 'keydown', key: 'Enter', prevented: false, preventDefault() { this.prevented = true; } };
+    input.dispatchEvent(event);
+    return event;
+  };
+
+  cardNodes('frm_other_last')
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Next question')
+    .click();
+  assert.equal(counter('frm_other_last'), '2 / 2');
+  assert.deepEqual(labels('frm_other_last'), ['Custom *']);
+  assert.ok(
+    cardNodes('frm_other_last').some((node) => hasClass(node, 'agent-chat-form-field-error')),
+    'field error is visible before Enter'
+  );
+
+  const lastEvent = pressEnter(customInput('frm_other_last'), 'typed-last');
+  assert.equal(lastEvent.prevented, true);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_last.custom, 'typed-last');
+  assert.equal(counter('frm_other_last'), '2 / 2', 'Enter on the last active question stays');
+  assert.deepEqual(labels('frm_other_last'), ['Custom *']);
+  assert.equal(
+    cardNodes('frm_other_last').some((node) => hasClass(node, 'agent-chat-form-field-error')),
+    false,
+    'Enter clears the field error'
+  );
+  assert.deepEqual(actionLabels('frm_other_last'), ['Submit', 'Dismiss']);
+
+  assert.equal(cardNodes('frm_other_single').some((node) => node.className === 'agent-chat-form-pager'), false);
+  assert.deepEqual(labels('frm_other_single'), ['Custom']);
+  assert.deepEqual(actionLabels('frm_other_single'), ['Submit', 'Dismiss']);
+  const singleEvent = pressEnter(customInput('frm_other_single'), 'typed-single');
+  assert.equal(singleEvent.prevented, true);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_single.custom, 'typed-single');
+  assert.deepEqual(labels('frm_other_single'), ['Custom']);
+  assert.equal(cardNodes('frm_other_single').some((node) => node.className === 'agent-chat-form-pager'), false);
+  assert.deepEqual(actionLabels('frm_other_single'), ['Submit', 'Dismiss']);
+  assert.equal(harness.posts.length, 0, 'Enter must not submit or dismiss the form');
+});
+
+test('embedded Agent Chat Question Form Other value Enter lands on the next active question computed from the stored value', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const activating = {
+    id: 'frm_other_cond_show',
+    sessionId: 'ses_root',
+    title: 'Activating',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }], default: 'dev', custom: true },
+      { key: 'note', type: 'string', title: 'Note', when: [{ key: 'env', op: 'eq', value: 'show' }] },
+      { key: 'confirm', type: 'string', title: 'Confirm' }
+    ]
+  };
+  const activatingHarness = makeQuestionFormHarness(index, { forms: [activating] });
+  activatingHarness.render();
+  const activatingNodes = () => flattenFakeDom(activatingHarness.card('frm_other_cond_show'));
+  const activatingCounter = () => activatingNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const activatingLabels = () => activatingNodes()
+    .filter((node) => node.className === 'agent-chat-form-field-label')
+    .map((node) => node.textContent);
+  assert.equal(activatingCounter(), '1 / 2');
+  const activatingInput = activatingNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  activatingInput.value = 'show';
+  const activatingEvent = { type: 'keydown', key: 'Enter', prevented: false, preventDefault() { this.prevented = true; } };
+  activatingInput.dispatchEvent(activatingEvent);
+  assert.equal(activatingEvent.prevented, true);
+  assert.equal(activatingHarness.sandbox.agentChatState.formValues.frm_other_cond_show.env, 'show');
+  assert.equal(activatingCounter(), '2 / 3', 'activating a conditional question updates the total');
+  assert.deepEqual(activatingLabels(), ['Note'], 'Enter lands on the conditional question after the stored value');
+
+  const deactivating = {
+    id: 'frm_other_cond_hide',
+    sessionId: 'ses_root',
+    title: 'Deactivating',
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'show', label: 'Show' }], default: 'show', custom: true },
+      { key: 'note', type: 'string', title: 'Note', when: [{ key: 'env', op: 'eq', value: 'show' }] },
+      { key: 'confirm', type: 'string', title: 'Confirm' }
+    ]
+  };
+  const deactivatingHarness = makeQuestionFormHarness(index, { forms: [deactivating] });
+  deactivatingHarness.render();
+  const deactivatingNodes = () => flattenFakeDom(deactivatingHarness.card('frm_other_cond_hide'));
+  const deactivatingCounter = () => deactivatingNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const deactivatingLabels = () => deactivatingNodes()
+    .filter((node) => node.className === 'agent-chat-form-field-label')
+    .map((node) => node.textContent);
+  const deactivatingActions = () => deactivatingNodes()
+    .filter((node) => node.tagName === 'BUTTON' && node.className !== 'agent-chat-form-pager-button')
+    .map((node) => node.textContent);
+  assert.equal(deactivatingCounter(), '1 / 3');
+  const deactivatingInput = deactivatingNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  deactivatingInput.value = 'other';
+  const deactivatingEvent = { type: 'keydown', key: 'Enter', prevented: false, preventDefault() { this.prevented = true; } };
+  deactivatingInput.dispatchEvent(deactivatingEvent);
+  assert.equal(deactivatingEvent.prevented, true);
+  assert.equal(deactivatingHarness.sandbox.agentChatState.formValues.frm_other_cond_hide.env, 'other');
+  assert.equal(deactivatingCounter(), '2 / 2', 'deactivating a conditional question updates the total');
+  assert.deepEqual(deactivatingLabels(), ['Confirm']);
+  assert.deepEqual(deactivatingActions(), ['Submit', 'Dismiss']);
+});
+
+test('embedded Agent Chat Question Form Other value Enter advances only the form that received Enter', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const makeForm = (id, title) => ({
+    id,
+    sessionId: 'ses_root',
+    title,
+    fields: [
+      { key: 'env', type: 'string', title: 'Env', options: [{ value: 'dev', label: 'Dev' }], custom: true },
+      { key: 'target', type: 'string', title: 'Target' }
+    ]
+  });
+  const harness = makeQuestionFormHarness(index, {
+    forms: [makeForm('frm_other_one', 'One'), makeForm('frm_other_two', 'Two')]
+  });
+  harness.render();
+  const cardNodes = (formId) => flattenFakeDom(harness.card(formId));
+  const counter = (formId) => cardNodes(formId).find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = (formId) => cardNodes(formId)
+    .filter((node) => node.className === 'agent-chat-form-field-label')
+    .map((node) => node.textContent);
+  const pressEnter = (formId, value) => {
+    const input = cardNodes(formId).find((node) => node.tagName === 'INPUT' && node.type === 'text');
+    input.value = value;
+    const event = { type: 'keydown', key: 'Enter', prevented: false, preventDefault() { this.prevented = true; } };
+    input.dispatchEvent(event);
+    return event;
+  };
+
+  assert.equal(counter('frm_other_one'), '1 / 2');
+  assert.equal(counter('frm_other_two'), '1 / 2');
+  assert.equal(pressEnter('frm_other_one', 'one-custom').prevented, true);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_one.env, 'one-custom');
+  assert.equal(counter('frm_other_one'), '2 / 2');
+  assert.deepEqual(labels('frm_other_one'), ['Target']);
+  assert.equal(counter('frm_other_two'), '1 / 2', 'advancing one form must not move another form');
+  assert.deepEqual(labels('frm_other_two'), ['Env']);
+
+  assert.equal(pressEnter('frm_other_two', 'two-custom').prevented, true);
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_two.env, 'two-custom');
+  assert.equal(counter('frm_other_two'), '2 / 2');
+  assert.deepEqual(labels('frm_other_two'), ['Target']);
+  assert.equal(counter('frm_other_one'), '2 / 2', 'the first form pager stays untouched');
+  assert.equal(harness.posts.length, 0, 'Enter must not submit or dismiss any form');
+});
+
+test('embedded Agent Chat Question Form Enter on multiselect, boolean and typed inputs does not advance or prevent default', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const form = {
+    id: 'frm_other_controls',
+    sessionId: 'ses_root',
+    title: 'Controls',
+    fields: [
+      { key: 'features', type: 'multiselect', title: 'Features', options: [{ value: 'api', label: 'API' }], custom: true },
+      { key: 'confirm', type: 'boolean', title: 'Confirm' },
+      { key: 'count', type: 'integer', title: 'Count' },
+      { key: 'note', type: 'string', title: 'Note' },
+      { key: 'email', type: 'string', title: 'Email', format: 'email' },
+      { key: 'url', type: 'string', title: 'URL', format: 'uri' },
+      { key: 'date', type: 'string', title: 'Date', format: 'date' },
+      { key: 'final', type: 'string', title: 'Final' }
+    ]
+  };
+  const harness = makeQuestionFormHarness(index, { forms: [form] });
+  harness.render();
+  const cardNodes = () => flattenFakeDom(harness.card('frm_other_controls'));
+  const counter = () => cardNodes().find((node) => node.className === 'agent-chat-form-pager-counter').textContent;
+  const labels = () => cardNodes().filter((node) => node.className === 'agent-chat-form-field-label').map((node) => node.textContent);
+  const pagerButton = (label) => cardNodes()
+    .find((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === label);
+  const pressEnter = (input) => {
+    const event = { type: 'keydown', key: 'Enter', prevented: false, preventDefault() { this.prevented = true; } };
+    input.dispatchEvent(event);
+    return event;
+  };
+
+  assert.equal(counter(), '1 / 8');
+  const multiCustomInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  multiCustomInput.value = 'beta';
+  multiCustomInput.dispatchEvent({ type: 'input' });
+  assert.equal(pressEnter(multiCustomInput).prevented, false, 'multiselect custom Enter must not prevent default');
+  assert.deepEqual(Array.from(harness.sandbox.agentChatState.formValues.frm_other_controls.features), ['beta']);
+  assert.equal(counter(), '1 / 8', 'multiselect custom Enter must not advance');
+  assert.deepEqual(labels(), ['Features']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '2 / 8');
+  const booleanBox = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'checkbox');
+  booleanBox.checked = true;
+  booleanBox.dispatchEvent({ type: 'change' });
+  assert.equal(pressEnter(booleanBox).prevented, false, 'boolean Enter must not prevent default');
+  assert.equal(counter(), '2 / 8', 'boolean Enter must not advance');
+  assert.deepEqual(labels(), ['Confirm']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '3 / 8');
+  const numberInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'number');
+  numberInput.value = '7';
+  numberInput.dispatchEvent({ type: 'input' });
+  assert.equal(pressEnter(numberInput).prevented, false, 'integer Enter must not prevent default');
+  assert.equal(counter(), '3 / 8', 'integer Enter must not advance');
+  assert.deepEqual(labels(), ['Count']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '4 / 8');
+  const textInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'text');
+  textInput.value = 'hello';
+  textInput.dispatchEvent({ type: 'input' });
+  assert.equal(pressEnter(textInput).prevented, false, 'text Enter must not prevent default');
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_controls.note, 'hello');
+  assert.equal(counter(), '4 / 8', 'text Enter must not advance');
+  assert.deepEqual(labels(), ['Note']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '5 / 8');
+  const emailInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'email');
+  emailInput.value = 'user@example.test';
+  emailInput.dispatchEvent({ type: 'input' });
+  assert.equal(pressEnter(emailInput).prevented, false, 'email Enter must not prevent default');
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_controls.email, 'user@example.test');
+  assert.equal(counter(), '5 / 8', 'email Enter must not advance');
+  assert.deepEqual(labels(), ['Email']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '6 / 8');
+  const urlInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'url');
+  urlInput.value = 'https://example.test';
+  urlInput.dispatchEvent({ type: 'input' });
+  assert.equal(pressEnter(urlInput).prevented, false, 'URL Enter must not prevent default');
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_controls.url, 'https://example.test');
+  assert.equal(counter(), '6 / 8', 'URL Enter must not advance');
+  assert.deepEqual(labels(), ['URL']);
+
+  pagerButton('Next question').click();
+  assert.equal(counter(), '7 / 8');
+  const dateInput = cardNodes().find((node) => node.tagName === 'INPUT' && node.type === 'date');
+  dateInput.value = '2026-12-29';
+  dateInput.dispatchEvent({ type: 'input' });
+  assert.equal(pressEnter(dateInput).prevented, false, 'date Enter must not prevent default');
+  assert.equal(harness.sandbox.agentChatState.formValues.frm_other_controls.date, '2026-12-29');
+  assert.equal(counter(), '7 / 8', 'date Enter must not advance');
+  assert.deepEqual(labels(), ['Date']);
+  assert.equal(harness.posts.length, 0, 'Enter on other inputs must not submit or dismiss the form');
+});
+
+test('embedded Agent Chat Question Form non-Enter events on Other value and non-radio inputs never change the pager index', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const form = {
     id: 'frm_controls',
@@ -18210,7 +18591,7 @@ test('embedded Agent Chat Question Form non-radio inputs never change the pager 
   customInput.dispatchEvent({ type: 'input' });
   customInput.dispatchEvent({ type: 'change' });
   assert.equal(harness.sandbox.agentChatState.formValues.frm_controls.env, 'custom-env');
-  assert.equal(counter(), '1 / 6', 'Other value input must not advance');
+  assert.equal(counter(), '1 / 6', 'Other value input and change events must not advance without Enter');
   assert.deepEqual(labels(), ['Env']);
 
   pagerButton('Next question').click();
