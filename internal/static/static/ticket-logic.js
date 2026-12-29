@@ -1360,20 +1360,15 @@
     var totalTokens = outputTokens + cacheTotal;
     var cachePercent = cacheTotal > 0 ? Math.round(cacheReadTokens / cacheTotal * 100) : null;
     var duration = agentChatResponseDuration(normalized.durationMs);
-    var textParts = [];
+    var text = '';
     if (totalTokens > 0) {
-      textParts.push(formatTokenCount(totalTokens) + ' tok');
+      text = 'Session ' + formatTokenCount(totalTokens) + ' tok';
+    } else if (responses > 0) {
+      text = 'Session ' + responses + (responses === 1 ? ' response' : ' responses');
+    } else if (duration !== '') {
+      text = 'Session ' + duration;
     }
-    if (cachePercent !== null) {
-      textParts.push(cachePercent + '% Cache');
-    }
-    if (duration !== '') {
-      textParts.push(duration);
-    }
-    if (textParts.length === 0 && responses > 0) {
-      textParts.push(responses + (responses === 1 ? ' response' : ' responses'));
-    }
-    if (textParts.length === 0) {
+    if (text === '') {
       return null;
     }
     var tooltipParts = [];
@@ -1410,7 +1405,7 @@
         ' (' + (normalized.durationMs / 1000).toFixed(1) + 's)');
     }
     return {
-      text: 'Session ' + textParts.join(' \u00b7 '),
+      text: text,
       tooltip: tooltipParts.join(' \u00b7 ')
     };
   }

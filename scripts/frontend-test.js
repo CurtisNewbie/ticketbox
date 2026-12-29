@@ -14898,7 +14898,7 @@ test('agentChatSessionUsageView formats compact totals with exact breakdown tool
     cacheWriteTokens: 2,
     durationMs: 91100
   }), {
-    text: 'Session 73.6k tok · 98% Cache · 1m 31s',
+    text: 'Session 73.6k tok',
     tooltip: 'Session usage: 5 responses · 73,642 tokens (15,268 output+reasoning, 1,028 input, 57,344 cache read, 2 cache write) · Cache hit: 98% (57,344 read of 58,374 input tokens) · Total response time: 1m 31s (91.1s)'
   });
   assert.deepEqual(logic.agentChatSessionUsageView({ responses: 1, outputTokens: 100 }), {
@@ -14914,7 +14914,7 @@ test('agentChatSessionUsageView formats compact totals with exact breakdown tool
     tooltip: 'Total response time: 45s (45.0s)'
   });
   assert.deepEqual(logic.agentChatSessionUsageView({ cacheWriteTokens: 10 }), {
-    text: 'Session 10 tok · 0% Cache',
+    text: 'Session 10 tok',
     tooltip: 'Session usage: 10 tokens (10 cache write) · Cache hit: 0% (0 read of 10 input tokens)'
   });
   assert.deepEqual(logic.agentChatSessionUsageView({ responses: -1, outputTokens: 100 }), {
@@ -14974,7 +14974,7 @@ test('agentChatFooterLabelView appends the session total after usage and last re
   const desktop = logic.agentChatFooterLabelView(usage, response, sessionUsage, false);
   assert.equal(
     desktop.text,
-    '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 tok/s · Session 73.6k tok · 98% Cache · 1m 31s'
+    '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 tok/s · Session 73.6k tok'
   );
   assert.equal(
     desktop.tooltip,
@@ -14988,7 +14988,7 @@ test('agentChatFooterLabelView appends the session total after usage and last re
     'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens)'
   );
   const sessionOnly = logic.agentChatFooterLabelView(null, null, sessionUsage, false);
-  assert.equal(sessionOnly.text, 'Session 73.6k tok · 98% Cache · 1m 31s');
+  assert.equal(sessionOnly.text, 'Session 73.6k tok');
   assert.equal(sessionOnly.tone, 'default');
   assert.equal(logic.agentChatFooterLabelView(null, null, sessionUsage, true), null);
 });
@@ -15564,7 +15564,7 @@ test('embedded Agent Chat footer shows session totals on desktop, retains them o
   };
   const usageText = '243.9k / 1.0M · 100% Cache';
   const usageTooltip = 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens)';
-  const sessionText = 'Session 73.6k tok · 98% Cache · 1m 31s';
+  const sessionText = 'Session 73.6k tok';
   const sessionTooltip = 'Session usage: 5 responses · 73,642 tokens (15,268 output+reasoning, 1,028 input, 57,344 cache read, 2 cache write) · Cache hit: 98% (57,344 read of 58,374 input tokens) · Total response time: 1m 31s (91.1s)';
 
   harness.sandbox.openAgentChat('ses_a');
@@ -15597,7 +15597,7 @@ test('embedded Agent Chat footer shows session totals on desktop, retains them o
     chat: { sessionId: 'ses_a', contextUsage, sessionUsageError: true, sessionUsage: fresh }
   });
   await updated;
-  assert.equal(usage.textContent, usageText + ' · Session 200 tok · 45s', 'fresh sessionUsage wins on sessionUsageError');
+  assert.equal(usage.textContent, usageText + ' · Session 200 tok', 'fresh sessionUsage wins on sessionUsageError');
   assert.deepEqual(harness.sandbox.openedAgentChatSessionUsage, fresh);
 
   harness.narrowMedia.matches = true;
@@ -15606,7 +15606,7 @@ test('embedded Agent Chat footer shows session totals on desktop, retains them o
   assert.equal(usage.title, usageTooltip, 'narrow layout hides session tooltip detail');
   harness.narrowMedia.matches = false;
   harness.sandbox.renderAgentChatContextUsage();
-  assert.equal(usage.textContent, usageText + ' · Session 200 tok · 45s');
+  assert.equal(usage.textContent, usageText + ' · Session 200 tok');
 
   const cleared = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
   requests[4].resolve({ chat: { sessionId: 'ses_a', contextUsage } });
