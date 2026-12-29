@@ -140,13 +140,14 @@ type FinishResult struct {
 }
 
 type Service struct {
-	launcher      func() spawn.Launcher
-	sessionStatus func(string) string
-	sessionProbe  func(miso.Rail, string) spawn.OpenCodeSessionProbe
-	stateMu       sync.Mutex
-	targets       map[string]tmuxTarget
-	lastStates    map[string]string
-	wake          chan struct{}
+	launcher               func() spawn.Launcher
+	sessionStatus          func(string) string
+	sessionProbe           func(miso.Rail, string) spawn.OpenCodeSessionProbe
+	openCodeLocationWarmup func(miso.Rail, string)
+	stateMu                sync.Mutex
+	targets                map[string]tmuxTarget
+	lastStates             map[string]string
+	wake                   chan struct{}
 }
 
 type ServiceOption func(*Service)
@@ -154,6 +155,12 @@ type ServiceOption func(*Service)
 func WithOpenCodeSessionProbe(probe func(miso.Rail, string) spawn.OpenCodeSessionProbe) ServiceOption {
 	return func(s *Service) {
 		s.sessionProbe = probe
+	}
+}
+
+func WithOpenCodeLocationWarmup(warmup func(miso.Rail, string)) ServiceOption {
+	return func(s *Service) {
+		s.openCodeLocationWarmup = warmup
 	}
 }
 
@@ -173,11 +180,12 @@ func NewDynamicService(launcher func() spawn.Launcher, sessionStatus func(string
 		sessionStatus = func(string) string { return "" }
 	}
 	s := &Service{
-		launcher:      launcher,
-		sessionStatus: sessionStatus,
-		targets:       make(map[string]tmuxTarget),
-		lastStates:    make(map[string]string),
-		wake:          make(chan struct{}, 1),
+		launcher:               launcher,
+		sessionStatus:          sessionStatus,
+		openCodeLocationWarmup: spawn.WarmOpenCodeLocation,
+		targets:                make(map[string]tmuxTarget),
+		lastStates:             make(map[string]string),
+		wake:                   make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -192,6 +200,13 @@ func (s *Service) probeOpenCodeSession(rail miso.Rail, sessionId string) spawn.O
 		return spawn.OpenCodeSessionProbe{}
 	}
 	return s.sessionProbe(rail, sessionId)
+}
+
+func (s *Service) warmOpenCodeLocation(rail miso.Rail, directory string) {
+	if s == nil || s.openCodeLocationWarmup == nil {
+		return
+	}
+	s.openCodeLocationWarmup(rail, directory)
 }
 
 func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult, error) {
@@ -999,6 +1014,7 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 		worktree = created
 		workDir = worktree.path
 	}
+	s.warmOpenCodeLocation(rail, workDir)
 	prompt := buildWorkerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt, worktree)
 	sessionName := TmuxSessionName(opt)
 	windowName := workerWindowName(opt.Name, t.Title)

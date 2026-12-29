@@ -18,6 +18,7 @@ import (
 
 func newWorkerTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	dbPath := filepath.Join(t.TempDir(), "ticketbox.db")
 	miso.SetProp(sqlite.PropSqliteFile, dbPath)
 	db, err := sqlite.NewConn(dbPath, false)

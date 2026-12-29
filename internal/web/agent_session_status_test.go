@@ -722,6 +722,10 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/info":
 		_, _ = w.Write([]byte(`{}`))
+	case "/api/agent":
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"name": "orchestrator"}}})
+	case "/api/model/default":
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"providerID": "test-provider", "modelID": "test-model"}})
 	case "/api/session":
 		if sessionsStatus != 0 && sessionsStatus != http.StatusOK {
 			w.WriteHeader(sessionsStatus)
