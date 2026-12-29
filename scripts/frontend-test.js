@@ -6980,6 +6980,26 @@ test('agentChatJumpPillState shows Jump to latest away from bottom with an optio
   assert.deepEqual(logic.agentChatJumpPillState(null, 1), { visible: false, count: 0, label: '' });
 });
 
+test('agentChatPrevUserScrollTop picks the nearest loaded user message strictly above the viewport or null', () => {
+  assert.equal(logic.agentChatPrevUserScrollTop(500, [0, 200, 480, 500, 600]), 480);
+  assert.equal(logic.agentChatPrevUserScrollTop(700, [0, 400, 800]), 400);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, [498.5, 600]), 498.5);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, [499, 500, 501]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, [300, 100]), 300);
+  assert.equal(logic.agentChatPrevUserScrollTop(0, [0, 100]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(100, []), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(-10, [0, 50]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, [100, NaN, 'bad', null, Infinity, 420]), 420);
+  assert.equal(logic.agentChatPrevUserScrollTop(undefined, [0]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(null, [0]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(NaN, [0]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(Infinity, [0]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop('500', [0]), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, null), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, 'bad'), null);
+  assert.equal(logic.agentChatPrevUserScrollTop(500, [NaN, 'bad', null]), null);
+});
+
 test('agentChatReconcileJumpCount counts distinct new message rows while away from bottom and ignores prepends and updates', () => {
   assert.deepEqual(
     logic.agentChatReconcileJumpCount(['a', 'b'], ['a', 'b', 'c'], true, 2),
@@ -7106,13 +7126,67 @@ function makeAgentChatJumpHarness(index, config) {
   return { container: harness.container, sandbox: harness.sandbox, pill };
 }
 
+function makeAgentChatPrevUserHarness(index, config) {
+  const options = config || {};
+  const button = makeAgentChatJumpPill();
+  let scrollContainer = null;
+  const harness = makeAgentChatScrollHarness(index, {
+    clientHeight: options.clientHeight || 300,
+    filename: 'index.htm#agent-chat-prev-user',
+    elements: { 'agent-chat-prev-user': button },
+    entrySignatures: [
+      'function newAgentChatState() {',
+      'function syncAgentChatFollowBottom() {',
+      'function renderAgentChatJumpPill(view) {',
+      'function syncAgentChatJumpState() {',
+      'function jumpAgentChatToBottom() {',
+      'function initAgentChatJumpPill() {',
+      'function agentChatMergedMessages() {',
+      'function agentChatQueuedDisplayMessages() {',
+      'function agentChatStatusFor(sessionId) {',
+      'function renderAgentChatMessages() {',
+      'function renderAgentChatDeltaMessage(messageId) {',
+      'function captureAgentChatUserMessageTops(container) {',
+      'function agentChatPrevUserTarget(container) {',
+      'function syncAgentChatPrevUserButton() {',
+      'function jumpAgentChatToPrevUser() {',
+      'function initAgentChatPrevUserButton() {'
+    ],
+    setup(sandbox) {
+      sandbox.openedAgentChatSessionId = 'ses_a';
+      sandbox.agentChats = null;
+      sandbox.openedAgentChatEntry = null;
+      sandbox.document = { createElement() { return makeQuestionFormNode('div'); } };
+      sandbox.agentChatMessageNode = function (message) {
+        return makeAgentChatScrollNode(
+          scrollContainer,
+          message.role === logic.AGENT_CHAT_ROLE_USER ? 'agent-chat-message user' : 'agent-chat-message',
+          message.id,
+          options.messageHeight || 200
+        );
+      };
+      sandbox.renderAgentChatForms = function () {};
+      sandbox.renderAgentChatPermissions = function () {};
+      sandbox.renderAgentChatCompletions = function () {};
+    }
+  });
+  scrollContainer = harness.container;
+  harness.sandbox.agentChatState = harness.sandbox.newAgentChatState();
+  harness.sandbox.agentChatState.historyAvailable = true;
+  if (options.setup) {
+    options.setup(harness.sandbox, harness.container);
+  }
+  harness.sandbox.initAgentChatPrevUserButton();
+  return { container: harness.container, sandbox: harness.sandbox, button };
+}
+
 test('embedded Agent Chat jump pill markup and floating overlay CSS sit above the composer', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   assert.match(
     dialog[1],
-    /<div class="agent-chat-transcript">\s*<div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"><\/div>\s*<button id="agent-chat-jump" class="agent-chat-jump" type="button" hidden>Jump to latest<\/button>\s*<\/div>/
+    /<div class="agent-chat-transcript">\s*<div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"><\/div>\s*<button id="agent-chat-jump" class="agent-chat-jump" type="button" hidden>Jump to latest<\/button>\s*(?:<button id="agent-chat-prev-user"[^>]*>[\s\S]*?<\/button>\s*)?<\/div>/
   );
   assert.match(index, /pill\.addEventListener\('click', jumpAgentChatToBottom\);/);
   assert.match(index, /initAgentChatJumpPill\(\);/);
@@ -7137,6 +7211,37 @@ test('embedded Agent Chat jump pill markup and floating overlay CSS sit above th
   assert.match(narrow, /#agent-chat-dialog \.agent-chat-jump\s*\{[^}]*min-height:\s*44px/);
   const split = desktopSplitCss(index);
   assert.match(split, /\.agent-chat-transcript>\s*\.agent-chat-messages\s*\{[^}]*overflow-y:\s*auto/);
+});
+
+test('embedded Agent Chat previous user button markup and overlay CSS mirror the jump pill', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const prevMarkup = dialog[1].match(/<button id="agent-chat-prev-user"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(prevMarkup, 'missing agent-chat-prev-user button');
+  assert.match(prevMarkup[0], /\bclass="agent-chat-prev-user"/);
+  assert.match(prevMarkup[0], /\btype="button"/);
+  assert.match(prevMarkup[0], /\bhidden\b/);
+  assert.match(prevMarkup[0], /\baria-label="Previous User Message"/);
+  assert.match(prevMarkup[0], /\btitle="Previous User Message"/);
+  assert.match(prevMarkup[1], /<svg\b[^>]*aria-hidden="true"[^>]*focusable="false"[^>]*>[\s\S]*<line\b[^>]*x1="12"[^>]*y1="19"[^>]*x2="12"[^>]*y2="5"[^>]*>[\s\S]*<polyline\b[^>]*points="5 12 12 5 19 12"[^>]*>/);
+  assert.equal(prevMarkup[1].replace(/<svg[\s\S]*?<\/svg>/g, '').trim(), '', 'previous user button must be icon-only');
+  const prevRule = index.match(/\n\s*\.agent-chat-prev-user\s*\{([^}]*)\}/);
+  assert.ok(prevRule, 'missing .agent-chat-prev-user rule');
+  assert.match(prevRule[1], /position:\s*absolute/);
+  assert.match(prevRule[1], /right:/);
+  assert.match(prevRule[1], /top:\s*50%/);
+  assert.match(prevRule[1], /transform:\s*translateY\(-50%\)/);
+  assert.match(prevRule[1], /z-index:\s*\d+/);
+  assert.match(prevRule[1], /border:\s*1px solid var\(--border\)/);
+  assert.match(prevRule[1], /border-radius:\s*999px/);
+  assert.match(prevRule[1], /background:\s*var\(--surface\)/);
+  assert.match(prevRule[1], /box-shadow:\s*0 4px 12px var\(--shadow\)/);
+  assert.match(index, /\.agent-chat-prev-user:hover\s*\{[^}]*background:\s*var\(--surface-alt\)/);
+  assert.match(index, /\.agent-chat-prev-user:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /#agent-chat-dialog \.agent-chat-prev-user\s*\{[^}]*min-height:\s*44px/);
+  assert.match(narrow, /#agent-chat-dialog \.agent-chat-prev-user\s*\{[^}]*min-width:\s*44px/);
 });
 
 test('embedded Agent Chat jump pill shows away from bottom, counts distinct new rows and resets at bottom', () => {
@@ -7297,6 +7402,114 @@ test('embedded Agent Chat jump pill click jumps instantly to bottom, resets coun
   sandbox.agentChatKeepAtBottom();
   assert.equal(container.scrollTop, container.scrollHeight - container.clientHeight, 'follow-bottom stays active after jump');
   assert.equal(pill.hidden, true);
+});
+
+test('embedded Agent Chat previous user button wiring computes targets, scrolls instantly and syncs with jump state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const syncJump = extractEmbeddedFunction(index, 'function syncAgentChatJumpState() {');
+  assert.match(syncJump, /syncAgentChatPrevUserButton\(\)/);
+  const syncPrev = extractEmbeddedFunction(index, 'function syncAgentChatPrevUserButton() {');
+  assert.match(syncPrev, /agentChatPrevUserTarget\(container\)/);
+  assert.match(syncPrev, /\.hidden\s*=/);
+  const prevTarget = extractEmbeddedFunction(index, 'function agentChatPrevUserTarget(container) {');
+  assert.match(prevTarget, /TicketboxTicketLogic\.agentChatPrevUserScrollTop/);
+  assert.match(prevTarget, /captureAgentChatUserMessageTops\(container\)/);
+  const jumpPrev = extractEmbeddedFunction(index, 'function jumpAgentChatToPrevUser() {');
+  assert.match(jumpPrev, /agentChatPrevUserTarget\(container\)/);
+  assert.match(jumpPrev, /container\.scrollTop\s*=\s*target;/);
+  assert.match(jumpPrev, /syncAgentChatFollowBottom\(\)/);
+  assert.equal(/scrollTo\(|scrollIntoView|behavior:\s*['"]smooth/.test(jumpPrev), false, 'previous user jump must not smooth-scroll');
+  const initPrev = extractEmbeddedFunction(index, 'function initAgentChatPrevUserButton() {');
+  assert.match(initPrev, /button\.addEventListener\('click', jumpAgentChatToPrevUser\)/);
+  assert.match(index, /initAgentChatPrevUserButton\(\);/);
+  assert.match(index, /byId\('agent-chat-messages'\)\.addEventListener\('scroll', syncAgentChatFollowBottom\);/);
+  assert.match(index, /new ResizeObserver\(handleAgentChatMessagesResize\)\.observe\(byId\('agent-chat-messages'\)\)/);
+  assert.match(
+    index,
+    /byId\('agent-chat-messages'\)\.textContent = '';\s*if \(typeof syncAgentChatJumpState === 'function'\) \{\s*syncAgentChatJumpState\(\);\s*\}/
+  );
+});
+
+test('embedded Agent Chat previous user button shows above viewport, hides at top and steps upward through user messages on click', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatPrevUserHarness(index);
+  const { container, sandbox, button } = harness;
+  const state = sandbox.agentChatState;
+  state.messages = [
+    { id: 'm1', role: logic.AGENT_CHAT_ROLE_USER, text: 'one', createdAt: 0 },
+    { id: 'm2', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'two', createdAt: 0 },
+    { id: 'm3', role: logic.AGENT_CHAT_ROLE_USER, text: 'three', createdAt: 0 },
+    { id: 'm4', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'four', createdAt: 0 },
+    { id: 'm5', role: logic.AGENT_CHAT_ROLE_USER, text: 'five', createdAt: 0 }
+  ];
+  state.followBottom = true;
+  sandbox.renderAgentChatMessages();
+  assert.equal(container.scrollHeight, 1000);
+  assert.equal(container.scrollTop, 700);
+  assert.equal(button.hidden, false, 'button shows when a user message top is above the viewport');
+
+  button.click();
+  assert.equal(container.scrollTop, 400, 'click scrolls instantly to the nearest user message above the viewport');
+  assert.equal(state.followBottom, false, 'scrolling up to a previous user message stops follow-bottom');
+  assert.equal(button.hidden, false);
+
+  button.click();
+  assert.equal(container.scrollTop, 0, 'second click steps to the earlier user message');
+  assert.equal(button.hidden, true, 'button hides when no user message is above the viewport');
+
+  button.click();
+  assert.equal(container.scrollTop, 0, 'click while hidden does not scroll down');
+  assert.equal(button.hidden, true);
+});
+
+test('embedded Agent Chat previous user button stays in sync on scroll, render, empty reset and resize', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatPrevUserHarness(index);
+  const { container, sandbox, button } = harness;
+  const state = sandbox.agentChatState;
+  const user = (id) => ({ id, role: logic.AGENT_CHAT_ROLE_USER, text: id, createdAt: 0 });
+  const assistant = (id) => ({ id, role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: id, createdAt: 0 });
+  state.messages = [user('m1'), assistant('m2'), assistant('m3')];
+  state.followBottom = true;
+  sandbox.renderAgentChatMessages();
+  assert.equal(container.scrollTop, 300);
+  assert.equal(button.hidden, false, 'render shows button when a user message is above');
+
+  container.scrollTop = 0;
+  sandbox.syncAgentChatFollowBottom();
+  assert.equal(button.hidden, true, 'scroll to viewport top hides button');
+
+  container.scrollTop = 100;
+  sandbox.syncAgentChatFollowBottom();
+  assert.equal(button.hidden, false, 'scrolling down shows button');
+
+  container.clientHeight = 600;
+  container.clamp();
+  assert.equal(container.scrollTop, 0);
+  sandbox.handleAgentChatMessagesResize();
+  assert.equal(button.hidden, true, 'resize recomputes button visibility');
+
+  container.clientHeight = 300;
+  state.messages = [user('m1'), assistant('m2'), assistant('m3')];
+  state.followBottom = true;
+  sandbox.renderAgentChatMessages();
+  assert.equal(container.scrollTop, 300);
+  assert.equal(button.hidden, false);
+
+  container.clientHeight = 1000;
+  container.clamp();
+  sandbox.handleAgentChatMessagesResize();
+  assert.equal(button.hidden, true, 'resize while following bottom recomputes button visibility');
+
+  state.messages = [];
+  container.clientHeight = 300;
+  state.followBottom = true;
+  sandbox.renderAgentChatMessages();
+  assert.equal(button.hidden, true, 'empty chat hides button');
+
+  container.textContent = '';
+  sandbox.syncAgentChatJumpState();
+  assert.equal(button.hidden, true, 'reset with cleared message list hides button');
 });
 
 test('markdownHtml wires the vendored renderer and sanitizer and escapes fallback text', () => {
@@ -14943,8 +15156,11 @@ function makeAgentChatScrollContainer(clientHeight) {
       return child;
     },
     querySelectorAll(selector) {
-      const className = selector.replace(/^\./, '');
-      return children.filter((child) => String(child.className || '').split(/\s+/).includes(className));
+      const classes = String(selector).split('.').filter(Boolean);
+      return children.filter((child) => {
+        const childClasses = String(child.className || '').split(/\s+/);
+        return classes.every((name) => childClasses.includes(name));
+      });
     },
     querySelector(selector) {
       const matches = container.querySelectorAll(selector);

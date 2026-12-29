@@ -3820,6 +3820,23 @@
     return restored;
   }
 
+  function agentChatPrevUserScrollTop(scrollTop, userMessageTops) {
+    if (typeof scrollTop !== 'number' || !isFinite(scrollTop) || !Array.isArray(userMessageTops)) {
+      return null;
+    }
+    var target = null;
+    for (var i = 0; i < userMessageTops.length; i++) {
+      var top = userMessageTops[i];
+      if (typeof top !== 'number' || !isFinite(top)) {
+        continue;
+      }
+      if (top < scrollTop - 1 && (target === null || top > target)) {
+        target = top;
+      }
+    }
+    return target;
+  }
+
   function agentChatJumpPillState(atBottom, count) {
     if (atBottom !== false) {
       return { visible: false, count: 0, label: '' };
@@ -6467,6 +6484,7 @@
     agentChatAtBottom: agentChatAtBottom,
     agentChatQuestionStartScrollTop: agentChatQuestionStartScrollTop,
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
+    agentChatPrevUserScrollTop: agentChatPrevUserScrollTop,
     agentChatJumpPillState: agentChatJumpPillState,
     agentChatReconcileJumpCount: agentChatReconcileJumpCount,
     agentChatButtonState: agentChatButtonState,

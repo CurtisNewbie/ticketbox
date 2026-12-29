@@ -688,6 +688,28 @@
   }
   .agent-chat-jump:hover { background: var(--surface-alt); }
   .agent-chat-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .agent-chat-prev-user {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    min-width: 32px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 4px 12px var(--shadow);
+    font: inherit;
+    cursor: pointer;
+  }
+  .agent-chat-prev-user:hover { background: var(--surface-alt); }
+  .agent-chat-prev-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .agent-chat-messages {
     display: flex;
     flex-direction: column;
@@ -982,6 +1004,7 @@
     #agent-chat-dialog .agent-chat-transcript { flex: 1 1 auto; min-width: 0; min-height: 0; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
     #agent-chat-dialog .agent-chat-jump { min-height: 44px; padding: 10px 16px; }
+    #agent-chat-dialog .agent-chat-prev-user { min-height: 44px; min-width: 44px; padding: 10px; }
     .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-x: clip; overflow-y: auto; }
     #agent-chat-dialog .dialog-body > *,
     #agent-chat-dialog .agent-chat-message,
@@ -3113,6 +3136,9 @@
     <div class="agent-chat-transcript">
       <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
       <button id="agent-chat-jump" class="agent-chat-jump" type="button" hidden>Jump to latest</button>
+      <button id="agent-chat-prev-user" class="agent-chat-prev-user" type="button" aria-label="Previous User Message" title="Previous User Message" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+      </button>
     </div>
     <div id="agent-chat-composer" class="agent-chat-composer">
       <div id="agent-chat-suggestions" class="agent-chat-suggestions" role="group" aria-label="Suggested Replies" hidden></div>
@@ -7495,6 +7521,10 @@
   function handleAgentChatMessagesResize() {
     if (!agentChatKeepAtBottom()) {
       syncAgentChatFollowBottom();
+      return;
+    }
+    if (typeof syncAgentChatPrevUserButton === 'function') {
+      syncAgentChatPrevUserButton();
     }
   }
 
@@ -7536,6 +7566,9 @@
     agentChatState.seenMessageIds = reconciled.seenIds;
     agentChatState.jumpCount = reconciled.count;
     renderAgentChatJumpPill(TicketboxTicketLogic.agentChatJumpPillState(atBottom, agentChatState.jumpCount));
+    if (typeof syncAgentChatPrevUserButton === 'function') {
+      syncAgentChatPrevUserButton();
+    }
   }
 
   function jumpAgentChatToBottom() {
@@ -7550,6 +7583,56 @@
       return;
     }
     pill.addEventListener('click', jumpAgentChatToBottom);
+  }
+
+  function captureAgentChatUserMessageTops(container) {
+    if (!container) {
+      return [];
+    }
+    var containerRect = container.getBoundingClientRect();
+    var nodes = container.querySelectorAll('.agent-chat-message.user');
+    var tops = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var rect = nodes[i].getBoundingClientRect();
+      tops.push(rect.top - containerRect.top + container.scrollTop);
+    }
+    return tops;
+  }
+
+  function agentChatPrevUserTarget(container) {
+    if (!container) {
+      return null;
+    }
+    return TicketboxTicketLogic.agentChatPrevUserScrollTop(
+      container.scrollTop,
+      captureAgentChatUserMessageTops(container)
+    );
+  }
+
+  function syncAgentChatPrevUserButton() {
+    var button = byId('agent-chat-prev-user');
+    if (!button) {
+      return;
+    }
+    var container = byId('agent-chat-messages');
+    button.hidden = agentChatPrevUserTarget(container) === null;
+  }
+
+  function jumpAgentChatToPrevUser() {
+    var container = byId('agent-chat-messages');
+    var target = agentChatPrevUserTarget(container);
+    if (target !== null) {
+      container.scrollTop = target;
+    }
+    syncAgentChatFollowBottom();
+  }
+
+  function initAgentChatPrevUserButton() {
+    var button = byId('agent-chat-prev-user');
+    if (!button) {
+      return;
+    }
+    button.addEventListener('click', jumpAgentChatToPrevUser);
   }
 
   function syncAgentChatFollowBottom() {
@@ -15343,6 +15426,7 @@
     byId('agent-chat-messages').addEventListener('scroll', syncAgentChatFollowBottom);
     byId('agent-chat-messages').addEventListener('scroll', maybeLoadOlderAgentChat);
     initAgentChatJumpPill();
+    initAgentChatPrevUserButton();
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(handleAgentChatMessagesResize).observe(byId('agent-chat-messages'));
     }
