@@ -3,9 +3,10 @@ package main
 /*
 #cgo darwin LDFLAGS: -framework AppKit
 #include <stdlib.h>
-void ticketboxInstallMainMenu(void);
-void ticketboxAddEditMenuItem(const char *title, const char *selector, const char *key, unsigned long modifiers);
-void ticketboxAddEditMenuSeparator(void);
+void ticketboxCreateMainMenu(void);
+void ticketboxAddMainMenu(const char *title);
+void ticketboxAddMenuItem(const char *title, const char *selector, const char *key, unsigned long modifiers);
+void ticketboxAddMenuSeparator(void);
 */
 import "C"
 
@@ -24,6 +25,25 @@ type menuItem struct {
 	separator bool
 }
 
+type menuDescriptor struct {
+	title string
+	items []menuItem
+}
+
+func standardAppMenuItems() []menuItem {
+	return []menuItem{
+		{title: "Quit Ticketbox", selector: "terminate:", key: "q", modifiers: appKitModifierCommand},
+	}
+}
+
+func standardWindowMenuItems() []menuItem {
+	return []menuItem{
+		{title: "Close", selector: "performClose:", key: "w", modifiers: appKitModifierCommand},
+		{title: "Minimize", selector: "performMiniaturize:", key: "m", modifiers: appKitModifierCommand},
+		{title: "Zoom", selector: "performZoom:"},
+	}
+}
+
 func standardEditMenuItems() []menuItem {
 	return []menuItem{
 		{title: "Undo", selector: "undo:", key: "z", modifiers: appKitModifierCommand},
@@ -36,19 +56,32 @@ func standardEditMenuItems() []menuItem {
 	}
 }
 
-func installEditMenu() {
-	C.ticketboxInstallMainMenu()
-	for _, item := range standardEditMenuItems() {
-		if item.separator {
-			C.ticketboxAddEditMenuSeparator()
-			continue
-		}
-		title := C.CString(item.title)
-		selector := C.CString(item.selector)
-		key := C.CString(item.key)
-		C.ticketboxAddEditMenuItem(title, selector, key, C.ulong(item.modifiers))
+func standardMainMenu() []menuDescriptor {
+	return []menuDescriptor{
+		{title: "Ticketbox", items: standardAppMenuItems()},
+		{title: "Edit", items: standardEditMenuItems()},
+		{title: "Window", items: standardWindowMenuItems()},
+	}
+}
+
+func installMainMenu() {
+	C.ticketboxCreateMainMenu()
+	for _, menu := range standardMainMenu() {
+		title := C.CString(menu.title)
+		C.ticketboxAddMainMenu(title)
 		C.free(unsafe.Pointer(title))
-		C.free(unsafe.Pointer(selector))
-		C.free(unsafe.Pointer(key))
+		for _, item := range menu.items {
+			if item.separator {
+				C.ticketboxAddMenuSeparator()
+				continue
+			}
+			itemTitle := C.CString(item.title)
+			selector := C.CString(item.selector)
+			key := C.CString(item.key)
+			C.ticketboxAddMenuItem(itemTitle, selector, key, C.ulong(item.modifiers))
+			C.free(unsafe.Pointer(itemTitle))
+			C.free(unsafe.Pointer(selector))
+			C.free(unsafe.Pointer(key))
+		}
 	}
 }

@@ -41,7 +41,8 @@ func runWindow(result launchResult, url string) {
 	w := newAppWebView()
 	defer w.Destroy()
 	registerTerminationHook()
-	installEditMenu()
+	installMainMenu()
+	installWindowClosePolicy(w.Window())
 	w.SetTitle(windowTitle)
 
 	sizePath, pathErr := windowSizeFilePath()

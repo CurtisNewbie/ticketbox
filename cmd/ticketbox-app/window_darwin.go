@@ -5,6 +5,8 @@ package main
 void ticketboxVisibleScreenSize(void *window, int *width, int *height);
 void ticketboxObserveWindowSize(void *window);
 int ticketboxObservedWindowSize(int *width, int *height);
+void ticketboxInstallWindowClosePolicy(void *window);
+void ticketboxMiniaturizeWindow(void *window);
 */
 import "C"
 
@@ -31,4 +33,16 @@ func observedWindowSize() (windowSize, bool) {
 //export ticketboxOnWindowSizeTerminate
 func ticketboxOnWindowSizeTerminate() {
 	invokeWindowExitSave()
+}
+
+func installWindowClosePolicy(window unsafe.Pointer) {
+	C.ticketboxInstallWindowClosePolicy(window)
+}
+
+//export ticketboxOnWindowShouldClose
+func ticketboxOnWindowShouldClose(window unsafe.Pointer) C.int {
+	if shouldCloseWindow(func() { C.ticketboxMiniaturizeWindow(window) }) {
+		return 1
+	}
+	return 0
 }

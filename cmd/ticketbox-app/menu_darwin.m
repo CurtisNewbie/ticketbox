@@ -1,29 +1,37 @@
 #import <AppKit/AppKit.h>
 
-static NSMenu *editMenu;
+static NSMenu *mainMenu;
+static NSMenu *currentMenu;
 
-void ticketboxInstallMainMenu(void) {
-	NSMenu *mainMenu = [[NSMenu alloc] initWithTitle:@"Main"];
-	NSMenuItem *appItem = [[NSMenuItem alloc] init];
-	[appItem setSubmenu:[[NSMenu alloc] initWithTitle:@""]];
-	[mainMenu addItem:appItem];
-	NSMenuItem *editItem = [[NSMenuItem alloc] init];
-	editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
-	[editItem setSubmenu:editMenu];
-	[mainMenu addItem:editItem];
+void ticketboxCreateMainMenu(void) {
+	mainMenu = [[NSMenu alloc] initWithTitle:@"Main"];
 	[NSApp setMainMenu:mainMenu];
 }
 
-void ticketboxAddEditMenuItem(const char *title, const char *selector, const char *key, unsigned long modifiers) {
+void ticketboxAddMainMenu(const char *title) {
+	NSString *menuTitle = [NSString stringWithUTF8String:title];
+	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:menuTitle action:nil keyEquivalent:@""];
+	currentMenu = [[NSMenu alloc] initWithTitle:menuTitle];
+	[item setSubmenu:currentMenu];
+	[mainMenu addItem:item];
+}
+
+void ticketboxAddMenuItem(const char *title, const char *selector, const char *key, unsigned long modifiers) {
+	if (!currentMenu) {
+		return;
+	}
 	NSMenuItem *item = [[NSMenuItem alloc]
 		initWithTitle:[NSString stringWithUTF8String:title]
 		action:NSSelectorFromString([NSString stringWithUTF8String:selector])
 		keyEquivalent:[NSString stringWithUTF8String:key]];
 	[item setKeyEquivalentModifierMask:(NSEventModifierFlags)modifiers];
 	[item setTarget:nil];
-	[editMenu addItem:item];
+	[currentMenu addItem:item];
 }
 
-void ticketboxAddEditMenuSeparator(void) {
-	[editMenu addItem:[NSMenuItem separatorItem]];
+void ticketboxAddMenuSeparator(void) {
+	if (!currentMenu) {
+		return;
+	}
+	[currentMenu addItem:[NSMenuItem separatorItem]];
 }

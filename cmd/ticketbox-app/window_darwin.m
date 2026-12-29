@@ -1,6 +1,57 @@
 #import <AppKit/AppKit.h>
 
 extern void ticketboxOnWindowSizeTerminate(void);
+extern int ticketboxOnWindowShouldClose(void *window);
+
+@interface TicketboxWindowCloseDelegate : NSObject <NSWindowDelegate>
+- (void)setPreviousDelegate:(id)delegate;
+- (BOOL)windowShouldClose:(NSWindow *)sender;
+@end
+
+@implementation TicketboxWindowCloseDelegate {
+	id previousDelegate;
+}
+
+- (void)setPreviousDelegate:(id)delegate {
+	previousDelegate = delegate;
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+	return ticketboxOnWindowShouldClose(sender) ? YES : NO;
+}
+
+- (void)windowWillClose:(NSNotification *)notification {
+	if ([previousDelegate respondsToSelector:@selector(windowWillClose:)]) {
+		[previousDelegate windowWillClose:notification];
+	}
+}
+@end
+
+static TicketboxWindowCloseDelegate *windowCloseDelegate;
+
+void ticketboxInstallWindowClosePolicy(void *window) {
+	NSWindow *nsWindow = (NSWindow *)window;
+	if (!nsWindow) {
+		return;
+	}
+	if (!windowCloseDelegate) {
+		windowCloseDelegate = [[TicketboxWindowCloseDelegate alloc] init];
+	}
+	id currentDelegate = [nsWindow delegate];
+	if (currentDelegate == windowCloseDelegate) {
+		return;
+	}
+	[windowCloseDelegate setPreviousDelegate:currentDelegate];
+	[nsWindow setDelegate:windowCloseDelegate];
+}
+
+void ticketboxMiniaturizeWindow(void *window) {
+	NSWindow *nsWindow = (NSWindow *)window;
+	if (!nsWindow) {
+		return;
+	}
+	[nsWindow miniaturize:nil];
+}
 
 static int observedWidth = 0;
 static int observedHeight = 0;
