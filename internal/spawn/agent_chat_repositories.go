@@ -33,10 +33,6 @@ var gitRepositoryEnvVars = map[string]bool{
 	"GIT_REPLACE_REF_BASE":             true,
 }
 
-func gitCommandEnv(env []string) []string {
-	return GitCommandEnv(env)
-}
-
 func GitCommandEnv(env []string) []string {
 	cleaned := make([]string, 0, len(env))
 	for _, pair := range env {
@@ -146,7 +142,7 @@ func gitOutput(directory string, args ...string) (string, error) {
 
 func gitRawOutput(directory string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", directory}, args...)...)
-	cmd.Env = gitCommandEnv(os.Environ())
+	cmd.Env = GitCommandEnv(os.Environ())
 	out, err := cmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError

@@ -24,39 +24,11 @@ type agentChatRepositoriesData struct {
 	} `json:"repositories"`
 }
 
-var webGitRepositoryEnvVars = map[string]bool{
-	"GIT_DIR":                          true,
-	"GIT_WORK_TREE":                    true,
-	"GIT_INDEX_FILE":                   true,
-	"GIT_COMMON_DIR":                   true,
-	"GIT_OBJECT_DIRECTORY":             true,
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
-	"GIT_NAMESPACE":                    true,
-	"GIT_CEILING_DIRECTORIES":          true,
-	"GIT_PREFIX":                       true,
-	"GIT_SHALLOW_FILE":                 true,
-	"GIT_GRAFT_FILE":                   true,
-	"GIT_QUARANTINE_PATH":              true,
-	"GIT_REPLACE_REF_BASE":             true,
-}
-
-func webGitCommandEnv(env []string) []string {
-	cleaned := make([]string, 0, len(env))
-	for _, pair := range env {
-		name, _, ok := strings.Cut(pair, "=")
-		if ok && webGitRepositoryEnvVars[name] {
-			continue
-		}
-		cleaned = append(cleaned, pair)
-	}
-	return cleaned
-}
-
 func webRunGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(webGitCommandEnv(os.Environ()),
+	cmd.Env = append(spawn.GitCommandEnv(os.Environ()),
 		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
 		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
 	)

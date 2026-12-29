@@ -157,6 +157,33 @@ func TestWorkerMultiWorkerRequiresGitWorktreeRoot(t *testing.T) {
 	}
 }
 
+func TestWorkerStartAlreadyStartedRejectsUpdatedConcurrentNonGitHome(t *testing.T) {
+	db := newWorkerTestDB(t)
+	rail := miso.EmptyRail()
+	svc := NewService(nil, nil)
+	opt := createWorkerHomeOptionFull(t, rail, db, "nongit", t.TempDir(), "", 1)
+	started, err := svc.Start(rail, db, opt.RecordId)
+	if err != nil || !started.Started || started.State != StateIdle {
+		t.Fatalf("Start single-worker non-Git Home = %+v, %v; want started idle", started, err)
+	}
+	three := 3
+	if _, err := homeoption.Update(rail, db, homeoption.UpdateParam{
+		RecordId: opt.RecordId, Name: opt.Name, AbsolutePath: opt.AbsolutePath, MaxWorkers: &three,
+	}); err != nil {
+		t.Fatalf("raise maxWorkers on non-Git Home: %v", err)
+	}
+	if _, err := svc.Start(rail, db, opt.RecordId); workerErrorCode(err) != ErrCodeWorkerHomeNotGit {
+		t.Fatalf("Start already started concurrent non-Git Home error = %v, want %s", err, ErrCodeWorkerHomeNotGit)
+	}
+	if _, err := svc.Start(rail, db, opt.RecordId); err == nil || !strings.Contains(err.Error(), "not a Git repository root") {
+		t.Fatalf("Start already started concurrent non-Git Home error = %v, want reason naming Git repository root", err)
+	}
+	list, err := svc.List(rail, db, 0, 0)
+	if err != nil || len(list.Workers) != 1 || !list.Workers[0].Started || !list.Workers[0].Blocked || list.Workers[0].MaxWorkers != 3 {
+		t.Fatalf("worker after rejected Start = %+v, %v; want started blocked 3-worker entry", list.Workers, err)
+	}
+}
+
 func expectedWorktreeWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt, worktreePath, branch string) string {
 	lines := []string{
 		testBuiltinPrompt,

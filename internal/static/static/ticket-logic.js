@@ -5294,21 +5294,22 @@
     } else if (typeof value === 'string' && value.trim() !== '') {
       parsed = Number(value.trim());
     } else {
-      return HOME_OPTION_DEFAULT_MAX_WORKERS;
+      return 0;
     }
-    if (!isFinite(parsed) || Math.floor(parsed) !== parsed) {
-      return HOME_OPTION_DEFAULT_MAX_WORKERS;
+    if (!isFinite(parsed) || Math.floor(parsed) !== parsed ||
+      parsed < HOME_OPTION_MIN_MAX_WORKERS || parsed > HOME_OPTION_MAX_MAX_WORKERS) {
+      return 0;
     }
     return parsed;
   }
 
   function homeOptionMaxWorkers(entry) {
     var value = entry && typeof entry === 'object' ? entry.maxWorkers : undefined;
-    if (typeof value !== 'number' || !isFinite(value) || Math.floor(value) !== value ||
-      value < HOME_OPTION_MIN_MAX_WORKERS || value > HOME_OPTION_MAX_MAX_WORKERS) {
+    if (typeof value !== 'number') {
       return HOME_OPTION_DEFAULT_MAX_WORKERS;
     }
-    return value;
+    var parsed = homeOptionMaxWorkersValue(value);
+    return parsed === 0 ? HOME_OPTION_DEFAULT_MAX_WORKERS : parsed;
   }
 
   function homeOptionPayload(id, name, absolutePath, extraPrompt, maxWorkers) {

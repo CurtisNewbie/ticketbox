@@ -82,7 +82,13 @@ permanently and is not the reversible **Delete** used for **Tickets**.
 _Avoid_: Saved home, frequent home, repo option
 
 **Worker**:
-The per-Home automatic Ticket worker. One Worker exists per active **Home Option**; while started it claims that Home's **Ready** **Tickets** one at a time into **Followed** and gives each a fresh **Worker Session**. A Worker can be stopped to drain its current **Worker Session**, and it stays stopped when that session ends.
+The per-Home automatic Ticket worker. One Worker exists per active **Home Option**; while started it
+keeps up to the Home Option's `maxWorkers` (1 to 10, default 1) unfinished **Worker Sessions**,
+claiming that Home's **Ready** **Tickets** into free slots in **Prioritized**-then-oldest order with at
+most one unfinished **Worker Session** per **Ticket**. A **Worker** can be stopped to claim no new
+**Tickets** and let all active **Worker Sessions** drain, and it stays stopped when they end.
+Single-worker Homes keep the existing path behavior; multi-worker Homes require a Git worktree root
+and launch each **Ticket** in its own **Ticket worktree**.
 _Avoid_: Bot, Auto Agent, Auto Worker, dispatcher
 
 **Prioritized**:
@@ -92,6 +98,13 @@ _Avoid_: Pinned, starred, urgent, high priority
 **Worker Session**:
 One opencode session and tmux window a **Worker** starts for one **Ticket**. It runs the worker prompt, ends through the session finish API or when the **Ticket** leaves **Followed**, and remains viewable as an **Agent Chat** marked as worker-created.
 _Avoid_: Bot session, Worker run, Worker chat
+
+**Ticket worktree**:
+A sibling Git worktree `<home parent>/<home base>-worker-<last 8 ticket id>` on branch
+`ticket-<last 8 ticket id>` created from the **Home Option** path's current `HEAD` when a **Worker**
+with `maxWorkers` greater than 1 claims a **Ticket**. A **Worker** never deletes a **Ticket
+worktree** or its branch automatically.
+_Avoid_: Worker checkout, per-ticket checkout, concurrent worktree
 
 **Spawn**:
 Starting an agent on one or more **Ready** **Tickets** in a new window of the most recently active tmux

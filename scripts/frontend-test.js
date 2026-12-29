@@ -924,14 +924,17 @@ test('homeOptionPayload trims fields and builds create and update payloads with 
     name: '',
     absolutePath: '',
     extraPrompt: '',
-    maxWorkers: 1
+    maxWorkers: 0
   });
   assert.deepEqual(logic.homeOptionPayload('', 'x', '', '', 'many'), {
     name: 'x',
     absolutePath: '',
     extraPrompt: '',
-    maxWorkers: 1
+    maxWorkers: 0
   });
+  for (const invalid of [undefined, null, '', '  ', 'many', '0', '11', '2.5', 'NaN', 0, 11, 2.5, Infinity]) {
+    assert.equal(logic.homeOptionPayload('', 'x', '', '', invalid).maxWorkers, 0);
+  }
 });
 
 test('homeOptionMaxWorkers returns stored valid limits or defaults to 1', () => {
@@ -952,6 +955,11 @@ test('homeOptionFormUnchanged compares trimmed fields and maxWorkers against the
   assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/other', 'line one\nline two', '3'), false);
   assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', '', '3'), false);
   assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', '4'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', ''), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', 'many'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', '0'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', '11'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', '2.5'), false);
   assert.equal(logic.homeOptionFormUnchanged(null, 'ticketbox', '', '', '1'), false);
   assert.equal(logic.homeOptionFormUnchanged({ name: 'ticketbox' }, 'ticketbox', ' ', '', '1'), true);
 });

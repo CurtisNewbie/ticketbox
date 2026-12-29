@@ -231,6 +231,9 @@ func (s *Service) Start(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry
 		return Entry{}, err
 	}
 	if found && state.Started {
+		if blocked, reason, code := homePathBlock(opt); blocked && code == ErrCodeWorkerHomeNotGit {
+			return Entry{}, codedErr(code, "%s", reason)
+		}
 		if err := s.advanceHomeLocked(rail, db, opt); err != nil {
 			return Entry{}, err
 		}
@@ -575,7 +578,7 @@ func (s *Service) advanceHomeLocked(rail miso.Rail, db *gorm.DB, opt homeoption.
 			}
 			return err
 		}
-		if blocked, _ := homePathBlocked(opt); blocked {
+		if blocked, _, _ := homePathBlock(opt); blocked {
 			return nil
 		}
 		sessions, err := unfinishedSessionsForHome(rail, db, opt.RecordId)
@@ -897,6 +900,7 @@ func (s *Service) claimTicketLocked(rail miso.Rail, db *gorm.DB, opt homeoption.
 		return false, err
 	}
 	workerSessionId := idutil.New()
+	launchOpt := opt
 	_, claimed, err := ticket.ClaimForWorker(rail, db, ticket.WorkerClaimParam{
 		TicketId:  candidate.RecordId,
 		SessionId: sessionId,
@@ -922,7 +926,11 @@ func (s *Service) claimTicketLocked(rail miso.Rail, db *gorm.DB, opt homeoption.
 			if err != nil {
 				return false, err
 			}
-			return byTicket == nil, nil
+			if byTicket != nil {
+				return false, nil
+			}
+			launchOpt = current
+			return true, nil
 		},
 		RecordSession: func(tx *gorm.DB, t ticket.Ticket, now atom.Time) error {
 			row := WorkerSession{
@@ -943,10 +951,6 @@ func (s *Service) claimTicketLocked(rail miso.Rail, db *gorm.DB, opt homeoption.
 	}
 	if !claimed {
 		return false, nil
-	}
-	launchOpt := opt
-	if current, err := loadActiveHomeOption(rail, db, opt.RecordId); err == nil {
-		launchOpt = current
 	}
 	launchErr := s.launchSessionLocked(rail, db, launchOpt, candidate, sessionId)
 	if launchErr != nil {
@@ -986,15 +990,16 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 		return err
 	}
 	workDir := strings.TrimSpace(opt.AbsolutePath)
-	prompt := workerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt)
+	worktree := ticketWorktree{}
 	if opt.MaxWorkers > 1 {
-		worktree, err := createTicketWorktree(opt, t.RecordId)
+		created, err := createTicketWorktree(opt, t.RecordId)
 		if err != nil {
 			return err
 		}
+		worktree = created
 		workDir = worktree.path
-		prompt = workerPromptForWorktree(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt, worktree.path, worktree.branch)
 	}
+	prompt := buildWorkerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt, worktree)
 	sessionName := TmuxSessionName(opt)
 	windowName := workerWindowName(opt.Name, t.Title)
 	env := []string{
@@ -1092,19 +1097,12 @@ func (s *Service) getTarget(sessionId string) (tmuxTarget, bool) {
 	return target, ok
 }
 
-func workerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt string) string {
-	return buildWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt, ticketWorktree{})
-}
-
-func workerPromptForWorktree(home, ticketId, ticketTitle, sessionId, extraPrompt, worktreePath, branch string) string {
-	return buildWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt, ticketWorktree{path: worktreePath, branch: branch})
-}
-
 func buildWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt string, worktree ticketWorktree) string {
-	verifyLine := "Load the ticketbox skill and the dev-flow skill. Before you start, follow dev-flow strictly: determine which lane to follow, grill the ticket with the user, and confirm the lane and plan with the user. Do not start work until the user confirms. Read the ticket description and its comments newest first, then implement, test and verify the ticket in the Home Option path."
+	verifyTarget := "the Home Option path."
 	if worktree.path != "" {
-		verifyLine = "Load the ticketbox skill and the dev-flow skill. Before you start, follow dev-flow strictly: determine which lane to follow, grill the ticket with the user, and confirm the lane and plan with the user. Do not start work until the user confirms. Read the ticket description and its comments newest first, then implement, test and verify the ticket in its ticket worktree."
+		verifyTarget = "its ticket worktree."
 	}
+	verifyLine := "Load the ticketbox skill and the dev-flow skill. Before you start, follow dev-flow strictly: determine which lane to follow, grill the ticket with the user, and confirm the lane and plan with the user. Do not start work until the user confirms. Read the ticket description and its comments newest first, then implement, test and verify the ticket in " + verifyTarget
 	lines := []string{
 		spawn.BuiltinTicketboxPrompt,
 		fmt.Sprintf("You are the Ticketbox Worker for Home \"%s\". Work on ticket %s (%s). The ticket is already Followed with followed remark session=%s; do not move it to Followed.", home, ticketId, ticketTitle, sessionId),
@@ -1169,7 +1167,7 @@ func (s *Service) buildEntries(rail miso.Rail, db *gorm.DB, options []homeoption
 	for _, opt := range options {
 		state := states[opt.RecordId]
 		sessions := unfinished[opt.RecordId]
-		blocked, reason := homePathBlocked(opt)
+		blocked, reason, _ := homePathBlock(opt)
 		activeCount := len(sessions)
 		entry := Entry{
 			HomeOptionId:   opt.RecordId,
@@ -1378,11 +1376,6 @@ func loadCurrentTicket(rail miso.Rail, db *gorm.DB, ticketId string) (*CurrentTi
 		return nil, nil
 	}
 	return &CurrentTicket{ID: r.RecordId, Title: r.Title, Status: r.Status}, nil
-}
-
-func homePathBlocked(opt homeoption.HomeOption) (bool, string) {
-	blocked, reason, _ := homePathBlock(opt)
-	return blocked, reason
 }
 
 func homePathBlock(opt homeoption.HomeOption) (bool, string, string) {
