@@ -68,6 +68,7 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text, messageI
 	if !observed {
 		return AgentChatSendResult{}, errs.NewErrfCode(ticket.ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
 	}
+	markAgentChatFooterStale(id)
 	var images []ticket.ImageDownload
 	if len(imageIds) > 0 {
 		loaded, err := loadAgentChatImagesForSend(rail, db, imageIds)

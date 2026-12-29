@@ -169,6 +169,7 @@ func (s *openCodeEventSubscriber) notifyReconnectRefresh() {
 	}
 	for _, row := range rows {
 		if row.SessionId != "" {
+			markAgentChatFooterStale(row.SessionId)
 			ticket.NotifyAgentChatRefresh(row.SessionId)
 		}
 	}
@@ -318,6 +319,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		markAgentChatFooterStale(data.SessionID)
 		ticket.NotifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextEnded:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionTextEndedData](s, "text ended", envelope)
@@ -327,6 +329,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		markAgentChatFooterStale(data.SessionID)
 		if strings.TrimSpace(data.Text) != "" {
 			s.markAgentChatUnread(data.SessionID)
 		}
@@ -340,6 +343,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		markAgentChatFooterStale(data.SessionID)
 		ticket.NotifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextStarted,
 		openCodeEventSessionReasoningStarted, openCodeEventSessionReasoningDelta, openCodeEventSessionReasoningEnded,
@@ -363,6 +367,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		markAgentChatFooterStale(data.SessionID)
 		ticket.NotifyAgentChatRefresh(data.SessionID)
 	}
 }
@@ -378,6 +383,7 @@ func (s *openCodeEventSubscriber) notifyAgentChatUnreadRoot(sessionId string) {
 	if root == "" {
 		return
 	}
+	markAgentChatFooterStale(root)
 	s.markAgentChatUnread(root)
 	ticket.NotifyAgentChatRefresh(root)
 }
@@ -387,6 +393,7 @@ func (s *openCodeEventSubscriber) refreshAgentChatRoot(sessionId string) {
 	if root == "" {
 		return
 	}
+	markAgentChatFooterStale(root)
 	ticket.NotifyAgentChatRefresh(root)
 }
 

@@ -1,5 +1,6 @@
 // Seam: opencode V2 HTTP/SSE boundary — background event subscriber against an httptest fake
-// opencode server discovered through HOME's service.json, with a temporary SQLite database.
+// opencode server discovered through HOME's service.json, also serving Agent Chat entry footer
+// HTTP endpoints for footer cache staleness tests, with a temporary SQLite database.
 package spawn
 
 import (
@@ -29,16 +30,18 @@ type fakeOpenCodeEventSession struct {
 }
 
 type fakeOpenCodeEventStream struct {
-	mu           sync.Mutex
-	server       *httptest.Server
-	password     string
-	statuses     []int
-	frames       [][]string
-	hold         []bool
-	sessions     map[string]fakeOpenCodeEventSession
-	connectCount int
-	requests     []fakeOpenCodeEventRequest
-	connected    chan int
+	mu               sync.Mutex
+	server           *httptest.Server
+	password         string
+	statuses         []int
+	frames           [][]string
+	hold             []bool
+	sessions         map[string]fakeOpenCodeEventSession
+	contextUsageBody string
+	messagePages     map[string]string
+	connectCount     int
+	requests         []fakeOpenCodeEventRequest
+	connected        chan int
 }
 
 func newFakeOpenCodeEventStream(t *testing.T) *fakeOpenCodeEventStream {
@@ -56,8 +59,12 @@ func newFakeOpenCodeEventStream(t *testing.T) *fakeOpenCodeEventStream {
 func (f *fakeOpenCodeEventStream) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	username, password, authOK := r.BasicAuth()
 	f.mu.Lock()
-	index := f.connectCount
-	f.connectCount++
+	isEvent := r.URL.Path == "/api/event"
+	index := 0
+	if isEvent {
+		index = f.connectCount
+		f.connectCount++
+	}
 	f.requests = append(f.requests, fakeOpenCodeEventRequest{
 		Path:     r.URL.Path,
 		Username: username,
@@ -65,24 +72,50 @@ func (f *fakeOpenCodeEventStream) serveHTTP(w http.ResponseWriter, r *http.Reque
 		AuthOK:   authOK,
 	})
 	status := http.StatusOK
-	if index < len(f.statuses) {
-		status = f.statuses[index]
-	}
 	var frames []string
-	if index < len(f.frames) {
-		frames = append([]string(nil), f.frames[index]...)
-	}
 	hold := false
-	if index < len(f.hold) {
-		hold = f.hold[index]
+	if isEvent {
+		if index < len(f.statuses) {
+			status = f.statuses[index]
+		}
+		if index < len(f.frames) {
+			frames = append([]string(nil), f.frames[index]...)
+		}
+		if index < len(f.hold) {
+			hold = f.hold[index]
+		}
 	}
 	sessions := make(map[string]fakeOpenCodeEventSession, len(f.sessions))
 	for k, v := range f.sessions {
 		sessions[k] = v
 	}
+	contextUsageBody := f.contextUsageBody
+	messagePages := make(map[string]string, len(f.messagePages))
+	for k, v := range f.messagePages {
+		messagePages[k] = v
+	}
 	f.mu.Unlock()
 	if !authOK || username != "opencode" || password != f.password {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/experimental/session/") && strings.HasSuffix(r.URL.Path, "/context/usage") {
+		if contextUsageBody == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(contextUsageBody))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message") {
+		page := messagePages[r.URL.Query().Get("cursor")]
+		if page == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(page))
 		return
 	}
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") {
@@ -103,8 +136,17 @@ func (f *fakeOpenCodeEventStream) serveHTTP(w http.ResponseWriter, r *http.Reque
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": item})
 		return
 	}
+	if r.Method == http.MethodGet && r.URL.Path == "/api/session" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+		return
+	}
 	if status != http.StatusOK {
 		w.WriteHeader(status)
+		return
+	}
+	if r.URL.Path != "/api/event" {
+		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -118,9 +160,11 @@ func (f *fakeOpenCodeEventStream) serveHTTP(w http.ResponseWriter, r *http.Reque
 			flusher.Flush()
 		}
 	}
-	select {
-	case f.connected <- index:
-	default:
+	if isEvent {
+		select {
+		case f.connected <- index:
+		default:
+		}
 	}
 	if hold {
 		<-r.Context().Done()

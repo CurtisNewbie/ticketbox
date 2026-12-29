@@ -2,27 +2,34 @@ package spawn
 
 import "github.com/CurtisNewbie/ticketbox/internal/ticket"
 
-func addOpenCodeMessageUsage(usage *ticket.AgentChatUsage, message openCodeLastResponseMessage) {
-	if durationMs := message.Time.Completed - message.Time.Created; durationMs > 0 {
-		usage.DurationMs += durationMs
+func openCodeMessageContribution(message openCodeLastResponseMessage) agentChatMessageContribution {
+	contribution := agentChatMessageContribution{
+		DurationMs: max(message.Time.Completed-message.Time.Created, 0),
 	}
 	if message.Tokens == nil {
-		return
+		return contribution
 	}
-	usage.Responses++
-	if message.Tokens.Input > 0 {
-		usage.InputTokens += message.Tokens.Input
+	contribution.Responses = 1
+	contribution.InputTokens = max(message.Tokens.Input, 0)
+	contribution.OutputTokens = max(message.Tokens.Output, 0) + max(message.Tokens.Reasoning, 0)
+	contribution.CacheReadTokens = max(message.Tokens.Cache.Read, 0)
+	contribution.CacheWriteTokens = max(message.Tokens.Cache.Write, 0)
+	return contribution
+}
+
+func agentChatUsageFromContributions(contributions map[string]agentChatMessageContribution) *ticket.AgentChatUsage {
+	usage := &ticket.AgentChatUsage{}
+	for _, contribution := range contributions {
+		usage.Responses += contribution.Responses
+		usage.OutputTokens += contribution.OutputTokens
+		usage.InputTokens += contribution.InputTokens
+		usage.CacheReadTokens += contribution.CacheReadTokens
+		usage.CacheWriteTokens += contribution.CacheWriteTokens
+		usage.DurationMs += contribution.DurationMs
 	}
-	if message.Tokens.Output > 0 {
-		usage.OutputTokens += message.Tokens.Output
+	if usage.Responses > 0 || usage.OutputTokens > 0 || usage.InputTokens > 0 ||
+		usage.CacheReadTokens > 0 || usage.CacheWriteTokens > 0 || usage.DurationMs > 0 {
+		return usage
 	}
-	if message.Tokens.Reasoning > 0 {
-		usage.OutputTokens += message.Tokens.Reasoning
-	}
-	if message.Tokens.Cache.Read > 0 {
-		usage.CacheReadTokens += message.Tokens.Cache.Read
-	}
-	if message.Tokens.Cache.Write > 0 {
-		usage.CacheWriteTokens += message.Tokens.Cache.Write
-	}
+	return nil
 }

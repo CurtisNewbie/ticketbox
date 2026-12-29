@@ -30,6 +30,7 @@ func AbortAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatAbo
 	if !observed {
 		return AgentChatAbortResult{}, errs.NewErrfCode(ticket.ErrCodeAgentChatNotFound, "Agent Chat %s not found", id)
 	}
+	markAgentChatFooterStale(id)
 	endpoint, ok := readOpenCodeEndpoint(rail)
 	if !ok {
 		return AgentChatAbortResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")

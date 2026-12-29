@@ -1,6 +1,7 @@
 package spawn
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -16,6 +17,7 @@ type openCodeLastResponsePage struct {
 }
 
 type openCodeLastResponseMessage struct {
+	ID   string `json:"id"`
 	Type string `json:"type"`
 	Time struct {
 		Created   int64 `json:"created"`
@@ -38,12 +40,24 @@ type openCodeLastResponseMessage struct {
 type openCodeSessionMessagesResult struct {
 	LastResponse   *ticket.AgentChatLastResponse
 	Usage          *ticket.AgentChatUsage
+	Contributions  map[string]agentChatMessageContribution
 	TransientError bool
+	DefinitiveFail bool
+	CursorCycle    bool
 }
 
 func openCodeMessageCompletedAssistant(message openCodeLastResponseMessage) bool {
 	return message.Type == openCodeMessageTypeAssistant &&
 		message.Time.Completed > 0 && message.Time.Completed > message.Time.Created
+}
+
+const openCodeIDLessKeyPrefix = "\x00idless:"
+
+func openCodeMessageContributionKey(message openCodeLastResponseMessage, idlessIndex int) (string, bool) {
+	if id := strings.TrimSpace(message.ID); id != "" {
+		return id, false
+	}
+	return fmt.Sprintf("%s%d", openCodeIDLessKeyPrefix, idlessIndex), true
 }
 
 func openCodeLastResponseFromMessage(message openCodeLastResponseMessage) *ticket.AgentChatLastResponse {
@@ -71,7 +85,7 @@ func openCodeLastResponseFromMessage(message openCodeLastResponseMessage) *ticke
 	return response
 }
 
-func fetchOpenCodeSessionMessages(rail miso.Rail, sessionId string) openCodeSessionMessagesResult {
+func fetchOpenCodeSessionMessages(rail miso.Rail, sessionId string, known map[string]agentChatMessageContribution, cachedLastResponse *ticket.AgentChatLastResponse) openCodeSessionMessagesResult {
 	endpoint, ok := readOpenCodeEndpoint(rail)
 	if !ok {
 		return openCodeSessionMessagesResult{TransientError: true}
@@ -80,11 +94,20 @@ func fetchOpenCodeSessionMessages(rail miso.Rail, sessionId string) openCodeSess
 	path := "/api/session/" + url.PathEscape(strings.TrimSpace(sessionId)) + "/message"
 	seen := map[string]bool{}
 	cursor := ""
-	var lastResponse *ticket.AgentChatLastResponse
-	usage := &ticket.AgentChatUsage{}
+	overlap := false
+	forceRebuild := false
+	for key := range known {
+		if strings.HasPrefix(key, openCodeIDLessKeyPrefix) {
+			forceRebuild = true
+			break
+		}
+	}
+	idlessIndex := 0
+	var walkLastResponse *ticket.AgentChatLastResponse
+	fetched := map[string]agentChatMessageContribution{}
 	for {
 		if seen[cursor] {
-			return openCodeSessionMessagesResult{LastResponse: lastResponse}
+			return openCodeSessionMessagesResult{LastResponse: walkLastResponse, CursorCycle: true}
 		}
 		seen[cursor] = true
 		var query url.Values
@@ -94,29 +117,54 @@ func fetchOpenCodeSessionMessages(rail miso.Rail, sessionId string) openCodeSess
 		var page openCodeLastResponsePage
 		status, ok := oc.getJSONStatus(path, query, &page)
 		if !ok {
-			return openCodeSessionMessagesResult{
-				LastResponse:   lastResponse,
-				TransientError: openCodeStatusTransient(status),
+			if openCodeStatusTransient(status) {
+				return openCodeSessionMessagesResult{LastResponse: walkLastResponse, TransientError: true}
 			}
+			return openCodeSessionMessagesResult{DefinitiveFail: true}
 		}
 		for _, message := range page.Data {
+			key, idless := openCodeMessageContributionKey(message, idlessIndex)
+			if idless {
+				forceRebuild = true
+				idlessIndex++
+			} else if _, cached := known[key]; cached {
+				overlap = true
+			}
 			if !openCodeMessageCompletedAssistant(message) {
+				fetched[key] = agentChatMessageContribution{}
 				continue
 			}
-			if lastResponse == nil {
-				lastResponse = openCodeLastResponseFromMessage(message)
+			if walkLastResponse == nil {
+				walkLastResponse = openCodeLastResponseFromMessage(message)
 			}
-			addOpenCodeMessageUsage(usage, message)
+			fetched[key] = openCodeMessageContribution(message)
 		}
 		cursor = strings.TrimSpace(page.Cursor.Next)
-		if cursor == "" {
+		if cursor == "" || (overlap && !forceRebuild) {
 			break
 		}
 	}
-	result := openCodeSessionMessagesResult{LastResponse: lastResponse}
-	if usage.Responses > 0 || usage.OutputTokens > 0 || usage.InputTokens > 0 ||
-		usage.CacheReadTokens > 0 || usage.CacheWriteTokens > 0 || usage.DurationMs > 0 {
-		result.Usage = usage
+	if overlap && !forceRebuild {
+		combined := make(map[string]agentChatMessageContribution, len(known)+len(fetched))
+		for key, contribution := range known {
+			combined[key] = contribution
+		}
+		for key, contribution := range fetched {
+			combined[key] = contribution
+		}
+		lastResponse := cachedLastResponse
+		if walkLastResponse != nil {
+			lastResponse = walkLastResponse
+		}
+		return openCodeSessionMessagesResult{
+			LastResponse:  lastResponse,
+			Usage:         agentChatUsageFromContributions(combined),
+			Contributions: combined,
+		}
 	}
-	return result
+	return openCodeSessionMessagesResult{
+		LastResponse:  walkLastResponse,
+		Usage:         agentChatUsageFromContributions(fetched),
+		Contributions: fetched,
+	}
 }

@@ -121,13 +121,12 @@ func GetAgentChatEntry(rail miso.Rail, db *gorm.DB, checker *Checker, sessionId 
 		return ticket.AgentChatEntry{}, err
 	}
 	enricher.enrich(&entry)
-	usageResult := fetchOpenCodeContextUsage(rail, entry.SessionId)
-	entry.ContextUsage = usageResult.Usage
-	entry.ContextUsageError = usageResult.TransientError
-	messageResult := fetchOpenCodeSessionMessages(rail, entry.SessionId)
-	entry.LastResponse = messageResult.LastResponse
-	entry.SessionUsage = messageResult.Usage
-	entry.SessionUsageError = messageResult.TransientError
+	footer := getAgentChatFooter(rail, entry.SessionId)
+	entry.ContextUsage = footer.ContextUsage
+	entry.ContextUsageError = footer.ContextUsageError
+	entry.LastResponse = footer.LastResponse
+	entry.SessionUsage = footer.SessionUsage
+	entry.SessionUsageError = footer.SessionUsageError
 	return entry, nil
 }
 

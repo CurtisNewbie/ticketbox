@@ -1,6 +1,7 @@
-// Seam: Spawn domain service — OpenCode v2 session status polling against an httptest fake
-// OpenCode service discovered through HOME's service.json, with the existing fake launcher
-// controlling running state, temporary SQLite, and the agent attachment change hub.
+// Seam: Spawn domain service — OpenCode v2 HTTP boundary against an httptest fake OpenCode
+// service discovered through HOME's service.json (session status, footer usage/message and Agent
+// Chat action endpoints), with the existing fake launcher controlling running state, temporary
+// SQLite, and the agent attachment change hub.
 package spawn
 
 import (
@@ -67,6 +68,7 @@ type fakeOpenCode struct {
 	activeNoData       bool
 	hang               bool
 	hangDone           chan struct{}
+	footerGate         chan struct{}
 }
 
 func newFakeOpenCode(t *testing.T) *fakeOpenCode {
@@ -106,6 +108,7 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		Username: username, Password: password, AuthOK: authOK,
 	})
 	hanging := f.hang
+	footerGate := f.footerGate
 	contextUsageStatus := f.contextUsageStatus
 	contextUsageBody := f.contextUsageBody
 	messageStatus := f.messageStatus
@@ -145,6 +148,33 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if !authOK {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
+	}
+	if footerGate != nil && (strings.HasSuffix(r.URL.Path, "/context/usage") ||
+		(strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message"))) {
+		select {
+		case <-footerGate:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/prompt"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"id":"msg_admitted"}}`))
+			return
+		case strings.HasSuffix(r.URL.Path, "/compact"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"id":"msg_compact"}}`))
+			return
+		case strings.HasSuffix(r.URL.Path, "/command"):
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case strings.HasSuffix(r.URL.Path, "/interrupt"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"interrupted":true}`))
+			return
+		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/experimental/session/") && strings.HasSuffix(r.URL.Path, "/context/usage") {
 		if contextUsageStatus != 0 && contextUsageStatus != http.StatusOK {
