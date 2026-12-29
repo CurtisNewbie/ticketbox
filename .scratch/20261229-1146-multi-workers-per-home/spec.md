@@ -1,4 +1,4 @@
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
@@ -226,39 +226,39 @@ details. Use the existing test styles as prior art:
 
 ## Acceptance Criteria
 
-- [ ] `home_option` stores `max_workers` integer not null default 1; existing Home Options
+- [x] `home_option` stores `max_workers` integer not null default 1; existing Home Options
       migrate to 1; values outside 1..10 fail with `VALIDATION_FAILED` and `WORKER_HOME_NOT_GIT`
       is used for non-Git concurrent Home Options.
-- [ ] Home Option create/update/list API accepts, preserves and returns `maxWorkers` as specified,
+- [x] Home Option create/update/list API accepts, preserves and returns `maxWorkers` as specified,
       and the Home Option dialog edits it with prefill, copy and unchanged-check support.
-- [ ] A started Worker keeps at most `maxWorkers` unfinished Worker Sessions for its Home and fills
+- [x] A started Worker keeps at most `maxWorkers` unfinished Worker Sessions for its Home and fills
       free slots with claimable Ready tickets in Prioritized-then-oldest order, never exceeding one
       unfinished session per Ticket.
-- [ ] Raising `maxWorkers` on a started Worker fills new slots; lowering it never ends active
+- [x] Raising `maxWorkers` on a started Worker fills new slots; lowering it never ends active
       sessions and limits new claims until the unfinished count is below the new value.
-- [ ] Stop prevents new claims and drains every active Worker Session before the Worker shows
+- [x] Stop prevents new claims and drains every active Worker Session before the Worker shows
       stopped; draining state stays running/waiting while any session is unfinished.
-- [ ] Each active Worker Session has its own opencode session, tmux window, Agent Attachment, Agent
+- [x] Each active Worker Session has its own opencode session, tmux window, Agent Attachment, Agent
       Chat link and Worker Session row; Finish, transitions, pty close, session loss and restart
       reconcile act per session.
-- [ ] Unexpected death of one active session adds its failure comment, finishes it, sets
+- [x] Unexpected death of one active session adds its failure comment, finishes it, sets
       `started=false`, leaves Ticket Followed, and does not kill other active sessions; no new
       claims occur until Start.
-- [ ] With `maxWorkers > 1`, a non-Git-root Home Option is blocked and Start fails with
+- [x] With `maxWorkers > 1`, a non-Git-root Home Option is blocked and Start fails with
       `WORKER_HOME_NOT_GIT`; with `maxWorkers == 1`, non-Git paths and existing launch behavior are
       unchanged.
-- [ ] With `maxWorkers > 1`, each claim creates the sibling worktree and branch from the Home
+- [x] With `maxWorkers > 1`, each claim creates the sibling worktree and branch from the Home
       Option path's `HEAD`, launches the session in that worktree, uses the worktree prompt
       contract, and applies the launch-failure policy when creation fails; Worker never deletes
       worktrees or branches automatically.
-- [ ] Worker list/panel returns and renders `maxWorkers`, `activeCount`, and ordered
+- [x] Worker list/panel returns and renders `maxWorkers`, `activeCount`, and ordered
       `currentTickets` (`currentTicket` removed), displays `activeCount/maxWorkers`, shows the first
       current ticket plus `+N more`, keeps waiting precedence for any waiting session, and updates
       Start/Stop confirmations.
-- [ ] Worker Session list remains read-only and shows all live and finished sessions; full
+- [x] Worker Session list remains read-only and shows all live and finished sessions; full
       `./scripts/check.sh`, API documentation generation, frontend tests, and browser verification
       pass.
-- [ ] Worker prompt is byte-for-byte unchanged for `maxWorkers == 1` and matches the quoted
+- [x] Worker prompt is byte-for-byte unchanged for `maxWorkers == 1` and matches the quoted
       worktree contract for `maxWorkers > 1`.
 
 ## Out of Scope

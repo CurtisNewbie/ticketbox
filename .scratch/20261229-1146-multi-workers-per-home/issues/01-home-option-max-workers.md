@@ -9,14 +9,14 @@ Changing it does not yet change Worker scheduling.
 
 **Repo:** ticketbox
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Home Option storage has `maxWorkers` (integer, not null, default 1); existing Home Options
+- [x] Home Option storage has `maxWorkers` (integer, not null, default 1); existing Home Options
       migrate to 1.
-- [ ] Home Option create accepts optional `maxWorkers` (omitted defaults to 1; present must be
+- [x] Home Option create accepts optional `maxWorkers` (omitted defaults to 1; present must be
       1..10), update accepts optional `maxWorkers` (omitted preserves current; present must be
       1..10), responses always include it, and invalid values fail with `VALIDATION_FAILED`
       without changing stored data.
-- [ ] The Add/Edit Home dialog has a `Max Workers` number field with min 1, max 10 and default 1;
+- [x] The Add/Edit Home dialog has a `Max Workers` number field with min 1, max 10 and default 1;
       edit prefill, copy prefill, unchanged-form detection and submit payload include it.
-- [ ] API docs and tests cover defaults, validation, preservation, prefill, copy and payload.
+- [x] API docs and tests cover defaults, validation, preservation, prefill, copy and payload.
