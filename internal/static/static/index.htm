@@ -417,6 +417,22 @@
     white-space: nowrap;
   }
   .agent-chat-session-button:hover { text-decoration: underline; }
+  .agent-chat-ticket-links { min-width: 0; }
+  .agent-chat-ticket-button {
+    display: inline;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    white-space: inherit;
+    overflow-wrap: inherit;
+    cursor: pointer;
+  }
+  .agent-chat-ticket-button:hover { text-decoration: underline; }
+  .agent-chat-ticket-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .agent-chat-ticket-button:disabled { cursor: default; opacity: .6; }
   .agent-chat-unread-dot {
     flex: none;
     width: 8px;
@@ -5527,6 +5543,45 @@
     ticketsCell.setAttribute('data-label', 'Tickets');
     ticketsCell.textContent = view.attachedTickets;
     ticketsCell.title = view.attachedTickets;
+    var ticketItems = Array.isArray(view.attachedTicketItems) ? view.attachedTicketItems : [];
+    if (ticketItems.length > 0) {
+      ticketsCell.textContent = '';
+      var ticketLinks = document.createElement('span');
+      ticketLinks.className = 'agent-chat-ticket-links';
+      ticketItems.forEach(function (item, index) {
+        if (index > 0) {
+          var separator = document.createElement('span');
+          separator.textContent = ', ';
+          ticketLinks.appendChild(separator);
+        }
+        if (item && item.id) {
+          var ticketButton = document.createElement('button');
+          ticketButton.type = 'button';
+          ticketButton.className = 'agent-chat-ticket-button';
+          ticketButton.textContent = item.title;
+          ticketButton.title = item.title;
+          ticketButton.setAttribute('aria-label', 'Open Ticket ' + item.title);
+          ticketButton.addEventListener('click', function (event) {
+            event.stopPropagation();
+            if (ticketButton.disabled) {
+              return;
+            }
+            ticketButton.disabled = true;
+            openTicketFromAgentChat(item.id).catch(function (err) {
+              console.warn('Failed to open ticket ' + item.id, err);
+            }).finally(function () {
+              ticketButton.disabled = false;
+            });
+          });
+          ticketLinks.appendChild(ticketButton);
+        } else {
+          var ticketText = document.createElement('span');
+          ticketText.textContent = item.title;
+          ticketLinks.appendChild(ticketText);
+        }
+      });
+      ticketsCell.appendChild(ticketLinks);
+    }
     tr.appendChild(ticketsCell);
     return tr;
   }
@@ -8461,6 +8516,24 @@
       showDialog(byId('agent-chat-dialog'));
     }
     byId('agent-chat-input').focus();
+  }
+
+  async function openTicketFromAgentChat(ticketId) {
+    var id = typeof ticketId === 'string' ? ticketId.trim() : '';
+    if (id === '') {
+      return;
+    }
+    showError('agents-error', '');
+    var ticket;
+    try {
+      ticket = await requestData('/ticket/get?id=' + encodeURIComponent(id));
+    } catch (err) {
+      showError('agents-error', err && err.message ? err.message : 'Failed to load ticket');
+      return;
+    }
+    var tab = TicketboxTicketLogic.ticketOpenTab(ticket);
+    await switchTab(tab);
+    openView(ticket);
   }
 
   function openAgentChat(sessionId) {

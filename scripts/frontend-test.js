@@ -4084,6 +4084,28 @@ test('agentChatView displays session names, distinct ticket homes and comma-sepa
   assert.equal(noDetails.attachedCount, 2);
 });
 
+test('agentChatView exposes ordered attached ticket link items and ticketOpenTab picks Tickets or Deleted', () => {
+  const view = logic.agentChatView({
+    sessionId: 'ses_links',
+    attachedTicketIds: ['t1', 't2', 't3'],
+    attachedTickets: [
+      { id: ' t1 ', title: '  First Ticket  ' },
+      { id: '', title: 'No Id Ticket' },
+      { id: 't3', title: '' }
+    ]
+  });
+  assert.equal(view.attachedTickets, 'First Ticket, No Id Ticket');
+  assert.deepEqual(view.attachedTicketItems, [
+    { id: 't1', title: 'First Ticket' },
+    { id: '', title: 'No Id Ticket' }
+  ]);
+  assert.deepEqual(logic.agentChatView({ sessionId: 'ses_none' }).attachedTicketItems, []);
+  assert.equal(logic.ticketOpenTab({ restorable: true }), 'deleted');
+  assert.equal(logic.ticketOpenTab({ restorable: false }), 'tickets');
+  assert.equal(logic.ticketOpenTab({ status: 'done' }), 'tickets');
+  assert.equal(logic.ticketOpenTab(null), 'tickets');
+});
+
 test('agentChatHeaderHome shows distinct attached-ticket homes from the list or opened entry and hides without one', () => {
   const page = {
     chats: [{
@@ -5736,6 +5758,141 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
   const emptyCell = tbody.children[0].children[0];
   assert.equal(emptyCell.colSpan, 5);
   assert.equal(emptyCell.className, 'empty');
+});
+
+test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, switch to its tab and open the View dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
+    extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
+    extractEmbeddedFunction(index, 'async function openTicketFromAgentChat(ticketId) {'),
+    extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
+  ].join('\n\n');
+  function interactiveElement(tag) {
+    const element = fakeDomElement(tag);
+    element.style = {};
+    element.hidden = false;
+    element.disabled = false;
+    element.listeners = {};
+    element.addEventListener = function (type, listener) {
+      element.listeners[type] = listener;
+    };
+    return element;
+  }
+  const requests = [];
+  const switched = [];
+  const opened = [];
+  const errors = {};
+  const agentChatCalls = [];
+  let nextRequest = null;
+  const elements = {};
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { hidden: false, createElement: interactiveElement },
+    openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
+    window: {
+      setTimeout() { return 1; },
+      clearTimeout() {}
+    },
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = interactiveElement('div');
+      }
+      return elements[id];
+    },
+    closeAgentRowMenu() {},
+    openAgentRowMenu() { return false; },
+    cancelAgentRowLongPress() {},
+    agentChatUnreadDotNode() { return interactiveElement('span'); },
+    agentChatStatusNode() { return interactiveElement('span'); },
+    openAgentChat(id) { agentChatCalls.push(id); },
+    requestData(url) {
+      requests.push(url);
+      return nextRequest();
+    },
+    showError(id, message) {
+      errors[id] = message;
+    },
+    switchTab(tab) {
+      switched.push(tab);
+      return Promise.resolve();
+    },
+    openView(ticket) {
+      opened.push(ticket);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-ticket-links' });
+  async function settle() {
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  const view = logic.agentChatView({
+    sessionId: 'ses_links',
+    sessionName: 'Links',
+    running: false,
+    attachedTicketIds: ['t1', 't2', 't3'],
+    attachedTickets: [
+      { id: 't1', title: 'First Ticket', home: 'ticketbox' },
+      { id: 't2', title: 'Second Ticket', home: 'ticketbox' },
+      { id: 't3', title: 'Third Ticket', home: 'ticketbox' }
+    ]
+  });
+  const row = sandbox.createAgentChatRow(view, false, 'agents');
+  const ticketsCell = row.children[4];
+  assert.equal(ticketsCell.title, 'First Ticket, Second Ticket, Third Ticket');
+  const ticketButtons = flattenFakeDom(ticketsCell).filter((node) => node.tagName === 'BUTTON');
+  assert.deepEqual(ticketButtons.map((button) => button.textContent), ['First Ticket', 'Second Ticket', 'Third Ticket']);
+  assert.deepEqual(
+    ticketButtons.map((button) => button.getAttribute('aria-label')),
+    ['Open Ticket First Ticket', 'Open Ticket Second Ticket', 'Open Ticket Third Ticket']
+  );
+  assert.ok(ticketButtons.every((button) => button.className === 'agent-chat-ticket-button'));
+
+  const first = deferredPromise();
+  nextRequest = () => first.promise;
+  let stopped = false;
+  ticketButtons[0].listeners.click({
+    target: ticketButtons[0],
+    stopPropagation() { stopped = true; }
+  });
+  assert.equal(stopped, true);
+  assert.equal(ticketButtons[0].disabled, true);
+  ticketButtons[0].listeners.click({
+    target: ticketButtons[0],
+    stopPropagation() {}
+  });
+  assert.deepEqual(requests, ['/ticket/get?id=t1']);
+  first.resolve({ id: 't1', title: 'First Ticket', status: 'ready', restorable: false });
+  await settle();
+  assert.equal(ticketButtons[0].disabled, false);
+  assert.deepEqual(switched, ['tickets']);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].id, 't1');
+  assert.deepEqual(agentChatCalls, []);
+
+  nextRequest = () => Promise.resolve({ id: 't2', title: 'Second Ticket', status: 'draft', restorable: true });
+  ticketButtons[1].listeners.click({
+    target: ticketButtons[1],
+    stopPropagation() {}
+  });
+  await settle();
+  assert.deepEqual(switched, ['tickets', 'deleted']);
+  assert.equal(opened.length, 2);
+  assert.equal(opened[1].id, 't2');
+
+  nextRequest = () => Promise.reject(new Error('ticket missing'));
+  ticketButtons[2].listeners.click({
+    target: ticketButtons[2],
+    stopPropagation() {}
+  });
+  await settle();
+  assert.deepEqual(requests, ['/ticket/get?id=t1', '/ticket/get?id=t2', '/ticket/get?id=t3']);
+  assert.deepEqual(switched, ['tickets', 'deleted']);
+  assert.equal(opened.length, 2);
+  assert.equal(errors['agents-error'], 'ticket missing');
 });
 
 test('embedded Agents table dot uses the danger token, has no Unread text label and keeps stacked card layout well-formed', () => {

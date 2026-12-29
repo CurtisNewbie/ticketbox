@@ -947,6 +947,7 @@
       });
     }
     var ticketTitles = [];
+    var ticketItems = [];
     var homes = [];
     var chatHome = typeof chat.home === 'string' ? chat.home.trim() : '';
     if (chatHome !== '') {
@@ -957,9 +958,11 @@
         if (!ticket || typeof ticket !== 'object') {
           return;
         }
+        var id = typeof ticket.id === 'string' ? ticket.id.trim() : '';
         var title = typeof ticket.title === 'string' ? ticket.title.trim() : '';
         if (title !== '') {
           ticketTitles.push(title);
+          ticketItems.push({ id: id, title: title });
         }
         var home = typeof ticket.home === 'string' ? ticket.home.trim() : '';
         if (home !== '' && homes.indexOf(home) === -1) {
@@ -1008,6 +1011,7 @@
       attachedLabel: attachedParts.join(', '),
       home: homes.join(', '),
       attachedTickets: ticketTitles.join(', '),
+      attachedTicketItems: ticketItems,
       running: running,
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
@@ -1017,6 +1021,10 @@
       removeVisible: attachedCount === 0 && !homeAttached,
       createdAt: chat.createdAt
     };
+  }
+
+  function ticketOpenTab(ticket) {
+    return ticket && ticket.restorable === true ? TAB_DELETED : TAB_TICKETS;
   }
 
   function agentChatCloseTmuxState(chat, pending) {
@@ -6364,6 +6372,7 @@
     agentChatStatusKey: agentChatStatusKey,
     agentChatListChanged: agentChatListChanged,
     agentChatView: agentChatView,
+    ticketOpenTab: ticketOpenTab,
     agentChatListView: agentChatListView,
     agentChatListUrl: agentChatListUrl,
     agentChatEntryUrl: agentChatEntryUrl,
