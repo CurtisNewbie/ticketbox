@@ -59,6 +59,15 @@ type AgentChatLastResponse struct {
 	OutputTokens int64  `json:"outputTokens,omitempty"`
 }
 
+type AgentChatUsage struct {
+	Responses        int64 `json:"responses,omitempty"`
+	OutputTokens     int64 `json:"outputTokens,omitempty"`
+	InputTokens      int64 `json:"inputTokens,omitempty"`
+	CacheReadTokens  int64 `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+	DurationMs       int64 `json:"durationMs,omitempty"`
+}
+
 type AgentChatEntry struct {
 	SessionId            string                    `json:"sessionId"`
 	SessionName          string                    `json:"sessionName"`
@@ -78,6 +87,8 @@ type AgentChatEntry struct {
 	ContextUsage         *AgentChatContextUsage    `json:"contextUsage,omitempty"`
 	ContextUsageError    bool                      `json:"contextUsageError,omitempty"`
 	LastResponse         *AgentChatLastResponse    `json:"lastResponse,omitempty"`
+	SessionUsage         *AgentChatUsage           `json:"sessionUsage,omitempty"`
+	SessionUsageError    bool                      `json:"sessionUsageError,omitempty"`
 	CreatedAt            atom.Time                 `json:"createdAt"`
 }
 

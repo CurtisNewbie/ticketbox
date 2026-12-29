@@ -236,6 +236,14 @@
           - "modelId": (string) 
           - "durationMs": (int64) 
           - "outputTokens": (int64) 
+        - "sessionUsage": (*ticket.AgentChatUsage) 
+          - "responses": (int64) 
+          - "outputTokens": (int64) 
+          - "inputTokens": (int64) 
+          - "cacheReadTokens": (int64) 
+          - "cacheWriteTokens": (int64) 
+          - "durationMs": (int64) 
+        - "sessionUsageError": (bool) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -270,6 +278,8 @@
   	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
   	ContextUsageError bool `json:"contextUsageError,omitempty"`
   	LastResponse *AgentChatLastResponse `json:"lastResponse,omitempty"`
+  	SessionUsage *AgentChatUsage `json:"sessionUsage,omitempty"`
+  	SessionUsageError bool `json:"sessionUsageError,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -291,6 +301,15 @@
   	ModelId string `json:"modelId,omitempty"`
   	DurationMs int64 `json:"durationMs,omitempty"`
   	OutputTokens int64 `json:"outputTokens,omitempty"`
+  }
+
+  type AgentChatUsage struct {
+  	Responses int64 `json:"responses,omitempty"`
+  	OutputTokens int64 `json:"outputTokens,omitempty"`
+  	InputTokens int64 `json:"inputTokens,omitempty"`
+  	CacheReadTokens int64 `json:"cacheReadTokens,omitempty"`
+  	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+  	DurationMs int64 `json:"durationMs,omitempty"`
   }
 
   // List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
@@ -345,6 +364,8 @@
     contextUsage?: AgentChatContextUsage;
     contextUsageError?: boolean;
     lastResponse?: AgentChatLastResponse;
+    sessionUsage?: AgentChatUsage;
+    sessionUsageError?: boolean;
     createdAt?: number;
   }
 
@@ -366,6 +387,15 @@
     modelId?: string;
     durationMs?: number;
     outputTokens?: number;
+  }
+
+  export interface AgentChatUsage {
+    responses?: number;
+    outputTokens?: number;
+    inputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    durationMs?: number;
   }
   ```
 
@@ -626,6 +656,14 @@
           - "modelId": (string) 
           - "durationMs": (int64) 
           - "outputTokens": (int64) 
+        - "sessionUsage": (*ticket.AgentChatUsage) 
+          - "responses": (int64) 
+          - "outputTokens": (int64) 
+          - "inputTokens": (int64) 
+          - "cacheReadTokens": (int64) 
+          - "cacheWriteTokens": (int64) 
+          - "durationMs": (int64) 
+        - "sessionUsageError": (bool) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -657,6 +695,8 @@
   	ContextUsage *AgentChatContextUsage `json:"contextUsage,omitempty"`
   	ContextUsageError bool `json:"contextUsageError,omitempty"`
   	LastResponse *AgentChatLastResponse `json:"lastResponse,omitempty"`
+  	SessionUsage *AgentChatUsage `json:"sessionUsage,omitempty"`
+  	SessionUsageError bool `json:"sessionUsageError,omitempty"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -678,6 +718,15 @@
   	ModelId string `json:"modelId,omitempty"`
   	DurationMs int64 `json:"durationMs,omitempty"`
   	OutputTokens int64 `json:"outputTokens,omitempty"`
+  }
+
+  type AgentChatUsage struct {
+  	Responses int64 `json:"responses,omitempty"`
+  	OutputTokens int64 `json:"outputTokens,omitempty"`
+  	InputTokens int64 `json:"inputTokens,omitempty"`
+  	CacheReadTokens int64 `json:"cacheReadTokens,omitempty"`
+  	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+  	DurationMs int64 `json:"durationMs,omitempty"`
   }
 
   // Get one Agent Chat with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
@@ -727,6 +776,8 @@
     contextUsage?: AgentChatContextUsage;
     contextUsageError?: boolean;
     lastResponse?: AgentChatLastResponse;
+    sessionUsage?: AgentChatUsage;
+    sessionUsageError?: boolean;
     createdAt?: number;
   }
 
@@ -748,6 +799,15 @@
     modelId?: string;
     durationMs?: number;
     outputTokens?: number;
+  }
+
+  export interface AgentChatUsage {
+    responses?: number;
+    outputTokens?: number;
+    inputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    durationMs?: number;
   }
   ```
 

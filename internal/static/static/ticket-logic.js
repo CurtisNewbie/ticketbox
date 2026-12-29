@@ -1266,7 +1266,7 @@
     if (!chat || typeof chat !== 'object') {
       return null;
     }
-    if (chat.contextUsageError === true) {
+    if (chat.contextUsageError === true || chat.sessionUsageError === true) {
       return normalizeLastResponse(chat.lastResponse) || previous;
     }
     return normalizeLastResponse(chat.lastResponse);
@@ -1303,10 +1303,123 @@
     };
   }
 
-  function agentChatFooterLabelView(usage, lastResponse, narrow) {
+  function normalizeSessionUsage(usage) {
+    if (!usage || typeof usage !== 'object') {
+      return null;
+    }
+    var normalized = {};
+    if (positiveInteger(usage.responses)) {
+      normalized.responses = usage.responses;
+    }
+    if (positiveInteger(usage.outputTokens)) {
+      normalized.outputTokens = usage.outputTokens;
+    }
+    if (positiveInteger(usage.inputTokens)) {
+      normalized.inputTokens = usage.inputTokens;
+    }
+    if (positiveInteger(usage.cacheReadTokens)) {
+      normalized.cacheReadTokens = usage.cacheReadTokens;
+    }
+    if (positiveInteger(usage.cacheWriteTokens)) {
+      normalized.cacheWriteTokens = usage.cacheWriteTokens;
+    }
+    if (positiveInteger(usage.durationMs)) {
+      normalized.durationMs = usage.durationMs;
+    }
+    if (Object.keys(normalized).length === 0) {
+      return null;
+    }
+    return normalized;
+  }
+
+  function agentChatSessionUsageUpdate(current, chat, requestFailed) {
+    var previous = normalizeSessionUsage(current);
+    if (requestFailed === true) {
+      return previous;
+    }
+    if (!chat || typeof chat !== 'object') {
+      return null;
+    }
+    if (chat.contextUsageError === true || chat.sessionUsageError === true) {
+      return normalizeSessionUsage(chat.sessionUsage) || previous;
+    }
+    return normalizeSessionUsage(chat.sessionUsage);
+  }
+
+  function agentChatSessionUsageView(usage) {
+    var normalized = normalizeSessionUsage(usage);
+    if (!normalized) {
+      return null;
+    }
+    var responses = normalized.responses || 0;
+    var outputTokens = normalized.outputTokens || 0;
+    var inputTokens = normalized.inputTokens || 0;
+    var cacheReadTokens = normalized.cacheReadTokens || 0;
+    var cacheWriteTokens = normalized.cacheWriteTokens || 0;
+    var cacheTotal = inputTokens + cacheReadTokens + cacheWriteTokens;
+    var totalTokens = outputTokens + cacheTotal;
+    var cachePercent = cacheTotal > 0 ? Math.round(cacheReadTokens / cacheTotal * 100) : null;
+    var duration = agentChatResponseDuration(normalized.durationMs);
+    var textParts = [];
+    if (totalTokens > 0) {
+      textParts.push(formatTokenCount(totalTokens) + ' tok');
+    }
+    if (cachePercent !== null) {
+      textParts.push(cachePercent + '% Cache');
+    }
+    if (duration !== '') {
+      textParts.push(duration);
+    }
+    if (textParts.length === 0 && responses > 0) {
+      textParts.push(responses + (responses === 1 ? ' response' : ' responses'));
+    }
+    if (textParts.length === 0) {
+      return null;
+    }
+    var tooltipParts = [];
+    var usageParts = [];
+    if (responses > 0) {
+      usageParts.push(responses + (responses === 1 ? ' response' : ' responses'));
+    }
+    if (totalTokens > 0) {
+      var breakdown = [];
+      if (outputTokens > 0) {
+        breakdown.push(formatExactTokenCount(outputTokens) + ' output+reasoning');
+      }
+      if (inputTokens > 0) {
+        breakdown.push(formatExactTokenCount(inputTokens) + ' input');
+      }
+      if (cacheReadTokens > 0) {
+        breakdown.push(formatExactTokenCount(cacheReadTokens) + ' cache read');
+      }
+      if (cacheWriteTokens > 0) {
+        breakdown.push(formatExactTokenCount(cacheWriteTokens) + ' cache write');
+      }
+      usageParts.push(formatExactTokenCount(totalTokens) + ' tokens' +
+        (breakdown.length > 0 ? ' (' + breakdown.join(', ') + ')' : ''));
+    }
+    if (usageParts.length > 0) {
+      tooltipParts.push('Session usage: ' + usageParts.join(' \u00b7 '));
+    }
+    if (cachePercent !== null) {
+      tooltipParts.push('Cache hit: ' + cachePercent + '% (' + formatExactTokenCount(cacheReadTokens) +
+        ' read of ' + formatExactTokenCount(cacheTotal) + ' input tokens)');
+    }
+    if (duration !== '') {
+      tooltipParts.push('Total response time: ' + duration +
+        ' (' + (normalized.durationMs / 1000).toFixed(1) + 's)');
+    }
+    return {
+      text: 'Session ' + textParts.join(' \u00b7 '),
+      tooltip: tooltipParts.join(' \u00b7 ')
+    };
+  }
+
+  function agentChatFooterLabelView(usage, lastResponse, sessionUsage, narrow) {
     var usageView = agentChatContextUsageView(usage);
     var responseView = narrow === true ? null : agentChatLastResponseView(lastResponse);
-    if (!usageView && !responseView) {
+    var sessionView = narrow === true ? null : agentChatSessionUsageView(sessionUsage);
+    if (!usageView && !responseView && !sessionView) {
       return null;
     }
     var textParts = [];
@@ -1318,6 +1431,10 @@
     if (responseView) {
       textParts.push(responseView.text);
       tooltipParts.push(responseView.tooltip);
+    }
+    if (sessionView) {
+      textParts.push(sessionView.text);
+      tooltipParts.push(sessionView.tooltip);
     }
     return {
       text: textParts.join(' \u00b7 '),
@@ -6036,6 +6153,8 @@
     agentChatResponseDuration: agentChatResponseDuration,
     agentChatLastResponseUpdate: agentChatLastResponseUpdate,
     agentChatLastResponseView: agentChatLastResponseView,
+    agentChatSessionUsageUpdate: agentChatSessionUsageUpdate,
+    agentChatSessionUsageView: agentChatSessionUsageView,
     agentChatFooterLabelView: agentChatFooterLabelView,
     agentChatContextUsageView: agentChatContextUsageView,
     agentChatContextUsageUpdate: agentChatContextUsageUpdate,

@@ -198,14 +198,17 @@ func TestGetAgentChatEntryLastResponsePagesHistoryNewestToOldestUntilCompletedAs
 		t.Fatalf("entry JSON = %s, must stop at first completed assistant message", raw)
 	}
 	requests := lastResponseMessageRequests(oc)
-	if len(requests) != 2 {
-		t.Fatalf("message requests = %+v, want root page and one older page", requests)
+	if len(requests) != 3 {
+		t.Fatalf("message requests = %+v, want root page and both older pages for session totals", requests)
 	}
 	if requests[0].Path != "/api/session/ses_last_response_pages/message" || requests[0].Query != "" {
 		t.Fatalf("first message request = %+v, want root page without cursor", requests[0])
 	}
 	if requests[1].Path != "/api/session/ses_last_response_pages/message" || requests[1].Query != "cursor=older-token" {
 		t.Fatalf("second message request = %+v, want cursor=older-token", requests[1])
+	}
+	if requests[2].Path != "/api/session/ses_last_response_pages/message" || requests[2].Query != "cursor=oldest-token" {
+		t.Fatalf("third message request = %+v, want cursor=oldest-token", requests[2])
 	}
 }
 

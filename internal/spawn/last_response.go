@@ -25,9 +25,20 @@ type openCodeLastResponseMessage struct {
 		ID string `json:"id"`
 	} `json:"model"`
 	Tokens *struct {
+		Input     int64 `json:"input"`
 		Output    int64 `json:"output"`
 		Reasoning int64 `json:"reasoning"`
+		Cache     struct {
+			Read  int64 `json:"read"`
+			Write int64 `json:"write"`
+		} `json:"cache"`
 	} `json:"tokens"`
+}
+
+type openCodeSessionMessagesResult struct {
+	LastResponse   *ticket.AgentChatLastResponse
+	Usage          *ticket.AgentChatUsage
+	TransientError bool
 }
 
 func openCodeMessageCompletedAssistant(message openCodeLastResponseMessage) bool {
@@ -60,18 +71,20 @@ func openCodeLastResponseFromMessage(message openCodeLastResponseMessage) *ticke
 	return response
 }
 
-func fetchOpenCodeLastResponse(rail miso.Rail, sessionId string) *ticket.AgentChatLastResponse {
+func fetchOpenCodeSessionMessages(rail miso.Rail, sessionId string) openCodeSessionMessagesResult {
 	endpoint, ok := readOpenCodeEndpoint(rail)
 	if !ok {
-		return nil
+		return openCodeSessionMessagesResult{TransientError: true}
 	}
 	oc := openCodeClient{ctx: rail, rail: rail, endpoint: endpoint}
 	path := "/api/session/" + url.PathEscape(strings.TrimSpace(sessionId)) + "/message"
 	seen := map[string]bool{}
 	cursor := ""
+	var lastResponse *ticket.AgentChatLastResponse
+	usage := &ticket.AgentChatUsage{}
 	for {
 		if seen[cursor] {
-			return nil
+			return openCodeSessionMessagesResult{LastResponse: lastResponse}
 		}
 		seen[cursor] = true
 		var query url.Values
@@ -79,19 +92,31 @@ func fetchOpenCodeLastResponse(rail miso.Rail, sessionId string) *ticket.AgentCh
 			query = url.Values{"cursor": {cursor}}
 		}
 		var page openCodeLastResponsePage
-		if _, ok := oc.getJSONStatus(path, query, &page); !ok {
-			return nil
+		status, ok := oc.getJSONStatus(path, query, &page)
+		if !ok {
+			return openCodeSessionMessagesResult{
+				LastResponse:   lastResponse,
+				TransientError: openCodeStatusTransient(status),
+			}
 		}
 		for _, message := range page.Data {
-			if openCodeMessageCompletedAssistant(message) {
-				if response := openCodeLastResponseFromMessage(message); response != nil {
-					return response
-				}
+			if !openCodeMessageCompletedAssistant(message) {
+				continue
 			}
+			if lastResponse == nil {
+				lastResponse = openCodeLastResponseFromMessage(message)
+			}
+			addOpenCodeMessageUsage(usage, message)
 		}
 		cursor = strings.TrimSpace(page.Cursor.Next)
 		if cursor == "" {
-			return nil
+			break
 		}
 	}
+	result := openCodeSessionMessagesResult{LastResponse: lastResponse}
+	if usage.Responses > 0 || usage.OutputTokens > 0 || usage.InputTokens > 0 ||
+		usage.CacheReadTokens > 0 || usage.CacheWriteTokens > 0 || usage.DurationMs > 0 {
+		result.Usage = usage
+	}
+	return result
 }

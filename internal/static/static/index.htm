@@ -3139,6 +3139,7 @@
   var agentChatDraftHome = '';
   var openedAgentChatContextUsage = null;
   var openedAgentChatLastResponse = null;
+  var openedAgentChatSessionUsage = null;
   var agentChatEntrySeq = 0;
   var agentChatSeq = 0;
   var agentChatCommandsSeq = 0;
@@ -5387,6 +5388,11 @@
         openedAgentChatEntry,
         false
       );
+      openedAgentChatSessionUsage = TicketboxTicketLogic.agentChatSessionUsageUpdate(
+        openedAgentChatSessionUsage,
+        openedAgentChatEntry,
+        false
+      );
       renderAgentChatContextUsage();
       renderAgentChatTitle(id);
       renderAgentChatHome(id);
@@ -5411,6 +5417,11 @@
         null,
         true
       );
+      openedAgentChatSessionUsage = TicketboxTicketLogic.agentChatSessionUsageUpdate(
+        openedAgentChatSessionUsage,
+        null,
+        true
+      );
       renderAgentChatContextUsage();
       renderAgentChatHome(id);
       renderAgentChatStatus(id);
@@ -5426,6 +5437,7 @@
     var view = TicketboxTicketLogic.agentChatFooterLabelView(
       openedAgentChatContextUsage,
       openedAgentChatLastResponse,
+      openedAgentChatSessionUsage,
       agentChatNarrow()
     );
     host.hidden = !view;
@@ -5439,6 +5451,7 @@
   function resetAgentChatContextUsage() {
     openedAgentChatContextUsage = null;
     openedAgentChatLastResponse = null;
+    openedAgentChatSessionUsage = null;
     renderAgentChatContextUsage();
   }
 

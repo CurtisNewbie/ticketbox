@@ -30,6 +30,17 @@ type openCodeContextUsageEnvelope struct {
 	} `json:"data"`
 }
 
+func openCodeStatusTransient(status int) bool {
+	switch {
+	case status == 0, status == http.StatusUnauthorized, status == http.StatusForbidden,
+		status == http.StatusRequestTimeout, status == http.StatusTooManyRequests,
+		status >= 500 && status != http.StatusNotImplemented:
+		return true
+	default:
+		return false
+	}
+}
+
 func fetchOpenCodeContextUsage(rail miso.Rail, sessionId string) contextUsageResult {
 	endpoint, ok := readOpenCodeEndpoint(rail)
 	if !ok {
@@ -40,14 +51,10 @@ func fetchOpenCodeContextUsage(rail miso.Rail, sessionId string) contextUsageRes
 	var envelope openCodeContextUsageEnvelope
 	status, ok := oc.getJSONStatus(path, url.Values{"topItems": {"1"}, "includeText": {"false"}}, &envelope)
 	if !ok {
-		switch {
-		case status == 0, status == http.StatusUnauthorized, status == http.StatusForbidden,
-			status == http.StatusRequestTimeout, status == http.StatusTooManyRequests,
-			status >= 500 && status != http.StatusNotImplemented:
+		if openCodeStatusTransient(status) {
 			return contextUsageResult{TransientError: true}
-		default:
-			return contextUsageResult{}
 		}
+		return contextUsageResult{}
 	}
 	if envelope.Data == nil || envelope.Data.Window == nil ||
 		envelope.Data.EstimatedTotal <= 0 || envelope.Data.Window.Limit <= 0 {
