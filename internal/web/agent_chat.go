@@ -147,7 +147,7 @@ func NewAgentChat(inb *miso.Inbound, req NewAgentChatReq) (spawn.NewChatResult, 
 }
 
 // misoapi-http: GET /ticket/agent-chats
-// misoapi-desc: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (linked to a Ticket or attached to its Home) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
+// misoapi-desc: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (currently running or tmux-attached) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
 // misoapi-query: attached: true for Attached Agent Chats, false for Detached Agent Chats; omit or empty for all; any other value returns VALIDATION_FAILED
 func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {
 	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {

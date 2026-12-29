@@ -82,7 +82,7 @@ func parseAgentChatAttachedFilter(raw string) (*bool, error) {
 }
 
 func agentChatEntryAttached(entry ticket.AgentChatEntry) bool {
-	return len(entry.AttachedTicketIds) > 0 || entry.HomeAttached
+	return entry.Running || entry.CanCloseTmux || entry.HomeAttached
 }
 
 func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentChatListParam) (AgentChatListResult, error) {

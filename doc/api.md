@@ -194,7 +194,7 @@
 
 ## GET /ticket/agent-chats
 
-- Description: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (linked to a Ticket or attached to its Home) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
+- Description: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (currently running or tmux-attached) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
 - Query Parameter:
   - "attached": true for Attached Agent Chats, false for Detached Agent Chats; omit or empty for all; any other value returns VALIDATION_FAILED
   - "page": 
@@ -316,7 +316,7 @@
   	DurationMs int64 `json:"durationMs,omitempty"`
   }
 
-  // List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (linked to a Ticket or attached to its Home) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
+  // List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (currently running or tmux-attached) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
   func ListAgentChats(rail miso.Rail, attached string, page string, size string, home string) (ListAgentChatsRes, error) {
   	var res miso.GnResp[ListAgentChatsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats", "ticketbox").

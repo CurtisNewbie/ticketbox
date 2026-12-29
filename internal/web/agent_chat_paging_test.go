@@ -179,9 +179,11 @@ func TestListAgentChatsEndpointFiltersAttachedAfterHomeBeforePagingAndRejectsInv
 	prepare(t)
 	engine := newRouter()
 	t.Setenv("HOME", t.TempDir())
-	withSpawnAgentRig(t, newFakeLauncher(), &fakeTerminal{})
+	launcher := newFakeLauncher()
+	checker := withSpawnAgentRig(t, launcher, &fakeTerminal{})
 
 	tkHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
+	tkHomeStopped := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	tkPortal := createSpawnTicket(t, engine, "portal", ticket.StatusReady)
 	record := func(sessionId string, ticketIds ...string) {
 		t.Helper()
@@ -196,33 +198,44 @@ func TestListAgentChatsEndpointFiltersAttachedAfterHomeBeforePagingAndRejectsInv
 			t.Fatalf("record attachment %s: %v", sessionId, err)
 		}
 	}
-	record("ses_ticket_home", tkHome.RecordId)
-	record("ses_ticket_portal", tkPortal.RecordId)
+	record("ses_live_home", tkHome.RecordId)
+	record("ses_live_portal", tkPortal.RecordId)
+	record("ses_stopped_home", tkHomeStopped.RecordId)
 	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
-	seedPagedWebAgentChat(t, "ses_ticket_home", base)
-	seedPagedWebAgentChat(t, "ses_ticket_portal", base.Add(time.Minute))
-	seedPagedWebAgentChat(t, "ses_detached", base.Add(2*time.Minute))
+	seedPagedWebAgentChat(t, "ses_stopped_home", base)
+	seedPagedWebAgentChat(t, "ses_live_home", base.Add(2*time.Minute))
+	seedPagedWebAgentChat(t, "ses_live_portal", base.Add(3*time.Minute))
+	seedPagedWebAgentChat(t, "ses_detached", base.Add(4*time.Minute))
+	launcher.agentWindows = []spawn.AgentWindow{
+		{Session: "dev", WindowId: "@ses_live_home", WindowName: "win-ses_live_home"},
+		{Session: "dev", WindowId: "@ses_live_portal", WindowName: "win-ses_live_portal"},
+	}
+	if err := checker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
+		t.Fatalf("checker check: %v", err)
+	}
 
 	attached := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=1&size=10&attached=true", ""))
 	if attached.Error || attached.Data.Total != 2 || len(attached.Data.Chats) != 2 ||
-		attached.Data.Chats[0].SessionId != "ses_ticket_portal" || attached.Data.Chats[1].SessionId != "ses_ticket_home" {
-		t.Fatalf("attached = %+v, want newest ticket-linked chats", attached)
+		attached.Data.Chats[0].SessionId != "ses_live_portal" || attached.Data.Chats[1].SessionId != "ses_live_home" {
+		t.Fatalf("attached = %+v, want newest live ticket-linked chats", attached)
 	}
 	paged := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=2&size=1&attached=true", ""))
-	if paged.Error || paged.Data.Total != 2 || len(paged.Data.Chats) != 1 || paged.Data.Chats[0].SessionId != "ses_ticket_home" {
-		t.Fatalf("attached page 2 = %+v, want total 2 with ses_ticket_home", paged)
+	if paged.Error || paged.Data.Total != 2 || len(paged.Data.Chats) != 1 || paged.Data.Chats[0].SessionId != "ses_live_home" {
+		t.Fatalf("attached page 2 = %+v, want total 2 with ses_live_home", paged)
 	}
 	detached := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=1&size=10&attached=false", ""))
-	if detached.Error || detached.Data.Total != 1 || len(detached.Data.Chats) != 1 || detached.Data.Chats[0].SessionId != "ses_detached" {
-		t.Fatalf("detached = %+v, want only ses_detached", detached)
+	if detached.Error || detached.Data.Total != 2 || len(detached.Data.Chats) != 2 ||
+		detached.Data.Chats[0].SessionId != "ses_detached" || detached.Data.Chats[1].SessionId != "ses_stopped_home" {
+		t.Fatalf("detached = %+v, want stopped ticket chat and plain detached chat", detached)
 	}
 	combined := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=ticketbox&attached=true", ""))
-	if combined.Error || combined.Data.Total != 1 || len(combined.Data.Chats) != 1 || combined.Data.Chats[0].SessionId != "ses_ticket_home" {
-		t.Fatalf("home ticketbox attached = %+v, want ses_ticket_home", combined)
+	if combined.Error || combined.Data.Total != 1 || len(combined.Data.Chats) != 1 || combined.Data.Chats[0].SessionId != "ses_live_home" {
+		t.Fatalf("home ticketbox attached = %+v, want ses_live_home", combined)
 	}
 	combinedDetached := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=ticketbox&attached=false", ""))
-	if combinedDetached.Error || combinedDetached.Data.Total != 0 || combinedDetached.Data.Chats == nil || len(combinedDetached.Data.Chats) != 0 {
-		t.Fatalf("home ticketbox detached = %+v, want total 0 empty chats", combinedDetached)
+	if combinedDetached.Error || combinedDetached.Data.Total != 1 || len(combinedDetached.Data.Chats) != 1 ||
+		combinedDetached.Data.Chats[0].SessionId != "ses_stopped_home" {
+		t.Fatalf("home ticketbox detached = %+v, want ses_stopped_home", combinedDetached)
 	}
 
 	for _, raw := range []string{"yes", "1", "TRUE", "%20true%20x", "%20true%20", "%20"} {
