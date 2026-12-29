@@ -7993,7 +7993,7 @@
 
 ## GET /ticket/workers
 
-- Description: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+- Description: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
 - Query Parameter:
   - "page": 
   - "size": 
@@ -8059,7 +8059,7 @@
   	Title string `json:"title"`
   }
 
-  // List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+  // List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
   func ListWorkers(rail miso.Rail, page string, size string) (ListWorkersRes, error) {
   	var res miso.GnResp[ListWorkersRes]
   	err := miso.NewDynClient(rail, "/ticket/workers", "ticketbox").
@@ -8294,7 +8294,7 @@
 
 ## POST /ticket/workers/start
 
-- Description: Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a blocked Home Option, and WORKER_DRAINING while a stopped Worker still drains its current session
+- Description: Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its current session
 - JSON Request:
     - "homeOptionId": (string) 
 - JSON Response:
@@ -8354,7 +8354,7 @@
   	Title string `json:"title"`
   }
 
-  // Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a blocked Home Option, and WORKER_DRAINING while a stopped Worker still drains its current session
+  // Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its current session
   func StartWorker(rail miso.Rail, req WorkerHomeOptionReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/workers/start", "ticketbox").

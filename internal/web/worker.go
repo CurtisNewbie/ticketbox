@@ -54,7 +54,7 @@ type FinishAgentSessionReq struct {
 }
 
 // misoapi-http: GET /ticket/workers
-// misoapi-desc: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
+// misoapi-desc: List Workers for active Home Options in Home Option list order with existing list paging defaults and limits; each entry carries state (running, waiting, idle or stopped), persisted started intent, draining, blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, currentTicket {id,title,status} or null, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
 func ListWorkers(inb *miso.Inbound, req ListWorkersReq) (ListWorkersRes, error) {
 	res, err := workerService.List(inb.Rail(), sqlite.GetDB(), req.Page, req.Size)
 	if err != nil {
@@ -74,7 +74,7 @@ func ListWorkerSessions(inb *miso.Inbound, req ListWorkerSessionsReq) (ListWorke
 }
 
 // misoapi-http: POST /ticket/workers/start
-// misoapi-desc: Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a blocked Home Option, and WORKER_DRAINING while a stopped Worker still drains its current session
+// misoapi-desc: Start a Home Option's Worker; persists started=true and attempts to claim its oldest eligible Ready ticket; idempotent when already started; returns the Worker entry; failure codes VALIDATION_FAILED for blank id, HOME_OPTION_NOT_FOUND for an unknown or deleted Home Option, WORKER_HOME_PATH_MISSING for a Home Option without a usable absolute path, WORKER_HOME_NOT_GIT for a Home Option with maxWorkers greater than 1 whose path is not a Git repository root, and WORKER_DRAINING while a stopped Worker still drains its current session
 func StartWorker(inb *miso.Inbound, req WorkerHomeOptionReq) (worker.Entry, error) {
 	return workerService.Start(inb.Rail(), sqlite.GetDB(), req.HomeOptionId)
 }

@@ -51,6 +51,7 @@ const (
 	ErrCodeWorkerTicketNotDone    = "WORKER_TICKET_NOT_DONE"
 	ErrCodeHomeOptionNotFound     = "HOME_OPTION_NOT_FOUND"
 	ErrCodeWorkerHomePathMissing  = "WORKER_HOME_PATH_MISSING"
+	ErrCodeWorkerHomeNotGit       = "WORKER_HOME_NOT_GIT"
 	ErrCodeWorkerDraining         = "WORKER_DRAINING"
 	ErrCodeHomeOptionWorkerActive = "HOME_OPTION_WORKER_ACTIVE"
 )
@@ -230,8 +231,8 @@ func (s *Service) Start(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry
 	if found && state.Started {
 		return s.entryForOption(rail, db, opt)
 	}
-	if blocked, reason := homePathBlocked(opt); blocked {
-		return Entry{}, codedErr(ErrCodeWorkerHomePathMissing, "%s", reason)
+	if blocked, reason, code := homePathBlock(opt); blocked {
+		return Entry{}, codedErr(code, "%s", reason)
 	}
 	session, err := unfinishedSessionForHome(rail, db, id)
 	if err != nil {
@@ -944,8 +945,8 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 	if launcher == nil {
 		return codedErr(ErrCodeWorkerHomePathMissing, "tmux launcher is unavailable")
 	}
-	if blocked, reason := homePathBlocked(opt); blocked {
-		return codedErr(ErrCodeWorkerHomePathMissing, "%s", reason)
+	if blocked, reason, code := homePathBlock(opt); blocked {
+		return codedErr(code, "%s", reason)
 	}
 	tmuxPath, err := launcher.ResolveBinary("tmux")
 	if err != nil {
@@ -955,9 +956,18 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 	if err != nil {
 		return err
 	}
+	workDir := strings.TrimSpace(opt.AbsolutePath)
+	prompt := workerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt)
+	if opt.MaxWorkers > 1 {
+		worktree, err := createTicketWorktree(opt, t.RecordId)
+		if err != nil {
+			return err
+		}
+		workDir = worktree.path
+		prompt = workerPromptForWorktree(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt, worktree.path, worktree.branch)
+	}
 	sessionName := TmuxSessionName(opt)
 	windowName := workerWindowName(opt.Name, t.Title)
-	prompt := workerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt)
 	env := []string{
 		spawn.EnvOpencode + "=" + opencodePath,
 		spawn.EnvSessionId + "=" + sessionId,
@@ -967,7 +977,7 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 		TmuxBinary: tmuxPath,
 		Session:    sessionName,
 		WindowName: windowName,
-		WorkDir:    strings.TrimSpace(opt.AbsolutePath),
+		WorkDir:    workDir,
 		Env:        env,
 		Command:    spawn.WindowCommand,
 	})
@@ -1054,15 +1064,32 @@ func (s *Service) getTarget(sessionId string) (tmuxTarget, bool) {
 }
 
 func workerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt string) string {
+	return buildWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt, ticketWorktree{})
+}
+
+func workerPromptForWorktree(home, ticketId, ticketTitle, sessionId, extraPrompt, worktreePath, branch string) string {
+	return buildWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt, ticketWorktree{path: worktreePath, branch: branch})
+}
+
+func buildWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt string, worktree ticketWorktree) string {
+	verifyLine := "Load the ticketbox skill and the dev-flow skill. Before you start, follow dev-flow strictly: determine which lane to follow, grill the ticket with the user, and confirm the lane and plan with the user. Do not start work until the user confirms. Read the ticket description and its comments newest first, then implement, test and verify the ticket in the Home Option path."
+	if worktree.path != "" {
+		verifyLine = "Load the ticketbox skill and the dev-flow skill. Before you start, follow dev-flow strictly: determine which lane to follow, grill the ticket with the user, and confirm the lane and plan with the user. Do not start work until the user confirms. Read the ticket description and its comments newest first, then implement, test and verify the ticket in its ticket worktree."
+	}
 	lines := []string{
 		spawn.BuiltinTicketboxPrompt,
 		fmt.Sprintf("You are the Ticketbox Worker for Home \"%s\". Work on ticket %s (%s). The ticket is already Followed with followed remark session=%s; do not move it to Followed.", home, ticketId, ticketTitle, sessionId),
-		"Load the ticketbox skill and the dev-flow skill. Before you start, follow dev-flow strictly: determine which lane to follow, grill the ticket with the user, and confirm the lane and plan with the user. Do not start work until the user confirms. Read the ticket description and its comments newest first, then implement, test and verify the ticket in the Home Option path.",
+		verifyLine,
+	}
+	if worktree.path != "" {
+		lines = append(lines, fmt.Sprintf("The ticket worktree is %s on branch %s; work in that worktree and report its directory to Ticketbox with the ticketbox skill so Branch diff can include it.", worktree.path, worktree.branch))
+	}
+	lines = append(lines,
 		"Rename this opencode session to a short meaningful title that you derive from the ticket (summarize if helpful) using the opencode session rename tool (opencode_session_rename, or tools.opencode.session.rename in Code Mode).",
 		"Commit the verified change on its branch and append a concise handover comment to the ticket. Keep the ticket Followed and stop this turn without calling finish; the Worker keeps the session while the ticket stays Followed and waits for the user's review.",
 		fmt.Sprintf(`Only after the code is merged and the user explicitly agrees that the task is done, move the ticket to done with the required remark and call POST /ticket/agent/session/finish with {"id":"%s","sessionId":"%s","reason":"<short reason>"} so the Worker releases this session. Do not move the ticket to done or call finish earlier. Never move a completed ticket back to ready; hand it back to ready only when the user agrees the task is not done (for example wrong, unclear, blocked or already solved), and confirm with the user first. If the ticket leaves Followed, stop without calling finish; the Worker closes the session when the ticket leaves Followed. Do not call finish while still working, and do not change the ticket status only to finish.`, ticketId, sessionId),
 		"After finish, the Worker waits for this turn to become idle and then closes the tmux window; the Agent Chat remains viewable.",
-	}
+	)
 	if extra := strings.TrimSpace(extraPrompt); extra != "" {
 		lines = append(lines, extra)
 	}
@@ -1320,21 +1347,29 @@ func loadCurrentTicket(rail miso.Rail, db *gorm.DB, ticketId string) (*CurrentTi
 }
 
 func homePathBlocked(opt homeoption.HomeOption) (bool, string) {
+	blocked, reason, _ := homePathBlock(opt)
+	return blocked, reason
+}
+
+func homePathBlock(opt homeoption.HomeOption) (bool, string, string) {
 	path := strings.TrimSpace(opt.AbsolutePath)
 	if path == "" {
-		return true, "Home Option has no absolute path"
+		return true, "Home Option has no absolute path", ErrCodeWorkerHomePathMissing
 	}
 	if !filepath.IsAbs(path) {
-		return true, "Home Option path is not absolute"
+		return true, "Home Option path is not absolute", ErrCodeWorkerHomePathMissing
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return true, "Home Option path is invalid: " + err.Error()
+		return true, "Home Option path is invalid: " + err.Error(), ErrCodeWorkerHomePathMissing
 	}
 	if !info.IsDir() {
-		return true, "Home Option path is not a directory"
+		return true, "Home Option path is not a directory", ErrCodeWorkerHomePathMissing
 	}
-	return false, ""
+	if opt.MaxWorkers > 1 && !isGitWorktreeRoot(path) {
+		return true, homeNotGitReason, ErrCodeWorkerHomeNotGit
+	}
+	return false, "", ""
 }
 
 func codedErr(code string, msg string, args ...any) error {

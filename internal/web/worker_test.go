@@ -213,6 +213,40 @@ func listHomeOptionId(t *testing.T, engine *gin.Engine, name string) string {
 	return ""
 }
 
+func TestWorkerStartRejectsConcurrentNonGitHome(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	withSpawnAgentRig(t, launcher, &fakeTerminal{})
+	nonGit := t.TempDir()
+	created := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
+		fmt.Sprintf(`{"name":"concurrent","absolutePath":%q,"maxWorkers":2}`, nonGit)))
+	if created.Error || created.Data.ID == "" {
+		t.Fatalf("create concurrent Home Option = %+v", created)
+	}
+	list := getWorkers(t, engine, "")
+	if list.Error || len(list.Data.Workers) != 1 {
+		t.Fatalf("GET /ticket/workers = %+v", list)
+	}
+	w := list.Data.Workers[0]
+	if !w.Blocked || !strings.Contains(w.BlockedReason, "not a Git repository root") || w.State != worker.StateStopped || w.Started {
+		t.Fatalf("concurrent non-Git worker = %+v, want blocked stopped with not Git repository root reason", w)
+	}
+	resp := postWorkerAction(t, engine, "/ticket/workers/start", created.Data.ID)
+	if !resp.Error || resp.ErrorCode != worker.ErrCodeWorkerHomeNotGit {
+		t.Fatalf("start concurrent non-Git = %+v, want %s", resp, worker.ErrCodeWorkerHomeNotGit)
+	}
+	missing := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
+		`{"name":"concurrent-missing","absolutePath":"","maxWorkers":2}`))
+	if missing.Error || missing.Data.ID == "" {
+		t.Fatalf("create missing concurrent Home Option = %+v", missing)
+	}
+	missingResp := postWorkerAction(t, engine, "/ticket/workers/start", missing.Data.ID)
+	if !missingResp.Error || missingResp.ErrorCode != worker.ErrCodeWorkerHomePathMissing {
+		t.Fatalf("start consecutive missing path = %+v, want %s", missingResp, worker.ErrCodeWorkerHomePathMissing)
+	}
+}
+
 func TestHomeOptionDeleteEndpointBlockedByActiveWorker(t *testing.T) {
 	prepare(t)
 	engine := newRouter()

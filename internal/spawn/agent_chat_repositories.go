@@ -34,6 +34,10 @@ var gitRepositoryEnvVars = map[string]bool{
 }
 
 func gitCommandEnv(env []string) []string {
+	return GitCommandEnv(env)
+}
+
+func GitCommandEnv(env []string) []string {
 	cleaned := make([]string, 0, len(env))
 	for _, pair := range env {
 		name, _, ok := strings.Cut(pair, "=")
