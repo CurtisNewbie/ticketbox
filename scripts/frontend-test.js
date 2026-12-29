@@ -5451,7 +5451,8 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
     extractEmbeddedFunction(index, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
-    extractEmbeddedFunction(index, 'function renderAgentChats() {')
+    extractEmbeddedFunction(index, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
   ].join('\n\n');
   function interactiveElement(tag) {
     const element = fakeDomElement(tag);
@@ -5651,7 +5652,8 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
     extractEmbeddedFunction(index, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
-    extractEmbeddedFunction(index, 'function renderAgentChats() {')
+    extractEmbeddedFunction(index, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
   ].join('\n\n');
   const tbody = fakeDomElement('tbody');
   const elements = { 'agent-chats': tbody };
@@ -13838,6 +13840,107 @@ test('agentChatListUrl includes encoded home only when a Home is selected', () =
   );
 });
 
+test('agentChatListUrl includes the attached filter only for boolean true or false', () => {
+  assert.equal(
+    logic.agentChatListUrl(1, 10, '', true),
+    '/ticket/agent-chats?page=1&size=10&attached=true'
+  );
+  assert.equal(
+    logic.agentChatListUrl(2, 10, 'ticketbox', false),
+    '/ticket/agent-chats?page=2&size=10&home=ticketbox&attached=false'
+  );
+  assert.equal(logic.agentChatListUrl(1, 10, '', undefined), '/ticket/agent-chats?page=1&size=10');
+  assert.equal(logic.agentChatListUrl(1, 10, '', 'true'), '/ticket/agent-chats?page=1&size=10');
+});
+
+test('agentChatLoadPage carries the attached filter through clamping refetches', async () => {
+  const urls = [];
+  const responses = [
+    { page: 4, size: 8, total: 21, chats: [] },
+    { page: 3, size: 8, total: 21, chats: [{ sessionId: 'ses_last' }] }
+  ];
+  const data = await logic.agentChatLoadPage(4, 10, async (url) => {
+    urls.push(url);
+    return responses.shift();
+  }, 'ticketbox', false);
+  assert.deepEqual(urls, [
+    '/ticket/agent-chats?page=4&size=10&home=ticketbox&attached=false',
+    '/ticket/agent-chats?page=3&size=8&home=ticketbox&attached=false'
+  ]);
+  assert.equal(data.page, 3);
+});
+
+test('AGENT_CHAT_SECTIONS maps section keys to labels and attached filters', () => {
+  assert.deepEqual(logic.AGENT_CHAT_SECTIONS, [
+    { key: 'attached', label: 'Attached', attached: true },
+    { key: 'detached', label: 'Detached', attached: false }
+  ]);
+  assert.deepEqual(logic.agentChatSection(' attached '), logic.AGENT_CHAT_SECTIONS[0]);
+  assert.deepEqual(logic.agentChatSection('DETACHED'), logic.AGENT_CHAT_SECTIONS[1]);
+  assert.equal(logic.agentChatSection('other'), null);
+  assert.equal(logic.agentChatSection(null), null);
+});
+
+test('agentChatSectionPager exposes compact labels, accessible wording and bounds', () => {
+  assert.deepEqual(logic.agentChatSectionPager('Attached', 1, 10, 13), {
+    page: 1,
+    pages: 2,
+    label: '1 / 2',
+    description: 'Page 1 of 2 \u00b7 13 agent chats',
+    prevDisabled: true,
+    nextDisabled: false,
+    groupLabel: 'Attached Chats Pager',
+    prevAriaLabel: 'Previous Attached Chats Page',
+    prevTitle: 'Previous Attached Chats',
+    nextAriaLabel: 'Next Attached Chats Page',
+    nextTitle: 'Next Attached Chats'
+  });
+  const last = logic.agentChatSectionPager('Detached', 2, 10, 11);
+  assert.equal(last.label, '2 / 2');
+  assert.equal(last.prevDisabled, false);
+  assert.equal(last.nextDisabled, true);
+  assert.equal(last.groupLabel, 'Detached Chats Pager');
+  assert.equal(last.description, 'Page 2 of 2 \u00b7 11 agent chats');
+  const fallback = logic.agentChatSectionPager('  ', 1, 10, 0);
+  assert.equal(fallback.label, '1 / 1');
+  assert.equal(fallback.groupLabel, 'Agent Chats Pager');
+  assert.equal(fallback.prevDisabled, true);
+  assert.equal(fallback.nextDisabled, true);
+});
+
+test('agentChatMergeSections combines attached then detached chats for open-chat lookups', () => {
+  const merged = logic.agentChatMergeSections(
+    {
+      page: 2,
+      size: 10,
+      total: 13,
+      chats: [{ sessionId: 'ses_attached', sessionName: 'Attached', attachedTicketIds: ['t1'] }]
+    },
+    {
+      page: 1,
+      size: 10,
+      total: 6,
+      chats: [{ sessionId: 'ses_detached', sessionName: 'Detached', attachedTicketIds: [] }]
+    }
+  );
+  assert.deepEqual(merged, {
+    page: 1,
+    size: 10,
+    total: 19,
+    chats: [
+      { sessionId: 'ses_attached', sessionName: 'Attached', attachedTicketIds: ['t1'] },
+      { sessionId: 'ses_detached', sessionName: 'Detached', attachedTicketIds: [] }
+    ]
+  });
+  assert.equal(logic.agentChatHeaderTitle('ses_attached', merged, null), 'Attached');
+  assert.equal(logic.agentChatHeaderTitle('ses_detached', merged, null), 'Detached');
+  assert.equal(logic.agentChatStatusSource('ses_attached', merged, null).sessionId, 'ses_attached');
+  assert.equal(logic.agentChatStatusSource('ses_detached', merged, null).sessionId, 'ses_detached');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_attached', merged), 'ses_detached');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_detached', merged), 'ses_attached');
+  assert.deepEqual(logic.agentChatMergeSections(null, null), { page: 1, size: 0, total: 0, chats: [] });
+});
+
 test('agentChatPager labels pages and disables bounds with singular agent chat wording', () => {
   assert.deepEqual(logic.agentChatPager(1, 10, 0), {
     page: 1,
@@ -19076,6 +19179,637 @@ test('embedded Agents Home filter resets to page 1 on selection, keeps the filte
   assert.equal(reset.hidden, true);
   assert.equal(harness.sandbox.agentPage.page, 1);
   assert.equal(harness.requests[3], '/ticket/agent-chats?page=1&size=10');
+});
+
+function makeAgentSplitSectionsHarness(indexSource, options) {
+  const config = options || {};
+  const requests = [];
+  const openCalls = [];
+  const errors = {};
+  const headerCalls = [];
+  function makeNode(tag) {
+    let text = '';
+    const node = {
+      tagName: String(tag || 'div').toUpperCase(),
+      id: '',
+      className: '',
+      title: '',
+      type: '',
+      value: '',
+      hidden: false,
+      disabled: false,
+      open: false,
+      style: {},
+      attributes: {},
+      children: [],
+      listeners: {},
+      parentNode: null,
+      classList: {
+        values: new Set(),
+        toggle(name, force) {
+          if (force === undefined) {
+            if (this.values.has(name)) {
+              this.values.delete(name);
+              return false;
+            }
+            this.values.add(name);
+            return true;
+          }
+          if (force) {
+            this.values.add(name);
+          } else {
+            this.values.delete(name);
+          }
+          return !!force;
+        },
+        contains(name) {
+          return this.values.has(name);
+        }
+      },
+      appendChild(child) {
+        node.children.push(child);
+        if (child && typeof child === 'object') {
+          child.parentNode = node;
+        }
+        return child;
+      },
+      removeChild(child) {
+        const index = node.children.indexOf(child);
+        if (index !== -1) {
+          node.children.splice(index, 1);
+        }
+        return child;
+      },
+      get firstChild() {
+        return node.children[0] || null;
+      },
+      addEventListener(type, listener) {
+        node.listeners[type] = listener;
+      },
+      setAttribute(name, value) {
+        node.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+      },
+      getBoundingClientRect() {
+        return { left: 0, bottom: 0 };
+      },
+      closest() {
+        return null;
+      },
+      focus() {},
+      show() {
+        node.open = true;
+      },
+      click() {
+        if (node.disabled) {
+          return;
+        }
+        if (node.listeners.click) {
+          node.listeners.click({ target: node, preventDefault() {}, stopPropagation() {} });
+        }
+      }
+    };
+    Object.defineProperty(node, 'textContent', {
+      get() {
+        return text;
+      },
+      set(value) {
+        text = String(value);
+        node.children = [];
+      }
+    });
+    return node;
+  }
+  function makeSelect(id) {
+    const select = makeNode('select');
+    select.id = id;
+    let value = '';
+    Object.defineProperty(select, 'value', {
+      get() {
+        return value;
+      },
+      set(next) {
+        value = String(next);
+      }
+    });
+    return select;
+  }
+  const body = makeNode('body');
+  const elements = {
+    'agents-filter-home': makeSelect('agents-filter-home'),
+    'agents-filter-reset': makeNode('button'),
+    'agents-split-sections': makeNode('div'),
+    'agents-error': makeNode('p'),
+    'agent-chats': makeNode('tbody'),
+    'agent-chats-table': makeNode('table'),
+    'app-main': makeNode('main'),
+    'agent-chat-panel': makeNode('div'),
+    'agent-chat-dialog': makeNode('dialog'),
+    'agents-page-info': makeNode('span'),
+    'agents-prev': makeNode('button'),
+    'agents-next': makeNode('button')
+  };
+  elements['agents-split-sections'].hidden = true;
+  elements['agents-filter-reset'].hidden = true;
+  elements['agent-chat-panel'].hidden = true;
+  elements['agent-chat-dialog'].parentNode = body;
+  const agentChatListWrap = makeNode('div');
+  elements['agent-chats-table'].parentNode = agentChatListWrap;
+  elements['agent-chats-list-wrap'] = agentChatListWrap;
+  const documentRef = {
+    body,
+    hidden: false,
+    createElement(tag) {
+      return makeNode(tag);
+    },
+    createTextNode(value) {
+      return {
+        nodeType: 3,
+        textContent: String(value),
+        className: '',
+        attributes: {},
+        children: [],
+        getAttribute() {
+          return null;
+        },
+        addEventListener() {}
+      };
+    }
+  };
+  const windowRef = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    setTimeout(fn) {
+      fn();
+      return 0;
+    },
+    clearTimeout() {},
+    addEventListener() {}
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = makeNode('div');
+        elements[id].id = id;
+      }
+      return elements[id];
+    },
+    document: documentRef,
+    window: windowRef,
+    console: { warn() {} },
+    state: config.state || { tab: logic.TAB_AGENTS },
+    narrowMedia: { matches: config.narrow === true },
+    agentPage: config.agentPage || { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
+    agentChats: config.agentChats || null,
+    agentChatsSeq: 0,
+    agentSplitPages: {
+      attached: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null },
+      detached: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null }
+    },
+    agentSplitPending: { attached: false, detached: false },
+    agentSplitSeq: { attached: 0, detached: 0 },
+    agentSplitShown: false,
+    agentChatPagePending: false,
+    agentChatClosePending: false,
+    agentChatRemovePending: false,
+    openedAgentChatSessionId: config.openedAgentChatSessionId || '',
+    agentChatDraftHome: '',
+    openedAgentChatEntry: null,
+    agentRowLongPressTimer: null,
+    agentRowMenuReturnFocus: null,
+    renderAgentChatTitle(id) {
+      headerCalls.push('title:' + id);
+    },
+    renderAgentChatHome(id) {
+      headerCalls.push('home:' + id);
+    },
+    renderAgentChatStatus(id) {
+      headerCalls.push('status:' + id);
+    },
+    renderAgentChatSubagentBadge(id) {
+      headerCalls.push('subagent:' + id);
+    },
+    renderAgentChatWorkerBadge(id) {
+      headerCalls.push('worker:' + id);
+    },
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    openAgentChat(id) {
+      openCalls.push(id);
+    },
+    closeAgentRowTmux() {},
+    removeAgentChat() {},
+    requestData(url) {
+      requests.push(url);
+      if (config.requestData) {
+        return config.requestData(url);
+      }
+      return Promise.resolve({ page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, chats: [] });
+    }
+  };
+  const source = [
+    'var agentChatBreakpointTransfer = false;',
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
+    extractEmbeddedFunction(indexSource, 'function agentsSplitLayoutActive() {'),
+    extractEmbeddedFunction(indexSource, 'function clearAgentSplitChats() {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentSplitPages() {'),
+    extractEmbeddedFunction(indexSource, 'function moveAgentChatDialog(host) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentsSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
+    extractEmbeddedFunction(indexSource, 'function cancelAgentRowLongPress() {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatStatusNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatPager() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentHomeReset() {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentHomeFilter() {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentHomeFilter() {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(indexSource, 'function createAgentChatRow(view, selectedActive, readTab) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentSplitSections() {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentSplitSectionData(key, data) {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentSplitMergedChats() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentSplitChats(quiet) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatSection(key, page, quiet) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshAgentChatSection(key, page, quiet) {'),
+    extractEmbeddedFunction(indexSource, 'function requestAgentSplitSectionPage(key, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshAgentChats(quiet, page) {')
+  ].join('\n\n');
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-split-sections' });
+  elements['agents-error'].hidden = true;
+  elements['agents-error'].textContent = '';
+  const showErrorOriginal = sandbox.showError;
+  sandbox.showError = function (id, message) {
+    errors[id] = message;
+    showErrorOriginal(id, message);
+  };
+  async function settle() {
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { sandbox, elements, requests, openCalls, errors, headerCalls, settle };
+}
+
+function flattenSplitNodes(node) {
+  const list = [node];
+  (node.children || []).forEach((child) => {
+    list.push(...flattenSplitNodes(child));
+  });
+  return list;
+}
+
+function splitNodeText(node) {
+  if (node.nodeType === 3) {
+    return node.textContent || '';
+  }
+  return (node.textContent || '') + (node.children || []).map(splitNodeText).join('');
+}
+
+function splitPagerButton(section, ariaLabel) {
+  return flattenSplitNodes(section).find((node) =>
+    node.tagName === 'BUTTON' && node.getAttribute('aria-label') === ariaLabel
+  );
+}
+
+test('expanded split list fetches independent Attached and Detached pages and renders badge sections with compact pagers', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let resolveAttachedPage2;
+  const attachedPage2 = new Promise((resolve) => {
+    resolveAttachedPage2 = resolve;
+  });
+  const harness = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_attached_1',
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached');
+      const page = Number(parsed.searchParams.get('page'));
+      if (attached === 'true' && page === 1) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 21,
+          chats: [
+            { sessionId: 'ses_attached_1', sessionName: 'Attached One', running: false, attachedTicketIds: ['t1'] },
+            { sessionId: 'ses_attached_2', sessionName: 'Attached Two', running: false, homeAttached: true }
+          ]
+        });
+      }
+      if (attached === 'true' && page === 2) {
+        return attachedPage2;
+      }
+      if (attached === 'false' && page === 1) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 6,
+          chats: [
+            { sessionId: 'ses_detached_1', sessionName: 'Detached One', running: false, attachedTicketIds: [] }
+          ]
+        });
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  assert.equal(harness.elements['agents-split-sections'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  await harness.sandbox.refreshAgentChats(false);
+  assert.deepEqual(harness.requests, [
+    '/ticket/agent-chats?page=1&size=10&attached=true',
+    '/ticket/agent-chats?page=1&size=10&attached=false'
+  ]);
+  assert.deepEqual(harness.sandbox.agentChats, {
+    page: 1,
+    size: 10,
+    total: 27,
+    chats: [
+      { sessionId: 'ses_attached_1', sessionName: 'Attached One', running: false, attachedTicketIds: ['t1'] },
+      { sessionId: 'ses_attached_2', sessionName: 'Attached Two', running: false, homeAttached: true },
+      { sessionId: 'ses_detached_1', sessionName: 'Detached One', running: false, attachedTicketIds: [] }
+    ]
+  });
+  assert.equal(harness.headerCalls.includes('title:ses_attached_1'), true);
+
+  const host = harness.elements['agents-split-sections'];
+  assert.equal(host.children.length, 2);
+  const attachedSection = host.children[0];
+  const detachedSection = host.children[1];
+  assert.equal(attachedSection.className.includes('agent-split-section-attached'), true);
+  assert.equal(detachedSection.className.includes('agent-split-section-detached'), true);
+  const attachedBadge = flattenSplitNodes(attachedSection).find((node) => node.className.includes('agent-split-section-badge-attached'));
+  assert.ok(attachedBadge, 'missing Attached badge');
+  assert.equal(attachedBadge.textContent, 'Attached');
+  const attachedCount = flattenSplitNodes(attachedSection).find((node) => node.className.includes('agent-split-section-count'));
+  assert.equal(attachedCount.textContent, '(21)');
+  const detachedBadge = flattenSplitNodes(detachedSection).find((node) => node.className.includes('agent-split-section-badge-detached'));
+  assert.equal(detachedBadge.textContent, 'Detached');
+  const detachedCount = flattenSplitNodes(detachedSection).find((node) => node.className.includes('agent-split-section-count'));
+  assert.equal(detachedCount.textContent, '(6)');
+  assert.equal(
+    splitNodeText(flattenSplitNodes(attachedSection).find((node) => node.className.includes('agent-split-section-pager'))),
+    '\u20391 / 3\u203a'
+  );
+  const attachedPagerInfo = flattenSplitNodes(attachedSection).find((node) => node.className.includes('agent-split-pager-info'));
+  assert.equal(attachedPagerInfo.textContent, '1 / 3');
+  assert.equal(attachedPagerInfo.title, 'Page 1 of 3 \u00b7 21 agent chats');
+  const attachedPrev = splitPagerButton(attachedSection, 'Previous Attached Chats Page');
+  const attachedNext = splitPagerButton(attachedSection, 'Next Attached Chats Page');
+  assert.equal(attachedPrev.disabled, true);
+  assert.equal(attachedNext.disabled, false);
+  assert.equal(attachedPrev.title, 'Previous Attached Chats');
+  assert.equal(attachedNext.title, 'Next Attached Chats');
+  const detachedPrev = splitPagerButton(detachedSection, 'Previous Detached Chats Page');
+  const detachedNext = splitPagerButton(detachedSection, 'Next Detached Chats Page');
+  assert.equal(detachedPrev.disabled, true);
+  assert.equal(detachedNext.disabled, true);
+  const detachedPagerInfo = flattenSplitNodes(detachedSection).find((node) => node.className.includes('agent-split-pager-info'));
+  assert.equal(detachedPagerInfo.textContent, '1 / 1');
+  const sectionsWrap = flattenSplitNodes(attachedSection).find((node) => node.className.includes('agent-split-section-pager'));
+  assert.equal(sectionsWrap.getAttribute('role'), 'group');
+  assert.equal(sectionsWrap.getAttribute('aria-label'), 'Attached Chats Pager');
+
+  assert.equal(flattenSplitNodes(attachedSection).filter((node) => node.tagName === 'TR').length, 2);
+  assert.equal(flattenSplitNodes(detachedSection).filter((node) => node.tagName === 'TR').length, 1);
+  const attachedRowButton = flattenSplitNodes(attachedSection).find((node) =>
+    node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Agent Chat ses_attached_2'
+  );
+  attachedRowButton.click();
+  assert.deepEqual(harness.openCalls, ['ses_attached_2']);
+
+  const requestsBeforePage = harness.requests.length;
+  attachedNext.click();
+  const pendingAttachedSection = harness.elements['agents-split-sections'].children[0];
+  assert.equal(splitPagerButton(pendingAttachedSection, 'Next Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingAttachedSection, 'Previous Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(harness.elements['agents-split-sections'].children[1], 'Next Detached Chats Page').disabled, true);
+  assert.equal(harness.requests.length, requestsBeforePage + 1);
+  assert.equal(harness.requests[requestsBeforePage], '/ticket/agent-chats?page=2&size=10&attached=true');
+  resolveAttachedPage2({
+    page: 2,
+    size: 10,
+    total: 21,
+    chats: [
+      { sessionId: 'ses_attached_page2', sessionName: 'Attached Page Two', running: false, attachedTicketIds: ['t1'] }
+    ]
+  });
+  await harness.settle();
+  assert.equal(harness.requests.length, requestsBeforePage + 1, 'detached section must not refetch for attached page change');
+  const updatedAttached = harness.elements['agents-split-sections'].children[0];
+  const updatedInfo = flattenSplitNodes(updatedAttached).find((node) => node.className.includes('agent-split-pager-info'));
+  assert.equal(updatedInfo.textContent, '2 / 3');
+  assert.equal(splitPagerButton(updatedAttached, 'Next Attached Chats Page').disabled, false);
+  assert.equal(splitPagerButton(updatedAttached, 'Previous Attached Chats Page').disabled, false);
+  assert.equal(
+    flattenSplitNodes(updatedAttached).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_attached_page2'),
+    true
+  );
+  assert.deepEqual(
+    harness.sandbox.agentChats.chats.map((chat) => chat.sessionId),
+    ['ses_attached_page2', 'ses_detached_1']
+  );
+});
+
+test('expanded split Home filter and Reset refetch both sections from page 1 and hide empty sections', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let mode = 'initial';
+  const filterResolvers = [];
+  const harness = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_attached_1',
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      const home = parsed.searchParams.get('home') || '';
+      const page = Number(parsed.searchParams.get('page'));
+      if (mode === 'initial') {
+        return Promise.resolve({
+          page,
+          size: 10,
+          total: attached ? 12 : 11,
+          chats: attached
+            ? [{ sessionId: 'ses_attached_1', sessionName: 'Attached One', attachedTicketIds: ['t1'] }]
+            : [{ sessionId: 'ses_detached_1', sessionName: 'Detached One', attachedTicketIds: [] }]
+        });
+      }
+      if (mode === 'filtered') {
+        if (home !== 'ticketbox') {
+          return Promise.reject(new Error('missing home filter in ' + url));
+        }
+        return new Promise((resolve) => {
+          filterResolvers.push({
+            attached,
+            resolve() {
+              resolve({
+                page: 1,
+                size: 10,
+                total: attached ? 0 : 1,
+                chats: attached ? [] : [{ sessionId: 'ses_detached_home', sessionName: 'Detached Home', attachedTicketIds: [] }]
+              });
+            }
+          });
+        });
+      }
+      if (home !== '') {
+        return Promise.reject(new Error('unexpected home filter in ' + url));
+      }
+      return Promise.resolve({ page: 1, size: 10, total: 0, chats: [] });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  assert.equal(harness.elements['agents-split-sections'].children.length, 2);
+  assert.equal(
+    splitPagerButton(harness.elements['agents-split-sections'].children[0], 'Next Attached Chats Page').disabled,
+    false
+  );
+  assert.equal(
+    splitPagerButton(harness.elements['agents-split-sections'].children[1], 'Next Detached Chats Page').disabled,
+    false
+  );
+  harness.sandbox.agentSplitPages.attached.page = 2;
+  harness.sandbox.agentSplitPages.detached.page = 2;
+
+  const requestsBeforeFilter = harness.requests.length;
+  mode = 'filtered';
+  harness.elements['agents-filter-home'].value = 'ticketbox';
+  const filterPromise = harness.sandbox.applyAgentHomeFilter();
+  const pendingSections = harness.elements['agents-split-sections'].children;
+  assert.equal(pendingSections.length, 2);
+  assert.equal(splitPagerButton(pendingSections[0], 'Next Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingSections[0], 'Previous Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingSections[1], 'Next Detached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingSections[1], 'Previous Detached Chats Page').disabled, true);
+  assert.equal(filterResolvers.length, 2);
+  filterResolvers.forEach((entry) => entry.resolve());
+  await filterPromise;
+  assert.deepEqual(harness.requests.slice(requestsBeforeFilter), [
+    '/ticket/agent-chats?page=1&size=10&home=ticketbox&attached=true',
+    '/ticket/agent-chats?page=1&size=10&home=ticketbox&attached=false'
+  ]);
+  assert.equal(harness.sandbox.agentSplitPending.attached, false);
+  assert.equal(harness.sandbox.agentSplitPending.detached, false);
+  assert.equal(harness.sandbox.agentSplitPages.attached.page, 1);
+  assert.equal(harness.sandbox.agentSplitPages.detached.page, 1);
+  assert.equal(harness.elements['agents-filter-reset'].hidden, false);
+  const filteredSections = harness.elements['agents-split-sections'].children;
+  assert.equal(filteredSections.length, 1, 'zero-total Attached section must be hidden');
+  assert.equal(filteredSections[0].className.includes('agent-split-section-detached'), true);
+  assert.equal(flattenSplitNodes(filteredSections[0]).find((node) => node.className.includes('agent-split-section-count')).textContent, '(1)');
+
+  const requestsBeforeReset = harness.requests.length;
+  mode = 'empty';
+  await harness.sandbox.resetAgentHomeFilter();
+  assert.equal(harness.elements['agents-filter-home'].value, '');
+  assert.equal(harness.elements['agents-filter-reset'].hidden, true);
+  assert.deepEqual(harness.requests.slice(requestsBeforeReset), [
+    '/ticket/agent-chats?page=1&size=10&attached=true',
+    '/ticket/agent-chats?page=1&size=10&attached=false'
+  ]);
+  const emptyHost = harness.elements['agents-split-sections'];
+  assert.equal(emptyHost.children.length, 0);
+  assert.equal(harness.elements['agent-chats-list-wrap'].hidden, false);
+  const emptyRow = harness.elements['agent-chats'].children[0];
+  assert.equal(emptyRow.children[0].className, 'empty');
+  assert.equal(emptyRow.children[0].textContent, 'No agent chats yet.');
+});
+
+test('standalone Agents view and narrow layout stay single unfiltered paged lists outside the expanded split', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const standalone = makeAgentSplitSectionsHarness(index, {
+    agentPage: { page: 2, size: 10, total: 25 },
+    requestData(url) {
+      return Promise.resolve({
+        page: 2,
+        size: 10,
+        total: 25,
+        chats: [
+          { sessionId: 'ses_standalone', sessionName: 'Standalone', attachedTicketIds: [] }
+        ]
+      });
+    }
+  });
+  standalone.sandbox.renderAgentsSplitLayout();
+  assert.equal(standalone.elements['agents-split-sections'].hidden, true);
+  await standalone.sandbox.refreshAgentChats(false);
+  assert.deepEqual(standalone.requests, ['/ticket/agent-chats?page=2&size=10']);
+  assert.equal(standalone.elements['agent-chats'].children.length, 1);
+  assert.equal(standalone.elements['agents-page-info'].textContent, 'Page 2 of 3 \u00b7 25 agent chats');
+  assert.equal(standalone.elements['agents-page-info'].textContent.includes('Attached'), false);
+  assert.equal(standalone.elements['agents-split-sections'].children.length, 0);
+
+  const narrow = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_attached_1',
+    narrow: true,
+    agentPage: { page: 1, size: 10, total: 1 },
+    requestData(url) {
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: 1,
+        chats: [{ sessionId: 'ses_attached_1', sessionName: 'Narrow Chat', attachedTicketIds: ['t1'] }]
+      });
+    }
+  });
+  narrow.sandbox.renderAgentsSplitLayout();
+  assert.equal(narrow.elements['agents-split-sections'].hidden, true);
+  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
+  await narrow.sandbox.refreshAgentChats(false);
+  assert.deepEqual(narrow.requests, ['/ticket/agent-chats?page=1&size=10']);
+  assert.equal(narrow.elements['agent-chats'].children.length, 1);
+  assert.equal(narrow.elements['agents-split-sections'].children.length, 0);
+});
+
+test('closing the expanded split chat restores the standalone list with its existing page', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let closed = false;
+  const harness = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_attached_1',
+    agentPage: { page: 3, size: 10, total: 25 },
+    requestData(url) {
+      if (!closed) {
+        const parsed = new URL('http://ticketbox.test' + url);
+        const attached = parsed.searchParams.get('attached') === 'true';
+        return Promise.resolve({
+          page: Number(parsed.searchParams.get('page')),
+          size: 10,
+          total: attached ? 1 : 0,
+          chats: attached ? [{ sessionId: 'ses_attached_1', sessionName: 'Attached', attachedTicketIds: ['t1'] }] : []
+        });
+      }
+      return Promise.resolve({
+        page: 3,
+        size: 10,
+        total: 25,
+        chats: [{ sessionId: 'ses_standalone_page3', sessionName: 'Standalone Page 3', attachedTicketIds: [] }]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  assert.equal(harness.elements['agents-split-sections'].hidden, false);
+  assert.equal(harness.sandbox.agentChats.chats[0].sessionId, 'ses_attached_1');
+
+  closed = true;
+  harness.sandbox.openedAgentChatSessionId = '';
+  harness.sandbox.renderAgentsSplitLayout();
+  assert.equal(harness.elements['agents-split-sections'].hidden, true);
+  const requestsBeforeClose = harness.requests.length;
+  await harness.sandbox.refreshAgentChats(true);
+  assert.equal(harness.requests[requestsBeforeClose], '/ticket/agent-chats?page=3&size=10');
+  assert.equal(harness.elements['agent-chats'].children.length, 1);
+  assert.equal(harness.elements['agents-page-info'].textContent, 'Page 3 of 3 \u00b7 25 agent chats');
+  assert.equal(
+    flattenSplitNodes(harness.elements['agent-chats']).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_standalone_page3'),
+    true
+  );
 });
 
 // Seam: shared frontend logic for curated Agent Chat message completion suggestions.
@@ -25216,6 +25950,13 @@ function makeAgentChatSplitHarness(indexSource, options) {
       ]
     },
     agentChatsSeq: 0,
+    agentSplitPages: {
+      attached: { page: 1, size: 10, total: 0, data: null },
+      detached: { page: 1, size: 10, total: 0, data: null }
+    },
+    agentSplitPending: { attached: false, detached: false },
+    agentSplitSeq: { attached: 0, detached: 0 },
+    agentSplitShown: false,
     agentPagePending: false,
     agentChatPagePending: false,
     agentChatClosePending: false,
@@ -25331,6 +26072,9 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatDocumentVisible() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
+    extractEmbeddedFunction(indexSource, 'function agentsSplitLayoutActive() {'),
+    extractEmbeddedFunction(indexSource, 'function clearAgentSplitChats() {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentSplitPages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function moveAgentChatDialog(host) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentsSplitLayout() {'),
@@ -25345,6 +26089,16 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(indexSource, 'function createAgentChatRow(view, selectedActive, readTab) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentSplitSections() {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentSplitSectionData(key, data) {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentSplitMergedChats() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChatSection(key, page, quiet) {'),
+    extractEmbeddedFunction(indexSource, 'async function refreshAgentChatSection(key, page, quiet) {'),
+    extractEmbeddedFunction(indexSource, 'function requestAgentSplitSectionPage(key, page) {'),
+    extractEmbeddedFunction(indexSource, 'function refreshAgentSplitChatsIfActive() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentSplitChats(quiet) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
     extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
@@ -30117,7 +30871,8 @@ test('embedded Agents list and Agent Chat header render Worker markers from crea
     extractEmbeddedFunction(index, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
-    extractEmbeddedFunction(index, 'function renderAgentChats() {')
+    extractEmbeddedFunction(index, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
   ].join('\n\n');
   const tbody = fakeDomElement('tbody');
   const elements = { 'agent-chats': tbody };

@@ -194,8 +194,9 @@
 
 ## GET /ticket/agent-chats
 
-- Description: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
+- Description: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (linked to a Ticket or attached to its Home) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
 - Query Parameter:
+  - "attached": true for Attached Agent Chats, false for Detached Agent Chats; omit or empty for all; any other value returns VALIDATION_FAILED
   - "page": 
   - "size": 
   - "home": 
@@ -249,7 +250,7 @@
         - "createdAt": (int64) 
 - cURL:
   ```sh
-  curl -X GET 'http://localhost:7788/ticket/agent-chats?page=&size=&home='
+  curl -X GET 'http://localhost:7788/ticket/agent-chats?attached=&page=&size=&home='
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -315,10 +316,11 @@
   	DurationMs int64 `json:"durationMs,omitempty"`
   }
 
-  // List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
-  func ListAgentChats(rail miso.Rail, page string, size string, home string) (ListAgentChatsRes, error) {
+  // List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (linked to a Ticket or attached to its Home) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
+  func ListAgentChats(rail miso.Rail, attached string, page string, size string, home string) (ListAgentChatsRes, error) {
   	var res miso.GnResp[ListAgentChatsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats", "ticketbox").
+  		AddQuery("attached", attached).
   		AddQuery("page", page).
   		AddQuery("size", size).
   		AddQuery("home", home).
@@ -414,10 +416,11 @@
   ) {}
 
   listAgentChats() {
+    let attached: any | null = null;
     let page: any | null = null;
     let size: any | null = null;
     let home: any | null = null;
-    this.http.get<any>(`/ticketbox/ticket/agent-chats?page=${page}&size=${size}&home=${home}`)
+    this.http.get<any>(`/ticketbox/ticket/agent-chats?attached=${attached}&page=${page}&size=${size}&home=${home}`)
       .subscribe({
         next: (resp) => {
           if (resp.error) {

@@ -11,9 +11,10 @@ import (
 )
 
 type AgentChatListParam struct {
-	Page int
-	Size int
-	Home string
+	Page     int
+	Size     int
+	Home     string
+	Attached string
 }
 
 type AgentChatListResult struct {
@@ -65,8 +66,31 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.Age
 	return entries, nil
 }
 
+func parseAgentChatAttachedFilter(raw string) (*bool, error) {
+	switch raw {
+	case "":
+		return nil, nil
+	case "true":
+		value := true
+		return &value, nil
+	case "false":
+		value := false
+		return &value, nil
+	default:
+		return nil, codedErr(ErrCodeValidationFailed, "Attached must be true or false")
+	}
+}
+
+func agentChatEntryAttached(entry ticket.AgentChatEntry) bool {
+	return len(entry.AttachedTicketIds) > 0 || entry.HomeAttached
+}
+
 func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentChatListParam) (AgentChatListResult, error) {
 	page, size, err := paging.Normalize(p.Page, p.Size)
+	if err != nil {
+		return AgentChatListResult{}, err
+	}
+	attachedFilter, err := parseAgentChatAttachedFilter(p.Attached)
 	if err != nil {
 		return AgentChatListResult{}, err
 	}
@@ -87,6 +111,15 @@ func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentC
 					matched = append(matched, item)
 					break
 				}
+			}
+		}
+		items = matched
+	}
+	if attachedFilter != nil {
+		matched := make([]agentChatListEntry, 0, len(items))
+		for _, item := range items {
+			if agentChatEntryAttached(item.entry) == *attachedFilter {
+				matched = append(matched, item)
 			}
 		}
 		items = matched

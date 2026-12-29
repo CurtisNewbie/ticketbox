@@ -1751,13 +1751,33 @@
     });
   }
 
-  function agentChatListUrl(page, size, home) {
+  var AGENT_CHAT_SECTIONS = [
+    { key: 'attached', label: 'Attached', attached: true },
+    { key: 'detached', label: 'Detached', attached: false }
+  ];
+
+  function agentChatSection(key) {
+    var wanted = typeof key === 'string' ? key.trim().toLowerCase() : '';
+    for (var i = 0; i < AGENT_CHAT_SECTIONS.length; i++) {
+      if (AGENT_CHAT_SECTIONS[i].key === wanted) {
+        return AGENT_CHAT_SECTIONS[i];
+      }
+    }
+    return null;
+  }
+
+  function agentChatListUrl(page, size, home, attached) {
     var params = new URLSearchParams();
     params.set('page', page);
     params.set('size', size);
     var selectedHome = typeof home === 'string' ? home.trim() : '';
     if (selectedHome !== '') {
       params.set('home', selectedHome);
+    }
+    if (attached === true) {
+      params.set('attached', 'true');
+    } else if (attached === false) {
+      params.set('attached', 'false');
     }
     return '/ticket/agent-chats?' + params.toString();
   }
@@ -1811,18 +1831,50 @@
     };
   }
 
+  function agentChatSectionPager(label, page, size, total) {
+    var name = typeof label === 'string' ? label.trim() : '';
+    if (name === '') {
+      name = 'Agent';
+    }
+    var pager = agentChatPager(page, size, total);
+    return {
+      page: pager.page,
+      pages: pager.pages,
+      label: pager.page + ' / ' + pager.pages,
+      description: pager.label,
+      prevDisabled: pager.prevDisabled,
+      nextDisabled: pager.nextDisabled,
+      groupLabel: name + ' Chats Pager',
+      prevAriaLabel: 'Previous ' + name + ' Chats Page',
+      prevTitle: 'Previous ' + name + ' Chats',
+      nextAriaLabel: 'Next ' + name + ' Chats Page',
+      nextTitle: 'Next ' + name + ' Chats'
+    };
+  }
+
+  function agentChatMergeSections(attachedData, detachedData) {
+    var attached = agentChatListData(attachedData);
+    var detached = agentChatListData(detachedData);
+    return {
+      page: 1,
+      size: attached.size > 0 ? attached.size : detached.size,
+      total: attached.total + detached.total,
+      chats: attached.chats.concat(detached.chats)
+    };
+  }
+
   function agentChatClampPage(page, size, total) {
     var current = nonNegativeCount(page) || 1;
     return Math.min(current, agentChatPageCount(size, total));
   }
 
-  async function agentChatLoadPage(page, size, fetchPage, home) {
+  async function agentChatLoadPage(page, size, fetchPage, home, attached) {
     var targetPage = nonNegativeCount(page) || 1;
     var requestSize = nonNegativeCount(size) || DEFAULT_LIST_PAGE_SIZE;
     var data;
     var clamped;
     do {
-      var raw = await fetchPage(agentChatListUrl(targetPage, requestSize, home));
+      var raw = await fetchPage(agentChatListUrl(targetPage, requestSize, home, attached));
       data = agentChatListData(raw);
       var effectiveSize = data.size > 0 ? data.size : requestSize;
       clamped = agentChatClampPage(data.page, effectiveSize, data.total);
@@ -6239,7 +6291,11 @@
     agentChatListUrl: agentChatListUrl,
     agentChatEntryUrl: agentChatEntryUrl,
     agentChatListData: agentChatListData,
+    AGENT_CHAT_SECTIONS: AGENT_CHAT_SECTIONS,
+    agentChatSection: agentChatSection,
     agentChatPager: agentChatPager,
+    agentChatSectionPager: agentChatSectionPager,
+    agentChatMergeSections: agentChatMergeSections,
     agentChatClampPage: agentChatClampPage,
     agentChatLoadPage: agentChatLoadPage,
     agentChatStatusSource: agentChatStatusSource,

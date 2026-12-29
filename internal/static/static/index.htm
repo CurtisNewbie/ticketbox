@@ -370,6 +370,32 @@
   #agent-chats-table.agents-card-table .agent-chat-session-title { flex: 1 1 auto; }
   #agent-chats-table.agents-card-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
   #agent-chats-table.agents-card-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
+  .agents-split-sections { display: none; }
+  .agents-split-sections[hidden] { display: none !important; }
+  .agent-split-section + .agent-split-section { margin-top: 14px; }
+  .agent-split-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
+  .agent-split-section-title { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; }
+  .agent-split-section-badge { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 1px 8px; border: 1px solid transparent; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+  .agent-split-section-badge-attached { background: var(--accent-bg); border-color: var(--status-blue-border); color: var(--accent-text); }
+  .agent-split-section-badge-detached { background: var(--status-gray-bg); border-color: var(--status-gray-border); color: var(--status-gray-text); }
+  .agent-split-section-count { flex: 0 0 auto; color: var(--text-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .agent-split-section-pager { display: inline-flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; gap: 2px; min-width: 0; white-space: nowrap; }
+  .agent-split-pager-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; font-size: 17px; line-height: 1; }
+  .agent-split-pager-info { flex: 0 0 auto; min-width: 2.4rem; padding: 0 2px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+  .agent-chats-section-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
+  .agent-chats-section-table thead { display: none; }
+  .agent-chats-section-table tbody { display: flex; flex-direction: column; gap: 8px; }
+  .agent-chats-section-table tbody tr { display: flex; flex-direction: column; gap: 4px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+  .agent-chats-section-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
+  .agent-chats-section-table td.agent-chat-status-cell { overflow: visible; }
+  .agent-chats-section-table td[data-label] { width: auto; align-self: stretch; align-items: center; min-height: 22px; }
+  .agent-chats-section-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
+  .agent-chats-section-table td > * { min-width: 0; }
+  .agent-chats-section-table td:empty { display: none; }
+  .agent-chats-section-table td.agent-chat-attached-cell { display: none; }
+  .agent-chats-section-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
+  .agent-chats-section-table .agent-chat-session-title { flex: 1 1 auto; }
+  .agent-chats-section-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
   .agent-chat-session-title {
     display: flex;
     align-items: center;
@@ -1018,6 +1044,17 @@
       overscroll-behavior: contain;
       order: 4;
     }
+    main.agents-split #agents-list-panel > .pager { display: none; }
+    main.agents-split #agents-list-panel .agents-split-sections {
+      display: block;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      order: 4;
+      padding-bottom: 12px;
+    }
     main.agents-split #agent-chat-panel {
       display: flex;
       flex-direction: column;
@@ -1068,7 +1105,7 @@
       overflow-y: auto;
     }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-composer { flex: 0 0 auto; min-width: 0; }
-    main.agents-split #agent-chats-table.agents-card-table tbody tr.agent-chat-row.selected {
+    main.agents-split .agents-card-table tbody tr.agent-chat-row.selected {
       background: var(--accent-bg-soft);
       box-shadow: inset 3px 0 0 var(--accent);
       border-color: var(--accent);
@@ -2683,6 +2720,7 @@
           <span id="agents-page-info"></span>
           <button id="agents-next" type="button" disabled>Next</button>
         </footer>
+        <div id="agents-split-sections" class="agents-split-sections" hidden></div>
       </div>
       <div id="agent-chat-panel" class="agent-chat-panel" role="region" aria-label="Agent Chat" hidden></div>
     </div>
@@ -3331,6 +3369,23 @@
   };
   var agentChats = null;
   var agentChatsSeq = 0;
+  function newAgentSplitState(factory) {
+    var map = {};
+    TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (section) {
+      map[section.key] = factory();
+    });
+    return map;
+  }
+  var agentSplitPages = newAgentSplitState(function () {
+    return { page: 1, size: TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null };
+  });
+  var agentSplitPending = newAgentSplitState(function () {
+    return false;
+  });
+  var agentSplitSeq = newAgentSplitState(function () {
+    return 0;
+  });
+  var agentSplitShown = false;
   var agentChatPagePending = false;
   var agentChatRemovePending = false;
   var agentChatClosePending = false;
@@ -3476,6 +3531,27 @@
     return TicketboxTicketLogic.agentChatPresentation(openedAgentChatSessionId, agentChatDraftHome, agentChatNarrow());
   }
 
+  function agentsSplitLayoutActive() {
+    return agentChatSplitVisible(currentAgentChatPresentation());
+  }
+
+  function clearAgentSplitChats() {
+    TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (definition) {
+      var key = definition.key;
+      agentSplitPages[key].page = 1;
+      agentSplitPages[key].total = 0;
+      agentSplitPages[key].data = null;
+      agentSplitPending[key] = false;
+      agentSplitSeq[key]++;
+    });
+  }
+
+  function resetAgentSplitPages() {
+    TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (definition) {
+      agentSplitPages[definition.key].page = 1;
+    });
+  }
+
   function moveAgentChatDialog(host) {
     var dialog = byId('agent-chat-dialog');
     if (dialog && host && dialog.parentNode !== host && host.appendChild) {
@@ -3503,6 +3579,25 @@
     if (table && table.classList) {
       table.classList.toggle('agents-card-table', split || agentChatNarrow());
     }
+    var splitSections = byId('agents-split-sections');
+    if (splitSections) {
+      splitSections.hidden = !split;
+    }
+    var chatsTable = byId('agent-chats-table');
+    var chatsTableWrap = chatsTable && chatsTable.parentNode ? chatsTable.parentNode : null;
+    if (chatsTableWrap) {
+      chatsTableWrap.hidden = split;
+    }
+    if (split && !agentSplitShown) {
+      clearAgentSplitChats();
+      agentChatsSeq++;
+    } else if (!split && agentSplitShown) {
+      TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (definition) {
+        agentSplitSeq[definition.key]++;
+        agentSplitPending[definition.key] = false;
+      });
+    }
+    agentSplitShown = split;
     var dialog = byId('agent-chat-dialog');
     if (split) {
       if (panel) {
@@ -3563,6 +3658,9 @@
           renderAgentChats();
         }
         showAgentChatPanel(dialog);
+        if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
+          refreshAgentChats(true);
+        }
       };
       if (agentChatActiveTab() !== hostTab) {
         return Promise.resolve(switchTab(hostTab, { skipAgentChatReload: true })).then(showSplit);
@@ -4748,6 +4846,9 @@
       window.clearTimeout(homeKeywordTimer);
       homeKeywordTimer = null;
       agentPage.page = 1;
+      if (typeof resetAgentSplitPages === 'function') {
+        resetAgentSplitPages();
+      }
       var reloadId = openedAgentChatSessionId;
       await refreshAgentChats(false);
       if ((!options || options.skipAgentChatReload !== true) &&
@@ -5112,6 +5213,9 @@
   function applyAgentHomeFilter() {
     renderAgentHomeReset();
     agentPage.page = 1;
+    if (typeof resetAgentSplitPages === 'function') {
+      resetAgentSplitPages();
+    }
     return refreshAgentChats(false);
   }
 
@@ -5214,6 +5318,9 @@
   function renderAgentChats() {
     closeAgentRowMenu();
     renderAgentChatPager();
+    if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
+      renderAgentSplitSections();
+    }
     var readTab = agentChatActiveTab();
     var selectedActive = agentChatSplitVisible(currentAgentChatPresentation());
     var views = TicketboxTicketLogic.agentChatListView(agentChats);
@@ -5230,122 +5337,129 @@
       return;
     }
     views.forEach(function (view) {
-      var tr = document.createElement('tr');
-      var selected = selectedActive && TicketboxTicketLogic.agentChatSessionSelected(openedAgentChatSessionId, view.sessionId);
-      tr.className = selected ? 'agent-chat-row selected' : 'agent-chat-row';
-      if (selected) {
-        tr.setAttribute('aria-current', 'true');
-      }
-      var longPressOpened = false;
-      tr.addEventListener('contextmenu', function (event) {
-        if (openAgentRowMenu(view, event.clientX, event.clientY)) {
-          event.preventDefault();
-        }
-      });
-      tr.addEventListener('keydown', function (event) {
-        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
-          return;
-        }
-        var rect = tr.getBoundingClientRect ? tr.getBoundingClientRect() : { left: 0, bottom: 0 };
-        if (openAgentRowMenu(view, rect.left, rect.bottom)) {
-          event.preventDefault();
-        }
-      });
-      tr.addEventListener('pointerdown', function () {
-        longPressOpened = false;
-      });
-      tr.addEventListener('touchstart', function (event) {
-        if (!event.touches || event.touches.length !== 1) {
-          return;
-        }
-        cancelAgentRowLongPress();
-        longPressOpened = false;
-        var touch = event.touches[0];
-        agentRowLongPressTimer = window.setTimeout(function () {
-          agentRowLongPressTimer = null;
-          if (openAgentRowMenu(view, touch.clientX, touch.clientY)) {
-            longPressOpened = true;
-          }
-        }, 500);
-      }, { passive: true });
-      tr.addEventListener('touchmove', cancelAgentRowLongPress);
-      tr.addEventListener('touchend', cancelAgentRowLongPress);
-      tr.addEventListener('touchcancel', cancelAgentRowLongPress);
-      tr.addEventListener('click', function (event) {
-        if (longPressOpened) {
-          longPressOpened = false;
-          event.preventDefault();
-          return;
-        }
-        if (event.target && event.target.closest && event.target.closest('button')) {
-          return;
-        }
-        openAgentChat(view.sessionId);
-      });
-      var sessionCell = document.createElement('td');
-      sessionCell.className = 'cut';
-      sessionCell.setAttribute('data-label', 'Session');
-      sessionCell.title = view.sessionId;
-      var sessionButton = document.createElement('button');
-      sessionButton.type = 'button';
-      sessionButton.className = 'agent-chat-session-button';
-      sessionButton.textContent = view.sessionName;
-      sessionButton.title = view.sessionId;
-      sessionButton.setAttribute('aria-label', 'Open Agent Chat ' + view.sessionId);
-      sessionButton.addEventListener('click', function (event) {
-        event.stopPropagation();
-        openAgentChat(view.sessionId);
-      });
-      var sessionTitle = document.createElement('span');
-      sessionTitle.className = 'agent-chat-session-title';
-      sessionTitle.appendChild(sessionButton);
-      if (view.worker && view.worker.visible) {
-        var workerBadge = document.createElement('span');
-        workerBadge.className = 'agent-chat-worker-badge session-tone-' + view.worker.tone;
-        workerBadge.textContent = view.worker.label;
-        workerBadge.title = view.worker.tooltip;
-        workerBadge.setAttribute('role', 'img');
-        workerBadge.setAttribute('aria-label', view.worker.accessibleLabel);
-        sessionTitle.appendChild(workerBadge);
-      }
-      var unreadDot = TicketboxTicketLogic.agentChatUnreadDotVisible(view, openedAgentChatSessionId, !document.hidden, readTab)
-        ? agentChatUnreadDotNode(view)
-        : null;
-      if (unreadDot) {
-        sessionTitle.appendChild(unreadDot);
-      }
-      sessionCell.appendChild(sessionTitle);
-      tr.appendChild(sessionCell);
-      var homeCell = document.createElement('td');
-      homeCell.className = 'cut';
-      homeCell.setAttribute('data-label', 'Home');
-      homeCell.textContent = view.home;
-      homeCell.title = view.home;
-      tr.appendChild(homeCell);
-      var statusCell = document.createElement('td');
-      statusCell.className = 'agent-chat-status-cell';
-      statusCell.setAttribute('data-label', 'Status');
-      statusCell.appendChild(agentChatStatusNode(view));
-      tr.appendChild(statusCell);
-      var attachedCell = document.createElement('td');
-      attachedCell.className = 'agent-chat-attached-cell';
-      attachedCell.setAttribute('data-label', 'Attached');
-      var attached = document.createElement('span');
-      attached.className = 'agent-chat-attached';
-      attached.textContent = view.attachedLabel;
-      attachedCell.appendChild(attached);
-      tr.appendChild(attachedCell);
-      var ticketsCell = document.createElement('td');
-      ticketsCell.className = 'cut agent-chat-ticket-titles';
-      ticketsCell.setAttribute('data-label', 'Tickets');
-      ticketsCell.textContent = view.attachedTickets;
-      ticketsCell.title = view.attachedTickets;
-      tr.appendChild(ticketsCell);
-      tbody.appendChild(tr);
+      tbody.appendChild(createAgentChatRow(view, selectedActive, readTab));
     });
   }
 
+  function createAgentChatRow(view, selectedActive, readTab) {
+    var tr = document.createElement('tr');
+    var selected = selectedActive && TicketboxTicketLogic.agentChatSessionSelected(openedAgentChatSessionId, view.sessionId);
+    tr.className = selected ? 'agent-chat-row selected' : 'agent-chat-row';
+    if (selected) {
+      tr.setAttribute('aria-current', 'true');
+    }
+    var longPressOpened = false;
+    tr.addEventListener('contextmenu', function (event) {
+      if (openAgentRowMenu(view, event.clientX, event.clientY)) {
+        event.preventDefault();
+      }
+    });
+    tr.addEventListener('keydown', function (event) {
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
+        return;
+      }
+      var rect = tr.getBoundingClientRect ? tr.getBoundingClientRect() : { left: 0, bottom: 0 };
+      if (openAgentRowMenu(view, rect.left, rect.bottom)) {
+        event.preventDefault();
+      }
+    });
+    tr.addEventListener('pointerdown', function () {
+      longPressOpened = false;
+    });
+    tr.addEventListener('touchstart', function (event) {
+      if (!event.touches || event.touches.length !== 1) {
+        return;
+      }
+      cancelAgentRowLongPress();
+      longPressOpened = false;
+      var touch = event.touches[0];
+      agentRowLongPressTimer = window.setTimeout(function () {
+        agentRowLongPressTimer = null;
+        if (openAgentRowMenu(view, touch.clientX, touch.clientY)) {
+          longPressOpened = true;
+        }
+      }, 500);
+    }, { passive: true });
+    tr.addEventListener('touchmove', cancelAgentRowLongPress);
+    tr.addEventListener('touchend', cancelAgentRowLongPress);
+    tr.addEventListener('touchcancel', cancelAgentRowLongPress);
+    tr.addEventListener('click', function (event) {
+      if (longPressOpened) {
+        longPressOpened = false;
+        event.preventDefault();
+        return;
+      }
+      if (event.target && event.target.closest && event.target.closest('button')) {
+        return;
+      }
+      openAgentChat(view.sessionId);
+    });
+    var sessionCell = document.createElement('td');
+    sessionCell.className = 'cut';
+    sessionCell.setAttribute('data-label', 'Session');
+    sessionCell.title = view.sessionId;
+    var sessionButton = document.createElement('button');
+    sessionButton.type = 'button';
+    sessionButton.className = 'agent-chat-session-button';
+    sessionButton.textContent = view.sessionName;
+    sessionButton.title = view.sessionId;
+    sessionButton.setAttribute('aria-label', 'Open Agent Chat ' + view.sessionId);
+    sessionButton.addEventListener('click', function (event) {
+      event.stopPropagation();
+      openAgentChat(view.sessionId);
+    });
+    var sessionTitle = document.createElement('span');
+    sessionTitle.className = 'agent-chat-session-title';
+    sessionTitle.appendChild(sessionButton);
+    if (view.worker && view.worker.visible) {
+      var workerBadge = document.createElement('span');
+      workerBadge.className = 'agent-chat-worker-badge session-tone-' + view.worker.tone;
+      workerBadge.textContent = view.worker.label;
+      workerBadge.title = view.worker.tooltip;
+      workerBadge.setAttribute('role', 'img');
+      workerBadge.setAttribute('aria-label', view.worker.accessibleLabel);
+      sessionTitle.appendChild(workerBadge);
+    }
+    var unreadDot = TicketboxTicketLogic.agentChatUnreadDotVisible(view, openedAgentChatSessionId, !document.hidden, readTab)
+      ? agentChatUnreadDotNode(view)
+      : null;
+    if (unreadDot) {
+      sessionTitle.appendChild(unreadDot);
+    }
+    sessionCell.appendChild(sessionTitle);
+    tr.appendChild(sessionCell);
+    var homeCell = document.createElement('td');
+    homeCell.className = 'cut';
+    homeCell.setAttribute('data-label', 'Home');
+    homeCell.textContent = view.home;
+    homeCell.title = view.home;
+    tr.appendChild(homeCell);
+    var statusCell = document.createElement('td');
+    statusCell.className = 'agent-chat-status-cell';
+    statusCell.setAttribute('data-label', 'Status');
+    statusCell.appendChild(agentChatStatusNode(view));
+    tr.appendChild(statusCell);
+    var attachedCell = document.createElement('td');
+    attachedCell.className = 'agent-chat-attached-cell';
+    attachedCell.setAttribute('data-label', 'Attached');
+    var attached = document.createElement('span');
+    attached.className = 'agent-chat-attached';
+    attached.textContent = view.attachedLabel;
+    attachedCell.appendChild(attached);
+    tr.appendChild(attachedCell);
+    var ticketsCell = document.createElement('td');
+    ticketsCell.className = 'cut agent-chat-ticket-titles';
+    ticketsCell.setAttribute('data-label', 'Tickets');
+    ticketsCell.textContent = view.attachedTickets;
+    ticketsCell.title = view.attachedTickets;
+    tr.appendChild(ticketsCell);
+    return tr;
+  }
+
   async function loadAgentChats(quiet, page) {
+    if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
+      return loadAgentSplitChats(quiet);
+    }
     var target = typeof page === 'number' && page > 0 ? page : agentPage.page;
     var size = agentPage.size > 0 ? agentPage.size : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
     var home = byId('agents-filter-home').value;
@@ -5414,6 +5528,268 @@
         agentChatPagePending = false;
         renderAgentChatPager();
       }
+    }
+  }
+
+  function renderAgentSplitSections() {
+    var host = byId('agents-split-sections');
+    if (!host) {
+      return;
+    }
+    host.textContent = '';
+    var readTab = agentChatActiveTab();
+    var selectedActive = agentChatSplitVisible(currentAgentChatPresentation());
+    var chatsTable = byId('agent-chats-table');
+    var chatsTableWrap = chatsTable && chatsTable.parentNode ? chatsTable.parentNode : null;
+    var definitions = TicketboxTicketLogic.AGENT_CHAT_SECTIONS;
+    var anyData = false;
+    var total = 0;
+    definitions.forEach(function (definition) {
+      var section = agentSplitPages[definition.key];
+      if (section.data !== null) {
+        anyData = true;
+        total += section.total;
+      }
+    });
+    if (!anyData) {
+      if (chatsTableWrap) {
+        chatsTableWrap.hidden = true;
+      }
+      return;
+    }
+    if (total === 0) {
+      if (chatsTableWrap) {
+        chatsTableWrap.hidden = false;
+      }
+      return;
+    }
+    if (chatsTableWrap) {
+      chatsTableWrap.hidden = true;
+    }
+    definitions.forEach(function (definition) {
+      var key = definition.key;
+      var label = definition.label;
+      var section = agentSplitPages[key];
+      if (section.data === null || section.total <= 0) {
+        return;
+      }
+      var views = TicketboxTicketLogic.agentChatListView(section.data);
+      var node = document.createElement('section');
+      node.className = 'agent-split-section agent-split-section-' + key;
+      node.setAttribute('aria-label', label + ' Agent Chats');
+      var head = document.createElement('div');
+      head.className = 'agent-split-section-head';
+      var title = document.createElement('h3');
+      title.className = 'agent-split-section-title';
+      var badge = document.createElement('span');
+      badge.className = 'agent-split-section-badge agent-split-section-badge-' + key;
+      badge.textContent = label;
+      title.appendChild(badge);
+      title.appendChild(document.createTextNode(' '));
+      var count = document.createElement('span');
+      count.className = 'agent-split-section-count';
+      count.textContent = '(' + section.total + ')';
+      title.appendChild(count);
+      head.appendChild(title);
+      var pager = TicketboxTicketLogic.agentChatSectionPager(label, section.page, section.size, section.total);
+      var pending = agentSplitPending[key] === true;
+      var pagerWrap = document.createElement('div');
+      pagerWrap.className = 'agent-split-section-pager';
+      pagerWrap.setAttribute('role', 'group');
+      pagerWrap.setAttribute('aria-label', pager.groupLabel);
+      var prev = document.createElement('button');
+      prev.type = 'button';
+      prev.className = 'agent-split-pager-button';
+      prev.textContent = '\u2039';
+      prev.disabled = pager.prevDisabled || pending;
+      prev.setAttribute('aria-label', pager.prevAriaLabel);
+      prev.title = pager.prevTitle;
+      prev.addEventListener('click', function () {
+        requestAgentSplitSectionPage(key, pager.page - 1);
+      });
+      var info = document.createElement('span');
+      info.className = 'agent-split-pager-info';
+      info.textContent = pager.label;
+      info.title = pager.description;
+      info.setAttribute('aria-label', pager.description);
+      var next = document.createElement('button');
+      next.type = 'button';
+      next.className = 'agent-split-pager-button';
+      next.textContent = '\u203a';
+      next.disabled = pager.nextDisabled || pending;
+      next.setAttribute('aria-label', pager.nextAriaLabel);
+      next.title = pager.nextTitle;
+      next.addEventListener('click', function () {
+        requestAgentSplitSectionPage(key, pager.page + 1);
+      });
+      pagerWrap.appendChild(prev);
+      pagerWrap.appendChild(info);
+      pagerWrap.appendChild(next);
+      head.appendChild(pagerWrap);
+      node.appendChild(head);
+      var body = document.createElement('div');
+      body.className = 'agent-split-section-body';
+      var table = document.createElement('table');
+      table.className = 'agent-chats-section-table agents-card-table';
+      var tbody = document.createElement('tbody');
+      views.forEach(function (view) {
+        tbody.appendChild(createAgentChatRow(view, selectedActive, readTab));
+      });
+      table.appendChild(tbody);
+      body.appendChild(table);
+      node.appendChild(body);
+      host.appendChild(node);
+    });
+  }
+
+  function applyAgentSplitSectionData(key, data) {
+    var section = agentSplitPages[key];
+    section.page = data.page;
+    if (data.size > 0) {
+      section.size = data.size;
+    }
+    section.total = data.total;
+    section.data = data;
+  }
+
+  function applyAgentSplitMergedChats() {
+    agentChats = TicketboxTicketLogic.agentChatMergeSections(
+      agentSplitPages.attached.data,
+      agentSplitPages.detached.data
+    );
+    showError('agents-error', '');
+    renderAgentChats();
+    if (openedAgentChatSessionId !== '') {
+      renderAgentChatTitle(openedAgentChatSessionId);
+      renderAgentChatHome(openedAgentChatSessionId);
+      renderAgentChatStatus(openedAgentChatSessionId);
+      renderAgentChatSubagentBadge(openedAgentChatSessionId);
+      if (typeof renderAgentChatWorkerBadge === 'function') {
+        renderAgentChatWorkerBadge(openedAgentChatSessionId);
+      }
+      if (TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, null) === null && openedAgentChatEntry === null) {
+        loadOpenedAgentChatEntry(openedAgentChatSessionId);
+      }
+    }
+  }
+
+  async function loadAgentSplitChats(quiet) {
+    var home = byId('agents-filter-home').value;
+    var attachedPage = agentSplitPages.attached.page;
+    var detachedPage = agentSplitPages.detached.page;
+    var attachedSize = agentSplitPages.attached.size > 0
+      ? agentSplitPages.attached.size
+      : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
+    var detachedSize = agentSplitPages.detached.size > 0
+      ? agentSplitPages.detached.size
+      : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
+    var attachedSeq = ++agentSplitSeq.attached;
+    var detachedSeq = ++agentSplitSeq.detached;
+    agentSplitPending.attached = true;
+    agentSplitPending.detached = true;
+    renderAgentChats();
+    var fetchFor = function (key, expected) {
+      return function (url) {
+        return requestData(url).then(function (raw) {
+          if (expected !== agentSplitSeq[key]) {
+            throw new Error('stale Agent Chat list request');
+          }
+          return raw;
+        });
+      };
+    };
+    var results;
+    try {
+      results = await Promise.all([
+        TicketboxTicketLogic.agentChatLoadPage(attachedPage, attachedSize, fetchFor('attached', attachedSeq), home, true),
+        TicketboxTicketLogic.agentChatLoadPage(detachedPage, detachedSize, fetchFor('detached', detachedSeq), home, false)
+      ]);
+      if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || !agentsSplitLayoutActive()) {
+        return;
+      }
+      applyAgentSplitSectionData('attached', results[0]);
+      applyAgentSplitSectionData('detached', results[1]);
+      applyAgentSplitMergedChats();
+    } catch (err) {
+      if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || quiet || !agentsSplitLayoutActive()) {
+        return;
+      }
+      throw err;
+    } finally {
+      if (attachedSeq === agentSplitSeq.attached && detachedSeq === agentSplitSeq.detached) {
+        agentSplitPending.attached = false;
+        agentSplitPending.detached = false;
+        renderAgentChats();
+      }
+    }
+  }
+
+  async function loadAgentChatSection(key, page, quiet) {
+    var definition = TicketboxTicketLogic.agentChatSection(key);
+    var section = definition ? agentSplitPages[key] : null;
+    if (!section) {
+      return;
+    }
+    var target = typeof page === 'number' && page > 0 ? page : section.page;
+    var size = section.size > 0 ? section.size : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
+    var home = byId('agents-filter-home').value;
+    var attached = definition.attached;
+    var seq = ++agentSplitSeq[key];
+    var fetchPage = function (url) {
+      return requestData(url).then(function (raw) {
+        if (seq !== agentSplitSeq[key]) {
+          throw new Error('stale Agent Chat list request');
+        }
+        return raw;
+      });
+    };
+    try {
+      var data = await TicketboxTicketLogic.agentChatLoadPage(target, size, fetchPage, home, attached);
+      if (seq !== agentSplitSeq[key] || !agentsSplitLayoutActive()) {
+        return;
+      }
+      applyAgentSplitSectionData(key, data);
+      applyAgentSplitMergedChats();
+    } catch (err) {
+      if (seq !== agentSplitSeq[key] || quiet || !agentsSplitLayoutActive()) {
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async function refreshAgentChatSection(key, page, quiet) {
+    if (!agentSplitPages[key] || agentSplitPending[key]) {
+      return;
+    }
+    agentSplitPending[key] = true;
+    renderAgentChats();
+    try {
+      await loadAgentChatSection(key, page, quiet);
+    } catch (err) {
+      if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
+        showError('agents-error', err.message);
+      }
+    } finally {
+      agentSplitPending[key] = false;
+      renderAgentChats();
+    }
+  }
+
+  function requestAgentSplitSectionPage(key, page) {
+    if (!agentSplitPages[key] || agentSplitPending[key]) {
+      return;
+    }
+    var target = typeof page === 'number' && page > 0 ? page : 1;
+    if (target === agentSplitPages[key].page) {
+      return;
+    }
+    refreshAgentChatSection(key, target, false);
+  }
+
+  function refreshAgentSplitChatsIfActive() {
+    if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
+      return refreshAgentChats(true);
     }
   }
 
@@ -7871,6 +8247,9 @@
     updateAgentChatControls();
     if (agentChatSplitVisible(presentation)) {
       showAgentChatPanel(byId('agent-chat-dialog'));
+      if (typeof refreshAgentSplitChatsIfActive === 'function') {
+        refreshAgentSplitChatsIfActive();
+      }
     } else {
       showDialog(byId('agent-chat-dialog'));
     }

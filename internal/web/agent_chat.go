@@ -147,12 +147,13 @@ func NewAgentChat(inb *miso.Inbound, req NewAgentChatReq) (spawn.NewChatResult, 
 }
 
 // misoapi-http: GET /ticket/agent-chats
-// misoapi-desc: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions)
+// misoapi-desc: List Agent Chats, paged, with current attachments, cached agent status, and createdByWorker/workerState derived from Worker Session records (active, finish_requested, finished, or empty for non-worker sessions); optional attached filters to Attached (linked to a Ticket or attached to its Home) or Detached chats after the Home filter and before paging; invalid attached returns VALIDATION_FAILED
+// misoapi-query: attached: true for Attached Agent Chats, false for Detached Agent Chats; omit or empty for all; any other value returns VALIDATION_FAILED
 func ListAgentChats(inb *miso.Inbound, req ListAgentChatsReq) (ListAgentChatsRes, error) {
 	if err := spawnChecker.ReconcileHomeChats(inb.Rail(), sqlite.GetDB(), spawnLauncher); err != nil {
 		return ListAgentChatsRes{}, err
 	}
-	res, err := spawn.ListAgentChatsPaged(inb.Rail(), sqlite.GetDB(), spawnChecker, spawn.AgentChatListParam{Page: req.Page, Size: req.Size, Home: req.Home})
+	res, err := spawn.ListAgentChatsPaged(inb.Rail(), sqlite.GetDB(), spawnChecker, spawn.AgentChatListParam{Page: req.Page, Size: req.Size, Home: req.Home, Attached: inb.Query("attached")})
 	if err != nil {
 		return ListAgentChatsRes{}, err
 	}

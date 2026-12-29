@@ -175,6 +175,64 @@ func TestListAgentChatsEndpointFiltersByHomeBeforePagingAndPreservesValidation(t
 	}
 }
 
+func TestListAgentChatsEndpointFiltersAttachedAfterHomeBeforePagingAndRejectsInvalidValues(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	t.Setenv("HOME", t.TempDir())
+	withSpawnAgentRig(t, newFakeLauncher(), &fakeTerminal{})
+
+	tkHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
+	tkPortal := createSpawnTicket(t, engine, "portal", ticket.StatusReady)
+	record := func(sessionId string, ticketIds ...string) {
+		t.Helper()
+		if err := ticket.RecordAgentAttachments(miso.EmptyRail(), testDB, ticket.RecordAgentAttachmentsParam{
+			TicketIds:      ticketIds,
+			Agent:          "opencode",
+			SessionId:      sessionId,
+			TmuxSession:    "dev",
+			TmuxWindowId:   "@" + sessionId,
+			TmuxWindowName: "win-" + sessionId,
+		}); err != nil {
+			t.Fatalf("record attachment %s: %v", sessionId, err)
+		}
+	}
+	record("ses_ticket_home", tkHome.RecordId)
+	record("ses_ticket_portal", tkPortal.RecordId)
+	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	seedPagedWebAgentChat(t, "ses_ticket_home", base)
+	seedPagedWebAgentChat(t, "ses_ticket_portal", base.Add(time.Minute))
+	seedPagedWebAgentChat(t, "ses_detached", base.Add(2*time.Minute))
+
+	attached := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=1&size=10&attached=true", ""))
+	if attached.Error || attached.Data.Total != 2 || len(attached.Data.Chats) != 2 ||
+		attached.Data.Chats[0].SessionId != "ses_ticket_portal" || attached.Data.Chats[1].SessionId != "ses_ticket_home" {
+		t.Fatalf("attached = %+v, want newest ticket-linked chats", attached)
+	}
+	paged := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=2&size=1&attached=true", ""))
+	if paged.Error || paged.Data.Total != 2 || len(paged.Data.Chats) != 1 || paged.Data.Chats[0].SessionId != "ses_ticket_home" {
+		t.Fatalf("attached page 2 = %+v, want total 2 with ses_ticket_home", paged)
+	}
+	detached := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?page=1&size=10&attached=false", ""))
+	if detached.Error || detached.Data.Total != 1 || len(detached.Data.Chats) != 1 || detached.Data.Chats[0].SessionId != "ses_detached" {
+		t.Fatalf("detached = %+v, want only ses_detached", detached)
+	}
+	combined := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=ticketbox&attached=true", ""))
+	if combined.Error || combined.Data.Total != 1 || len(combined.Data.Chats) != 1 || combined.Data.Chats[0].SessionId != "ses_ticket_home" {
+		t.Fatalf("home ticketbox attached = %+v, want ses_ticket_home", combined)
+	}
+	combinedDetached := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?home=ticketbox&attached=false", ""))
+	if combinedDetached.Error || combinedDetached.Data.Total != 0 || combinedDetached.Data.Chats == nil || len(combinedDetached.Data.Chats) != 0 {
+		t.Fatalf("home ticketbox detached = %+v, want total 0 empty chats", combinedDetached)
+	}
+
+	for _, raw := range []string{"yes", "1", "TRUE", "%20true%20x", "%20true%20", "%20"} {
+		resp := decodeResp[listAgentChatsPagedData](t, serve(t, engine, http.MethodGet, "/ticket/agent-chats?attached="+raw, ""))
+		if !resp.Error || resp.ErrorCode != ticket.ErrCodeValidationFailed || resp.Msg != "Attached must be true or false" {
+			t.Fatalf("attached %q response = %+v, want %s %q", raw, resp, ticket.ErrCodeValidationFailed, "Attached must be true or false")
+		}
+	}
+}
+
 func TestListAgentChatsEndpointOrdersByStatusThenOpenCodeUpdatedTimeWithoutAttachedFirst(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
