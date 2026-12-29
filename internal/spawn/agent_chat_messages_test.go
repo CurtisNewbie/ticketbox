@@ -1978,3 +1978,74 @@ func TestAgentChatMessagesMapsImagePlaceholderHidesFilesAndExposesMaxImages(t *t
 		assertAgentChatImageURL(t, images[0].Url, "ses_chat", want.ID, 0, "", false)
 	}
 }
+
+func TestAgentChatMessagesMapsAssistantFailuresAndIgnoresIdleFailureMessages(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_idle","time":{"created":1900},"type":"idle","outcome":"failed","error":{"type":"provider.free-limit","message":"Idle duplicate failure"}},
+				{"id":"msg_ok","time":{"created":1800},"type":"assistant","content":[{"type":"text","text":"Normal answer"}],"error":null},
+				{"id":"msg_type_only","time":{"created":1700},"type":"assistant","content":[],"finish":"error","error":{"type":"provider.free-limit","message":"   "}},
+				{"id":"msg_string","time":{"created":1600},"type":"assistant","content":[],"finish":"error","error":"Plain failure"},
+				{"id":"msg_partial","time":{"created":1500},"type":"assistant","content":[{"type":"text","text":"Before failure"}],"finish":"error","error":{"type":"provider.server","message":"Upstream failed","status":500}},
+				{"id":"msg_error_only","time":{"created":1400},"type":"assistant","agent":"build","content":[],"finish":"error","error":{"type":"provider.free-limit","message":"  Free usage limit reached.  ","status":429,"retryAfterMs":3764000}}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	wantMessages := []AgentChatMessage{
+		{ID: "msg_error_only", Role: "assistant", Text: "", CreatedAt: 1400, Error: "Free usage limit reached."},
+		{ID: "msg_partial", Role: "assistant", Text: "Before failure", CreatedAt: 1500, Error: "Upstream failed", Parts: []AgentChatPart{{Type: "text", Text: "Before failure"}}},
+		{ID: "msg_string", Role: "assistant", Text: "", CreatedAt: 1600, Error: "Plain failure"},
+		{ID: "msg_type_only", Role: "assistant", Text: "", CreatedAt: 1700, Error: "provider.free-limit"},
+		{ID: "msg_ok", Role: "assistant", Text: "Normal answer", CreatedAt: 1800, Parts: []AgentChatPart{{Type: "text", Text: "Normal answer"}}},
+	}
+	if len(got.Messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want %+v", got.Messages, wantMessages)
+	}
+	for i := range wantMessages {
+		if !reflect.DeepEqual(got.Messages[i], wantMessages[i]) {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, got.Messages[i], wantMessages[i])
+		}
+	}
+
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	var payload struct {
+		Messages []map[string]json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("unmarshal snapshot %s: %v", raw, err)
+	}
+	byID := map[string]map[string]json.RawMessage{}
+	for _, message := range payload.Messages {
+		var id string
+		if err := json.Unmarshal(message["id"], &id); err != nil {
+			t.Fatalf("message id %s: %v", message["id"], err)
+		}
+		byID[id] = message
+	}
+	if string(byID["msg_error_only"]["error"]) != `"Free usage limit reached."` {
+		t.Fatalf("msg_error_only error JSON = %s, want present message", byID["msg_error_only"]["error"])
+	}
+	if _, ok := byID["msg_ok"]["error"]; ok {
+		t.Fatalf("msg_ok JSON = %s, must omit empty error", raw)
+	}
+	if _, ok := byID["msg_idle"]; ok {
+		t.Fatalf("messages JSON = %s, must omit idle failure message", raw)
+	}
+}

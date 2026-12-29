@@ -2586,6 +2586,9 @@
       }
     }
     if (message.role === AGENT_CHAT_ROLE_ASSISTANT) {
+      if (typeof message.error === 'string' && message.error.trim() !== '') {
+        view.error = message.error;
+      }
       var parts = agentChatPartsView(message.parts);
       if (parts.length > 0) {
         view.parts = parts;

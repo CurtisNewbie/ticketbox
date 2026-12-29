@@ -29434,3 +29434,96 @@ test('ticket list table and narrow rows show the Prioritized marker beside the t
   assert.ok(rule, 'missing .prioritized-marker style');
   assert.match(rule[1], /display:\s*inline-flex/);
 });
+
+test('agentChatMessagesData preserves assistant failure errors and drops empty or non-assistant errors', () => {
+  const page = logic.agentChatMessagesData({
+    messages: [
+      { id: 'm_err', role: 'assistant', text: '', createdAt: 1, error: 'Free usage limit reached.' },
+      { id: 'm_partial', role: 'assistant', text: 'Partial answer', createdAt: 2, error: 'Upstream failed', parts: [{ type: 'text', text: 'Partial answer' }] },
+      { id: 'm_blank', role: 'assistant', text: 'ok', createdAt: 3, error: '   ' },
+      { id: 'm_null', role: 'assistant', text: 'ok', createdAt: 4, error: null },
+      { id: 'm_number', role: 'assistant', text: 'ok', createdAt: 5, error: 42 },
+      { id: 'm_user', role: 'user', text: 'hi', createdAt: 6, error: 'not shown' }
+    ]
+  });
+  assert.deepEqual(page.messages, [
+    { id: 'm_err', role: 'assistant', text: '', createdAt: 1, error: 'Free usage limit reached.' },
+    {
+      id: 'm_partial',
+      role: 'assistant',
+      text: 'Partial answer',
+      createdAt: 2,
+      error: 'Upstream failed',
+      parts: [{ type: 'text', text: 'Partial answer' }]
+    },
+    { id: 'm_blank', role: 'assistant', text: 'ok', createdAt: 3 },
+    { id: 'm_null', role: 'assistant', text: 'ok', createdAt: 4 },
+    { id: 'm_number', role: 'assistant', text: 'ok', createdAt: 5 },
+    { id: 'm_user', role: 'user', text: 'hi', createdAt: 6 }
+  ]);
+});
+
+test('embedded Agent Chat renders assistant failure errors as alerts without an empty bubble', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const timestamp = new Date(2026, 4, 3, 9, 5).getTime();
+
+  const errorOnly = renderAgentChatMessageNode(index, {
+    id: 'm_err',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: '',
+    createdAt: timestamp,
+    error: 'Free usage limit reached.',
+    settledForms: []
+  });
+  const errorOnlyRole = errorOnly.children.find((node) => node.className === 'agent-chat-role');
+  assert.ok(errorOnlyRole, 'error-only assistant message must keep its role header');
+  assert.equal(errorOnlyRole.children[0].textContent, 'Assistant');
+  assert.equal(errorOnlyRole.children[1].textContent, '09:05');
+  const errorOnlyAlert = errorOnly.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-message-error'));
+  assert.ok(errorOnlyAlert, 'error-only assistant message must render an error block');
+  assert.equal(errorOnlyAlert.getAttribute('role'), 'alert');
+  assert.equal(errorOnlyAlert.textContent, 'Free usage limit reached.');
+  assert.equal(
+    flattenFakeDom(errorOnly).some((node) => String(node.className).split(/\s+/).includes('agent-chat-bubble')),
+    false,
+    'error-only assistant message must not render an empty bubble'
+  );
+
+  const partial = renderAgentChatMessageNode(index, {
+    id: 'm_partial',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'Partial answer',
+    createdAt: timestamp,
+    error: 'Upstream failed',
+    settledForms: []
+  });
+  assert.ok(flattenFakeDom(partial).some((node) => String(node.className).split(/\s+/).includes('agent-chat-bubble')));
+  const partialAlert = partial.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-message-error'));
+  assert.ok(partialAlert);
+  assert.equal(partialAlert.textContent, 'Upstream failed');
+
+  const normal = renderAgentChatMessageNode(index, {
+    id: 'm_ok',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'Normal answer',
+    createdAt: timestamp,
+    settledForms: []
+  });
+  assert.equal(
+    flattenFakeDom(normal).some((node) => String(node.className).split(/\s+/).includes('agent-chat-message-error')),
+    false,
+    'normal assistant messages must not render an error block'
+  );
+  assert.ok(flattenFakeDom(normal).some((node) => String(node.className).split(/\s+/).includes('agent-chat-bubble')));
+});
+
+test('embedded Agent Chat error block uses status danger variables and wraps within bubble width', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rule = desktopCss(index).match(/\n\s*\.agent-chat-message-error\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing .agent-chat-message-error rule');
+  assert.match(rule[1], /background:\s*var\(--status-red-bg\)/);
+  assert.match(rule[1], /border:\s*1px solid var\(--status-red-border\)/);
+  assert.match(rule[1], /color:\s*var\(--status-red-text\)/);
+  assert.match(rule[1], /max-width:\s*95%/);
+  assert.match(rule[1], /overflow-wrap:\s*anywhere/);
+});

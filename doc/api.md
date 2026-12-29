@@ -848,7 +848,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted)
+- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -890,6 +890,7 @@
           - "error": (string) 
           - "truncated": (bool) 
           - "createdAt": (int64) 
+        - "error": (string) 
       - "queuedMessages": ([]spawn.AgentChatMessage) 
       - "nextCursor": (*string) 
       - "pendingForms": ([]spawn.AgentChatPendingForm) 
@@ -953,6 +954,7 @@
   	CreatedAt int64 `json:"createdAt"`
   	Images []AgentChatImage `json:"images"`
   	Parts []AgentChatPart `json:"parts,omitempty"`
+  	Error string `json:"error,omitempty"`
   }
 
   type AgentChatPendingForm struct {
@@ -1011,7 +1013,7 @@
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted)
+  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1065,6 +1067,7 @@
     createdAt?: number;
     images?: AgentChatImage[];
     parts?: AgentChatPart[];
+    error?: string;
   }
 
   export interface AgentChatPendingForm {

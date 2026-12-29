@@ -161,6 +161,7 @@ type AgentChatMessage struct {
 	CreatedAt int64            `json:"createdAt"`
 	Images    []AgentChatImage `json:"images"`
 	Parts     []AgentChatPart  `json:"parts,omitempty"`
+	Error     string           `json:"error,omitempty"`
 }
 
 func (m AgentChatMessage) MarshalJSON() ([]byte, error) {
@@ -171,6 +172,7 @@ func (m AgentChatMessage) MarshalJSON() ([]byte, error) {
 		CreatedAt int64            `json:"createdAt"`
 		Images    []AgentChatImage `json:"images"`
 		Parts     *[]AgentChatPart `json:"parts,omitempty"`
+		Error     string           `json:"error,omitempty"`
 	}
 	images := m.Images
 	if images == nil {
@@ -182,6 +184,7 @@ func (m AgentChatMessage) MarshalJSON() ([]byte, error) {
 		Text:      m.Text,
 		CreatedAt: m.CreatedAt,
 		Images:    images,
+		Error:     m.Error,
 	}
 	if m.Role == agentChatRoleAssistant {
 		parts := m.Parts
@@ -250,16 +253,42 @@ type openCodeInboxItem struct {
 }
 
 type openCodeMessage struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Time   struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Finish  string `json:"finish"`
+	Outcome string `json:"outcome"`
+	Time    struct {
 		Created int64 `json:"created"`
 	} `json:"time"`
 	Text    string                `json:"text"`
 	Summary string                `json:"summary"`
 	Files   []json.RawMessage     `json:"files"`
 	Content []openCodeContentPart `json:"content"`
+	Error   json.RawMessage       `json:"error"`
+}
+
+type openCodeMessageError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+func openCodeMessageErrorText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return strings.TrimSpace(text)
+	}
+	var failure openCodeMessageError
+	if err := json.Unmarshal(raw, &failure); err != nil {
+		return ""
+	}
+	if message := strings.TrimSpace(failure.Message); message != "" {
+		return message
+	}
+	return strings.TrimSpace(failure.Type)
 }
 
 type openCodeContentPart struct {
@@ -685,7 +714,8 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 		}, nil, true
 	case openCodeMessageTypeAssistant:
 		content := extractOpenCodeAssistantContent(rail, message, workspace)
-		if len(content.textParts) == 0 && len(content.settledForms) == 0 && !content.hasToolPart && len(content.images) == 0 {
+		messageError := openCodeMessageErrorText(message.Error)
+		if messageError == "" && len(content.textParts) == 0 && len(content.settledForms) == 0 && !content.hasToolPart && len(content.images) == 0 {
 			return AgentChatMessage{}, nil, false
 		}
 		var parts []AgentChatPart
@@ -699,6 +729,7 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			CreatedAt: message.Time.Created,
 			Images:    openCodeDecodedImagesMetadata(sessionId, message.ID, cursor, false, content.images),
 			Parts:     parts,
+			Error:     messageError,
 		}, content.settledForms, true
 	case openCodeMessageTypeCompaction:
 		summary := openCodeCompactionSummaryText(message.Summary)

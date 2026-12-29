@@ -624,6 +624,17 @@
     max-width: 85%;
     align-self: flex-end;
   }
+  .agent-chat-message-error {
+    padding: 8px 10px;
+    border: 1px solid var(--status-red-border);
+    border-radius: 8px;
+    background: var(--status-red-bg);
+    color: var(--status-red-text);
+    overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: 95%;
+    align-self: flex-start;
+  }
   .agent-chat-message-images {
     max-width: 85%;
     align-self: flex-start;
@@ -6020,7 +6031,8 @@
     var queued = message.queued === true;
     var parts = Array.isArray(message.parts) ? message.parts : [];
     var assistantParts = message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT && parts.length > 0;
-    if (message.text !== '' || settledForms.length === 0 || assistantParts) {
+    var errorText = typeof message.error === 'string' && message.error.trim() !== '' ? message.error : '';
+    if (message.text !== '' || settledForms.length === 0 || assistantParts || errorText !== '') {
       var role = document.createElement('div');
       role.className = 'agent-chat-role';
       var label = document.createElement('span');
@@ -6078,7 +6090,7 @@
             wrap.appendChild(agentChatToolPartNode(message.id, part));
           }
         });
-      } else {
+      } else if (message.text !== '' || errorText === '') {
         var node = document.createElement('div');
         node.className = 'agent-chat-bubble';
         if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT) {
@@ -6090,6 +6102,13 @@
           node.textContent = message.text;
         }
         wrap.appendChild(node);
+      }
+      if (errorText !== '') {
+        var errorBlock = document.createElement('div');
+        errorBlock.className = 'agent-chat-message-error';
+        errorBlock.setAttribute('role', 'alert');
+        errorBlock.textContent = errorText;
+        wrap.appendChild(errorBlock);
       }
     }
     if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_USER ||
