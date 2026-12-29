@@ -512,3 +512,55 @@ func TestResolveBinaryChainsLoginShellFailure(t *testing.T) {
 		t.Fatalf("error = %v, want chained *exec.ExitError", err)
 	}
 }
+
+func TestTmuxCommandsStripInheritedTmuxEnv(t *testing.T) {
+	t.Setenv("TMUX", "/private/tmp/tmux-503/default,123,0")
+	t.Setenv("TMUX_PANE", "%1")
+	t.Setenv("TMUX_TMPDIR", "/tmp/isolated-tmux")
+	t.Setenv("LC_ALL", "en_US.UTF-8")
+	tmux := writeFakeExecutable(t, "tmux", `#!/bin/sh
+if [ -n "${TMUX:-}" ] || [ -n "${TMUX_PANE:-}" ]; then
+  printf 'leaked TMUX=%s TMUX_PANE=%s\n' "$TMUX" "$TMUX_PANE" >&2
+  exit 9
+fi
+if [ "${TMUX_TMPDIR:-}" != "/tmp/isolated-tmux" ]; then
+  printf 'lost TMUX_TMPDIR\n' >&2
+  exit 8
+fi
+case "$1" in
+  list-sessions) printf '100\t90\t80\tmain\n' ;;
+  list-panes) printf 'dev\t@1\twin\t0\n' ;;
+  list-clients) printf '/dev/ttys001\n' ;;
+  has-session) exit 1 ;;
+  new-window|new-session) printf '@42\n' ;;
+esac
+`)
+	launcher := SystemLauncher{}
+	if _, err := launcher.ListSessions(tmux); err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if _, err := launcher.ListWindows(tmux); err != nil {
+		t.Fatalf("ListWindows: %v", err)
+	}
+	if _, err := launcher.ListClients(tmux); err != nil {
+		t.Fatalf("ListClients: %v", err)
+	}
+	if _, err := launcher.NewWindow(WindowRequest{TmuxBinary: tmux, Session: "dev", WindowName: "win", WorkDir: "/work", Command: "true"}); err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	if _, err := launcher.NewSessionWindow(WindowRequest{TmuxBinary: tmux, Session: "dev", WindowName: "win", WorkDir: "/work", Command: "true"}); err != nil {
+		t.Fatalf("NewSessionWindow: %v", err)
+	}
+	if err := launcher.KillSession(tmux, "dev"); err != nil {
+		t.Fatalf("KillSession: %v", err)
+	}
+	if err := launcher.SelectWindow(tmux, "dev", "@1"); err != nil {
+		t.Fatalf("SelectWindow: %v", err)
+	}
+	if err := launcher.SwitchClient(tmux, "/dev/ttys001", "dev"); err != nil {
+		t.Fatalf("SwitchClient: %v", err)
+	}
+	if err := launcher.KillWindow(tmux, "@1"); err != nil {
+		t.Fatalf("KillWindow: %v", err)
+	}
+}

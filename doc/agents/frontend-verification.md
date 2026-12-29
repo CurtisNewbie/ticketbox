@@ -6,13 +6,17 @@ How to exercise an embedded frontend diff in a browser against isolated data.
 
 - Pick free ports for the backend, browser proxy, and any fake opencode service. Concurrent runs share
   the machine, so 17788 can already be taken.
-- Build first (`go build -o <tmp>/ticketbox .`), then run
-  `HOME=<tmp> MISO_SERVER_PORT=<free-port> MISO_TICKETBOX_OPEN_URL=false <tmp>/ticketbox`. The SQLite
-  file is `<tmp>/.ticketbox/ticketbox.db`.
+- Build first (`go build -o <tmp>/ticketbox .`), create `<tmp>/tmux`, then run
+  `HOME=<tmp> MISO_SERVER_PORT=<free-port> MISO_TICKETBOX_OPEN_URL=false TMUX_TMPDIR=<tmp>/tmux <tmp>/ticketbox`.
+  The SQLite file is `<tmp>/.ticketbox/ticketbox.db`. Agent shells inherit `TMUX` and
+  `TMUX_PANE` from opencode running inside tmux, and tmux uses `TMUX` over `TMUX_TMPDIR`:
+  run `unset TMUX TMUX_PANE` before any tmux command, or the command hits the user's real
+  tmux server.
 - Seed tickets, comments, Home Options, and other API-owned rows over
   `curl -sk https://127.0.0.1:<free-port>/...`.
-- When done, stop the backend, proxy, and fake opencode process, kill any tmux session you created,
-  close your browser tab, and delete `<tmp>`.
+- When done, stop the backend, proxy, and fake opencode process, kill any tmux session you created
+  with `tmux kill-session -t <name>` after `unset TMUX TMUX_PANE` (never `tmux kill-server` on the
+  shared server), close your browser tab, and delete `<tmp>`.
 
 ## Self-signed HTTPS in browse
 
@@ -63,8 +67,9 @@ a seeded row:
   /api/experimental/session/{id}/context/usage` is normal.
 - Insert `agent_chat` rows into `<tmp>/.ticketbox/ticketbox.db`: `record_id` (27 chars), `session_id`,
   `agent='opencode'`, `unread`, `home`, `tmux_session`, `tmux_window_id`, `tmux_window_name`,
-  `created_at`. Create a real tmux window (`tmux new-session -d -s <name> -n <window> 'sleep 600'`)
-  and put its session/window id in the row, so the checker marks the chat `homeAttached`/`running` and
+  `created_at`. After `unset TMUX TMUX_PANE`, create `<tmp>/tmux`, export `TMUX_TMPDIR=<tmp>/tmux` and
+  create a real tmux window in that isolated server (`tmux new-session -d -s <name> -n <window> 'sleep 600'`) and put
+  its session/window id in the row, so the checker marks the chat `homeAttached`/`running` and
   exposes `sessionStatus`. Wait ~3 seconds for a checker cycle.
 - Create Home Options with `POST /home-option/create` `{"name":"...","absolutePath":"<existing-dir>"}`.
 - Status rules: an active session with no pending form/permission is `working`; a pending form or

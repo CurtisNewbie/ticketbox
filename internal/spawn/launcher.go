@@ -91,7 +91,15 @@ func (SystemLauncher) ListSessions(tmuxPath string) ([]Session, error) {
 }
 
 func tmuxEnv() []string {
-	env := os.Environ()
+	source := os.Environ()
+	env := make([]string, 0, len(source)+1)
+	for _, entry := range source {
+		key, _, _ := strings.Cut(entry, "=")
+		if key == "TMUX" || key == "TMUX_PANE" {
+			continue
+		}
+		env = append(env, entry)
+	}
 	if effectiveLocaleIsUTF8(env) {
 		return env
 	}
@@ -162,7 +170,7 @@ func runTmux(tmuxPath string, args []string, env []string, label string, toolUna
 }
 
 func (SystemLauncher) NewWindow(req WindowRequest) (string, error) {
-	out, err := runTmux(req.TmuxBinary, newWindowArgs(req), nil, "new-window", false)
+	out, err := runTmux(req.TmuxBinary, newWindowArgs(req), tmuxEnv(), "new-window", false)
 	if err != nil {
 		return "", err
 	}
@@ -179,7 +187,7 @@ func (SystemLauncher) NewSessionWindow(req WindowRequest) (string, error) {
 	if err := hasCmd.Run(); err == nil {
 		return SystemLauncher{}.NewWindow(req)
 	}
-	out, err := runTmux(req.TmuxBinary, newSessionWindowArgs(req), nil, "new-session", false)
+	out, err := runTmux(req.TmuxBinary, newSessionWindowArgs(req), tmuxEnv(), "new-session", false)
 	if err != nil {
 		return "", err
 	}

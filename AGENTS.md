@@ -72,8 +72,8 @@ macOS reopens a still-running instance instead of loading the installed build), 
 `./scripts/install.sh`, then `open /Applications/Ticketbox.app`.
 
 To check the embedded frontend in a browser against isolated data, build first (`go build -o <tmp>/ticketbox .`; `go run .`
-with an overridden `HOME` tries to download the Go toolchain there), then run
-`HOME=<tmp> MISO_SERVER_PORT=<free-port> MISO_TICKETBOX_OPEN_URL=false <tmp>/ticketbox`; its SQLite file is
+with an overridden `HOME` tries to download the Go toolchain there), create `<tmp>/tmux`, then run
+`HOME=<tmp> MISO_SERVER_PORT=<free-port> MISO_TICKETBOX_OPEN_URL=false TMUX_TMPDIR=<tmp>/tmux <tmp>/ticketbox`; its SQLite file is
 `<tmp>/.ticketbox/ticketbox.db`. Seed tickets, comments and Home Options over the HTTPS API. For Agent
 Chat states, self-signed HTTPS in the browser, or a fake opencode service, see
 `doc/agents/frontend-verification.md`.
