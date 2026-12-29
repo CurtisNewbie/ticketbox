@@ -1494,7 +1494,8 @@
   .copy-icon-button.copied { color: var(--status-green-text); border-color: var(--status-green-border); }
   .edit-form { display: flex; flex-direction: column; gap: 12px; }
   .prioritized-field { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
-  .prioritized-field input { cursor: pointer; }
+  .prioritized-field input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+  .prioritized-field input:disabled { opacity: .3; cursor: not-allowed; }
   #t-status-select { min-width: 9rem; }
   .status-dropdown { position: relative; display: flex; }
   .status-dropdown-trigger { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; }

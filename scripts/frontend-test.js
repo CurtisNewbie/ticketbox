@@ -28926,6 +28926,21 @@ test('Edit dialog markup and wiring include a Prioritized checkbox disabled when
   assert.match(saveBody, /prioritized: byId\('t-edit-prioritized'\)\.checked/);
 });
 
+test('Prioritized checkbox uses the app checkbox sizing, accent color and disabled style', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rule = index.match(/\.prioritized-field input\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing .prioritized-field input style');
+  assert.match(rule[1], /width:\s*16px/);
+  assert.match(rule[1], /height:\s*16px/);
+  assert.match(rule[1], /margin:\s*0/);
+  assert.match(rule[1], /cursor:\s*pointer/);
+  assert.match(rule[1], /accent-color:\s*var\(--accent\)/);
+  const disabled = index.match(/\.prioritized-field input:disabled\s*\{([^}]*)\}/);
+  assert.ok(disabled, 'missing .prioritized-field input:disabled style');
+  assert.match(disabled[1], /opacity:\s*\.3/);
+  assert.match(disabled[1], /cursor:\s*not-allowed/);
+});
+
 test('Edit dialog unsaved drafts store, restore and mirror Prioritized with the other edit fields', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const readStart = index.indexOf('function readStoredTicketEdit(recordId) {');
