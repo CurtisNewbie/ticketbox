@@ -5946,6 +5946,22 @@ test('embedded Agents table dot uses the danger token, has no Unread text label 
   assert.match(index, /ticketsCell\.setAttribute\('data-label', 'Tickets'\)/);
   assert.match(cardRule('#agent-chats-table.agents-card-table td.agent-chat-ticket-titles'), /overflow-wrap:\s*anywhere/);
   assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-title'), /flex:\s*1 1 auto/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-title'), /align-items:\s*baseline/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-button'), /flex:\s*1 1 auto/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-button'), /white-space:\s*normal/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-button'), /overflow-wrap:\s*anywhere/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-session-button'), /text-overflow:\s*clip/);
+  assert.match(indexCssRule(index, '.agent-chat-worker-badge'), /flex:\s*0 0 auto/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-worker-badge'), /order:\s*2/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-unread-dot'), /order:\s*1/);
+  assert.match(cardRule('#agent-chats-table.agents-card-table .agent-chat-unread-dot'), /align-self:\s*center/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-session-title'), /flex:\s*1 1 auto/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-session-title'), /align-items:\s*baseline/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-session-button'), /flex:\s*1 1 auto/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-session-button'), /white-space:\s*normal/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-worker-badge'), /order:\s*2/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-unread-dot'), /order:\s*1/);
+  assert.match(indexCssRule(index, '.agent-chats-section-table .agent-chat-unread-dot'), /align-self:\s*center/);
   assert.match(index, /attachedCell\.className = 'agent-chat-attached-cell';/);
 });
 

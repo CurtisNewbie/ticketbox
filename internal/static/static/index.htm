@@ -367,8 +367,8 @@
   #agent-chats-table.agents-card-table td:empty { display: none; }
   #agent-chats-table.agents-card-table td.agent-chat-attached-cell { display: none; }
   #agent-chats-table.agents-card-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
-  #agent-chats-table.agents-card-table .agent-chat-session-title { flex: 1 1 auto; }
-  #agent-chats-table.agents-card-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+  #agent-chats-table.agents-card-table .agent-chat-session-title { flex: 1 1 auto; align-items: baseline; }
+  #agent-chats-table.agents-card-table .agent-chat-session-button { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
   #agent-chats-table.agents-card-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
   .agents-split-sections { display: none; }
   .agents-split-sections[hidden] { display: none !important; }
@@ -394,8 +394,8 @@
   .agent-chats-section-table td:empty { display: none; }
   .agent-chats-section-table td.agent-chat-attached-cell { display: none; }
   .agent-chats-section-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
-  .agent-chats-section-table .agent-chat-session-title { flex: 1 1 auto; }
-  .agent-chats-section-table .agent-chat-session-button { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+  .agent-chats-section-table .agent-chat-session-title { flex: 1 1 auto; align-items: baseline; }
+  .agent-chats-section-table .agent-chat-session-button { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
   .agent-chat-session-title {
     display: flex;
     align-items: center;
@@ -625,6 +625,10 @@
     background: var(--session-bg);
     color: var(--session-text);
   }
+  #agent-chats-table.agents-card-table .agent-chat-worker-badge,
+  .agent-chats-section-table .agent-chat-worker-badge { order: 2; }
+  #agent-chats-table.agents-card-table .agent-chat-unread-dot,
+  .agent-chats-section-table .agent-chat-unread-dot { order: 1; align-self: center; }
   .agent-chat-context-usage {
     margin-right: auto;
     min-width: 0;
