@@ -13056,21 +13056,31 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
   );
 });
 
-test('narrow Agent Chat preformatted code blocks and tables keep internal horizontal scrolling and prose wrapping does not clip them', () => {
+test('narrow Agent Chat and comment code blocks wrap while tables keep internal horizontal scrolling and prose wrapping does not clip them', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const desktop = desktopCss(index);
-  assert.match(desktop, /\.agent-chat-markdown pre\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(desktop, /\.agent-chat-markdown pre\s*\{[^}]*white-space:\s*pre-wrap/);
+  assert.match(desktop, /\.agent-chat-markdown pre\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.equal(/\.agent-chat-markdown pre\s*\{[^}]*overflow-x:\s*auto/.test(desktop), false, 'markdown code blocks must wrap instead of scrolling horizontally');
   assert.match(desktop, /\.agent-chat-markdown table\s*\{[^}]*overflow-x:\s*auto/);
   const rules = narrowRules(index);
-  ['#agent-chat-dialog .agent-chat-markdown pre', '#agent-chat-dialog .agent-chat-markdown table'].forEach((selector) => {
-    const body = rules
-      .filter((rule) => rule.selectors.includes(selector))
-      .map((rule) => rule.body)
-      .join('\n');
-    assert.ok(body, 'missing narrow rule for ' + selector);
-    assert.match(body, /overflow-x:\s*auto/, selector + ' must keep internal horizontal scrolling');
-    assert.match(body, /overflow-wrap:\s*normal/, selector + ' must not inherit prose wrapping');
-    assert.equal(/overflow-x:\s*(?:hidden|clip)/.test(body), false, selector + ' must not clip its horizontal scroll');
+  const bodyFor = (selector) => rules
+    .filter((rule) => rule.selectors.includes(selector))
+    .map((rule) => rule.body)
+    .join('\n');
+  ['#agent-chat-dialog .agent-chat-markdown', '#view-dialog .comment-content'].forEach((prefix) => {
+    const preSelector = prefix + ' pre';
+    const preBody = bodyFor(preSelector);
+    assert.ok(preBody, 'missing narrow rule for ' + preSelector);
+    assert.match(preBody, /white-space:\s*pre-wrap/, preSelector + ' must preserve whitespace and line breaks');
+    assert.match(preBody, /overflow-wrap:\s*anywhere/, preSelector + ' must keep wrapping long tokens');
+    assert.equal(/overflow-x:\s*(?:auto|hidden|clip)/.test(preBody), false, preSelector + ' must wrap without horizontal scroll or clipping');
+    const tableSelector = prefix + ' table';
+    const tableBody = bodyFor(tableSelector);
+    assert.ok(tableBody, 'missing narrow rule for ' + tableSelector);
+    assert.match(tableBody, /overflow-x:\s*auto/, tableSelector + ' must keep internal horizontal scrolling');
+    assert.match(tableBody, /overflow-wrap:\s*normal/, tableSelector + ' must not inherit prose wrapping');
+    assert.equal(/overflow-x:\s*(?:hidden|clip)/.test(tableBody), false, tableSelector + ' must not clip its horizontal scroll');
   });
   const guard = rules.find((rule) => rule.selectors.includes('#agent-chat-dialog .agent-chat-form-card'));
   assert.ok(guard, 'missing narrow Agent Chat guard rule');
@@ -13203,7 +13213,9 @@ test('narrow Agent Chat keeps long messages and code inside the dialog width and
   assert.match(index, /\.agent-chat-bubble\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(index, /\.agent-chat-bubble\s*\{[^}]*min-width:\s*0/);
   assert.match(index, /\.agent-chat-markdown\s*\{[^}]*overflow-wrap:\s*anywhere/);
-  assert.match(index, /\.agent-chat-markdown pre\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(index, /\.agent-chat-markdown pre\s*\{[^}]*white-space:\s*pre-wrap/);
+  assert.match(index, /\.agent-chat-markdown pre\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.equal(/\.agent-chat-markdown pre\s*\{[^}]*overflow-x:\s*auto/.test(index), false, 'markdown code blocks must wrap instead of scrolling horizontally');
   assert.match(index, /\.agent-chat-markdown table\s*\{[^}]*overflow-x:\s*auto/);
   const desktop = desktopCss(index);
   assert.match(desktop, /#agent-chat-dialog\s*\{\s*width:\s*min\(64rem,\s*94vw\);\s*\}/);
@@ -26859,12 +26871,15 @@ test('embedded comment content renders markdown through the shared marked and DO
   assert.match(index, /\.comment-content,\s*\n?\s*\.agent-chat-markdown \{ overflow-wrap: anywhere; \}/);
   assert.match(index, /\.comment-content > :first-child,\s*\n?\s*\.agent-chat-markdown > :first-child \{ margin-top: 0; \}/);
   assert.match(index, /\.comment-content > :last-child,\s*\n?\s*\.agent-chat-markdown > :last-child \{ margin-bottom: 0; \}/);
-  assert.match(index, /\.comment-content pre,\s*\n?\s*\.agent-chat-markdown pre \{ overflow-x: auto; padding: 8px; border-radius: 6px; background: var\(--surface-alt\); \}/);
+  assert.match(index, /\.comment-content pre,\s*\n?\s*\.agent-chat-markdown pre \{ white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 6px; background: var\(--surface-alt\); \}/);
+  assert.equal(/\.comment-content pre,\s*\n?\s*\.agent-chat-markdown pre \{[^}]*overflow-x:\s*auto/.test(index), false, 'markdown code blocks must wrap instead of scrolling horizontally');
   assert.match(index, /\.comment-content code,\s*\n?\s*\.agent-chat-markdown code \{ font-family:/);
   assert.match(index, /\.comment-content code:not\(pre code\),\s*\n?\s*\.agent-chat-markdown code:not\(pre code\)/);
   assert.match(index, /\.comment-content img,\s*\n?\s*\.agent-chat-markdown img \{ max-width: 100%; height: auto; \}/);
   assert.match(index, /\.comment-content table,\s*\n?\s*\.agent-chat-markdown table \{ min-width: 0; display: block; overflow-x: auto; \}/);
-  assert.match(index, /#agent-chat-dialog \.agent-chat-markdown pre,\s*\n\s*#agent-chat-dialog \.agent-chat-markdown table,\s*\n\s*#view-dialog \.comment-content pre,\s*\n\s*#view-dialog \.comment-content table \{[^}]*max-width: 100%;[^}]*overflow-x: auto;[^}]*overflow-wrap: normal;/);
+  assert.match(index, /#agent-chat-dialog \.agent-chat-markdown pre,\s*\n\s*#view-dialog \.comment-content pre \{[^}]*max-width: 100%;[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;/);
+  assert.equal(/#agent-chat-dialog \.agent-chat-markdown pre,\s*\n\s*#view-dialog \.comment-content pre \{[^}]*overflow-x:\s*(?:auto|hidden|clip)/.test(index), false, 'narrow markdown code blocks must wrap without horizontal scroll or clipping');
+  assert.match(index, /#agent-chat-dialog \.agent-chat-markdown table,\s*\n\s*#view-dialog \.comment-content table \{[^}]*max-width: 100%;[^}]*overflow-x: auto;[^}]*overflow-wrap: normal;/);
 });
 
 test('embedded Artifact Preview overlay places over the calling dialog, makes siblings inert and closes on button, backdrop, Escape and host close', () => {

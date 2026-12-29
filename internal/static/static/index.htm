@@ -640,7 +640,7 @@
   .comment-content > :last-child,
   .agent-chat-markdown > :last-child { margin-bottom: 0; }
   .comment-content pre,
-  .agent-chat-markdown pre { overflow-x: auto; padding: 8px; border-radius: 6px; background: var(--surface-alt); }
+  .agent-chat-markdown pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 6px; background: var(--surface-alt); }
   .comment-content code,
   .agent-chat-markdown code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
   .comment-content code:not(pre code),
@@ -889,8 +889,12 @@
       max-width: 100%;
     }
     #agent-chat-dialog .agent-chat-markdown pre,
+    #view-dialog .comment-content pre {
+      max-width: 100%;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
     #agent-chat-dialog .agent-chat-markdown table,
-    #view-dialog .comment-content pre,
     #view-dialog .comment-content table {
       max-width: 100%;
       overflow-x: auto;
