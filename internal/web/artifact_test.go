@@ -123,6 +123,46 @@ func TestUploadTicketArtifactEndpointStoresAndReturnsMetadata(t *testing.T) {
 	}
 }
 
+func TestUploadTicketArtifactEndpointAcceptsImageTypes(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	cases := []struct {
+		filename     string
+		data         []byte
+		wantType     string
+		wantFilename string
+	}{
+		{"  shot.txt  ", testPNG(), "image/png", "shot.txt"},
+		{"photo.jpg", testJPEG(), "image/jpeg", "photo.jpg"},
+		{"anim.gif", testGIF(), "image/gif", "anim.gif"},
+		{"pic.webp", testWebP(), "image/webp", "pic.webp"},
+		{"   ", testPNG(), "image/png", "artifact.png"},
+	}
+	for _, c := range cases {
+		t.Run(c.wantType+"/"+c.filename, func(t *testing.T) {
+			rec := uploadArtifactMultipart(t, engine, []multipartPart{{field: "file", filename: c.filename, data: c.data}}, nil)
+			resp := decodeResp[ticket.TicketArtifact](t, rec)
+			if resp.Error {
+				t.Fatalf("upload: errorCode=%q msg=%q", resp.ErrorCode, resp.Msg)
+			}
+			artifact := resp.Data
+			if artifact.ContentType != c.wantType {
+				t.Fatalf("contentType = %q, want %q", artifact.ContentType, c.wantType)
+			}
+			if artifact.Filename != c.wantFilename {
+				t.Fatalf("filename = %q, want %q", artifact.Filename, c.wantFilename)
+			}
+			if artifact.Size != int64(len(c.data)) {
+				t.Fatalf("size = %d, want %d", artifact.Size, len(c.data))
+			}
+			if artifact.Url != "/ticket/artifact?id="+artifact.RecordId {
+				t.Fatalf("url = %q, want /ticket/artifact?id=%s", artifact.Url, artifact.RecordId)
+			}
+		})
+	}
+}
+
 func TestUploadTicketArtifactEndpointRejectsInvalidUploads(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
@@ -141,6 +181,9 @@ func TestUploadTicketArtifactEndpointRejectsInvalidUploads(t *testing.T) {
 		}, nil, ""},
 		{"empty file", []multipartPart{{field: "file", filename: "a.html", data: nil}}, nil, "empty"},
 		{"non-html", []multipartPart{{field: "file", filename: "a.txt", data: []byte("plain text")}}, nil, "HTML"},
+		{"svg", []multipartPart{{field: "file", filename: "icon.svg", data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)}}, nil, "HTML"},
+		{"pdf", []multipartPart{{field: "file", filename: "doc.pdf", data: []byte("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n")}}, nil, "HTML"},
+		{"text named png", []multipartPart{{field: "file", filename: "fake.png", data: []byte("not an image")}}, nil, "HTML"},
 		{"over 10 MiB", []multipartPart{{field: "file", filename: "huge.html", data: append(testArtifactHTML(""), bytes.Repeat([]byte("x"), 10*1024*1024)...)}}, nil, "10"},
 	}
 	for _, c := range cases {
@@ -223,6 +266,66 @@ func TestDownloadTicketArtifactEndpointReturnsExactBytesAndIsolationHeaders(t *t
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, req)
 	check("direct navigation", rec)
+}
+
+func TestDownloadTicketArtifactEndpointReturnsImageBytesAndIsolationHeadersWithoutSandboxCSP(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	cases := []struct {
+		filename string
+		data     []byte
+		wantType string
+	}{
+		{"shot.png", testPNG(), "image/png"},
+		{"photo.jpg", testJPEG(), "image/jpeg"},
+		{"anim.gif", testGIF(), "image/gif"},
+		{"pic.webp", testWebP(), "image/webp"},
+	}
+	for _, c := range cases {
+		t.Run(c.wantType, func(t *testing.T) {
+			artifact := uploadTestArtifact(t, engine, c.filename, c.data)
+			check := func(label string, rec *httptest.ResponseRecorder) {
+				t.Helper()
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s status = %d, want 200; body=%s", label, rec.Code, rec.Body.String())
+				}
+				if !bytes.Equal(rec.Body.Bytes(), c.data) {
+					t.Fatalf("%s body bytes = %q, want exact uploaded %q", label, rec.Body.Bytes(), c.data)
+				}
+				if got := rec.Header().Get("Content-Type"); got != c.wantType {
+					t.Fatalf("%s Content-Type = %q, want %q", label, got, c.wantType)
+				}
+				if got := rec.Header().Get("Content-Length"); got != fmt.Sprintf("%d", len(c.data)) {
+					t.Fatalf("%s Content-Length = %q, want %d", label, got, len(c.data))
+				}
+				cd := rec.Header().Get("Content-Disposition")
+				if !strings.HasPrefix(cd, "inline") || !strings.Contains(cd, c.filename) {
+					t.Fatalf("%s Content-Disposition = %q, want inline with sanitized filename", label, cd)
+				}
+				if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+					t.Fatalf("%s X-Content-Type-Options = %q, want nosniff", label, got)
+				}
+				if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+					t.Fatalf("%s Referrer-Policy = %q, want no-referrer", label, got)
+				}
+				if got := rec.Header().Get("Content-Security-Policy"); got != "" {
+					t.Fatalf("%s Content-Security-Policy = %q, want it omitted for images", label, got)
+				}
+			}
+
+			check("preview", serve(t, engine, http.MethodGet, artifact.Url, ""))
+
+			req := httptest.NewRequest(http.MethodGet, artifact.Url, nil)
+			req.RemoteAddr = "127.0.0.1:12345"
+			req.Header.Set("Accept", c.wantType)
+			req.Header.Set("Sec-Fetch-Mode", "no-cors")
+			req.Header.Set("Sec-Fetch-Dest", "image")
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+			check("direct navigation", rec)
+		})
+	}
 }
 
 func TestDownloadTicketArtifactEndpointErrorsUseJSONEnvelope(t *testing.T) {

@@ -82,18 +82,73 @@ func TestUploadArtifactSniffsHTMLSanitizesFilenameAndDownloadReturnsExactBytes(t
 	}
 }
 
-func TestUploadArtifactRejectsEmptyNonHTMLAndOversizedWithoutRowOrFile(t *testing.T) {
+func TestUploadArtifactSniffsImageTypesAndReturnsExactBytes(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
 	cases := []struct {
-		name     string
-		data     []byte
-		msgSub   string
+		filename     string
+		data         []byte
+		wantType     string
+		wantFilename string
+	}{
+		{"a.png", imageTestPNG(), ImageTypePNG, "a.png"},
+		{"b.jpg", imageTestJPEG(), ImageTypeJPEG, "b.jpg"},
+		{"c.gif", imageTestGIF(), ImageTypeGIF, "c.gif"},
+		{"d.webp", imageTestWebP(), ImageTypeWebP, "d.webp"},
+		{"mismatched.txt", imageTestPNG(), ImageTypePNG, "mismatched.txt"},
+	}
+	for _, c := range cases {
+		t.Run(c.wantType+"/"+c.filename, func(t *testing.T) {
+			artifact := uploadDomainArtifact(t, rail, db, c.filename, c.data)
+			if artifact.ContentType != c.wantType {
+				t.Fatalf("contentType = %q, want %q", artifact.ContentType, c.wantType)
+			}
+			if artifact.Filename != c.wantFilename {
+				t.Fatalf("filename = %q, want %q", artifact.Filename, c.wantFilename)
+			}
+			if artifact.Size != int64(len(c.data)) {
+				t.Fatalf("size = %d, want %d", artifact.Size, len(c.data))
+			}
+			if artifact.Url != "/ticket/artifact?id="+artifact.RecordId {
+				t.Fatalf("url = %q, want relative artifact url", artifact.Url)
+			}
+			stored, err := os.ReadFile(filepath.Join(ArtifactDir(), artifact.RecordId))
+			if err != nil {
+				t.Fatalf("stored artifact file: %v", err)
+			}
+			if !bytes.Equal(stored, c.data) {
+				t.Fatalf("stored bytes = %q, want exact uploaded %q", stored, c.data)
+			}
+			got, err := DownloadArtifact(rail, db, artifact.RecordId)
+			if err != nil {
+				t.Fatalf("DownloadArtifact: %v", err)
+			}
+			if !bytes.Equal(got.Data, c.data) {
+				t.Fatalf("downloaded bytes = %q, want exact uploaded %q", got.Data, c.data)
+			}
+			if got.Filename != artifact.Filename || got.ContentType != artifact.ContentType || got.Size != artifact.Size {
+				t.Fatalf("download metadata = %+v, want %+v", got.TicketArtifact, artifact)
+			}
+		})
+	}
+}
+
+func TestUploadArtifactRejectsEmptyUnsupportedAndOversizedWithoutRowOrFile(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	cases := []struct {
+		name   string
+		data   []byte
+		msgSub string
 	}{
 		{"empty", nil, "empty"},
 		{"non-html", []byte("just some text"), "HTML"},
+		{"svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), "HTML"},
+		{"pdf", []byte("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"), "HTML"},
 		{"oversized", append(artifactTestHTML(""), bytes.Repeat([]byte("x"), MaxArtifactSize)...), "10"},
+		{"oversized image", append(imageTestPNG(), bytes.Repeat([]byte("x"), MaxArtifactSize)...), "10"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -186,6 +241,31 @@ func TestUploadArtifactSanitizesFilename(t *testing.T) {
 	}
 }
 
+func TestUploadArtifactImageFilenameFallbacksUseDetectedType(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	cases := []struct {
+		name string
+		in   string
+		data []byte
+		want string
+	}{
+		{"blank png", "  ", imageTestPNG(), "artifact.png"},
+		{"control jpg", "\x00", imageTestJPEG(), "artifact.jpg"},
+		{"dot gif", ".", imageTestGIF(), "artifact.gif"},
+		{"blank webp", "", imageTestWebP(), "artifact.webp"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			artifact := uploadDomainArtifact(t, rail, db, c.in, c.data)
+			if artifact.Filename != c.want {
+				t.Fatalf("filename = %q, want %q", artifact.Filename, c.want)
+			}
+		})
+	}
+}
+
 func TestDownloadArtifactMissingUnknownAndUnreadableFile(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
@@ -228,7 +308,7 @@ func TestCreateBindsArtifactsInOrderAndEntriesCarryArtifactArrays(t *testing.T) 
 	db := newDB(t)
 	rail := miso.EmptyRail()
 	a := uploadDomainArtifact(t, rail, db, "a.html", artifactTestHTML("a"))
-	b := uploadDomainArtifact(t, rail, db, "b.html", artifactTestHTML("b"))
+	b := uploadDomainArtifact(t, rail, db, "b.png", imageTestPNG())
 	c := uploadDomainArtifact(t, rail, db, "c.html", artifactTestHTML("c"))
 
 	entry, err := Create(rail, db, CreateParam{

@@ -26559,9 +26559,13 @@ function makeArtifactFrontendHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function setImagePreviewInert(host, overlay) {'),
     extractEmbeddedFunction(indexSource, 'function restoreImagePreviewInert(inertSiblings) {'),
     extractEmbeddedFunction(indexSource, 'function artifactIframeNode(artifact) {'),
+    extractEmbeddedFunction(indexSource, 'function artifactIsImage(artifact) {'),
+    extractEmbeddedFunction(indexSource, 'function artifactImageNode(artifact) {'),
     extractEmbeddedFunction(indexSource, 'function artifactCardNode(artifact) {'),
     extractEmbeddedFunction(indexSource, 'function renderViewArtifacts(artifacts) {'),
     extractEmbeddedFunction(indexSource, 'function openArtifactPreview(artifact, trigger) {'),
+    extractEmbeddedFunction(indexSource, 'function resetArtifactPreviewFrame() {'),
+    extractEmbeddedFunction(indexSource, 'function resetArtifactPreviewImage() {'),
     extractEmbeddedFunction(indexSource, 'function renderArtifactPreview() {'),
     extractEmbeddedFunction(indexSource, 'function closeArtifactPreview(restoreFocus) {'),
     extractEmbeddedFunction(indexSource, 'function closeArtifactPreviewForHost(host) {'),
@@ -26688,6 +26692,7 @@ function makeArtifactFrontendHarness(indexSource, options) {
     ['artifact-preview-overlay', 'div'],
     ['artifact-preview-title', 'h2'],
     ['artifact-preview-body', 'div'],
+    ['artifact-preview-image', 'img'],
     ['artifact-preview-frame', 'iframe'],
     ['artifact-preview-close', 'button'],
     ['agent-chat-prototypes-dialog', 'dialog'],
@@ -26699,6 +26704,8 @@ function makeArtifactFrontendHarness(indexSource, options) {
   });
   elements['v-artifacts'].hidden = true;
   elements['artifact-preview-overlay'].hidden = true;
+  elements['artifact-preview-image'].hidden = true;
+  elements['artifact-preview-frame'].hidden = true;
   elements['artifact-preview-frame'].setAttribute('sandbox', 'allow-scripts');
   elements['artifact-preview-frame'].setAttribute('referrerpolicy', 'no-referrer');
   elements['agent-chat-prototypes-dialog'].open = false;
@@ -26761,6 +26768,7 @@ function makeArtifactFrontendHarness(indexSource, options) {
     overlay: elements['artifact-preview-overlay'],
     title: elements['artifact-preview-title'],
     body: elements['artifact-preview-body'],
+    image: elements['artifact-preview-image'],
     frame: elements['artifact-preview-frame'],
     closeButton: elements['artifact-preview-close'],
     cards: elements['v-artifacts']
@@ -26792,12 +26800,15 @@ test('embedded Ticket View artifact markup and CSS use sandboxed previews, share
   assert.ok(overlay, 'missing artifact preview overlay markup');
   assert.match(overlay[0], /id="artifact-preview-title"/);
   assert.match(overlay[0], /id="artifact-preview-close"/);
+  assert.match(overlay[0], /<img[^>]*id="artifact-preview-image"[^>]*class="artifact-preview-image"/);
   assert.match(overlay[0], /<iframe[^>]*id="artifact-preview-frame"[^>]*sandbox="allow-scripts"/);
   assert.match(overlay[0], /<iframe[^>]*id="artifact-preview-frame"[^>]*referrerpolicy="no-referrer"/);
   assert.equal(/allow-same-origin/.test(overlay[0]), false, 'artifact preview iframe must not allow-same-origin');
   assert.match(index, /function artifactIframeNode\(artifact\) \{[\s\S]*?setAttribute\('sandbox', 'allow-scripts'\)/);
   assert.match(index, /function artifactIframeNode\(artifact\) \{[\s\S]*?setAttribute\('referrerpolicy', 'no-referrer'\)/);
+  assert.match(index, /function artifactIsImage\(artifact\) \{[\s\S]*?contentType[\s\S]*?indexOf\('image\/'\) === 0/);
   assert.match(index, /function artifactCardNode\(artifact\) \{[\s\S]*?artifactIframeNode\(/);
+  assert.match(index, /function artifactCardNode\(artifact\) \{[\s\S]*?artifactImageNode\(/);
   assert.match(index, /function renderViewArtifacts\(artifacts\) \{[\s\S]*?TicketboxTicketLogic\.ticketArtifacts\(artifacts\)[\s\S]*?artifactCardNode\(/);
   assert.match(index, /function renderViewTicket\(ticket\) \{[\s\S]*?renderViewImages\(ticket\.images\);[\s\S]*?renderViewArtifacts\(ticket\.artifacts\);/);
 
@@ -26809,6 +26820,9 @@ test('embedded Ticket View artifact markup and CSS use sandboxed previews, share
   const inlinePreview = desktop.match(/\.artifact-card-preview\s*\{([^}]*)\}/);
   assert.ok(inlinePreview, 'missing inline artifact preview rule');
   assert.match(inlinePreview[1], /aspect-ratio:\s*16\s*\/\s*9/);
+  const inlineImage = desktop.match(/\.artifact-card-preview img\s*\{([^}]*)\}/);
+  assert.ok(inlineImage, 'missing inline image artifact preview rule');
+  assert.match(inlineImage[1], /object-fit:\s*contain/);
   assert.equal(/\.artifact-card-preview iframe\s*\{[^}]*pointer-events:\s*none/.test(desktop), false, 'desktop inline artifact iframe stays interactive');
 
   const narrow = narrowCss(index);
@@ -26822,6 +26836,7 @@ test('embedded Ticket View artifact markup and CSS use sandboxed previews, share
   assert.match(narrow, /\.artifact-preview-card \.dialog-header\s*\{[^}]*env\(safe-area-inset-top/);
   assert.match(narrow, /#artifact-preview-close\s*\{[^}]*min-width:\s*44px[^}]*min-height:\s*44px/);
   assert.match(narrow, /\.artifact-card-preview iframe\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(narrow, /\.artifact-card-preview img\s*\{[^}]*pointer-events:\s*none/);
 });
 
 test('embedded shared artifact card renders ordered Ticket View previews and opens the Artifact Preview overlay from expand or tap', () => {
@@ -26880,10 +26895,66 @@ test('embedded shared artifact card renders ordered Ticket View previews and ope
   assert.equal(harness.cards.children.length, 0);
 });
 
+test('embedded shared artifact card renders image artifacts as inline images and opens them in Artifact Preview as images', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeArtifactFrontendHarness(index);
+  const imageArtifact = { id: 'img', filename: 'shot.png', contentType: 'image/png', size: 12, url: '/ticket/artifact?id=img' };
+  const htmlArtifact = { id: 'html', filename: 'proto.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=html' };
+  harness.sandbox.renderViewArtifacts([imageArtifact, htmlArtifact]);
+  assert.equal(harness.cards.children.length, 2);
+  const imageCardNodes = flattenFakeDom(harness.cards.children[0]);
+  const htmlCardNodes = flattenFakeDom(harness.cards.children[1]);
+  const imageNode = imageCardNodes.find((node) => node.tagName === 'IMG');
+  assert.ok(imageNode, 'missing inline image artifact preview');
+  assert.equal(imageNode.src, '/ticket/artifact?id=img');
+  assert.equal(imageNode.alt, 'shot.png');
+  assert.equal(imageCardNodes.some((node) => node.tagName === 'IFRAME'), false, 'image artifact must not render an iframe');
+  assert.equal(imageCardNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'shot.png');
+  assert.ok(htmlCardNodes.some((node) => node.tagName === 'IFRAME'), 'HTML artifact must keep its iframe');
+  assert.equal(htmlCardNodes.some((node) => node.tagName === 'IMG'), false, 'HTML artifact must not render an inline image');
+
+  const imagePreview = imageCardNodes.find((node) => node.className === 'artifact-card-preview');
+  imagePreview.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.title.textContent, 'shot.png');
+  assert.equal(harness.image.src, '/ticket/artifact?id=img');
+  assert.equal(harness.image.alt, 'shot.png');
+  assert.equal(harness.image.hidden, false);
+  assert.equal(harness.frame.hidden, true);
+  assert.equal(harness.frame.src, '');
+  assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
+  harness.closeButton.click();
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(harness.image.src, '');
+  assert.equal(harness.image.alt, '');
+  assert.equal(harness.image.hidden, true);
+  assert.equal(harness.frame.src, '');
+  assert.equal(harness.frame.hidden, true);
+
+  const expand = imageCardNodes.find((node) => node.className.includes('artifact-card-expand'));
+  expand.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.image.src, '/ticket/artifact?id=img');
+  assert.equal(harness.image.hidden, false);
+  assert.equal(harness.frame.hidden, true);
+  harness.closeButton.click();
+
+  const htmlPreview = htmlCardNodes.find((node) => node.className === 'artifact-card-preview');
+  htmlPreview.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.title.textContent, 'proto.html');
+  assert.equal(harness.frame.src, '/ticket/artifact?id=html');
+  assert.equal(harness.frame.hidden, false);
+  assert.equal(harness.image.hidden, true);
+  assert.equal(harness.image.src, '');
+  harness.closeButton.click();
+});
+
 test('embedded comment cards render artifacts under content and images in order with the shared card and preview overlay', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const artifacts = [
     { id: 'art-a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=art-a' },
+    { id: 'art-img', filename: 'shot.png', contentType: 'image/png', size: 15, url: '/ticket/artifact?id=art-img' },
     { id: 'art-b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=art-b' }
   ];
   const image = { id: 'img-a', filename: 'shot.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
@@ -26908,17 +26979,23 @@ test('embedded comment cards render artifacts under content and images in order 
   assert.ok(artifactsIndex > imagesIndex, 'comment artifacts must render under content and images');
   const container = entry.children[artifactsIndex];
   assert.ok(String(container.className).split(/\s+/).includes('artifact-cards'), 'comment artifacts must reuse artifact-cards');
-  assert.equal(container.children.length, 2);
+  assert.equal(container.children.length, 3);
   const firstNodes = flattenFakeDom(container.children[0]);
-  const secondNodes = flattenFakeDom(container.children[1]);
+  const imageNodes = flattenFakeDom(container.children[1]);
+  const thirdNodes = flattenFakeDom(container.children[2]);
   assert.equal(firstNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'a.html');
-  assert.equal(secondNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'b.html');
+  assert.equal(imageNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'shot.png');
+  assert.equal(thirdNodes.find((node) => node.className === 'artifact-card-filename').textContent, 'b.html');
   const frame = firstNodes.find((node) => node.tagName === 'IFRAME');
   assert.ok(frame, 'missing comment artifact iframe');
   assert.equal(frame.src, '/ticket/artifact?id=art-a');
   assert.equal(frame.getAttribute('sandbox'), 'allow-scripts');
   assert.equal(frame.getAttribute('referrerpolicy'), 'no-referrer');
   assert.equal(frame.getAttribute('allow-same-origin'), null);
+  const commentImage = imageNodes.find((node) => node.tagName === 'IMG');
+  assert.ok(commentImage, 'missing comment image artifact preview');
+  assert.equal(commentImage.src, '/ticket/artifact?id=art-img');
+  assert.equal(imageNodes.some((node) => node.tagName === 'IFRAME'), false, 'comment image artifact must not render an iframe');
 
   const preview = firstNodes.find((node) => node.className === 'artifact-card-preview');
   assert.ok(preview, 'missing comment artifact preview container');
@@ -26928,10 +27005,19 @@ test('embedded comment cards render artifacts under content and images in order 
   assert.equal(harness.title.textContent, 'a.html');
   assert.equal(harness.frame.src, '/ticket/artifact?id=art-a');
   assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
-  const secondPreview = secondNodes.find((node) => node.className === 'artifact-card-preview');
-  secondPreview.click();
+  const imagePreview = imageNodes.find((node) => node.className === 'artifact-card-preview');
+  imagePreview.click();
+  assert.equal(harness.title.textContent, 'shot.png');
+  assert.equal(harness.image.src, '/ticket/artifact?id=art-img');
+  assert.equal(harness.image.hidden, false);
+  assert.equal(harness.frame.hidden, true);
+  assert.equal(harness.frame.src, '');
+  const thirdPreview = thirdNodes.find((node) => node.className === 'artifact-card-preview');
+  thirdPreview.click();
   assert.equal(harness.title.textContent, 'b.html');
   assert.equal(harness.frame.src, '/ticket/artifact?id=art-b');
+  assert.equal(harness.frame.hidden, false);
+  assert.equal(harness.image.hidden, true);
   harness.closeButton.click();
   assert.equal(harness.overlay.hidden, true);
 });
@@ -27354,7 +27440,7 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   harness.sandbox.agentChatState = {
     artifacts: [
       { id: 'b', filename: 'newest.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt },
-      { id: 'a', filename: 'oldest.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: createdAt - 1000 }
+      { id: 'a', filename: 'oldest.png', contentType: 'image/png', size: 10, url: '/ticket/artifact?id=a', createdAt: createdAt - 1000 }
     ]
   };
 
@@ -27375,8 +27461,8 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(firstTime.className, 'picker-row-time');
   assert.equal(firstTime.textContent, logic.formatTime(createdAt));
   assert.equal(secondRow.getAttribute('data-artifact-id'), 'a');
-  assert.equal(secondRow.children[0].textContent, 'oldest.html');
-  assert.equal(secondRow.children[0].title, 'oldest.html');
+  assert.equal(secondRow.children[0].textContent, 'oldest.png');
+  assert.equal(secondRow.children[0].title, 'oldest.png');
   assert.equal(secondRow.children[1].textContent, logic.formatTime(createdAt - 1000));
 
   firstRow.click();
@@ -27385,6 +27471,8 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(harness.title.textContent, 'newest.html');
   assert.equal(harness.frame.src, '/ticket/artifact?id=b');
   assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(harness.frame.hidden, false);
+  assert.equal(harness.image.hidden, true);
   assert.equal(protoDialog.open, true, 'picking a row keeps the Prototypes list open behind the preview');
 
   harness.closeButton.click();
@@ -27392,6 +27480,17 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(protoDialog.open, true, 'closing the preview must return to the Prototypes list');
   assert.equal(list.children.length, 2);
   assert.deepEqual(harness.closedDialogs, []);
+
+  secondRow.click();
+  assert.equal(harness.overlay.hidden, false);
+  assert.equal(harness.title.textContent, 'oldest.png');
+  assert.equal(harness.image.src, '/ticket/artifact?id=a');
+  assert.equal(harness.image.hidden, false);
+  assert.equal(harness.frame.hidden, true);
+  assert.equal(harness.frame.src, '');
+  harness.closeButton.click();
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(harness.image.hidden, true);
 
   harness.sandbox.closeAgentChatPrototypes();
   assert.equal(protoDialog.open, false, 'closing the list must return to the Agent Chat');

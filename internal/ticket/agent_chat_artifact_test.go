@@ -124,7 +124,7 @@ func TestListChatArtifactsReturnsThatChatArtifactsNewestFirstWithUploadTime(t *t
 	if err != nil {
 		t.Fatalf("upload a: %v", err)
 	}
-	b, err := UploadArtifact(rail, db, UploadArtifactParam{Filename: "b.html", Data: artifactTestHTML("b"), SessionId: "ses_list"})
+	b, err := UploadArtifact(rail, db, UploadArtifactParam{Filename: "b.png", Data: imageTestPNG(), SessionId: "ses_list"})
 	if err != nil {
 		t.Fatalf("upload b: %v", err)
 	}
@@ -169,15 +169,16 @@ func TestListChatArtifactsReturnsThatChatArtifactsNewestFirstWithUploadTime(t *t
 		t.Fatalf("ListChatArtifacts: %v", err)
 	}
 	want := []struct {
-		id       string
-		filename string
-		millis   int64
+		id          string
+		filename    string
+		contentType string
+		millis      int64
 	}{
-		{a.RecordId, "a.html", 3000},
-		{tieSecond.RecordId, "tie2.html", 2500},
-		{tieFirst.RecordId, "tie1.html", 2500},
-		{c.RecordId, "c.html", 2000},
-		{b.RecordId, "b.html", 1000},
+		{a.RecordId, "a.html", ArtifactContentType, 3000},
+		{tieSecond.RecordId, "tie2.html", ArtifactContentType, 2500},
+		{tieFirst.RecordId, "tie1.html", ArtifactContentType, 2500},
+		{c.RecordId, "c.html", ArtifactContentType, 2000},
+		{b.RecordId, "b.png", ImageTypePNG, 1000},
 	}
 	if got == nil {
 		t.Fatal("ListChatArtifacts returned nil, want empty slice or ordered artifacts")
@@ -188,9 +189,9 @@ func TestListChatArtifactsReturnsThatChatArtifactsNewestFirstWithUploadTime(t *t
 	for i, entry := range want {
 		artifact := got[i]
 		if artifact.RecordId != entry.id || artifact.Filename != entry.filename ||
-			artifact.ContentType != ArtifactContentType || artifact.Url != "/ticket/artifact?id="+entry.id ||
+			artifact.ContentType != entry.contentType || artifact.Url != "/ticket/artifact?id="+entry.id ||
 			artifact.CreatedAt != entry.millis {
-			t.Fatalf("artifacts[%d] = %+v, want id %s filename %s createdAt %d", i, artifact, entry.id, entry.filename, entry.millis)
+			t.Fatalf("artifacts[%d] = %+v, want id %s filename %s contentType %s createdAt %d", i, artifact, entry.id, entry.filename, entry.contentType, entry.millis)
 		}
 	}
 

@@ -64,6 +64,10 @@ func (ticketArtifactRow) TableName() string {
 	return TableTicketArtifact
 }
 
+func IsHTMLArtifactType(contentType string) bool {
+	return contentType == ArtifactContentType
+}
+
 func ArtifactDir() string {
 	dbFile := miso.GetPropStr(sqlite.PropSqliteFile)
 	return filepath.Join(filepath.Dir(dbFile), "artifacts")
@@ -96,10 +100,10 @@ func UploadArtifact(rail miso.Rail, db *gorm.DB, p UploadArtifactParam) (TicketA
 		return TicketArtifact{}, validationErr("Ticket Artifact must be at most %d bytes (10 MiB)", MaxArtifactSize)
 	}
 	contentType := http.DetectContentType(p.Data)
-	if contentType != ArtifactContentType {
-		return TicketArtifact{}, validationErr("Unsupported artifact type %q; allowed type is HTML", contentType)
+	if !IsHTMLArtifactType(contentType) && !IsAllowedImageType(contentType) {
+		return TicketArtifact{}, validationErr("Unsupported artifact type %q; allowed types are HTML and PNG, JPEG, GIF or WebP images", contentType)
 	}
-	filename := SanitizeArtifactFilename(p.Filename)
+	filename := SanitizeArtifactFilename(p.Filename, contentType)
 	sessionId := strings.TrimSpace(p.SessionId)
 	if sessionId != "" {
 		resolved, err := ObserveAgentChatSession(rail, db, sessionId)
@@ -167,7 +171,7 @@ func DownloadArtifact(rail miso.Rail, db *gorm.DB, recordId string) (ArtifactDow
 	return ArtifactDownload{TicketArtifact: artifactMeta(row), Data: data}, nil
 }
 
-func SanitizeArtifactFilename(name string) string {
+func SanitizeArtifactFilename(name string, contentType string) string {
 	name = strings.ReplaceAll(name, `\`, "/")
 	if i := strings.LastIndexByte(name, '/'); i >= 0 {
 		name = name[i+1:]
@@ -181,12 +185,19 @@ func SanitizeArtifactFilename(name string) string {
 	}
 	name = strings.TrimSpace(b.String())
 	if name == "" || name == "." || name == ".." {
-		name = "artifact.html"
+		name = "artifact." + artifactExtension(contentType)
 	}
 	if utf8.RuneCountInString(name) > MaxArtifactFilenameRunes {
 		name = string([]rune(name)[:MaxArtifactFilenameRunes])
 	}
 	return name
+}
+
+func artifactExtension(contentType string) string {
+	if IsHTMLArtifactType(contentType) {
+		return "html"
+	}
+	return imageExtension(contentType)
 }
 
 func artifactUrl(recordId string) string {

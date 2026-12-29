@@ -1548,6 +1548,7 @@
     background: #fff;
   }
   .artifact-card-preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .artifact-card-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .artifact-preview-overlay {
     position: fixed;
     inset: 0;
@@ -1585,6 +1586,7 @@
     white-space: nowrap;
   }
   .artifact-preview-body { flex: 1 1 auto; min-height: 0; padding: 0; display: flex; }
+  .artifact-preview-image { display: block; flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; }
   .artifact-preview-iframe { display: block; flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; }
   .detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
   .detail dt { color: var(--text-muted); font-weight: 500; }
@@ -2333,6 +2335,7 @@
     }
     .artifact-card-preview { cursor: zoom-in; }
     .artifact-card-preview iframe { pointer-events: none; }
+    .artifact-card-preview img { pointer-events: none; }
     main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
@@ -3112,7 +3115,8 @@
       <button id="artifact-preview-close" type="button">Close</button>
     </header>
     <div id="artifact-preview-body" class="artifact-preview-body">
-      <iframe id="artifact-preview-frame" class="artifact-preview-iframe" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Ticket Artifact"></iframe>
+      <img id="artifact-preview-image" class="artifact-preview-image" alt="" hidden>
+      <iframe id="artifact-preview-frame" class="artifact-preview-iframe" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Ticket Artifact" hidden></iframe>
     </div>
   </div>
 </div>
@@ -13419,6 +13423,17 @@
     return frame;
   }
 
+  function artifactIsImage(artifact) {
+    return !!artifact && typeof artifact.contentType === 'string' && artifact.contentType.indexOf('image/') === 0;
+  }
+
+  function artifactImageNode(artifact) {
+    var img = document.createElement('img');
+    img.alt = artifact.filename || 'Ticket Artifact';
+    img.src = artifact.url;
+    return img;
+  }
+
   function artifactCardNode(artifact) {
     var normalized = TicketboxTicketLogic.normalizeTicketArtifact(artifact);
     if (!normalized) {
@@ -13446,8 +13461,7 @@
     header.appendChild(expand);
     var preview = document.createElement('div');
     preview.className = 'artifact-card-preview';
-    var frame = artifactIframeNode(normalized);
-    preview.appendChild(frame);
+    preview.appendChild(artifactIsImage(normalized) ? artifactImageNode(normalized) : artifactIframeNode(normalized));
     preview.addEventListener('click', function () {
       openArtifactPreview(normalized, expand);
     });
@@ -13501,6 +13515,24 @@
     }
   }
 
+  function resetArtifactPreviewFrame() {
+    var frame = byId('artifact-preview-frame');
+    if (frame) {
+      frame.removeAttribute('src');
+      frame.title = '';
+      frame.hidden = true;
+    }
+  }
+
+  function resetArtifactPreviewImage() {
+    var image = byId('artifact-preview-image');
+    if (image) {
+      image.removeAttribute('src');
+      image.alt = '';
+      image.hidden = true;
+    }
+  }
+
   function renderArtifactPreview() {
     var state = artifactPreviewState;
     if (!state) {
@@ -13511,9 +13543,21 @@
       title.textContent = state.artifact.filename || 'Artifact Preview';
     }
     var frame = byId('artifact-preview-frame');
+    var image = byId('artifact-preview-image');
+    if (artifactIsImage(state.artifact)) {
+      resetArtifactPreviewFrame();
+      if (image) {
+        image.src = state.artifact.url;
+        image.alt = state.artifact.filename || 'Ticket Artifact';
+        image.hidden = false;
+      }
+      return;
+    }
+    resetArtifactPreviewImage();
     if (frame) {
       frame.src = state.artifact.url;
       frame.title = state.artifact.filename || 'Ticket Artifact';
+      frame.hidden = false;
     }
   }
 
@@ -13531,11 +13575,8 @@
         document.body.appendChild(overlay);
       }
     }
-    var frame = byId('artifact-preview-frame');
-    if (frame) {
-      frame.removeAttribute('src');
-      frame.title = '';
-    }
+    resetArtifactPreviewFrame();
+    resetArtifactPreviewImage();
     if (restoreFocus !== false && state.trigger && typeof state.trigger.focus === 'function') {
       state.trigger.focus();
     }

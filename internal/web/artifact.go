@@ -69,10 +69,10 @@ func readUploadedArtifact(r *http.Request) (string, []byte, string, error) {
 }
 
 // misoapi-http: POST /ticket/artifact
-// misoapi-desc: Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML up to 10 MiB); optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
+// misoapi-desc: Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML or a raster image: PNG, JPEG, GIF or WebP, up to 10 MiB); the type is detected from bytes with no trust in filename or client MIME type, and unsupported types fail validation; optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
 // misoapi-raw
 // misoapi-json-resp-type: ticket.TicketArtifact
-// misoapi-multipart: file: Ticket Artifact HTML file
+// misoapi-multipart: file: Ticket Artifact HTML or image file
 func UploadTicketArtifact(inb *miso.Inbound) {
 	filename, data, sessionId, err := readUploadedArtifact(inb.Request())
 	if err != nil {
@@ -92,12 +92,11 @@ func UploadTicketArtifact(inb *miso.Inbound) {
 }
 
 // misoapi-http: GET /ticket/artifact
-// misoapi-desc: Download a Ticket Artifact's exact uploaded HTML bytes as text/html; charset=utf-8 with Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff, Referrer-Policy no-referrer and the sandbox Content-Security-Policy that isolates previews and direct navigation; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
+// misoapi-desc: Download a Ticket Artifact's exact uploaded bytes with its stored Content-Type (text/html; charset=utf-8 for HTML, or image/png, image/jpeg, image/gif or image/webp for images), Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses additionally carry the sandbox Content-Security-Policy that isolates previews and direct navigation, while image responses omit it; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
 // misoapi-query: id: Ticket Artifact id
 // misoapi-raw
 func DownloadTicketArtifact(inb *miso.Inbound) {
 	h := inb.Writer().Header()
-	h.Set("Content-Security-Policy", ticket.ArtifactContentSecurityPolicy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	artifact, err := ticket.DownloadArtifact(inb.Rail(), sqlite.GetDB(), inb.Query("id"))
@@ -116,6 +115,9 @@ func writeArtifactDownload(inb *miso.Inbound, filename, contentType string, data
 		disposition = "inline"
 	}
 	h := inb.Writer().Header()
+	if ticket.IsHTMLArtifactType(contentType) {
+		h.Set("Content-Security-Policy", ticket.ArtifactContentSecurityPolicy)
+	}
 	h.Set("Content-Type", contentType)
 	h.Set("Content-Length", strconv.Itoa(len(data)))
 	h.Set("Content-Disposition", disposition)

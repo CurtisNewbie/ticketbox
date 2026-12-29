@@ -302,8 +302,8 @@ curl -sk -X POST 'https://127.0.0.1:7788/ticket/create' \
 | `POST /ticket/comment/delete` `{id, commentId}` | UI-facing permanent comment and comment-image removal; returns `{id, commentCount, unreadCommentCount}` |
 | `POST /ticket/image` (multipart `file`) | upload an unbound Ticket Image (PNG, JPEG, GIF, WebP up to 10 MiB) |
 | `GET /ticket/image?id=<imageId>` | download a Ticket Image's raw bytes, including comment images |
-| `POST /ticket/artifact` (multipart `file`, optional `sessionId`) | upload an immutable HTML Ticket Artifact (one HTML file up to 10 MiB); `sessionId` attaches it to that Agent Chat |
-| `GET /ticket/artifact?id=<artifactId>` | download a Ticket Artifact's exact HTML bytes with sandbox isolation headers |
+| `POST /ticket/artifact` (multipart `file`, optional `sessionId`) | upload an immutable HTML or image Ticket Artifact (HTML or PNG/JPEG/GIF/WebP up to 10 MiB); `sessionId` attaches it to that Agent Chat |
+| `GET /ticket/artifact?id=<artifactId>` | download a Ticket Artifact's exact bytes with its stored Content-Type; HTML carries sandbox isolation headers |
 | `POST /ticket/agent-chats/repositories` `{sessionId, directories}` | report worktree or repository directories for the root Agent Chat so Branch diff includes them; duplicates are safe and subagents do not report |
 
 ## Ticket Images
@@ -349,9 +349,11 @@ and the Ticket Image and Ticket Artifact endpoints.
 
 ## Ticket Artifacts
 
-A Ticket Artifact is an immutable, self-contained HTML prototype stored by the ticket box and shown
-in Ticket View inside a sandboxed preview. Upload one file with a single multipart `file` part, and
-pass your Agent Chat session id as a `sessionId` form field when you upload from an Agent Chat:
+A Ticket Artifact is an immutable, self-contained HTML prototype or raster image (PNG, JPEG, GIF or
+WebP) stored by the ticket box. HTML prototypes render in Ticket View inside a sandboxed preview;
+image artifacts render as an image in the shared artifact card and open in the Artifact Preview
+overlay as an image. Upload one file with a single multipart `file` part, and pass your Agent Chat
+session id as a `sessionId` form field when you upload from an Agent Chat:
 
 ```sh
 curl -sk -X POST 'https://127.0.0.1:7788/ticket/artifact' \
@@ -359,20 +361,24 @@ curl -sk -X POST 'https://127.0.0.1:7788/ticket/artifact' \
   -F "sessionId=$OPENCODE_SESSION_ID"
 ```
 
-Omit `sessionId` when there is no Agent Chat session. When it resolves to an observed Agent Chat
-(including a session observed from its ticket attachment or Home), the artifact is attached to that
-chat and the chat is notified to refresh; the Agent Chat footer then shows a Prototypes icon button
-with a count, opening a newest-first list of the chat's prototypes with filename and uploaded time,
-and picking a row opens the Artifact Preview over that list. Closing the preview returns to the
-list; closing the list returns to the chat. An unknown or unresolvable `sessionId` leaves the
-artifact unbound without failing the upload. An upload never binds the artifact to a ticket or
-comment automatically. Removing an Agent Chat deletes artifacts attached only to that chat and
-their files, while artifacts bound to a ticket or comment keep their rows and files and lose the
-chat attachment.
+The same call accepts a PNG, JPEG, GIF or WebP image file. Omit `sessionId` when there is no Agent
+Chat session. When it resolves to an observed Agent Chat (including a session observed from its
+ticket attachment or Home), the artifact is attached to that chat and the chat is notified to
+refresh; the Agent Chat footer then shows a Prototypes icon button with a count, opening a
+newest-first list of the chat's artifacts (HTML prototypes and images) with filename and uploaded
+time, and picking a row opens the Artifact Preview over that list, showing HTML in the sandboxed
+iframe and images as images. Closing the preview returns to the list; closing the list returns to
+the chat. An unknown or unresolvable `sessionId` leaves the artifact unbound without failing the
+upload. An upload never binds the artifact to a ticket or comment automatically. Removing an Agent
+Chat deletes artifacts attached only to that chat and their files, while artifacts bound to a ticket
+or comment keep their rows and files and lose the chat attachment.
 
-The content must sniff as `text/html; charset=utf-8`, be non-empty and be at most 10 MiB; the
-filename is sanitized with `artifact.html` as the fallback. The response `data` is immutable
-metadata:
+The content must be non-empty, at most 10 MiB, and sniff from bytes as either
+`text/html; charset=utf-8` or an allowed image type (`image/png`, `image/jpeg`, `image/gif` or
+`image/webp`); filename extensions and client-provided MIME types are never trusted, and SVG, PDF,
+text and other types fail validation. The filename is sanitized with a type-based fallback:
+`artifact.html` for HTML and `artifact.png`, `artifact.jpg`, `artifact.gif` or `artifact.webp` for
+the detected image type. The response `data` is immutable metadata:
 
 ```json
 {
@@ -384,10 +390,12 @@ metadata:
 }
 ```
 
-`GET /ticket/agent-chats/messages` returns the chat's artifacts in a top-level `artifacts` array
-newest first, each carrying that metadata plus `createdAt` (upload time in milliseconds), always an
-empty array when none and never bytes. Artifacts are chat-level: assistant response text is not
-parsed for artifact references, and an artifact URL in a message stays ordinary text.
+An image artifact returns the same shape with its detected image `contentType` (for example
+`image/png`). `GET /ticket/agent-chats/messages` returns the chat's artifacts in a top-level
+`artifacts` array newest first, each carrying that metadata plus `createdAt` (upload time in
+milliseconds), always an empty array when none and never bytes. Artifacts are chat-level: assistant
+response text is not parsed for artifact references, and an artifact URL in a message stays ordinary
+text.
 
 Uploading never binds the artifact to a ticket or comment. Bind artifacts explicitly with an ordered
 `artifactIds` array on `POST /ticket/create`, `POST /ticket/update`, `POST /ticket/comment` or
@@ -407,12 +415,15 @@ To download an artifact, resolve its relative `url` against the base URL:
 curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=201M...' -o proto.html
 ```
 
-The download returns the exact uploaded bytes as `text/html; charset=utf-8` with `Content-Length`,
-an inline `Content-Disposition`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
-and the sandbox `Content-Security-Policy`; direct navigation carries the same isolation headers.
-Rendering runs in an opaque origin with scripts and inline styles allowed and all network access
-refused, so a prototype cannot call Ticketbox APIs or load external resources. Abandoned unbound
-uploads older than the 7-day retention window are swept with their files.
+The download returns the exact uploaded bytes with the stored `Content-Type` (`text/html;
+charset=utf-8` for HTML or the detected image type), `Content-Length`, an inline
+`Content-Disposition`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. HTML
+responses also carry the sandbox `Content-Security-Policy`; direct navigation carries the same
+isolation headers, and image responses omit the sandbox CSP. HTML rendering runs in an opaque origin
+with scripts and inline styles allowed and all network access refused, so a prototype cannot call
+Ticketbox APIs or load external resources. Image bytes are served unchanged and displayed inline in
+the artifact card and Artifact Preview overlay. Abandoned unbound uploads older than the 7-day
+retention window are swept with their files.
 
 ## Failures
 
@@ -446,11 +457,11 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
   artifact id, or `/ticket/create`, `/ticket/update`, `/ticket/comment` or `/ticket/comment/update`
   named an unknown artifact id.
 - `VALIDATION_FAILED` on `/ticket/artifact` means a multipart error (missing or multiple `file`
-  parts), empty data, non-HTML content or more than 10 MiB; an unknown or unresolvable `sessionId`
-  is not an error and leaves the artifact unbound. On `/ticket/create`, `/ticket/update`,
-  `/ticket/comment` or `/ticket/comment/update`, more than 20 `artifactIds`, a blank or duplicate
-  artifact id, or an artifact already attached to another ticket or a comment also returns
-  `VALIDATION_FAILED`.
+  parts), empty data, content other than HTML, PNG, JPEG, GIF or WebP, or more than 10 MiB; an
+  unknown or unresolvable `sessionId` is not an error and leaves the artifact unbound. On
+  `/ticket/create`, `/ticket/update`, `/ticket/comment` or `/ticket/comment/update`, more than 20
+  `artifactIds`, a blank or duplicate artifact id, or an artifact already attached to another ticket
+  or a comment also returns `VALIDATION_FAILED`.
 - `AGENT_CHAT_NOT_FOUND` — `POST /ticket/agent-chats/repositories` named an unknown session,
   including a subagent session id; only the root Agent Chat session id is accepted.
 - `AGENT_CHAT_FAILED` — `POST /ticket/agent-chats/repositories` could not run Git to resolve a

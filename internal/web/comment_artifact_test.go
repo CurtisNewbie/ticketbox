@@ -55,7 +55,7 @@ func TestCommentEndpointBindsArtifactsListsMetadataAndReportsMaxArtifacts(t *tes
 	engine := newRouter()
 	created := createTicket(t, engine, ticket.StatusReady)
 	a := uploadTestArtifact(t, engine, "a.html", testArtifactHTML("a"))
-	c := uploadTestArtifact(t, engine, "c.html", testArtifactHTML("c"))
+	c := uploadTestArtifact(t, engine, "c.png", testPNG())
 
 	resp := postCommentWithArtifacts(t, engine, map[string]any{
 		"id":          created.RecordId,

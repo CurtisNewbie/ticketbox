@@ -1,12 +1,17 @@
 # HTML artifacts render in a sandboxed opaque origin with no network access
 
-A **Ticket Artifact** is arbitrary HTML with inline CSS and JavaScript produced by an agent. It is
-served by the single HTTPS listener and shown inside Ticketbox screens that run with Local access
+An HTML **Ticket Artifact** is arbitrary HTML with inline CSS and JavaScript produced by an agent. It
+is served by the single HTTPS listener and shown inside Ticketbox screens that run with Local access
 or a Remote Session cookie. Rendering it as an ordinary same-origin page would let its scripts call
 Ticketbox APIs with loopback access or the Remote Session, so the artifact must never execute with
 Ticketbox's origin or credentials, whether embedded or opened directly.
 
-The artifact response therefore carries a `Content-Security-Policy` header with `sandbox
+Ticket Artifacts may also be raster images (PNG, JPEG, GIF or WebP). An image artifact is inert bytes
+served with its stored `Content-Type`, `X-Content-Type-Options: nosniff` and `Referrer-Policy:
+no-referrer`, without the sandbox `Content-Security-Policy`, and displayed as an image rather than a
+document; the isolation decision below applies to HTML artifacts only.
+
+The HTML artifact response therefore carries a `Content-Security-Policy` header with `sandbox
 allow-scripts` and a strict `default-src 'none'` policy that allows only inline scripts and styles
 plus `data:`/`blob:` media. Preview iframes also set `sandbox="allow-scripts"` without
 `allow-same-origin`. Both paths put the document in an opaque origin: scripts run, cookies and

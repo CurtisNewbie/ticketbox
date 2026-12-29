@@ -2715,9 +2715,9 @@
 
 ## POST /ticket/artifact
 
-- Description: Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML up to 10 MiB); optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
+- Description: Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML or a raster image: PNG, JPEG, GIF or WebP, up to 10 MiB); the type is detected from bytes with no trust in filename or client MIME type, and unsupported types fail validation; optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
 - Multipart Form:
-  - "file": Ticket Artifact HTML file
+  - "file": Ticket Artifact HTML or image file
 - JSON Response:
     - "id": (string) 
     - "filename": (string) 
@@ -2742,7 +2742,7 @@
   	CreatedAt int64 `json:"createdAt,omitempty"`
   }
 
-  // Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML up to 10 MiB); optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
+  // Upload a Ticket Artifact as multipart/form-data with one file part (self-contained HTML or a raster image: PNG, JPEG, GIF or WebP, up to 10 MiB); the type is detected from bytes with no trust in filename or client MIME type, and unsupported types fail validation; optional sessionId names the Agent Chat session (for example $OPENCODE_SESSION_ID), attaches the artifact to that chat and triggers its refresh when the session resolves to an Agent Chat, and an unknown or unresolvable session leaves the artifact unbound without failing the upload; uploads never bind to a ticket or comment; returns immutable Ticket Artifact metadata {id, filename, contentType, size, url} in the standard JSON envelope; bind it later through artifactIds
   func UploadTicketArtifact(rail miso.Rail) (TicketArtifact, error) {
   	var res miso.GnResp[TicketArtifact]
   	err := miso.NewDynClient(rail, "/ticket/artifact", "ticketbox").
@@ -2793,7 +2793,7 @@
 
 ## GET /ticket/artifact
 
-- Description: Download a Ticket Artifact's exact uploaded HTML bytes as text/html; charset=utf-8 with Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff, Referrer-Policy no-referrer and the sandbox Content-Security-Policy that isolates previews and direct navigation; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
+- Description: Download a Ticket Artifact's exact uploaded bytes with its stored Content-Type (text/html; charset=utf-8 for HTML, or image/png, image/jpeg, image/gif or image/webp for images), Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses additionally carry the sandbox Content-Security-Policy that isolates previews and direct navigation, while image responses omit it; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
 - Query Parameter:
   - "id": Ticket Artifact id
 - cURL:
@@ -2803,7 +2803,7 @@
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
-  // Download a Ticket Artifact's exact uploaded HTML bytes as text/html; charset=utf-8 with Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff, Referrer-Policy no-referrer and the sandbox Content-Security-Policy that isolates previews and direct navigation; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
+  // Download a Ticket Artifact's exact uploaded bytes with its stored Content-Type (text/html; charset=utf-8 for HTML, or image/png, image/jpeg, image/gif or image/webp for images), Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses additionally carry the sandbox Content-Security-Policy that isolates previews and direct navigation, while image responses omit it; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
   func DownloadTicketArtifact(rail miso.Rail, id string) error {
   	var res miso.GnResp[any]
   	err := miso.NewDynClient(rail, "/ticket/artifact", "ticketbox").

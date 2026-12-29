@@ -278,15 +278,16 @@ Navigation stops at the row's first and last image and never crosses into anothe
 _Avoid_: Lightbox, image modal, fullscreen viewer
 
 **Ticket Artifact**:
-A self-contained HTML prototype attached to a **Ticket**'s description, a **Comment**, or an
-**Agent Chat**, stored in the ticket box and returned with its owner's metadata. Artifacts are
-immutable. Binding to a ticket or comment is explicit; uploading inside an **Agent Chat** attaches
-the artifact to that chat.
+A self-contained HTML prototype or raster image (PNG, JPEG, GIF or WebP) attached to a
+**Ticket**'s description, a **Comment**, or an **Agent Chat**, stored in the ticket box and returned
+with its owner's metadata. Artifacts are immutable. Binding to a ticket or comment is explicit;
+uploading inside an **Agent Chat** attaches the artifact to that chat.
 _Avoid_: Prototype, HTML attachment, artifact file
 
 **Artifact Preview**:
-A sandboxed rendering of a **Ticket Artifact** inside a ticket or comment card, or a full-screen
-overlay opened from it or from an **Agent Chat** artifact list, running without ticket box access.
+A viewing of a **Ticket Artifact** inside a ticket or comment card, or a full-screen overlay opened
+from it or from an **Agent Chat** artifact list: an HTML artifact renders sandboxed without ticket
+box access, and an image artifact displays as an image.
 _Avoid_: Artifact viewer, prototype frame, iframe preview
 
 **Local access**:

@@ -21,7 +21,7 @@ func TestAppendCommentBindsOrderedArtifactsAndAllowsEmptyContent(t *testing.T) {
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusReady)
 	a := uploadDomainArtifact(t, rail, db, "a.html", artifactTestHTML("a"))
-	b := uploadDomainArtifact(t, rail, db, "b.html", artifactTestHTML("b"))
+	b := uploadDomainArtifact(t, rail, db, "b.png", imageTestPNG())
 	c := uploadDomainArtifact(t, rail, db, "c.html", artifactTestHTML("c"))
 
 	created, err := AppendCommentWithImages(rail, db, AppendCommentParam{

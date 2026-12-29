@@ -43,7 +43,7 @@ func TestUploadArtifactWithSessionIdAttachesToAgentChatNotifiesRefreshAndMessage
 	srv := newTicketServer(t)
 	sub := openTicketEvents(t, srv.URL)
 
-	first := uploadArtifactMultipart(t, engine, []multipartPart{{field: "file", filename: "first.html", data: testArtifactHTML("FIRST_ARTIFACT_BYTES")}}, map[string]string{"sessionId": "  ses_web_artifacts  "})
+	first := uploadArtifactMultipart(t, engine, []multipartPart{{field: "file", filename: "first.png", data: testPNG()}}, map[string]string{"sessionId": "  ses_web_artifacts  "})
 	firstResp := decodeResp[ticket.TicketArtifact](t, first)
 	if firstResp.Error {
 		t.Fatalf("upload first: %+v", firstResp)
@@ -85,13 +85,15 @@ func TestUploadArtifactWithSessionIdAttachesToAgentChatNotifiesRefreshAndMessage
 	if resp.Data.Artifacts == nil || len(resp.Data.Artifacts) != 2 {
 		t.Fatalf("artifacts = %#v, want 2 chat artifacts", resp.Data.Artifacts)
 	}
-	if resp.Data.Artifacts[0].RecordId != secondResp.Data.RecordId || resp.Data.Artifacts[0].Filename != "second.html" {
+	if resp.Data.Artifacts[0].RecordId != secondResp.Data.RecordId || resp.Data.Artifacts[0].Filename != "second.html" ||
+		resp.Data.Artifacts[0].ContentType != ticket.ArtifactContentType {
 		t.Fatalf("artifacts[0] = %+v, want newest second.html", resp.Data.Artifacts[0])
 	}
-	if resp.Data.Artifacts[1].RecordId != firstResp.Data.RecordId || resp.Data.Artifacts[1].Filename != "first.html" {
-		t.Fatalf("artifacts[1] = %+v, want older first.html", resp.Data.Artifacts[1])
+	if resp.Data.Artifacts[1].RecordId != firstResp.Data.RecordId || resp.Data.Artifacts[1].Filename != "first.png" ||
+		resp.Data.Artifacts[1].ContentType != ticket.ImageTypePNG || resp.Data.Artifacts[1].Size != int64(len(testPNG())) {
+		t.Fatalf("artifacts[1] = %+v, want older first.png image", resp.Data.Artifacts[1])
 	}
-	if strings.Contains(raw.Body.String(), "FIRST_ARTIFACT_BYTES") || strings.Contains(raw.Body.String(), "SECOND_ARTIFACT_BYTES") {
+	if strings.Contains(raw.Body.String(), "png-body-bytes") || strings.Contains(raw.Body.String(), "SECOND_ARTIFACT_BYTES") {
 		t.Fatalf("messages response leaked artifact bytes: %s", raw.Body.String())
 	}
 
