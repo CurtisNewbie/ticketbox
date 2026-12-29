@@ -2989,6 +2989,17 @@
     return closeState.visible && !closeState.disabled ? 'close' : 'ignore';
   }
 
+  function agentChatExitSwitchTarget(sessionId, chats) {
+    var current = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var views = agentChatListView(chats);
+    for (var i = 0; i < views.length; i++) {
+      if (views[i].sessionId !== current) {
+        return views[i].sessionId;
+      }
+    }
+    return '';
+  }
+
   function agentChatSendDisplayText(text, images) {
     var content = agentChatSendText(text);
     if (content === '' && ticketImages(images).length > 0) {
@@ -6279,6 +6290,7 @@
     agentChatSendText: agentChatSendText,
     agentChatSendIsPrompt: agentChatSendIsPrompt,
     agentChatExitAction: agentChatExitAction,
+    agentChatExitSwitchTarget: agentChatExitSwitchTarget,
     agentChatSendDisplayText: agentChatSendDisplayText,
     agentChatSendPayload: agentChatSendPayload,
     agentChatComposerCheck: agentChatComposerCheck,

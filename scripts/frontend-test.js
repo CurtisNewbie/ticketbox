@@ -6790,6 +6790,23 @@ test('agentChatExitAction treats trimmed case-insensitive exit without images as
   assert.equal(logic.agentChatExitAction(null, null, ticketChat), 'send');
 });
 
+test('agentChatExitSwitchTarget chooses the first other listed chat and falls back to closing', () => {
+  const list = {
+    chats: [
+      { sessionId: 'ses_a', running: false },
+      { sessionId: 'ses_b', running: true },
+      { sessionId: 'ses_c', running: false }
+    ]
+  };
+  assert.equal(logic.agentChatExitSwitchTarget('ses_a', list), 'ses_b');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_b', list), 'ses_a');
+  assert.equal(logic.agentChatExitSwitchTarget('', list), 'ses_a');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_c', { chats: [{ sessionId: 'ses_c' }] }), '');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_a', { chats: [] }), '');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_a', null), '');
+  assert.equal(logic.agentChatExitSwitchTarget('ses_a', { chats: [{ sessionId: '' }, null, { sessionId: 'ses_x' }] }), 'ses_x');
+});
+
 test('agentChatPrunePendingSends drops matched ids from messages and queuedMessages and keeps unmatched order', () => {
   const pending = [
     { id: 'msg_1', role: 'user', text: 'one', createdAt: 1, queued: true },
@@ -7582,9 +7599,12 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
-    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {')
+    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function leaveAgentChat() {')
   ].join('\n\n');
   const scrollCalls = [];
   const focusCalls = [];
@@ -8480,10 +8500,13 @@ function makeAgentChatImageHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function leaveAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'function removeAgentChatFormState(formId) {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatFormView(formId) {'),
     extractEmbeddedFunction(indexSource, 'async function refreshAgentChatAfterFormChange(rootId, state, formId) {'),
@@ -8700,7 +8723,8 @@ function makeAgentChatImageHarness(indexSource, options) {
     openImagePreview(selection) {
       previewCalls.push({ ids: selection.images.map((entry) => entry.id), index: selection.index });
     },
-    agentChats: null,
+    agentChats: config.agentChats || null,
+    narrowMedia: { matches: config.narrow !== false },
     agentChatsSeq: 0,
     openedAgentChatSessionId: '',
     agentChatDraftHome: '',
@@ -8800,6 +8824,51 @@ test('embedded Agent Chat Exit on a closable chat sends the close endpoint witho
     ? container.children.filter((node) => typeof node.getAttribute === 'function' && node.getAttribute('data-message-id'))
     : [];
   assert.deepEqual(messageNodes, []);
+});
+
+test('embedded Agent Chat Exit on desktop split closes tmux then switches to the first other chat or closes when none is available', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatImageHarness(indexSource, {
+    narrow: false,
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        { sessionId: 'ses_a', sessionName: 'Chat A', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+        { sessionId: 'ses_b', sessionName: 'Chat B', running: false, canCloseTmux: true, attachedTicketIds: ['t2'] }
+      ]
+    },
+    entry: { running: true, canCloseTmux: true, attachedTicketIds: ['t1'] },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/tmux/close') {
+        return Promise.resolve({ closed: true });
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: 'msg_x' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = 'exit';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/tmux/close');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.deepEqual(harness.closedDialogs, []);
+
+  harness.sandbox.agentChats = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_b', sessionName: 'Chat B', running: false, canCloseTmux: true, attachedTicketIds: ['t2'] }]
+  };
+  harness.input.value = 'exit';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.posts[1].url, '/ticket/agent-chats/tmux/close');
+  assert.deepEqual(harness.closedDialogs, ['agent-chat-dialog']);
 });
 
 test('embedded Agent Chat Exit close failure keeps the dialog open with a cleared composer, mapped error and retry', async () => {
@@ -10104,6 +10173,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function hideAgentChatCompletions() {'),
@@ -10123,7 +10193,8 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadOpenedAgentChatEntry(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
-    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {')
+    extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function leaveAgentChat() {')
   ].join('\n\n');
   const composer = { value: config.composerValue || '', disabled: false };
   const session = { textContent: '' };
@@ -15609,7 +15680,7 @@ test('embedded Agent Chat footer places context usage left and groups Add Images
   assert.match(mobileFooterButtonRule[2], /width:\s*20px/);
   assert.match(mobileFooterButtonRule[2], /height:\s*20px/);
   assert.match(index, /byId\('agent-chat-image-pick'\)\.addEventListener\('click'[\s\S]*?agentChatImageFlow\.canEnqueue\(\)[\s\S]*?byId\('agent-chat-image-file'\)\.click\(\)/);
-  assert.match(index, /byId\('agent-chat-close'\)\.addEventListener\('click', closeAgentChat\);/);
+  assert.match(index, /byId\('agent-chat-close'\)\.addEventListener\('click', leaveAgentChat\);/);
   assert.match(index, /setImageInputsDisabled\(\s*'agent-chat-input',\s*'agent-chat-image-pick',\s*'agent-chat-image-file',\s*agentChatInputBlocked\(\)\s*\)/);
   assert.match(index, /byId\('agent-chat-image-pick'\)\.hidden = hasPendingInput;/);
 
@@ -19767,9 +19838,12 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function loadOlderAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function leaveAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {')
   ].join('\n\n');
   const pages = (config.pages || []).slice();
@@ -21142,10 +21216,13 @@ function makeAgentChatDraftHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function leaveAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
@@ -24877,6 +24954,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function closeDiscoverDialog() {'),
     extractEmbeddedFunction(indexSource, 'async function attachUnknownSession(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentChat() {'),
+    extractEmbeddedFunction(indexSource, 'function leaveAgentChat() {'),
     extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function onNarrowMediaChange() {')
@@ -24885,6 +24963,9 @@ function makeAgentChatSplitHarness(indexSource, options) {
   const closeEnd = indexSource.indexOf("byId('discover-dialog').addEventListener('close'", closeStart);
   assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
   functions.push(indexSource.slice(closeStart, closeEnd));
+  const closeWiring = "byId('agent-chat-close').addEventListener('click', leaveAgentChat);";
+  assert.ok(indexSource.includes(closeWiring), 'missing agent-chat-close listener');
+  functions.push(closeWiring);
   const escapeStart = indexSource.indexOf("window.addEventListener('keydown', function (event) {\n      var topmost = topmostOpenDialog();");
   const escapeEnd = indexSource.indexOf("document.addEventListener('keydown', function (event) {\n      if (!TicketboxTicketLogic.matchesCtrlJ(event))", escapeStart);
   assert.ok(escapeStart !== -1 && escapeEnd !== -1, 'missing global Escape handler');
@@ -25012,6 +25093,50 @@ test('desktop split swaps the selected session and Close clears it back while Es
   assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a', 'another open dialog must handle Escape first');
   assert.equal(harness.elements['agent-chat-panel'].hidden, false);
   assert.equal(harness.dialog.open, true);
+});
+
+test('desktop split leave switches to the first other chat and closes to the table when none is available', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index);
+  harness.sandbox.openAgentChat('ses_a');
+  harness.elements['agent-chat-close'].dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.reads[harness.reads.length - 1], 'ses_b');
+
+  harness.sandbox.leaveAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a', 'first other chat wraps back to the start');
+
+  harness.sandbox.openAgentChatDraft('Ticketbox');
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'draft has no current session');
+  harness.sandbox.leaveAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_a', 'draft switches to the first listed chat');
+
+  harness.sandbox.agentChats = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', running: false, attachedTicketIds: ['t1'] }]
+  };
+  harness.sandbox.openAgentChat('ses_a');
+  harness.elements['agent-chat-close'].dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.elements['agent-chat-panel'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  assert.equal(harness.dialog.open, false);
+
+  const narrow = makeAgentChatSplitHarness(index, { narrow: true });
+  narrow.sandbox.openAgentChat('ses_a');
+  narrow.sandbox.leaveAgentChat();
+  await narrow.settle();
+  assert.equal(narrow.sandbox.openedAgentChatSessionId, '', 'narrow dialog still closes');
+  assert.equal(narrow.dialog.open, false);
 });
 
 test('Escape does not abort or preventDefault a hidden desktop split Agent Chat on another tab and still aborts when Agents is active', async () => {

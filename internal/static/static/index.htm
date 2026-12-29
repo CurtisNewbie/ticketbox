@@ -7583,7 +7583,7 @@
         return;
       }
       state.exitClosePending = false;
-      closeAgentChat();
+      leaveAgentChat();
       return;
     }
     clearAgentChatCommandMenu();
@@ -8095,6 +8095,18 @@
       closeDialogElement(prototypesDialog);
     }
     closeDialogElement(byId('agent-chat-dialog'));
+  }
+
+  function leaveAgentChat() {
+    var presentation = currentAgentChatPresentation();
+    if (agentChatSplitVisible(presentation)) {
+      var target = TicketboxTicketLogic.agentChatExitSwitchTarget(openedAgentChatSessionId, agentChats);
+      if (target !== '') {
+        openAgentChat(target);
+        return;
+      }
+    }
+    closeAgentChat();
   }
 
   function agentChatDiffTreeFileRow(file, selectedFile) {
@@ -14601,7 +14613,7 @@
     byId('agents-discover').addEventListener('click', openDiscoverDialog);
     byId('discover-close').addEventListener('click', closeDiscoverDialog);
     byId('discover-retry').addEventListener('click', loadUnknownSessions);
-    byId('agent-chat-close').addEventListener('click', closeAgentChat);
+    byId('agent-chat-close').addEventListener('click', leaveAgentChat);
     byId('agent-chat-subagent-count').addEventListener('click', function (event) {
       event.stopPropagation();
       toggleAgentChatSubagentPopover(openedAgentChatSessionId);

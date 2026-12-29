@@ -242,8 +242,9 @@ _Avoid_: Slash command, action
 **Exit**:
 A message in **Agent Chat** whose trimmed text is `exit` (case-insensitive) and which carries no
 **Agent Chat Images**. When the chat has a closable tmux window, sending it closes that window and
-leaves the chat dialog instead of sending the message to the agent; otherwise nothing is sent or
-closed.
+leaves the chat instead of sending the message to the agent; on desktop split view it switches to
+the first other listed **Agent Chat** when one exists, otherwise the Agents table appears. Otherwise
+nothing is sent or closed.
 _Avoid_: Exit command, quit
 
 **Delete**:
