@@ -404,9 +404,9 @@
   #agent-chat-prototypes-dialog { width: min(34rem, 92vw); }
   #agent-chat-prototypes-list { max-height: min(60vh, 32rem); overflow-y: auto; }
   .agent-chat-prototype-row {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 4px;
     width: 100%;
     min-height: 44px;
     border: 1px solid var(--border);
@@ -421,7 +421,7 @@
     flex: 1 1 auto;
     min-width: 0;
     min-height: 44px;
-    padding: 8px 10px;
+    padding: 8px 24px 8px 10px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -430,16 +430,24 @@
   }
   .agent-chat-prototype-open:hover { background: var(--surface-alt); }
   #agent-chat-prototypes-dialog .agent-chat-prototype-remove {
+    position: absolute;
+    top: 2px;
+    right: 2px;
     flex: none;
-    min-width: 44px;
-    min-height: 44px;
-    margin-right: 4px;
+    width: 20px;
+    height: 20px;
+    min-width: 0;
+    min-height: 0;
+    padding: 2px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
     color: var(--danger);
   }
   #agent-chat-prototypes-dialog .agent-chat-prototype-remove:hover {
-    color: var(--on-solid);
-    background: var(--danger);
-    border-color: var(--danger);
+    color: var(--danger-text);
+    background: transparent;
+    border-color: transparent;
   }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; flex-shrink: 0; }
@@ -2333,6 +2341,20 @@
     #agent-chat-dialog .agent-chat-footer-actions .copy-icon-button svg {
       width: 20px;
       height: 20px;
+    }
+    #agent-chat-prototypes-dialog .agent-chat-prototype-open {
+      padding-right: 40px;
+    }
+    #agent-chat-prototypes-dialog .agent-chat-prototype-remove {
+      top: 0;
+      right: 0;
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 6px;
+      align-items: flex-start;
+      justify-content: flex-end;
     }
     #view-dialog .dialog-footer {
       padding: 12px calc(8px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
@@ -8114,13 +8136,13 @@
 
       var remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'copy-icon-button danger agent-chat-prototype-remove';
+      remove.className = 'copy-icon-button agent-chat-prototype-remove';
       var removeLabel = TicketboxTicketLogic.AGENT_CHAT_PROTOTYPE_REMOVE_LABEL;
       remove.setAttribute('aria-label', removeLabel);
       remove.title = removeLabel;
       remove.setAttribute('data-artifact-id', row.id);
       remove.disabled = agentChatPrototypeRemovePending;
-      remove.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>';
+      remove.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
       remove.addEventListener('click', function () {
         removeAgentChatPrototype(row.id);
       });

@@ -56,8 +56,9 @@ badge and empty state refresh after removal.
   session. The chat prototype list stays newest first.
 - The Prototypes dialog row keeps its preview click target and gains a sibling red icon remove
   button, so the two controls are not nested inside one button.
-- The remove button is a small red danger icon button with the accessible label and title
-  "Remove Prototype". Each row's remove button acts on that row's artifact.
+- The remove button is a small red X icon in the row's top-right corner, with no visible button
+  background until hover, and with the accessible label and title "Remove Prototype". Each row's
+  remove button acts on that row's artifact. On narrow screens it keeps a 44px touch target.
 - Removal asks through the existing confirmation dialog, styled as danger, with title
   "Remove Prototype". The message names the prototype filename and states that the prototype is
   removed from this chat and deleted if no Ticket or Comment uses it. The confirm label is "Remove".
@@ -204,7 +205,8 @@ None — AGENTS.md already requires `miso`.
 - [x] Removal in flight disables remove controls and blocks duplicate requests; a failure shows an
       error in the Prototypes dialog and leaves the list unchanged.
 - [x] The agent ticketbox skill has no prototype removal workflow.
-- [x] Desktop and narrow views keep 44px touch targets and no horizontal overflow.
+- [x] Narrow view keeps 44px touch targets for the row and remove control, and desktop and narrow
+      views keep no horizontal overflow.
 - [x] API documentation and generated registration are updated with misoapi; frontend tests and
       `./scripts/check.sh` pass.
 
