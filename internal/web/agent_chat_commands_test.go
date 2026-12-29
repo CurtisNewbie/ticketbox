@@ -34,6 +34,8 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 			"/dir-commands": {
 				{"name": "zeta", "description": "Zeta command"},
 				{"name": "compact", "description": "upstream compact"},
+				{"name": "redo", "description": "upstream redo"},
+				{"name": "undo", "description": "upstream undo"},
 				{"name": "  ", "description": "blank name"},
 				{"name": "", "description": "empty name"},
 				{"name": "Beta"},
@@ -62,12 +64,14 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 		gotNames = append(gotNames, cmd.Name)
 		descriptions[cmd.Name] = cmd.Description
 	}
-	wantNames := []string{"Alpha", "alpha", "Beta", "compact", "gamma", "review", "slash", "zeta"}
+	wantNames := []string{"Alpha", "alpha", "Beta", "compact", "gamma", "redo", "review", "slash", "undo", "zeta"}
 	if !slices.Equal(gotNames, wantNames) {
 		t.Fatalf("command names = %v, want %v", gotNames, wantNames)
 	}
-	if desc := descriptions["compact"]; desc != nil {
-		t.Fatalf("compact description = %q, want local compact without description", *desc)
+	for _, local := range []string{"compact", "redo", "undo"} {
+		if desc := descriptions[local]; desc != nil {
+			t.Fatalf("%s description = %q, want local %s without description", local, *desc, local)
+		}
 	}
 	if desc := descriptions["gamma"]; desc == nil || *desc != "" {
 		t.Fatalf("gamma description = %v, want present empty string", desc)
@@ -109,7 +113,7 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 			rawDescriptions[name] = string(desc)
 		}
 	}
-	for _, name := range []string{"compact", "Alpha", "alpha", "Beta"} {
+	for _, name := range []string{"compact", "redo", "undo", "Alpha", "alpha", "Beta"} {
 		if hasDescription[name] {
 			t.Fatalf("%s wire response has description %s, want absent", name, rawDescriptions[name])
 		}
@@ -147,7 +151,7 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 	}
 }
 
-func TestAgentChatCommandsEndpointOmitsEmptyLocationAndReturnsCompactOnly(t *testing.T) {
+func TestAgentChatCommandsEndpointOmitsEmptyLocationAndReturnsLocalCommands(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 	oc := newWebFakeOpenCode(t)
@@ -168,11 +172,14 @@ func TestAgentChatCommandsEndpointOmitsEmptyLocationAndReturnsCompactOnly(t *tes
 	if resp.Data.SessionId != "ses_web_commands_empty" {
 		t.Fatalf("sessionId = %q, want ses_web_commands_empty", resp.Data.SessionId)
 	}
-	if len(resp.Data.Commands) != 1 || resp.Data.Commands[0].Name != "compact" || resp.Data.Commands[0].Description != nil {
-		t.Fatalf("commands = %+v, want only compact without description", resp.Data.Commands)
+	if len(resp.Data.Commands) != 3 ||
+		resp.Data.Commands[0].Name != "compact" || resp.Data.Commands[0].Description != nil ||
+		resp.Data.Commands[1].Name != "redo" || resp.Data.Commands[1].Description != nil ||
+		resp.Data.Commands[2].Name != "undo" || resp.Data.Commands[2].Description != nil {
+		t.Fatalf("commands = %+v, want compact, redo and undo without descriptions", resp.Data.Commands)
 	}
 	if strings.Contains(raw.Body.String(), `"description"`) {
-		t.Fatalf("response body = %s, want no description for local compact", raw.Body.String())
+		t.Fatalf("response body = %s, want no description for local commands", raw.Body.String())
 	}
 
 	oc.mu.Lock()

@@ -23,6 +23,10 @@ func isAgentChatLocationNotFoundFailure(err error) bool {
 }
 
 func withAgentChatLocationRecovery[T any](rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, call func() (T, error)) (T, error) {
+	return withAgentChatLocationRecoveryRetry(rail, db, endpoint, sessionId, call, nil)
+}
+
+func withAgentChatLocationRecoveryRetry[T any](rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, call func() (T, error), beforeRetry func() error) (T, error) {
 	result, err := call()
 	if err == nil || !isAgentChatLocationNotFoundFailure(err) {
 		return result, err
@@ -38,6 +42,12 @@ func withAgentChatLocationRecovery[T any](rail miso.Rail, db *gorm.DB, endpoint 
 	if moveErr := moveOpenCodeSession(endpoint, sessionId, directory); moveErr != nil {
 		rail.Warnf("Failed to move OpenCode session %s to %s: %v", sessionId, directory, moveErr)
 		return result, err
+	}
+	if beforeRetry != nil {
+		if cleanupErr := beforeRetry(); cleanupErr != nil {
+			rail.Warnf("Failed to clean up before retrying Agent Chat %s after location recovery: %v", sessionId, cleanupErr)
+			return result, err
+		}
 	}
 	return call()
 }

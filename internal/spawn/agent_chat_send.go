@@ -17,7 +17,6 @@ import (
 const (
 	ErrCodeAgentSendFailed       = "AGENT_SEND_FAILED"
 	ErrCodeAgentCommandNotFound  = "AGENT_COMMAND_NOT_FOUND"
-	agentChatCompactCommand      = "compact"
 	agentChatOpenCodeCommandPath = "/command"
 	agentChatMessageIdPrefix     = "msg_"
 )
@@ -42,8 +41,9 @@ func validateAgentChatMessage(text, messageId string, imageIds []string) (string
 }
 
 type AgentChatSendResult struct {
-	SessionId string `json:"sessionId"`
-	MessageId string `json:"messageId"`
+	SessionId string             `json:"sessionId"`
+	MessageId string             `json:"messageId"`
+	Restored  *AgentChatRestored `json:"restored,omitempty"`
 }
 
 type openCodePromptResponse struct {
@@ -103,29 +103,38 @@ func loadAgentChatImagesForSend(rail miso.Rail, db *gorm.DB, imageIds []string) 
 }
 
 func deliverAgentChatMessage(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, message agentChatMessage) (AgentChatSendResult, error) {
-	if len(message.images) > 0 {
-		result, err := withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
-			return promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, openCodePromptFiles(message.images))
-		})
-		if err != nil {
-			return AgentChatSendResult{}, err
+	if len(message.images) == 0 {
+		if name, args, ok := parseAgentChatSlashCommand(message.content); ok && args == "" {
+			if name == agentChatUndoCommand {
+				return performAgentChatUndoWithRecovery(rail, db, endpoint, sessionId)
+			}
+			if name == agentChatRedoCommand {
+				return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+					return performAgentChatRedo(endpoint, sessionId)
+				})
+			}
 		}
-		if err := deleteAgentChatImages(rail, db, message.imageIds); err != nil {
-			rail.Warnf("Failed to delete Agent Chat Images for session %s: %v", sessionId, err)
-		}
-		return result, nil
-	}
-	if name, args, ok := parseAgentChatSlashCommand(message.content); ok {
-		if name == agentChatCompactCommand && args == "" {
-			return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
-				return compactAgentChatCommand(rail, db, endpoint, sessionId, message.content)
-			})
-		}
-		return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
-			return runOpenCodeCommand(endpoint, sessionId, name, args)
-		})
 	}
 	return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+		if err := commitOpenCodeRevertIfActive(endpoint, sessionId); err != nil {
+			return AgentChatSendResult{}, err
+		}
+		if len(message.images) > 0 {
+			result, err := promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, openCodePromptFiles(message.images))
+			if err != nil {
+				return AgentChatSendResult{}, err
+			}
+			if err := deleteAgentChatImages(rail, db, message.imageIds); err != nil {
+				rail.Warnf("Failed to delete Agent Chat Images for session %s: %v", sessionId, err)
+			}
+			return result, nil
+		}
+		if name, args, ok := parseAgentChatSlashCommand(message.content); ok {
+			if name == agentChatCompactCommand && args == "" {
+				return compactAgentChatCommand(rail, db, endpoint, sessionId, message.content)
+			}
+			return runOpenCodeCommand(endpoint, sessionId, name, args)
+		}
 		return promptOpenCodeSession(endpoint, sessionId, message.content, message.messageId, nil)
 	})
 }

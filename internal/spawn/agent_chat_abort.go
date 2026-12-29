@@ -61,12 +61,16 @@ func AbortAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatAbo
 }
 
 func fetchOpenCodeActiveSessions(endpoint openCodeEndpoint) (map[string]bool, error) {
+	return fetchOpenCodeActiveSessionsWithCode(endpoint, ErrCodeAgentChatFailed)
+}
+
+func fetchOpenCodeActiveSessionsWithCode(endpoint openCodeEndpoint, errorCode string) (map[string]bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
 	target := endpoint.baseURL + "/api/session/active"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode active session request")
+		return nil, codedWrapErr(errorCode, err, "Failed to build OpenCode active session request")
 	}
 	req.SetBasicAuth("opencode", endpoint.password)
 	resp, err := openCodeHTTPClient.Do(req)
@@ -78,16 +82,16 @@ func fetchOpenCodeActiveSessions(endpoint openCodeEndpoint) (map[string]bool, er
 		return nil, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, codedErr(ErrCodeAgentChatFailed, "OpenCode active session request returned status %d", resp.StatusCode)
+		return nil, codedErr(errorCode, "OpenCode active session request returned status %d", resp.StatusCode)
 	}
 	var envelope struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return nil, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to decode OpenCode active session response")
+		return nil, codedWrapErr(errorCode, err, "Failed to decode OpenCode active session response")
 	}
 	if envelope.Data == nil {
-		return nil, codedErr(ErrCodeAgentChatFailed, "OpenCode active session response has no data")
+		return nil, codedErr(errorCode, "OpenCode active session response has no data")
 	}
 	active := make(map[string]bool, len(envelope.Data))
 	for id := range envelope.Data {
@@ -97,12 +101,16 @@ func fetchOpenCodeActiveSessions(endpoint openCodeEndpoint) (map[string]bool, er
 }
 
 func interruptOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (bool, error) {
+	return interruptOpenCodeSessionWithCode(endpoint, sessionId, ErrCodeAgentChatFailed)
+}
+
+func interruptOpenCodeSessionWithCode(endpoint openCodeEndpoint, sessionId, errorCode string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
 	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/interrupt?" + url.Values{"resume": {"true"}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
 	if err != nil {
-		return false, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode interrupt request")
+		return false, codedWrapErr(errorCode, err, "Failed to build OpenCode interrupt request")
 	}
 	req.SetBasicAuth("opencode", endpoint.password)
 	resp, err := openCodeHTTPClient.Do(req)
@@ -114,13 +122,13 @@ func interruptOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (bool
 		return false, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, codedErr(ErrCodeAgentChatFailed, "OpenCode interrupt request returned status %d", resp.StatusCode)
+		return false, codedErr(errorCode, "OpenCode interrupt request returned status %d", resp.StatusCode)
 	}
 	var decoded struct {
 		Interrupted bool `json:"interrupted"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return false, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to decode OpenCode interrupt response")
+		return false, codedWrapErr(errorCode, err, "Failed to decode OpenCode interrupt response")
 	}
 	return decoded.Interrupted, nil
 }

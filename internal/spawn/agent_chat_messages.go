@@ -230,6 +230,7 @@ type AgentChatMessages struct {
 	PendingForms       []AgentChatPendingForm       `json:"pendingForms"`
 	PendingPermissions []AgentChatPendingPermission `json:"pendingPermissions"`
 	SettledForms       []AgentChatSettledForm       `json:"settledForms"`
+	Revert             *AgentChatRevert             `json:"revert"`
 }
 
 type openCodeMessagePage struct {
@@ -406,6 +407,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 			PendingForms:       pendingForms,
 			PendingPermissions: pendingPermissions,
 			SettledForms:       settledForms,
+			Revert:             normalizeAgentChatRevert(tree.rootRevert),
 		}, nil
 	})
 }
@@ -501,6 +503,10 @@ func mapOpenCodeQueuedMessages(rail miso.Rail, items []openCodeInboxItem, messag
 }
 
 func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor string) (openCodeMessagePage, error) {
+	return fetchOpenCodeMessagePageWithErrorCode(endpoint, sessionId, cursor, ErrCodeAgentChatFailed)
+}
+
+func fetchOpenCodeMessagePageWithErrorCode(endpoint openCodeEndpoint, sessionId, cursor, errorCode string) (openCodeMessagePage, error) {
 	target := "/api/session/" + url.PathEscape(sessionId) + "/message"
 	if cursor != "" {
 		target += "?" + url.Values{"cursor": {cursor}}.Encode()
@@ -509,7 +515,7 @@ func fetchOpenCodeMessagePage(endpoint openCodeEndpoint, sessionId, cursor strin
 	err := openCodeGetJSON(endpoint, openCodeGetSpec{
 		path:      target,
 		name:      "message",
-		errorCode: ErrCodeAgentChatFailed,
+		errorCode: errorCode,
 		notFound: func(resp *http.Response) error {
 			return openCodeResponseNotFoundFailure(resp, sessionId)
 		},

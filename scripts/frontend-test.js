@@ -6691,6 +6691,136 @@ test('embedded Homes tab Edit dialog Delete failure shows the dialog error and k
   assert.equal(harness.elements['home-option-delete'].hidden, false);
 });
 
+test('agentChatMessagesData parses revert and agentChatRevertView computes visible messages, hidden user count, file rows and boundary placement', () => {
+  const messages = [
+    { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reply', createdAt: 2 },
+    { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'second', createdAt: 3 },
+    { id: 'a2', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reply two', createdAt: 4 },
+    { id: 'c1', role: logic.AGENT_CHAT_ROLE_COMPACTION, text: 'summary', createdAt: 5 }
+  ];
+  const page = logic.agentChatMessagesData({
+    sessionId: 'ses_a',
+    messages,
+    revert: {
+      messageId: ' u2 ',
+      files: [
+        { file: ' src/a.go ', additions: 3, deletions: 0 },
+        { file: 'b.go', additions: 0, deletions: 2 },
+        { file: 'c.go', additions: 0, deletions: 0 },
+        { file: '   ', additions: 9, deletions: 9 },
+        null
+      ]
+    }
+  });
+  assert.deepEqual(page.revert.messageId, 'u2');
+  assert.deepEqual(page.revert.files.map((file) => ({
+    file: file.file, additions: file.additions, deletions: file.deletions
+  })), [
+    { file: 'src/a.go', additions: 3, deletions: 0 },
+    { file: 'b.go', additions: 0, deletions: 2 },
+    { file: 'c.go', additions: 0, deletions: 0 }
+  ]);
+  assert.equal(logic.agentChatMessagesData({ revert: { messageId: '   ', files: [] } }).revert, null);
+  assert.equal(logic.agentChatMessagesData({ revert: 'bad' }).revert, null);
+  assert.equal(logic.agentChatMessagesData({ revert: {} }).revert, null);
+
+  const view = logic.agentChatRevertView(messages, page.revert);
+  assert.equal(view.active, true);
+  assert.deepEqual(view.visibleMessages.map((message) => message.id), ['u1', 'a1']);
+  assert.deepEqual(view.hiddenMessages.map((message) => message.id), ['u2', 'a2', 'c1']);
+  assert.equal(view.hiddenUserCount, 1);
+  assert.equal(view.countText, '1 message reverted');
+  assert.equal(view.cardPosition, 2);
+  assert.equal(view.card.position, 2);
+  assert.equal(view.card.visible, true);
+  assert.equal(view.card.boundaryVisible, true);
+  assert.equal(view.card.instruction, '/redo to restore');
+  assert.equal(view.card.restoreLabel, 'Restore');
+  assert.deepEqual(view.card.restoreConfirm, {
+    title: 'Confirm Redo',
+    message: 'Are you sure you want to restore the reverted messages?',
+    okLabel: 'Restore'
+  });
+  assert.deepEqual(view.card.files, [
+    { file: 'src/a.go', additions: 3, deletions: 0, additionsText: '+3', deletionsText: '' },
+    { file: 'b.go', additions: 0, deletions: 2, additionsText: '', deletionsText: '-2' },
+    { file: 'c.go', additions: 0, deletions: 0, additionsText: '', deletionsText: '' }
+  ]);
+
+  const twoHidden = logic.agentChatRevertView(messages, { messageId: 'u1', files: [] });
+  assert.equal(twoHidden.hiddenUserCount, 2);
+  assert.equal(twoHidden.countText, '2 messages reverted');
+  assert.deepEqual(twoHidden.visibleMessages, []);
+  assert.equal(twoHidden.cardPosition, 0);
+
+  const absent = logic.agentChatRevertView(messages, { messageId: 'msg_missing', files: [{ file: 'x.go', additions: 1, deletions: 1 }] });
+  assert.equal(absent.active, true);
+  assert.deepEqual(absent.visibleMessages, []);
+  assert.equal(absent.hiddenUserCount, null);
+  assert.equal(absent.countText, '');
+  assert.equal(absent.card.boundaryVisible, false);
+  assert.equal(absent.card.position, 0);
+  assert.equal(absent.card.files[0].additionsText, '+1');
+
+  const inactive = logic.agentChatRevertView(messages, null);
+  assert.deepEqual(inactive, {
+    active: false,
+    visibleMessages: messages,
+    hiddenMessages: [],
+    hiddenUserCount: 0,
+    countText: '',
+    cardPosition: 0,
+    card: null
+  });
+});
+
+test('agentChatSendOutcome restores prompt text and capped images for a reverting undo and clears without restored', () => {
+  const image = (id) => ({ id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const staged = [image('staged-a')];
+  const restored = logic.agentChatSendOutcome('  /undo  ', staged, {
+    sessionId: 'ses_a',
+    restored: { text: 'prompt text', images: [image('img-a'), image('img-b'), image('img-c')] }
+  }, null, 2);
+  assert.deepEqual(restored, {
+    text: 'prompt text',
+    images: [image('img-a'), image('img-b')],
+    error: ''
+  });
+  const uncapped = logic.agentChatSendOutcome('/undo', staged, {
+    sessionId: 'ses_a',
+    restored: { text: '', images: [image('img-a'), image('img-b')] }
+  }, null, 0);
+  assert.deepEqual(uncapped, {
+    text: '',
+    images: [image('img-a'), image('img-b')],
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatSendOutcome('/undo', staged, {
+    sessionId: 'ses_a',
+    restored: { text: '', images: [image('img-a')] }
+  }, null, 20), {
+    text: '',
+    images: [image('img-a')],
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatSendOutcome('/undo', staged, { sessionId: 'ses_a' }, null, 20), {
+    text: '',
+    images: [],
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatSendOutcome('/redo', staged, { sessionId: 'ses_a', restored: null }, null, 20), {
+    text: '',
+    images: [],
+    error: ''
+  });
+  assert.deepEqual(logic.agentChatSendOutcome('  /undo  ', staged, null, new Error('OpenCode service is offline'), 20), {
+    text: '  /undo  ',
+    images: staged,
+    error: 'OpenCode service is offline'
+  });
+});
+
 test('agent chat message helpers normalize pages, merge older cursors and validate composer state', () => {
   const page = logic.agentChatMessagesData({
     sessionId: 'ses_a',
@@ -6725,7 +6855,8 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     nextCursor: null,
     pendingForms: [],
     pendingPermissions: [],
-    settledForms: []
+    settledForms: [],
+    revert: null
   });
   assert.deepEqual(logic.agentChatMessagesData({ messages: 'nope', nextCursor: '   ', pendingForms: null }), {
     sessionId: '',
@@ -6737,7 +6868,8 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
     nextCursor: null,
     pendingForms: [],
     pendingPermissions: [],
-    settledForms: []
+    settledForms: [],
+    revert: null
   });
 
   const merged = logic.agentChatMergeMessages(
@@ -7333,6 +7465,9 @@ function makeAgentChatJumpHarness(index, config) {
       sandbox.agentChatMessageNode = function (message) {
         return makeAgentChatScrollNode(scrollContainer, 'agent-chat-message', message.id, options.messageHeight || 200);
       };
+      sandbox.agentChatRevertCardNode = function () {
+        return makeQuestionFormNode('section');
+      };
       sandbox.renderAgentChatForms = function () {};
       sandbox.renderAgentChatPermissions = function () {};
       sandbox.renderAgentChatCompletions = function () {};
@@ -7386,6 +7521,9 @@ function makeAgentChatPrevUserHarness(index, config) {
           message.id,
           options.messageHeight || 200
         );
+      };
+      sandbox.agentChatRevertCardNode = function () {
+        return makeQuestionFormNode('section');
       };
       sandbox.renderAgentChatForms = function () {};
       sandbox.renderAgentChatPermissions = function () {};
@@ -7853,9 +7991,11 @@ test('agent chat command data keeps valid command names in server order and igno
       { name: '   ' },
       { name: 42 },
       null,
-      { name: '  deploy  ' }
+      { name: '  deploy  ' },
+      { name: 'undo' },
+      { name: 'redo' }
     ]
-  }), ['compact', 'review', 'deploy']);
+  }), ['compact', 'review', 'deploy', 'undo', 'redo']);
   assert.deepEqual(logic.agentChatCommandsData({ sessionId: 'ses_a', commands: [] }), []);
   assert.deepEqual(logic.agentChatCommandsData({ commands: 'nope' }), []);
   assert.deepEqual(logic.agentChatCommandsData({}), []);
@@ -9453,13 +9593,25 @@ function makeAgentChatImageHarness(indexSource, options) {
         return makeElement(tagName);
       }
     },
-    window: {
+    window: Object.assign({
       setTimeout(handler) {
         handler();
         return 1;
       },
       clearTimeout() {}
-    },
+    }, config.withDraftStorage ? {
+      localStorage: {
+        getItem(key) {
+          return Object.prototype.hasOwnProperty.call(this, 'item:' + key) ? this['item:' + key] : null;
+        },
+        setItem(key, value) {
+          this['item:' + key] = String(value);
+        },
+        removeItem(key) {
+          delete this['item:' + key];
+        }
+      }
+    } : {}),
     requestData(url, requestOptions) {
       requests.push({ url, options: requestOptions });
       return requestData(url, requestOptions);
@@ -13877,6 +14029,12 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
     '#agent-chat-dialog .agent-chat-permission-card',
     '#agent-chat-dialog .agent-chat-settled-form',
     '#agent-chat-dialog .agent-chat-compaction-card',
+    '#agent-chat-dialog .agent-chat-revert-card',
+    '#agent-chat-dialog .agent-chat-revert-files',
+    '#agent-chat-dialog .agent-chat-revert-file',
+    '#agent-chat-dialog .agent-chat-revert-file-path',
+    '#agent-chat-dialog .agent-chat-revert-title',
+    '#agent-chat-dialog .agent-chat-revert-instruction',
     '#agent-chat-dialog .agent-chat-form-header',
     '#agent-chat-dialog .agent-chat-form-pager',
     '#agent-chat-dialog .agent-chat-form-pager-button',
@@ -15562,6 +15720,9 @@ function makeAgentChatOpenScrollHarness(index, config) {
       };
       sb.agentChatMessageNode = function (message) {
         return makeAgentChatScrollNode(c, 'agent-chat-message', message.id, config.messageHeight || 200);
+      };
+      sb.agentChatRevertCardNode = function (cardView) {
+        return makeAgentChatScrollNode(c, 'agent-chat-revert-card', '', config.cardHeight || 100);
       };
       sb.renderAgentChatFormCard = function () {
         return makeAgentChatScrollNode(c, 'agent-chat-form-card', '', config.questionHeight || 400);
@@ -18176,10 +18337,17 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     'function agentChatMessageNode(message) {',
     'function agentChatToolPartNode(messageId, part) {',
     'function agentChatSettledFormNode(form) {',
-    'function agentChatCompactionNode(message) {'
+    'function agentChatCompactionNode(message) {',
+    'function agentChatRevertCardNode(cardView) {'
   ];
   if (options.withCancel) {
     signatures.push('async function cancelAgentChatMessage(messageId) {');
+  }
+  if (options.withRedo) {
+    signatures.push(
+      'async function sendAgentChatSingle(id, state, typed, images, draftHome) {',
+      'async function sendAgentChatRedo() {'
+    );
   }
   if (options.withErrorRow) {
     signatures.push(
@@ -18187,6 +18355,9 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
       'function renderAgentChatErrorRow() {',
       'function showError(id, message) {'
     );
+  }
+  if (options.withControls) {
+    signatures.push('function updateAgentChatControls() {');
   }
   const source = ['var expandedAgentChatTools = {};', extractAgentChatDraftHelpers(index)].concat(
     signatures.map((signature) => extractEmbeddedFunction(index, signature))
@@ -18198,20 +18369,40 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
   input.value = options.inputValue || '';
   const posts = [];
   const loads = [];
+  const confirmCalls = [];
   const sandbox = {
     TicketboxTicketLogic: logic,
     document: { createElement: makeQuestionFormNode },
     window: {},
     console: { warn() {} },
-    byId(id) {
-      if (id === 'agent-chat-messages') {
-        return container;
+    askConfirm(title, message, okLabel, danger, withRemark) {
+      confirmCalls.push({ title, message, okLabel, danger, withRemark });
+      if (options.askConfirm) {
+        return options.askConfirm(title, message, okLabel, danger, withRemark);
       }
-      if (id === 'agent-chat-input') {
-        return input;
-      }
-      return null;
+      return Promise.resolve(true);
     },
+    sendAgentChatRedo() {
+      if (options.sendAgentChatRedo) {
+        return options.sendAgentChatRedo();
+      }
+      return Promise.resolve();
+    },
+    postJson(url, payload) {
+      posts.push({ url, payload });
+      if (options.postJson) {
+        return options.postJson(url, payload, posts.length);
+      }
+      return Promise.resolve({ sessionId: 'ses_a', messageId: '' });
+    },
+    loadAgentChat(id, reset) {
+      loads.push({ id, reset });
+      if (options.loadAgentChat) {
+        return options.loadAgentChat(id, reset);
+      }
+      return Promise.resolve();
+    },
+    clearAgentChatCommandMenu() {},
     openedAgentChatSessionId: options.sessionId || 'ses_a',
     agentChats: null,
     openedAgentChatEntry: options.openedAgentChatEntry || null,
@@ -18219,6 +18410,10 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     renderAgentChatForms() {},
     renderAgentChatPermissions() {},
     renderAgentChatCompletions() {},
+    renderAgentChatImages() {},
+    syncAgentChatAttachButton() {},
+    agentChatKeepAtBottom() {},
+    agentChatInputBlocked() { return false; },
     syncAgentChatScroll() {}
   };
   if (options.withCancel) {
@@ -18245,6 +18440,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
   errorNode.id = 'agent-chat-error';
   const retryNode = makeQuestionFormNode('button');
   retryNode.id = 'agent-chat-retry';
+  const extraNodes = {};
   sandbox.byId = function (id) {
     if (id === 'agent-chat-messages') {
       return container;
@@ -18260,6 +18456,12 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     }
     if (id === 'agent-chat-retry') {
       return retryNode;
+    }
+    if (options.withControls) {
+      if (!extraNodes[id]) {
+        extraNodes[id] = makeQuestionFormNode('div');
+      }
+      return extraNodes[id];
     }
     return null;
   };
@@ -18279,6 +18481,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     input: input,
     posts: posts,
     loads: loads,
+    confirmCalls: confirmCalls,
     async settle() {
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
@@ -21799,6 +22002,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSuggestion(name) {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatRevertCardNode(cardView) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatStatus(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatEntryView(sessionId) {'),
@@ -21895,6 +22099,12 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     },
     renderAgentChatSendError(message) {
       sandbox.agentChatState.sendErrorMessage = message || '';
+    },
+    askConfirm() {
+      return Promise.resolve(false);
+    },
+    sendAgentChatRedo() {
+      return Promise.resolve();
     }
   });
   return {
@@ -28735,7 +28945,7 @@ test('embedded Agent Chat opens at the top of a pending permission card like a Q
 
 test('embedded Agent Chat permission card markup, CSS and state wiring contract', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /\.agent-chat-permission-card,\s*\.agent-chat-form-card,\s*\.agent-chat-settled-form,\s*\.agent-chat-compaction-card\s*\{/);
+  assert.match(index, /\.agent-chat-permission-card,\s*\.agent-chat-form-card,\s*\.agent-chat-settled-form,\s*\.agent-chat-compaction-card,\s*\.agent-chat-revert-card\s*\{/);
   assert.match(index, /\.agent-chat-permission-card \.agent-chat-form-fields\s*\{[^}]*gap:\s*16px/);
   assert.match(index, /\.agent-chat-permission-error\s*\{[^}]*margin:\s*0/);
   assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?pendingPermissions: \[\][\s\S]*?permissionPending: \{\}[\s\S]*?permissionErrors: \{\}[\s\S]*?permissionIndex: 0[\s\S]*?permissionActiveId: ''/);
@@ -32351,4 +32561,415 @@ test('embedded Agent Chat error block uses status danger variables and wraps wit
   assert.match(rule[1], /color:\s*var\(--status-red-text\)/);
   assert.match(rule[1], /max-width:\s*95%/);
   assert.match(rule[1], /overflow-wrap:\s*anywhere/);
+});
+
+// Seam: embedded Agent Chat Revert commands and revert card executed in a VM with fake DOM and stubbed network calls.
+
+test('embedded Agent Chat renders a revert card with count, files and restore button while hiding reverted messages and suppressing the hidden interrupted marker', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    interrupted: true,
+    revert: {
+      messageId: 'u2',
+      files: [
+        { file: 'a.go', additions: 3, deletions: 0 },
+        { file: 'b.go', additions: 0, deletions: 2 },
+        { file: 'c.go', additions: 0, deletions: 0 }
+      ]
+    },
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+      { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reply', createdAt: 2 },
+      { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'second', createdAt: 3 },
+      { id: 'a2', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'second reply', createdAt: 4 },
+      { id: 'u3', role: logic.AGENT_CHAT_ROLE_USER, text: 'third', createdAt: 5 }
+    ],
+    queuedMessages: [],
+    pendingForms: []
+  }, {
+    openedAgentChatEntry: { sessionId: 'ses_a', running: true, sessionStatus: 'idle' }
+  });
+
+  const rendered = harness.container.children.map((node) => {
+    if (node.className === 'agent-chat-interrupted-marker') {
+      return 'marker';
+    }
+    if (node.className === 'agent-chat-revert-card') {
+      return 'revert-card';
+    }
+    return node.getAttribute('data-message-id');
+  });
+  assert.deepEqual(rendered, ['u1', 'a1', 'revert-card']);
+  assert.equal(flattenFakeDom(harness.container).some((node) => node.getAttribute && node.getAttribute('data-message-id') === 'u2'), false);
+  assert.equal(flattenFakeDom(harness.container).some((node) => node.getAttribute && node.getAttribute('data-message-id') === 'a2'), false);
+  assert.equal(flattenFakeDom(harness.container).some((node) => node.getAttribute && node.getAttribute('data-message-id') === 'u3'), false);
+
+  const visibleHarness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    interrupted: true,
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+      { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reply', createdAt: 2 }
+    ],
+    queuedMessages: [],
+    pendingForms: []
+  }, {
+    openedAgentChatEntry: { sessionId: 'ses_a', running: true, sessionStatus: 'idle' }
+  });
+  assert.deepEqual(visibleHarness.container.children.map((node) => {
+    if (node.className === 'agent-chat-interrupted-marker') {
+      return 'marker';
+    }
+    return node.getAttribute('data-message-id');
+  }), ['u1', 'a1', 'marker']);
+
+  const card = harness.container.children.find((node) => node.className === 'agent-chat-revert-card');
+  assert.ok(card, 'missing revert card');
+  const title = card.children.find((node) => node.className === 'agent-chat-revert-title');
+  assert.equal(title.textContent, '2 messages reverted');
+  const instruction = card.children.find((node) => node.className === 'agent-chat-revert-instruction');
+  assert.equal(instruction.textContent, '/redo to restore');
+  const files = card.children.find((node) => node.className === 'agent-chat-revert-files');
+  assert.ok(files, 'missing revert files list');
+  const rows = files.children.map((row) => row.children.map((node) => node.textContent));
+  assert.deepEqual(rows, [
+    ['a.go', '+3'],
+    ['b.go', '-2'],
+    ['c.go']
+  ]);
+  const restore = card.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-revert-restore'));
+  assert.ok(restore, 'missing restore button');
+  assert.equal(restore.textContent, 'Restore');
+  assert.equal(restore.disabled, false);
+});
+
+test('embedded Agent Chat Restore button confirms Confirm Redo and only sends /redo after confirmation', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let answer = false;
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    revert: { messageId: 'u2', files: [] },
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+      { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'second', createdAt: 2 }
+    ],
+    queuedMessages: []
+  }, {
+    withRedo: true,
+    withErrorRow: true,
+    askConfirm(title, message, okLabel, danger, withRemark) {
+      confirmRecords = { title, message, okLabel, danger, withRemark };
+      return Promise.resolve(answer);
+    }
+  });
+  let confirmRecords = null;
+  const card = harness.container.children.find((node) => node.className === 'agent-chat-revert-card');
+  const restore = card.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-revert-restore'));
+  restore.dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.deepEqual(harness.confirmCalls, [{
+    title: 'Confirm Redo',
+    message: 'Are you sure you want to restore the reverted messages?',
+    okLabel: 'Restore',
+    danger: false,
+    withRemark: false
+  }]);
+  assert.deepEqual(confirmRecords, harness.confirmCalls[0]);
+  assert.equal(harness.posts.length, 0, 'cancelled confirmation must not send /redo');
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+
+  answer = true;
+  restore.dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(harness.confirmCalls.length, 2);
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.deepEqual(harness.posts[0].payload, {
+    sessionId: 'ses_a',
+    text: '/redo',
+    imageIds: []
+  });
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(harness.loads.length, 1);
+  assert.deepEqual(harness.loads[0], { id: 'ses_a', reset: false });
+});
+
+test('embedded Agent Chat Restore disables while /redo is sending and guards duplicate submits', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const harness = makeAgentChatMessagesRenderHarness(index, {
+    historyAvailable: true,
+    revert: { messageId: 'u2', files: [] },
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+      { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'second', createdAt: 2 }
+    ],
+    queuedMessages: []
+  }, {
+    withRedo: true,
+    withErrorRow: true,
+    withControls: true,
+    askConfirm() {
+      return Promise.resolve(true);
+    },
+    postJson() {
+      return pending.promise;
+    }
+  });
+  const card = harness.container.children.find((node) => node.className === 'agent-chat-revert-card');
+  const restore = card.children.find((node) => String(node.className).split(/\s+/).includes('agent-chat-revert-restore'));
+  assert.equal(restore.disabled, false);
+  restore.dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.sending, true);
+  assert.equal(harness.posts.length, 1);
+  assert.equal(restore.disabled, true, 'restore button must disable while /redo is sending');
+
+  restore.dispatchEvent({ type: 'click' });
+  await harness.sandbox.sendAgentChatRedo();
+  await harness.settle();
+  assert.equal(harness.confirmCalls.length, 1, 'duplicate restore clicks must not open another confirmation');
+  assert.equal(harness.posts.length, 1, 'duplicate /redo submits must not post again');
+
+  pending.resolve({ sessionId: 'ses_a', messageId: '' });
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.sending, false);
+  assert.equal(restore.disabled, false, 'restore button must re-enable after /redo finishes');
+  assert.equal(harness.loads.length, 1);
+});
+
+test('embedded Agent Chat /undo success restores prompt text, staged images and draft while no-op and failure clear or keep composer state', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const restoredImage = (id) => ({ id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const page = { sessionId: 'ses_a', maxImages: 20, messages: [] };
+  const posts = [];
+  const restoredHarness = makeAgentChatImageHarness(index, {
+    messages: page,
+    withDraftStorage: true,
+    postJson(url, body) {
+      posts.push({ url, body });
+      return Promise.resolve({
+        sessionId: 'ses_a',
+        restored: {
+          text: 'restored prompt',
+          images: [restoredImage('img-1'), restoredImage('img-2')]
+        }
+      });
+    }
+  });
+  restoredHarness.sandbox.openAgentChat('ses_a');
+  await restoredHarness.settle();
+  restoredHarness.input.value = '/undo';
+  await restoredHarness.sandbox.sendAgentChatMessage();
+  await restoredHarness.settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/messages');
+  assert.equal(posts[0].body.text, '/undo');
+  assert.equal(restoredHarness.input.value, 'restored prompt');
+  assert.deepEqual(restoredHarness.sandbox.agentChatImages.map((image) => image.id), ['img-1', 'img-2']);
+  assert.equal(restoredHarness.images.children.length, 2);
+  assert.equal(restoredHarness.errorRow.hidden, true);
+  const savedDraft = restoredHarness.sandbox.window.localStorage.getItem('ticketbox.agent-chat-draft.session.ses_a');
+  assert.ok(savedDraft, 'restored composer must save the Agent Chat Draft');
+  const parsedDraft = JSON.parse(savedDraft);
+  assert.equal(parsedDraft.text, 'restored prompt');
+  assert.deepEqual(parsedDraft.imageIds, ['img-1', 'img-2']);
+
+  const noopHarness = makeAgentChatImageHarness(index, {
+    messages: page,
+    withDraftStorage: true,
+    postJson(url, body) {
+      posts.push({ url, body });
+      return Promise.resolve({ sessionId: 'ses_a', messageId: '' });
+    }
+  });
+  noopHarness.sandbox.openAgentChat('ses_a');
+  await noopHarness.settle();
+  noopHarness.sandbox.agentChatImages = [restoredImage('img-old')];
+  noopHarness.input.value = '/undo';
+  await noopHarness.sandbox.sendAgentChatMessage();
+  await noopHarness.settle();
+  assert.equal(noopHarness.input.value, '');
+  assert.deepEqual(noopHarness.sandbox.agentChatImages, []);
+  assert.equal(noopHarness.errorRow.hidden, true);
+  assert.equal(noopHarness.sandbox.window.localStorage.getItem('ticketbox.agent-chat-draft.session.ses_a'), null);
+  assert.equal(posts[posts.length - 1].body.text, '/undo');
+
+  noopHarness.input.value = '/redo';
+  await noopHarness.sandbox.sendAgentChatMessage();
+  await noopHarness.settle();
+  assert.equal(noopHarness.input.value, '');
+  assert.equal(noopHarness.errorRow.hidden, true);
+  assert.equal(posts[posts.length - 1].body.text, '/redo');
+
+  const failedHarness = makeAgentChatImageHarness(index, {
+    messages: page,
+    postJson() {
+      return Promise.reject(new Error('OpenCode service is offline'));
+    }
+  });
+  failedHarness.sandbox.openAgentChat('ses_a');
+  await failedHarness.settle();
+  failedHarness.input.value = '/undo';
+  await failedHarness.sandbox.sendAgentChatMessage();
+  await failedHarness.settle();
+  assert.equal(failedHarness.input.value, '/undo');
+  assert.equal(failedHarness.errorRow.hidden, false);
+  assert.equal(failedHarness.errorText.textContent, 'OpenCode service is offline');
+});
+
+test('embedded Agent Chat suggestions ignore reverted messages', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = agentChatCompletionPage([
+    { id: 'u0', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+    { id: 'a0', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'No next step here', createdAt: 2 },
+    { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'reverted prompt', createdAt: 3 },
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'Run `/compact` before implementation.', createdAt: 4 }
+  ], {
+    queuedMessages: [],
+    revert: { messageId: 'u1', files: [] }
+  });
+  const harness = makeAgentChatCompletionLifecycleHarness(index, { pages: [page] });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.revert.messageId, 'u1');
+  assert.equal(harness.host.hidden, true);
+  assert.deepEqual(harness.host.children, []);
+});
+
+test('embedded Agent Chat revert card and hidden messages survive reload, reopen and older-page loading', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = agentChatCompletionPage([
+    { id: 'u0', role: logic.AGENT_CHAT_ROLE_USER, text: 'kept', createdAt: 1 },
+    { id: 'a0', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'kept reply', createdAt: 2 },
+    { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'reverted', createdAt: 3 },
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reverted reply', createdAt: 4 }
+  ], {
+    queuedMessages: [],
+    nextCursor: null,
+    revert: { messageId: 'u1', files: [{ file: 'a.go', additions: 1, deletions: 2 }] }
+  });
+  const harness = makeAgentChatCompletionLifecycleHarness(index, {
+    requestData() {
+      return Promise.resolve(page);
+    }
+  });
+  const cardTitleText = () => {
+    const card = harness.messagesContainer.children.find((node) => node.className === 'agent-chat-revert-card');
+    if (!card) {
+      return null;
+    }
+    const title = card.children.find((node) => node.className === 'agent-chat-revert-title');
+    return title ? title.textContent : '';
+  };
+  const messageIds = () => harness.messagesContainer.children
+    .filter((node) => String(node.className).split(/\s+/).includes('agent-chat-message'))
+    .map((node) => node.getAttribute('data-message-id'));
+
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.revert.messageId, 'u1');
+  assert.deepEqual(messageIds(), ['u0', 'a0']);
+  assert.equal(cardTitleText(), '1 message reverted');
+
+  harness.sandbox.closeAgentChat();
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  assert.equal(harness.sandbox.agentChatState.revert.messageId, 'u1');
+  assert.deepEqual(messageIds(), ['u0', 'a0']);
+  assert.equal(cardTitleText(), '1 message reverted');
+
+  const latest = agentChatCompletionPage([
+    { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'later', createdAt: 10 },
+    { id: 'a2', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'later reply', createdAt: 11 }
+  ], {
+    queuedMessages: [],
+    nextCursor: 'older',
+    revert: { messageId: 'u1', files: [] }
+  });
+  const older = agentChatCompletionPage([
+    { id: 'u0', role: logic.AGENT_CHAT_ROLE_USER, text: 'kept', createdAt: 1 },
+    { id: 'a0', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'kept reply', createdAt: 2 },
+    { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'reverted', createdAt: 3 },
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reverted reply', createdAt: 4 }
+  ], {
+    queuedMessages: [],
+    nextCursor: null,
+    revert: { messageId: 'u1', files: [] }
+  });
+  const paging = makeAgentChatCompletionLifecycleHarness(index, { pages: [latest, older] });
+  const pagingCard = () => paging.messagesContainer.children.find((node) => node.className === 'agent-chat-revert-card');
+  const pagingIds = () => paging.messagesContainer.children
+    .filter((node) => String(node.className).split(/\s+/).includes('agent-chat-message'))
+    .map((node) => node.getAttribute('data-message-id'));
+  paging.sandbox.openAgentChat('ses_a');
+  await paging.settle();
+  assert.deepEqual(pagingIds(), [], 'messages after a boundary not yet loaded must stay hidden');
+  const fallbackCard = pagingCard();
+  assert.ok(fallbackCard, 'fallback revert card must render before the boundary page loads');
+  assert.equal(fallbackCard.children.some((node) => node.className === 'agent-chat-revert-title'), false);
+  const fallbackInstruction = fallbackCard.children.find((node) => node.className === 'agent-chat-revert-instruction');
+  assert.equal(fallbackInstruction.textContent, '/redo to restore');
+
+  await paging.sandbox.loadOlderAgentChat();
+  await paging.settle();
+  assert.deepEqual(pagingIds(), ['u0', 'a0']);
+  const loadedCard = pagingCard();
+  assert.ok(loadedCard, 'revert card must stay rendered after loading older history');
+  const loadedTitle = loadedCard.children.find((node) => node.className === 'agent-chat-revert-title');
+  assert.equal(loadedTitle.textContent, '2 messages reverted');
+  const loadedInstruction = loadedCard.children.find((node) => node.className === 'agent-chat-revert-instruction');
+  assert.equal(loadedInstruction.textContent, '/redo to restore');
+});
+
+test('embedded Agent Chat jump pill and previous-user navigation ignore reverted messages', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const jump = makeAgentChatJumpHarness(index);
+  jump.sandbox.agentChatState.messages = [
+    { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'one', createdAt: 0 },
+    { id: 'a1', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'two', createdAt: 0 },
+    { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'reverted user', createdAt: 0 },
+    { id: 'a2', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reverted reply', createdAt: 0 }
+  ];
+  jump.sandbox.agentChatState.revert = { messageId: 'u2', files: [] };
+  jump.sandbox.agentChatState.followBottom = true;
+  jump.sandbox.renderAgentChatMessages();
+  const visibleIds = jump.container.children.map((node) => node.getAttribute('data-message-id')).filter(Boolean);
+  assert.deepEqual(visibleIds, ['u1', 'a1']);
+  jump.container.scrollTop = 0;
+  jump.sandbox.syncAgentChatFollowBottom();
+  assert.equal(jump.pill.hidden, false);
+  assert.equal(jump.pill.textContent, 'Jump to latest');
+
+  const prev = makeAgentChatPrevUserHarness(index);
+  prev.sandbox.agentChatState.messages = [
+    { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'visible user', createdAt: 0 },
+    { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'reverted user', createdAt: 0 },
+    { id: 'a2', role: logic.AGENT_CHAT_ROLE_ASSISTANT, text: 'reverted reply', createdAt: 0 }
+  ];
+  prev.sandbox.agentChatState.revert = { messageId: 'u2', files: [] };
+  prev.sandbox.renderAgentChatMessages();
+  const userNodes = prev.container.querySelectorAll('.agent-chat-message.user');
+  assert.deepEqual(userNodes.map((node) => node.getAttribute('data-message-id')), ['u1']);
+});
+
+test('embedded Agent Chat command autocomplete lists local undo and redo commands', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatCommandsHarness(index, {
+    commands: [{ name: 'compact' }, { name: 'undo' }, { name: 'redo' }]
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.enableComposer();
+  harness.input.value = '/';
+  harness.sandbox.onAgentChatInput();
+  assert.equal(harness.list.hidden, false);
+  assert.deepEqual(harness.list.children.map((node) => node.textContent), ['/compact', '/undo', '/redo']);
+  harness.input.value = '/u';
+  harness.sandbox.onAgentChatInput();
+  assert.deepEqual(harness.list.children.map((node) => node.textContent), ['/undo']);
+  harness.input.value = '/r';
+  harness.sandbox.onAgentChatInput();
+  assert.deepEqual(harness.list.children.map((node) => node.textContent), ['/redo']);
 });

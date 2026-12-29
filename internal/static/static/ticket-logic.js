@@ -151,6 +151,11 @@
     clearImagesOnSuccess: true
   };
   var AGENT_CHAT_EXIT_TEXT = 'exit';
+  var AGENT_CHAT_REVERT_INSTRUCTION = '/redo to restore';
+  var AGENT_CHAT_REVERT_RESTORE_LABEL = 'Restore';
+  var AGENT_CHAT_REVERT_CONFIRM_TITLE = 'Confirm Redo';
+  var AGENT_CHAT_REVERT_CONFIRM_MESSAGE = 'Are you sure you want to restore the reverted messages?';
+  var AGENT_CHAT_REVERT_CONFIRM_OK_LABEL = 'Restore';
   var AGENT_CHAT_DRAFT_SESSION_PREFIX = 'ticketbox.agent-chat-draft.session.';
   var AGENT_CHAT_DRAFT_HOME_PREFIX = 'ticketbox.agent-chat-draft.home.';
   var FORM_FIELD_TYPE_STRING = 'string';
@@ -2683,6 +2688,127 @@
     return view;
   }
 
+  function agentChatRevertFileView(raw) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var file = typeof raw.file === 'string' ? raw.file.trim() : '';
+    if (file === '') {
+      return null;
+    }
+    var additions = typeof raw.additions === 'number' && isFinite(raw.additions) && raw.additions > 0
+      ? Math.floor(raw.additions)
+      : 0;
+    var deletions = typeof raw.deletions === 'number' && isFinite(raw.deletions) && raw.deletions > 0
+      ? Math.floor(raw.deletions)
+      : 0;
+    return {
+      file: file,
+      additions: additions,
+      deletions: deletions,
+      additionsText: additions > 0 ? '+' + additions : '',
+      deletionsText: deletions > 0 ? '-' + deletions : ''
+    };
+  }
+
+  function agentChatRevert(raw) {
+    if (!isPlainObject(raw)) {
+      return null;
+    }
+    var messageId = typeof raw.messageId === 'string' ? raw.messageId.trim() : '';
+    if (messageId === '') {
+      return null;
+    }
+    var files = [];
+    if (Array.isArray(raw.files)) {
+      raw.files.forEach(function (file) {
+        var view = agentChatRevertFileView(file);
+        if (view) {
+          files.push(view);
+        }
+      });
+    }
+    return { messageId: messageId, files: files };
+  }
+
+  function agentChatRevertView(messages, revert) {
+    var list = Array.isArray(messages) ? messages : [];
+    var active = agentChatRevert(revert);
+    if (!active) {
+      return {
+        active: false,
+        visibleMessages: list.slice(),
+        hiddenMessages: [],
+        hiddenUserCount: 0,
+        countText: '',
+        cardPosition: 0,
+        card: null
+      };
+    }
+    var boundaryIndex = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && typeof list[i] === 'object' && list[i].id === active.messageId) {
+        boundaryIndex = i;
+        break;
+      }
+    }
+    var visibleMessages = [];
+    var hiddenMessages = [];
+    var hiddenUserCount = null;
+    var cardPosition = 0;
+    if (boundaryIndex >= 0) {
+      visibleMessages = list.slice(0, boundaryIndex);
+      hiddenMessages = list.slice(boundaryIndex);
+      var count = 0;
+      hiddenMessages.forEach(function (message) {
+        if (message && message.role === AGENT_CHAT_ROLE_USER) {
+          count++;
+        }
+      });
+      hiddenUserCount = count;
+      cardPosition = visibleMessages.length;
+    } else {
+      hiddenMessages = list.slice();
+    }
+    var countText = '';
+    if (hiddenUserCount !== null) {
+      countText = hiddenUserCount + (hiddenUserCount === 1 ? ' message reverted' : ' messages reverted');
+    }
+    var card = {
+      visible: true,
+      messageId: active.messageId,
+      boundaryVisible: boundaryIndex >= 0,
+      hiddenUserCount: hiddenUserCount,
+      countText: countText,
+      instruction: AGENT_CHAT_REVERT_INSTRUCTION,
+      files: active.files.map(function (file) {
+        return {
+          file: file.file,
+          additions: file.additions,
+          deletions: file.deletions,
+          additionsText: file.additionsText,
+          deletionsText: file.deletionsText
+        };
+      }),
+      restoreLabel: AGENT_CHAT_REVERT_RESTORE_LABEL,
+      restoreConfirm: {
+        title: AGENT_CHAT_REVERT_CONFIRM_TITLE,
+        message: AGENT_CHAT_REVERT_CONFIRM_MESSAGE,
+        okLabel: AGENT_CHAT_REVERT_CONFIRM_OK_LABEL
+      },
+      position: cardPosition
+    };
+    return {
+      active: true,
+      visibleMessages: visibleMessages,
+      hiddenMessages: hiddenMessages,
+      hiddenUserCount: hiddenUserCount,
+      countText: countText,
+      cardPosition: cardPosition,
+      card: card
+    };
+  }
+
   function agentChatMessagesData(data) {
     var payload = data && typeof data === 'object' ? data : {};
     var messages = [];
@@ -2723,7 +2849,8 @@
       nextCursor: nextCursor !== '' ? nextCursor : null,
       pendingForms: Array.isArray(payload.pendingForms) ? payload.pendingForms.slice() : [],
       pendingPermissions: Array.isArray(payload.pendingPermissions) ? payload.pendingPermissions.slice() : [],
-      settledForms: settledForms
+      settledForms: settledForms,
+      revert: agentChatRevert(payload.revert)
     };
   }
 
@@ -3138,6 +3265,24 @@
       images: [],
       error: ''
     };
+  }
+
+  function agentChatSendOutcome(typedText, images, result, err, maxImages) {
+    if (err) {
+      return agentChatSendState(typedText, images, err);
+    }
+    var data = result && typeof result === 'object' ? result : {};
+    var restored = isPlainObject(data.restored) ? data.restored : null;
+    if (!restored) {
+      return { text: '', images: [], error: '' };
+    }
+    var text = typeof restored.text === 'string' ? restored.text : '';
+    var restoredImages = ticketImages(restored.images);
+    var cap = commentMaxImages({ maxImages: maxImages });
+    if (cap > 0 && restoredImages.length > cap) {
+      restoredImages = restoredImages.slice(0, cap);
+    }
+    return { text: text, images: restoredImages, error: '' };
   }
 
   function agentChatDraftKey(sessionId, home) {
@@ -6445,6 +6590,9 @@
     agentChatMessagesUrl: agentChatMessagesUrl,
     agentChatMessageTime: agentChatMessageTime,
     agentChatMessagesData: agentChatMessagesData,
+    agentChatRevertFileView: agentChatRevertFileView,
+    agentChatRevert: agentChatRevert,
+    agentChatRevertView: agentChatRevertView,
     agentChatToolSummary: agentChatToolSummary,
     agentChatToolSummaryFull: agentChatToolSummaryFull,
     agentChatToolKey: agentChatToolKey,
@@ -6483,6 +6631,7 @@
     agentChatComposerCheck: agentChatComposerCheck,
     agentChatSendErrorMessage: agentChatSendErrorMessage,
     agentChatSendState: agentChatSendState,
+    agentChatSendOutcome: agentChatSendOutcome,
     agentChatComposerResult: agentChatComposerResult,
     agentChatComposerKeyAction: agentChatComposerKeyAction,
     agentChatKeyboardDismiss: agentChatKeyboardDismiss,

@@ -109,12 +109,16 @@ func TestAgentChatPromptLocationNotFoundMovesSessionToAgentChatHomeAndRetriesOnc
 		t.Fatalf("result = %+v, want normal admitted message result", res)
 	}
 	requests := oc.snapshot()
-	if len(requests) != 3 {
-		t.Fatalf("requests = %+v, want failed prompt, move and retried prompt", requests)
+	if len(requests) != 4 {
+		t.Fatalf("requests = %+v, want failed session read, move, retried session read and prompt", requests)
 	}
-	for i, wantPath := range []string{"/api/session/ses_chat/prompt", "/api/session/ses_chat/move", "/api/session/ses_chat/prompt"} {
-		if requests[i].Method != http.MethodPost || requests[i].Path != wantPath {
-			t.Fatalf("request %d = %s %s, want POST %s", i, requests[i].Method, requests[i].Path, wantPath)
+	for i, wantPath := range []string{"/api/session/ses_chat", "/api/session/ses_chat/move", "/api/session/ses_chat", "/api/session/ses_chat/prompt"} {
+		method := http.MethodGet
+		if i == 1 || i == 3 {
+			method = http.MethodPost
+		}
+		if requests[i].Method != method || requests[i].Path != wantPath {
+			t.Fatalf("request %d = %s %s, want %s %s", i, requests[i].Method, requests[i].Path, method, wantPath)
 		}
 	}
 	assertAgentChatSendMove(t, requests, "/api/session/ses_chat/move", chatDir)
@@ -146,14 +150,14 @@ func TestAgentChatCompactLocationNotFoundMovesSessionAndRetriesOnce(t *testing.T
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/session/ses_chat/message"},
-		{http.MethodPost, "/api/session/ses_chat/compact"},
+		{http.MethodGet, "/api/session/ses_chat"},
 		{http.MethodPost, "/api/session/ses_chat/move"},
+		{http.MethodGet, "/api/session/ses_chat"},
 		{http.MethodGet, "/api/session/ses_chat/message"},
 		{http.MethodPost, "/api/session/ses_chat/compact"},
 	}
 	if len(requests) != len(want) {
-		t.Fatalf("requests = %+v, want failed compact cycle, move and retried compact cycle", requests)
+		t.Fatalf("requests = %+v, want failed session read, move, retried session read, compact anchor and compact", requests)
 	}
 	for i, w := range want {
 		if requests[i].Method != w.method || requests[i].Path != w.path {
@@ -192,12 +196,13 @@ func TestAgentChatCommandSendLocationNotFoundMovesSessionAndRetriesOnce(t *testi
 		method string
 		path   string
 	}{
-		{http.MethodPost, "/api/session/ses_chat/command"},
+		{http.MethodGet, "/api/session/ses_chat"},
 		{http.MethodPost, "/api/session/ses_chat/move"},
+		{http.MethodGet, "/api/session/ses_chat"},
 		{http.MethodPost, "/api/session/ses_chat/command"},
 	}
 	if len(requests) != len(want) {
-		t.Fatalf("requests = %+v, want failed command, move and retried command", requests)
+		t.Fatalf("requests = %+v, want failed session read, move, retried session read and command", requests)
 	}
 	for i, w := range want {
 		if requests[i].Method != w.method || requests[i].Path != w.path {
@@ -230,8 +235,8 @@ func TestAgentChatPromptLocationNotFoundFallsBackToAttachedTicketHome(t *testing
 		t.Fatalf("result = %+v, want normal admitted message result", res)
 	}
 	requests := oc.snapshot()
-	if len(requests) != 3 {
-		t.Fatalf("requests = %+v, want failed prompt, move and retried prompt", requests)
+	if len(requests) != 4 {
+		t.Fatalf("requests = %+v, want failed session read, move, retried session read and prompt", requests)
 	}
 	assertAgentChatSendMove(t, requests, "/api/session/ses_chat/move", ticketDir)
 }
@@ -276,8 +281,8 @@ func TestAgentChatCommandListLocationNotFoundMovesSessionAndRetriesOnce(t *testi
 	if err != nil {
 		t.Fatalf("ListAgentChatCommands: %v", err)
 	}
-	if got.SessionId != "ses_chat" || len(got.Commands) != 2 {
-		t.Fatalf("commands = %+v, want normal command list with upstream command", got)
+	if got.SessionId != "ses_chat" || len(got.Commands) != 4 {
+		t.Fatalf("commands = %+v, want normal command list with local and upstream commands", got)
 	}
 	requests := oc.snapshotRequests()
 	want := []struct {
@@ -684,8 +689,8 @@ func TestAgentChatLocationRecoveryPreservesLocationErrorForUnusableHome(t *testi
 			_, err := SendAgentChatMessage(rail, db, "ses_chat", "hello", "", nil)
 			assertAgentChatCodedError(t, err, ErrCodeAgentSessionLocationNotFound, "OpenCode session location /work/gone not found")
 			requests := oc.snapshot()
-			if len(requests) != 1 || requests[0].Path != "/api/session/ses_chat/prompt" {
-				t.Fatalf("requests = %+v, want one prompt request and no move", requests)
+			if len(requests) != 1 || requests[0].Path != "/api/session/ses_chat" {
+				t.Fatalf("requests = %+v, want one session read and no move", requests)
 			}
 		})
 	}
@@ -714,7 +719,7 @@ func TestAgentChatLocationRecoveryPreservesLocationErrorWhenMoveFails(t *testing
 	for _, req := range requests {
 		paths = append(paths, req.Path)
 	}
-	want := []string{"/api/session/ses_chat/prompt", "/api/session/ses_chat/move"}
+	want := []string{"/api/session/ses_chat", "/api/session/ses_chat/move"}
 	if len(paths) != len(want) || paths[0] != want[0] || paths[1] != want[1] {
 		t.Fatalf("request paths = %v, want %v with no retry after move failure", paths, want)
 	}
@@ -744,9 +749,9 @@ func TestAgentChatLocationRecoveryReturnsRetryFailureWithoutLooping(t *testing.T
 		paths = append(paths, req.Path)
 	}
 	want := []string{
-		"/api/session/ses_chat/prompt",
+		"/api/session/ses_chat",
 		"/api/session/ses_chat/move",
-		"/api/session/ses_chat/prompt",
+		"/api/session/ses_chat",
 	}
 	if len(paths) != len(want) {
 		t.Fatalf("request paths = %v, want %v without a second recovery", paths, want)
@@ -814,13 +819,14 @@ func TestAgentChatNonLocationNotFoundPromptFailuresDoNotMoveSession(t *testing.T
 		oc.set(func(f *fakeAgentChatSendOpenCode) {
 			f.status = http.StatusNotFound
 			f.body = c.body
+			f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 			f.requests = nil
 		})
 		_, err := SendAgentChatMessage(rail, db, "ses_chat", c.text, "", nil)
 		assertAgentChatCodedError(t, err, c.code, c.message)
 		paths := agentChatSendPaths(oc.snapshot())
-		if len(paths) != 1 || paths[0] != c.path {
-			t.Fatalf("%s paths = %v, want only %s with no move", c.name, paths, c.path)
+		if len(paths) != 2 || paths[0] != "/api/session/ses_chat" || paths[1] != c.path {
+			t.Fatalf("%s paths = %v, want session read then %s with no move", c.name, paths, c.path)
 		}
 	}
 }
@@ -969,8 +975,8 @@ func TestAgentChatPromptLocationNotFoundFallsBackToAttachedTicketHomeWhenChatHom
 				t.Fatalf("result = %+v, want normal admitted message result", res)
 			}
 			requests := oc.snapshot()
-			if len(requests) != 3 {
-				t.Fatalf("requests = %+v, want failed prompt, move and retried prompt", requests)
+			if len(requests) != 4 {
+				t.Fatalf("requests = %+v, want failed session read, move, retried session read and prompt", requests)
 			}
 			assertAgentChatSendMove(t, requests, "/api/session/ses_chat/move", ticketDir)
 		})
@@ -1030,6 +1036,7 @@ func TestAgentChatCommandSendLocationNotFoundMapsAndKeepsOtherNotFoundCodes(t *t
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
 		f.status = http.StatusNotFound
 		f.body = `{"_tag":"CommandNotFoundError","command":"missing","message":"Command not found"}`
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 	})
 	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/missing", "", nil)
 	assertAgentChatCodedError(t, err, ErrCodeAgentCommandNotFound, `OpenCode command "missing" was not found`)
@@ -1037,6 +1044,7 @@ func TestAgentChatCommandSendLocationNotFoundMapsAndKeepsOtherNotFoundCodes(t *t
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
 		f.status = http.StatusNotFound
 		f.body = agentChatSessionNotFoundBody
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 	})
 	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/review", "", nil)
 	assertAgentChatCodedError(t, err, ErrCodeAgentSessionNotFound, "OpenCode session ses_chat not found")
@@ -1044,6 +1052,7 @@ func TestAgentChatCommandSendLocationNotFoundMapsAndKeepsOtherNotFoundCodes(t *t
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
 		f.status = http.StatusNotFound
 		f.body = agentChatUnknownNotFoundBody
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 	})
 	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/review", "", nil)
 	assertAgentChatCodedError(t, err, ErrCodeAgentSessionNotFound, "OpenCode session ses_chat not found")

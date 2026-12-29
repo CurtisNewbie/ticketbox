@@ -36,6 +36,8 @@ type fakeAgentChatSendOpenCode struct {
 	requests               []fakeAgentChatSendRequest
 	status                 int
 	body                   string
+	sessionStatus          int
+	sessionBody            string
 	hook                   func()
 	moveStatus             int
 	moved                  bool
@@ -58,6 +60,8 @@ func (f *fakeAgentChatSendOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 		body, _ = io.ReadAll(r.Body)
 	}
 	isMove := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/move")
+	isSessionGet := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
 	f.mu.Lock()
 	f.requests = append(f.requests, fakeAgentChatSendRequest{
 		Method:   r.Method,
@@ -82,6 +86,14 @@ func (f *fakeAgentChatSendOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 	} else if f.failLocationUntilMoved && !f.moved {
 		status = http.StatusNotFound
 		respBody = agentChatLocationNotFoundBodyWithDirectory
+	} else if isSessionGet {
+		if f.sessionStatus != 0 || f.sessionBody != "" {
+			status = f.sessionStatus
+			respBody = f.sessionBody
+		}
+		if status == 0 && respBody == "" {
+			respBody = `{"data":{"id":"` + strings.TrimPrefix(r.URL.Path, "/api/session/") + `","location":{"directory":""}}}`
+		}
 	} else if f.moved && f.afterMoveStatus != 0 {
 		status = f.afterMoveStatus
 		respBody = ""
@@ -139,10 +151,13 @@ func TestSendAgentChatMessagePostsSteerResumePromptAndReturnsAdmittedId(t *testi
 	oc.mu.Lock()
 	requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("requests = %+v, want one prompt request", requests)
+	if len(requests) != 2 {
+		t.Fatalf("requests = %+v, want session read then prompt request", requests)
 	}
-	req := requests[0]
+	if requests[0].Method != http.MethodGet || requests[0].Path != "/api/session/ses_chat" {
+		t.Fatalf("session request = %s %s, want GET /api/session/ses_chat", requests[0].Method, requests[0].Path)
+	}
+	req := requests[1]
 	if req.Method != http.MethodPost || req.Path != "/api/session/ses_chat/prompt" {
 		t.Fatalf("request = %s %s, want POST /api/session/ses_chat/prompt", req.Method, req.Path)
 	}
@@ -187,12 +202,12 @@ func TestSendAgentChatMessageForwardsClientMessageIdToPromptPayloads(t *testing.
 	requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.requests = nil
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("plain requests = %+v, want one prompt request", requests)
+	if len(requests) != 2 {
+		t.Fatalf("plain requests = %+v, want session read then prompt request", requests)
 	}
 	var plainPayload map[string]any
-	if err := json.Unmarshal(requests[0].Body, &plainPayload); err != nil {
-		t.Fatalf("decode plain payload %q: %v", string(requests[0].Body), err)
+	if err := json.Unmarshal(requests[1].Body, &plainPayload); err != nil {
+		t.Fatalf("decode plain payload %q: %v", string(requests[1].Body), err)
 	}
 	if plainPayload["id"] != "msg_client_1" || len(plainPayload) != 4 {
 		t.Fatalf("plain payload = %#v, want trimmed id msg_client_1 with text, delivery and resume", plainPayload)
@@ -209,12 +224,12 @@ func TestSendAgentChatMessageForwardsClientMessageIdToPromptPayloads(t *testing.
 	oc.mu.Lock()
 	requests = append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("image requests = %+v, want one prompt request", requests)
+	if len(requests) != 2 {
+		t.Fatalf("image requests = %+v, want session read then prompt request", requests)
 	}
 	var imagePayload map[string]any
-	if err := json.Unmarshal(requests[0].Body, &imagePayload); err != nil {
-		t.Fatalf("decode image payload %q: %v", string(requests[0].Body), err)
+	if err := json.Unmarshal(requests[1].Body, &imagePayload); err != nil {
+		t.Fatalf("decode image payload %q: %v", string(requests[1].Body), err)
 	}
 	if imagePayload["id"] != "msg_client_img" || len(imagePayload) != 5 {
 		t.Fatalf("image payload = %#v, want id msg_client_img with text, delivery, resume and files", imagePayload)
@@ -241,13 +256,16 @@ func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 	requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.requests = nil
 	oc.mu.Unlock()
-	if len(requests) != 2 {
-		t.Fatalf("compact requests = %+v, want message anchor read then compact request", requests)
+	if len(requests) != 3 {
+		t.Fatalf("compact requests = %+v, want session read, message anchor read then compact request", requests)
 	}
-	if requests[0].Method != http.MethodGet || requests[0].Path != "/api/session/ses_chat/message" {
-		t.Fatalf("anchor read request = %s %s, want GET /api/session/ses_chat/message", requests[0].Method, requests[0].Path)
+	if requests[0].Method != http.MethodGet || requests[0].Path != "/api/session/ses_chat" {
+		t.Fatalf("session request = %s %s, want GET /api/session/ses_chat", requests[0].Method, requests[0].Path)
 	}
-	req := requests[1]
+	if requests[1].Method != http.MethodGet || requests[1].Path != "/api/session/ses_chat/message" {
+		t.Fatalf("anchor read request = %s %s, want GET /api/session/ses_chat/message", requests[1].Method, requests[1].Path)
+	}
+	req := requests[2]
 	if req.Method != http.MethodPost || req.Path != "/api/session/ses_chat/compact" {
 		t.Fatalf("compact request = %s %s, want POST /api/session/ses_chat/compact", req.Method, req.Path)
 	}
@@ -262,7 +280,10 @@ func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 		t.Fatalf("compact payload = %#v, want only delivery steer and no client message id", compactPayload)
 	}
 
-	oc.set(func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusNoContent })
+	oc.set(func(f *fakeAgentChatSendOpenCode) {
+		f.status = http.StatusNoContent
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
+	})
 	res, err = SendAgentChatMessage(rail, db, "ses_chat", "/review main...dev", "msg_ignored", nil)
 	if err != nil {
 		t.Fatalf("SendAgentChatMessage /review: %v", err)
@@ -273,10 +294,10 @@ func TestSendAgentChatMessageRoutesSlashCommands(t *testing.T) {
 	oc.mu.Lock()
 	requests = append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("command requests = %+v, want one command request", requests)
+	if len(requests) != 2 {
+		t.Fatalf("command requests = %+v, want session read then command request", requests)
 	}
-	req = requests[0]
+	req = requests[1]
 	if req.Method != http.MethodPost || req.Path != "/api/session/ses_chat/command" {
 		t.Fatalf("command request = %s %s, want POST /api/session/ses_chat/command", req.Method, req.Path)
 	}
@@ -316,6 +337,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
 		f.status = http.StatusNotFound
 		f.body = `{"_tag":"CommandNotFoundError","command":"missing","message":"Command not found"}`
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 		f.requests = nil
 	})
 	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/missing", "", nil)
@@ -324,6 +346,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
 		f.status = http.StatusNotFound
 		f.body = `{"_tag":"SessionNotFoundError","sessionID":"ses_chat","message":"Session not found"}`
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 		f.requests = nil
 	})
 	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/review", "", nil)
@@ -332,6 +355,7 @@ func TestSendAgentChatMessageMapsSlashCommandFailures(t *testing.T) {
 	oc.set(func(f *fakeAgentChatSendOpenCode) {
 		f.status = http.StatusConflict
 		f.body = `{"_tag":"ConflictError","message":"conflict"}`
+		f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 		f.requests = nil
 	})
 	_, err = SendAgentChatMessage(rail, db, "ses_chat", "/compact", "", nil)
@@ -368,34 +392,40 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 	}
 
 	cases := []struct {
-		name  string
-		setup func(*fakeAgentChatSendOpenCode)
-		code  string
+		name         string
+		setup        func(*fakeAgentChatSendOpenCode)
+		code         string
+		wantRequests int
 	}{
 		{
-			name:  "auth rejected",
-			setup: func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusUnauthorized },
-			code:  ErrCodeAgentServiceUnavailable,
+			name:         "auth rejected",
+			setup:        func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusUnauthorized },
+			code:         ErrCodeAgentServiceUnavailable,
+			wantRequests: 2,
 		},
 		{
-			name:  "session not found",
-			setup: func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusNotFound },
-			code:  ErrCodeAgentSessionNotFound,
+			name:         "session not found",
+			setup:        func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusNotFound },
+			code:         ErrCodeAgentSessionNotFound,
+			wantRequests: 2,
 		},
 		{
-			name:  "upstream error",
-			setup: func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusInternalServerError },
-			code:  ErrCodeAgentSendFailed,
+			name:         "upstream error",
+			setup:        func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusInternalServerError },
+			code:         ErrCodeAgentSendFailed,
+			wantRequests: 2,
 		},
 		{
-			name:  "malformed json",
-			setup: func(f *fakeAgentChatSendOpenCode) { f.body = "{not json" },
-			code:  ErrCodeAgentSendFailed,
+			name:         "malformed json",
+			setup:        func(f *fakeAgentChatSendOpenCode) { f.body = "{not json" },
+			code:         ErrCodeAgentSendFailed,
+			wantRequests: 2,
 		},
 		{
-			name:  "missing message id",
-			setup: func(f *fakeAgentChatSendOpenCode) { f.body = `{"data":{"id":""}}` },
-			code:  ErrCodeAgentSendFailed,
+			name:         "missing message id",
+			setup:        func(f *fakeAgentChatSendOpenCode) { f.body = `{"data":{"id":""}}` },
+			code:         ErrCodeAgentSendFailed,
+			wantRequests: 2,
 		},
 	}
 	for _, c := range cases {
@@ -403,6 +433,7 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 			oc.set(func(f *fakeAgentChatSendOpenCode) {
 				f.status = 0
 				f.body = ""
+				f.sessionBody = `{"data":{"id":"ses_chat","location":{"directory":""}}}`
 				f.requests = nil
 				c.setup(f)
 			})
@@ -413,8 +444,8 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 			oc.mu.Lock()
 			requests := len(oc.requests)
 			oc.mu.Unlock()
-			if requests != 1 {
-				t.Fatalf("prompt requests = %d, want exactly 1 without automatic retry", requests)
+			if requests != c.wantRequests {
+				t.Fatalf("requests = %d, want exactly %d without automatic retry", requests, c.wantRequests)
 			}
 		})
 	}
@@ -485,10 +516,13 @@ func TestSendAgentChatMessageWithImagesPostsOrderedFilesDeletesStagedImagesAndRe
 	oc.mu.Lock()
 	requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("requests = %+v, want one prompt request", requests)
+	if len(requests) != 2 {
+		t.Fatalf("requests = %+v, want session read then prompt request", requests)
 	}
-	req := requests[0]
+	if requests[0].Method != http.MethodGet || requests[0].Path != "/api/session/ses_chat" {
+		t.Fatalf("session request = %s %s, want GET /api/session/ses_chat", requests[0].Method, requests[0].Path)
+	}
+	req := requests[1]
 	if req.Method != http.MethodPost || req.Path != "/api/session/ses_chat/prompt" {
 		t.Fatalf("request = %s %s, want POST /api/session/ses_chat/prompt", req.Method, req.Path)
 	}
@@ -564,10 +598,10 @@ func TestSendAgentChatMessageImageOnlyAndSlashTextWithImagesSendNormalPrompt(t *
 			oc.mu.Lock()
 			requests := append([]fakeAgentChatSendRequest(nil), oc.requests...)
 			oc.mu.Unlock()
-			if len(requests) != 1 {
-				t.Fatalf("%s requests = %+v, want one normal prompt request", c.name, requests)
+			if len(requests) != 2 {
+				t.Fatalf("%s requests = %+v, want session read then normal prompt request", c.name, requests)
 			}
-			req := requests[0]
+			req := requests[1]
 			if req.Method != http.MethodPost || req.Path != "/api/session/ses_chat/prompt" {
 				t.Fatalf("%s request = %s %s, want POST /api/session/ses_chat/prompt", c.name, req.Method, req.Path)
 			}

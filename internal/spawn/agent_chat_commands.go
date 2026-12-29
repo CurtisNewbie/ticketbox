@@ -14,7 +14,15 @@ import (
 	"gorm.io/gorm"
 )
 
-const openCodeCommandListPath = "/api/command"
+const (
+	openCodeCommandListPath = "/api/command"
+
+	agentChatCompactCommand = "compact"
+	agentChatRedoCommand    = "redo"
+	agentChatUndoCommand    = "undo"
+)
+
+var agentChatLocalCommands = []string{agentChatCompactCommand, agentChatRedoCommand, agentChatUndoCommand}
 
 type AgentChatCommand struct {
 	Name        string  `json:"name"`
@@ -98,9 +106,13 @@ func fetchOpenCodeCommands(endpoint openCodeEndpoint, directory string) ([]openC
 }
 
 func mergeAgentChatCommands(upstream []openCodeCommand) []AgentChatCommand {
-	commands := make([]AgentChatCommand, 0, len(upstream)+1)
-	seen := map[string]bool{agentChatCompactCommand: true}
-	commands = append(commands, AgentChatCommand{Name: agentChatCompactCommand})
+	local := agentChatLocalCommands
+	commands := make([]AgentChatCommand, 0, len(upstream)+len(local))
+	seen := make(map[string]bool, len(local))
+	for _, name := range local {
+		seen[name] = true
+		commands = append(commands, AgentChatCommand{Name: name})
+	}
 	for _, cmd := range upstream {
 		name := strings.TrimSpace(cmd.Name)
 		name = strings.TrimSpace(strings.TrimPrefix(name, "/"))

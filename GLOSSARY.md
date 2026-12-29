@@ -234,10 +234,18 @@ _Avoid_: Compact card, summary message, compressed chat
 **Command**:
 A message in **Agent Chat** whose leading token starts with `/` and is optionally followed by
 arguments; it invokes an action instead of being sent to the agent as plain prompt text. `/compact`
-is the **Compaction** command; other commands are the opencode session's registered commands. A
-message carrying an **Agent Chat Image** is sent as plain prompt text even when its leading token
-starts with `/`.
+is the **Compaction** command; `/undo` and `/redo` are the local **Revert** commands; other
+commands are the opencode session's registered commands. A message carrying an **Agent Chat Image**
+is sent as plain prompt text even when its leading token starts with `/`.
 _Avoid_: Slash command, action
+
+**Revert**:
+An active opencode session revert in **Agent Chat** with a boundary at a user message. Messages at
+and after the boundary stay hidden and a revert card at the boundary shows the reverted message
+count and file changes. `/undo` stages a revert at the latest qualifying user message or moves an
+active boundary earlier; `/redo` moves an active boundary to the next user message or clears it.
+Sending later prompt or **Command** activity commits the revert.
+_Avoid_: Undo state, rollback, restore point
 
 **Exit**:
 A message in **Agent Chat** whose trimmed text is `exit` (case-insensitive) and which carries no

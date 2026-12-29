@@ -22,11 +22,12 @@ const (
 )
 
 type openCodeSessionSummary struct {
-	ID       string           `json:"id"`
-	ParentID string           `json:"parentID"`
-	Title    string           `json:"title"`
-	Outcome  string           `json:"outcome"`
-	Location openCodeLocation `json:"location"`
+	ID       string               `json:"id"`
+	ParentID string               `json:"parentID"`
+	Title    string               `json:"title"`
+	Outcome  string               `json:"outcome"`
+	Location openCodeLocation     `json:"location"`
+	Revert   *openCodeRevertState `json:"revert"`
 }
 
 type openCodeForm struct {
@@ -179,6 +180,7 @@ func proxyOpenCodeForm(endpoint openCodeEndpoint, method, sessionId, formId, act
 type agentChatSessionTree struct {
 	rootDir     string
 	rootOutcome string
+	rootRevert  *openCodeRevertState
 	allowed     map[string]bool
 }
 
@@ -204,7 +206,12 @@ func fetchAgentChatSessionTree(endpoint openCodeEndpoint, rootId string) (agentC
 			allowed[sessionId] = true
 		}
 	}
-	return agentChatSessionTree{rootDir: rootDir, rootOutcome: strings.TrimSpace(root.Outcome), allowed: allowed}, nil
+	return agentChatSessionTree{
+		rootDir:     rootDir,
+		rootOutcome: strings.TrimSpace(root.Outcome),
+		rootRevert:  root.Revert,
+		allowed:     allowed,
+	}, nil
 }
 
 func buildOpenCodeSessionTree(sessions []openCodeSessionSummary) (map[string][]string, map[string]openCodeSessionSummary) {
@@ -249,12 +256,16 @@ func fetchAgentChatPendingForms(endpoint openCodeEndpoint, tree agentChatSession
 }
 
 func fetchOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (openCodeSessionSummary, error) {
+	return fetchOpenCodeSessionWithErrorCode(endpoint, sessionId, ErrCodeAgentChatFailed)
+}
+
+func fetchOpenCodeSessionWithErrorCode(endpoint openCodeEndpoint, sessionId, errorCode string) (openCodeSessionSummary, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
 	defer cancel()
 	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return openCodeSessionSummary{}, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode session request")
+		return openCodeSessionSummary{}, codedWrapErr(errorCode, err, "Failed to build OpenCode session request")
 	}
 	req.SetBasicAuth("opencode", endpoint.password)
 	resp, err := openCodeHTTPClient.Do(req)
@@ -269,16 +280,16 @@ func fetchOpenCodeSession(endpoint openCodeEndpoint, sessionId string) (openCode
 		return openCodeSessionSummary{}, openCodeResponseNotFoundFailure(resp, sessionId)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return openCodeSessionSummary{}, codedErr(ErrCodeAgentChatFailed, "OpenCode session request returned status %d", resp.StatusCode)
+		return openCodeSessionSummary{}, codedErr(errorCode, "OpenCode session request returned status %d", resp.StatusCode)
 	}
 	var envelope struct {
 		Data *openCodeSessionSummary `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return openCodeSessionSummary{}, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to decode OpenCode session response")
+		return openCodeSessionSummary{}, codedWrapErr(errorCode, err, "Failed to decode OpenCode session response")
 	}
 	if envelope.Data == nil {
-		return openCodeSessionSummary{}, codedErr(ErrCodeAgentChatFailed, "OpenCode session response has no data")
+		return openCodeSessionSummary{}, codedErr(errorCode, "OpenCode session response has no data")
 	}
 	return *envelope.Data, nil
 }

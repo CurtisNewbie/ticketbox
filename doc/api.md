@@ -852,7 +852,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
+- Description: Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -922,6 +922,12 @@
           - "title": (string) 
           - "prompt": (string) 
           - "answers": ([]string) 
+      - "revert": (*spawn.AgentChatRevert) 
+        - "messageId": (string) 
+        - "files": ([]spawn.AgentChatRevertFile) 
+          - "file": (string) 
+          - "additions": (int) 
+          - "deletions": (int) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/ticket/agent-chats/messages?sessionId=&cursor='
@@ -940,6 +946,7 @@
   	PendingForms []AgentChatPendingForm `json:"pendingForms"`
   	PendingPermissions []AgentChatPendingPermission `json:"pendingPermissions"`
   	SettledForms []AgentChatSettledForm `json:"settledForms"`
+  	Revert *AgentChatRevert `json:"revert"`
   }
 
   type TicketArtifact struct {
@@ -989,6 +996,11 @@
   	Questions []AgentChatSettledQuestion `json:"questions"`
   }
 
+  type AgentChatRevert struct {
+  	MessageId string `json:"messageId"`
+  	Files []AgentChatRevertFile `json:"files"`
+  }
+
   type AgentChatImage struct {
   	ID string `json:"id"`
   	Filename string `json:"filename"`
@@ -1017,7 +1029,13 @@
   	Answers []string `json:"answers"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
+  type AgentChatRevertFile struct {
+  	File string `json:"file"`
+  	Additions int `json:"additions"`
+  	Deletions int `json:"deletions"`
+  }
+
+  // Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1053,6 +1071,7 @@
     pendingForms?: AgentChatPendingForm[];
     pendingPermissions?: AgentChatPendingPermission[];
     settledForms?: AgentChatSettledForm[];
+    revert?: AgentChatRevert;
   }
 
   export interface TicketArtifact {
@@ -1102,6 +1121,11 @@
     questions?: AgentChatSettledQuestion[];
   }
 
+  export interface AgentChatRevert {
+    messageId?: string;
+    files?: AgentChatRevertFile[];
+  }
+
   export interface AgentChatImage {
     id?: string;
     filename?: string;
@@ -1128,6 +1152,12 @@
     title?: string;
     prompt?: string;
     answers?: string[];
+  }
+
+  export interface AgentChatRevertFile {
+    file?: string;
+    additions?: number;
+    deletions?: number;
   }
   ```
 
@@ -1647,7 +1677,7 @@
 
 ## POST /ticket/agent-chats/messages
 
-- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
+- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
 - JSON Request:
     - "sessionId": (string) 
     - "text": (string) 
@@ -1660,6 +1690,14 @@
     - "data": (SendAgentChatMessageRes) response data
       - "sessionId": (string) 
       - "messageId": (string) 
+      - "restored": (*spawn.AgentChatRestored) 
+        - "text": (string) 
+        - "images": ([]ticket.TicketImage) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/agent-chats/messages' \
@@ -1679,9 +1717,23 @@
   type SendAgentChatMessageRes struct {
   	SessionId string `json:"sessionId"`
   	MessageId string `json:"messageId"`
+  	Restored *AgentChatRestored `json:"restored,omitempty"`
   }
 
-  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
+  type AgentChatRestored struct {
+  	Text string `json:"text"`
+  	Images []TicketImage `json:"images"`
+  }
+
+  type TicketImage struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
+  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
   func SendAgentChatMessage(rail miso.Rail, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
   	var res miso.GnResp[SendAgentChatMessageRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1714,6 +1766,20 @@
   export interface SendAgentChatMessageRes {
     sessionId?: string;
     messageId?: string;
+    restored?: AgentChatRestored;
+  }
+
+  export interface AgentChatRestored {
+    text?: string;
+    images?: TicketImage[];
+  }
+
+  export interface TicketImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
   }
   ```
 
@@ -1941,7 +2007,7 @@
 
 ## GET /ticket/agent-chats/commands
 
-- Description: List Commands executable by an Agent Chat, merging local compact with OpenCode commands
+- Description: List Commands executable by an Agent Chat, merging local compact, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
 - Query Parameter:
   - "sessionId": 
 - JSON Response:
@@ -1970,7 +2036,7 @@
   	Description *string `json:"description,omitempty"`
   }
 
-  // List Commands executable by an Agent Chat, merging local compact with OpenCode commands
+  // List Commands executable by an Agent Chat, merging local compact, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
   func ListAgentChatCommands(rail miso.Rail, sessionId string) (ListAgentChatCommandsRes, error) {
   	var res miso.GnResp[ListAgentChatCommandsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/commands", "ticketbox").

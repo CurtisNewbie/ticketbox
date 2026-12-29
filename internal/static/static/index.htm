@@ -953,7 +953,8 @@
   .agent-chat-permission-card,
   .agent-chat-form-card,
   .agent-chat-settled-form,
-  .agent-chat-compaction-card {
+  .agent-chat-compaction-card,
+  .agent-chat-revert-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -964,7 +965,15 @@
     min-width: 0;
   }
   .agent-chat-form-title,
-  .agent-chat-compaction-title { margin: 0; font-size: 14px; font-weight: 600; }
+  .agent-chat-compaction-title,
+  .agent-chat-revert-title { margin: 0; font-size: 14px; font-weight: 600; }
+  .agent-chat-revert-instruction { margin: 0; color: var(--text-muted); font-size: 12px; }
+  .agent-chat-revert-files { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .agent-chat-revert-file { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; }
+  .agent-chat-revert-file-path { min-width: 0; overflow-wrap: anywhere; }
+  .agent-chat-revert-file-additions { flex: 0 0 auto; color: var(--accent-text); }
+  .agent-chat-revert-file-deletions { flex: 0 0 auto; color: var(--danger-text); }
+  .agent-chat-revert-restore { align-self: flex-start; }
   .agent-chat-form-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .agent-chat-form-status { color: var(--text-muted); font-size: 12px; font-weight: 600; }
   .agent-chat-form-pager { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
@@ -1040,6 +1049,12 @@
     #agent-chat-dialog .agent-chat-permission-card,
     #agent-chat-dialog .agent-chat-settled-form,
     #agent-chat-dialog .agent-chat-compaction-card,
+    #agent-chat-dialog .agent-chat-revert-card,
+    #agent-chat-dialog .agent-chat-revert-files,
+    #agent-chat-dialog .agent-chat-revert-file,
+    #agent-chat-dialog .agent-chat-revert-file-path,
+    #agent-chat-dialog .agent-chat-revert-title,
+    #agent-chat-dialog .agent-chat-revert-instruction,
     #agent-chat-dialog .agent-chat-form-header,
     #agent-chat-dialog .agent-chat-form-pager,
     #agent-chat-dialog .agent-chat-form-pager-button,
@@ -3554,6 +3569,7 @@
       artifacts: [],
       messages: [],
       interrupted: false,
+      revert: null,
       queuedMessages: [],
       pendingSends: [],
       nextCursor: null,
@@ -6575,6 +6591,96 @@
     return card;
   }
 
+  function agentChatRevertCardNode(cardView) {
+    var card = document.createElement('section');
+    card.className = 'agent-chat-revert-card';
+    card.setAttribute('data-revert-message-id', cardView.messageId);
+    if (cardView.countText !== '') {
+      var title = document.createElement('h3');
+      title.className = 'agent-chat-revert-title';
+      title.textContent = cardView.countText;
+      card.appendChild(title);
+    }
+    var instruction = document.createElement('p');
+    instruction.className = 'agent-chat-revert-instruction';
+    instruction.textContent = cardView.instruction;
+    card.appendChild(instruction);
+    if (cardView.files.length > 0) {
+      var files = document.createElement('div');
+      files.className = 'agent-chat-revert-files';
+      cardView.files.forEach(function (file) {
+        var row = document.createElement('div');
+        row.className = 'agent-chat-revert-file';
+        var path = document.createElement('span');
+        path.className = 'agent-chat-revert-file-path';
+        path.textContent = file.file;
+        row.appendChild(path);
+        if (file.additionsText !== '') {
+          var additions = document.createElement('span');
+          additions.className = 'agent-chat-revert-file-additions';
+          additions.textContent = file.additionsText;
+          row.appendChild(additions);
+        }
+        if (file.deletionsText !== '') {
+          var deletions = document.createElement('span');
+          deletions.className = 'agent-chat-revert-file-deletions';
+          deletions.textContent = file.deletionsText;
+          row.appendChild(deletions);
+        }
+        files.appendChild(row);
+      });
+      card.appendChild(files);
+    }
+    var restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'primary agent-chat-revert-restore';
+    restore.textContent = cardView.restoreLabel;
+    restore.disabled = agentChatState.sending === true;
+    restore.addEventListener('click', function () {
+      if (agentChatState.sending === true) {
+        return;
+      }
+      var confirm = cardView.restoreConfirm;
+      askConfirm(confirm.title, confirm.message, confirm.okLabel, false, false).then(function (ok) {
+        if (!ok || agentChatState.sending === true) {
+          return;
+        }
+        sendAgentChatRedo();
+      });
+    });
+    card.appendChild(restore);
+    return card;
+  }
+
+  async function sendAgentChatRedo() {
+    var id = openedAgentChatSessionId;
+    var state = agentChatState;
+    if (id === '' || state === null || state.sending === true) {
+      return;
+    }
+    state.sending = true;
+    renderAgentChatSendError('');
+    clearAgentChatCommandMenu();
+    updateAgentChatControls();
+    try {
+      var sent = await sendAgentChatSingle(id, state, '/redo', [], '');
+      if (sent.stop) {
+        return;
+      }
+      if (!sent.ok) {
+        renderAgentChatSendError(TicketboxTicketLogic.agentChatSendErrorMessage(sent.error));
+        return;
+      }
+      state.followBottom = true;
+      loadAgentChat(id, false);
+    } finally {
+      if (state === agentChatState && openedAgentChatSessionId === id) {
+        state.sending = false;
+        updateAgentChatControls();
+      }
+    }
+  }
+
   function agentChatMessageImagesNode(images) {
     var row = document.createElement('div');
     row.className = 'agent-chat-message-images image-thumbnails';
@@ -7663,7 +7769,8 @@
 
   function syncAgentChatJumpState() {
     var container = byId('agent-chat-messages');
-    var messages = agentChatMergedMessages().filter(function (message) {
+    var revertView = TicketboxTicketLogic.agentChatRevertView(agentChatMergedMessages(), agentChatState.revert);
+    var messages = revertView.visibleMessages.filter(function (message) {
       return message && message.role !== TicketboxTicketLogic.AGENT_CHAT_ROLE_COMPACTION;
     });
     var queuedMessages = TicketboxTicketLogic.agentChatQueuedDisplayMessages(
@@ -7779,8 +7886,9 @@
   }
 
   function agentChatQueuedDisplayMessages() {
+    var revertView = TicketboxTicketLogic.agentChatRevertView(agentChatMergedMessages(), agentChatState.revert);
     return TicketboxTicketLogic.agentChatQueuedDisplayMessages(
-      agentChatMergedMessages(),
+      revertView.visibleMessages,
       agentChatState.queuedMessages,
       agentChatState.pendingSends
     );
@@ -7790,13 +7898,14 @@
     var container = byId('agent-chat-messages');
     var anchor = captureAgentChatScrollAnchor(container);
     container.textContent = '';
-    var messages = agentChatMergedMessages();
+    var revertView = TicketboxTicketLogic.agentChatRevertView(agentChatMergedMessages(), agentChatState.revert);
+    var messages = revertView.visibleMessages;
     var queuedMessages = agentChatQueuedDisplayMessages();
     var hasPendingInput = TicketboxTicketLogic.agentChatHasPendingInput(
       agentChatState.pendingForms,
       agentChatState.pendingPermissions
     );
-    if (messages.length === 0 && queuedMessages.length === 0) {
+    if (messages.length === 0 && queuedMessages.length === 0 && revertView.active !== true) {
       if (agentChatState.historyAvailable && !hasPendingInput) {
         var empty = document.createElement('p');
         empty.className = 'agent-chat-empty';
@@ -7808,7 +7917,7 @@
       var markerStatus = markerChat && typeof markerChat.sessionStatus === 'string' ? markerChat.sessionStatus : '';
       var interruptedMarker = TicketboxTicketLogic.agentChatInterruptedMarker(
         messages,
-        agentChatState.interrupted === true,
+        agentChatState.interrupted === true && revertView.active !== true,
         markerStatus
       );
       messages.forEach(function (message, index) {
@@ -7821,6 +7930,9 @@
           container.appendChild(marker);
         }
       });
+      if (revertView.card) {
+        container.appendChild(agentChatRevertCardNode(revertView.card));
+      }
       queuedMessages.forEach(function (message) {
         container.appendChild(agentChatMessageNode(message));
       });
@@ -7836,7 +7948,10 @@
     if (id === '') {
       return;
     }
-    var messages = agentChatMergedMessages();
+    var messages = TicketboxTicketLogic.agentChatRevertView(
+      agentChatMergedMessages(),
+      agentChatState.revert
+    ).visibleMessages;
     var index = -1;
     for (var i = 0; i < messages.length; i++) {
       if (messages[i].id === id) {
@@ -7943,8 +8058,9 @@
   function agentChatCompletionInput() {
     var chat = agentChatStatusFor(openedAgentChatSessionId);
     var input = byId('agent-chat-input');
+    var revertView = TicketboxTicketLogic.agentChatRevertView(agentChatMergedMessages(), agentChatState.revert);
     return {
-      messages: agentChatMergedMessages(),
+      messages: revertView.visibleMessages,
       pendingForms: agentChatState.pendingForms,
       pendingPermissions: agentChatState.pendingPermissions,
       sessionStatus: chat && typeof chat.sessionStatus === 'string' ? chat.sessionStatus : '',
@@ -8041,7 +8157,7 @@
           });
         }
       }
-      return { ok: true };
+      return { ok: true, result: result };
     } catch (err) {
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return { stop: true };
@@ -8275,6 +8391,13 @@
     if (input.disabled) {
       clearAgentChatCommandMenu();
     }
+    var messagesContainer = byId('agent-chat-messages');
+    if (messagesContainer && typeof messagesContainer.querySelectorAll === 'function') {
+      var restoreButtons = messagesContainer.querySelectorAll('.agent-chat-revert-restore');
+      for (var i = 0; i < restoreButtons.length; i++) {
+        restoreButtons[i].disabled = agentChatState.sending === true;
+      }
+    }
     var hasPendingInput = TicketboxTicketLogic.agentChatHasPendingInput(
       agentChatState.pendingForms,
       agentChatState.pendingPermissions
@@ -8383,7 +8506,7 @@
         saveAgentChatDraft();
         return;
       }
-      var outcome = TicketboxTicketLogic.agentChatSendState(textarea.value, agentChatImages, null);
+      var outcome = TicketboxTicketLogic.agentChatSendOutcome(textarea.value, agentChatImages, sent.result, null, state.maxImages);
       textarea.value = outcome.text;
       renderAgentChatSendError(outcome.error);
       agentChatImageFlow.reset(outcome.images);
@@ -8716,6 +8839,7 @@
       agentChatState.artifacts = [];
       agentChatState.messages = [];
       agentChatState.interrupted = false;
+      agentChatState.revert = null;
       agentChatState.queuedMessages = [];
       agentChatState.pendingSends = [];
       agentChatState.nextCursor = null;
@@ -8739,6 +8863,7 @@
       agentChatState.artifacts = page.artifacts;
       agentChatState.messages = page.messages;
       agentChatState.interrupted = page.interrupted;
+      agentChatState.revert = page.revert;
       agentChatState.queuedMessages = page.queuedMessages;
       agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(
         agentChatState.pendingSends,
@@ -8819,6 +8944,7 @@
       agentChatState.artifacts = page.artifacts;
       agentChatState.messages = TicketboxTicketLogic.agentChatMergeMessages(agentChatState.messages, page.messages);
       agentChatState.interrupted = page.interrupted;
+      agentChatState.revert = page.revert;
       agentChatState.queuedMessages = TicketboxTicketLogic.agentChatPruneQueuedMessages(agentChatState.queuedMessages, page.messages);
       agentChatState.pendingSends = TicketboxTicketLogic.agentChatPrunePendingSends(agentChatState.pendingSends, page.messages);
       agentChatState.settledForms = TicketboxTicketLogic.agentChatMergeSettledForms(agentChatState.settledForms, page.settledForms);

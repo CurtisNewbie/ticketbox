@@ -91,8 +91,9 @@ type SendAgentChatMessageReq struct {
 }
 
 type SendAgentChatMessageRes struct {
-	SessionId string `json:"sessionId"`
-	MessageId string `json:"messageId"`
+	SessionId string                   `json:"sessionId"`
+	MessageId string                   `json:"messageId"`
+	Restored  *spawn.AgentChatRestored `json:"restored,omitempty"`
 }
 
 type CancelAgentChatMessageReq struct {
@@ -218,7 +219,7 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages
-// misoapi-desc: Get Agent Chat message history from the opencode session API, including maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
+// misoapi-desc: Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
 	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
 }
@@ -307,13 +308,13 @@ func DownloadAgentChatImage(inb *miso.Inbound) {
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages
-// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
+// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
 func SendAgentChatMessage(inb *miso.Inbound, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
 	res, err := spawn.SendAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Text, req.MessageId, req.ImageIds)
 	if err != nil {
 		return SendAgentChatMessageRes{}, err
 	}
-	return SendAgentChatMessageRes{SessionId: res.SessionId, MessageId: res.MessageId}, nil
+	return SendAgentChatMessageRes{SessionId: res.SessionId, MessageId: res.MessageId, Restored: res.Restored}, nil
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages/cancel
@@ -333,7 +334,7 @@ func AbortAgentChat(inb *miso.Inbound, req AbortAgentChatReq) (AbortAgentChatRes
 }
 
 // misoapi-http: GET /ticket/agent-chats/commands
-// misoapi-desc: List Commands executable by an Agent Chat, merging local compact with OpenCode commands
+// misoapi-desc: List Commands executable by an Agent Chat, merging local compact, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
 func ListAgentChatCommands(inb *miso.Inbound, req ListAgentChatCommandsReq) (ListAgentChatCommandsRes, error) {
 	res, err := spawn.ListAgentChatCommands(inb.Rail(), sqlite.GetDB(), req.SessionId)
 	if err != nil {

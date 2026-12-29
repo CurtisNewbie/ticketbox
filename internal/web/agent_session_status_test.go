@@ -30,6 +30,28 @@ type webFakeOpenCodeSession struct {
 	Directory string
 	Updated   int64
 	HasParent bool
+	Revert    any
+}
+
+type webFakeOpenCodeRevertRequest struct {
+	Method    string
+	SessionId string
+	Action    string
+	Path      string
+	Username  string
+	Password  string
+	AuthOK    bool
+	Body      []byte
+}
+
+type webFakeOpenCodeMoveRequest struct {
+	Method    string
+	SessionId string
+	Path      string
+	Username  string
+	Password  string
+	AuthOK    bool
+	Body      []byte
 }
 
 type webFakeOpenCodeMessageRequest struct {
@@ -170,6 +192,16 @@ type webFakeOpenCode struct {
 	diffStatus               int
 	diffBody                 string
 	diffRequests             []webFakeOpenCodeReadRequest
+	revertStageStatus        int
+	revertStageBody          string
+	revertStageLocationFail  int
+	revertClearStatus        int
+	revertClearBody          string
+	revertCommitStatus       int
+	revertCommitBody         string
+	revertRequests           []webFakeOpenCodeRevertRequest
+	revertFilesByMessage     map[string][]map[string]any
+	moveRequests             []webFakeOpenCodeMoveRequest
 	requests                 int
 }
 
@@ -187,6 +219,7 @@ func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 		commandsByDir:            map[string][]map[string]any{},
 		interruptStatusBySession: map[string]int{},
 		interruptedBySession:     map[string]bool{},
+		revertFilesByMessage:     map[string][]map[string]any{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -226,6 +259,125 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/") {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	moveParts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+	if r.Method == http.MethodPost && len(moveParts) == 2 && moveParts[1] == "move" {
+		var moveBody []byte
+		if r.Body != nil {
+			moveBody, _ = io.ReadAll(r.Body)
+		}
+		f.moveRequests = append(f.moveRequests, webFakeOpenCodeMoveRequest{
+			Method:    r.Method,
+			SessionId: moveParts[0],
+			Path:      r.URL.Path,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+			Body:      moveBody,
+		})
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	revertParts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+	revertAction := ""
+	revertSessionId := ""
+	if len(revertParts) == 2 && revertParts[1] == "revert" && r.Method == http.MethodDelete {
+		revertSessionId = revertParts[0]
+		revertAction = "clear"
+	} else if len(revertParts) == 3 && revertParts[1] == "revert" &&
+		(revertParts[2] == "stage" || revertParts[2] == "commit") &&
+		r.Method == http.MethodPost {
+		revertSessionId = revertParts[0]
+		revertAction = revertParts[2]
+	}
+	var revertBody []byte
+	var revertStatus int
+	var revertResponseBody string
+	if revertAction != "" {
+		if r.Body != nil {
+			revertBody, _ = io.ReadAll(r.Body)
+		}
+		switch revertAction {
+		case "stage":
+			revertStatus = f.revertStageStatus
+			revertResponseBody = f.revertStageBody
+			if revertStatus == 0 && revertResponseBody == "" && f.revertStageLocationFail > 0 {
+				f.revertStageLocationFail--
+				revertStatus = http.StatusNotFound
+				revertResponseBody = `{"_tag":"LocationNotFoundError","location":{"directory":"/gone"},"message":"Location not found: /gone"}`
+			}
+		case "clear":
+			revertStatus = f.revertClearStatus
+			revertResponseBody = f.revertClearBody
+		case "commit":
+			revertStatus = f.revertCommitStatus
+			revertResponseBody = f.revertCommitBody
+		}
+		f.revertRequests = append(f.revertRequests, webFakeOpenCodeRevertRequest{
+			Method:    r.Method,
+			SessionId: revertSessionId,
+			Action:    revertAction,
+			Path:      r.URL.Path,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+			Body:      revertBody,
+		})
+		if revertAction == "stage" {
+			if revertStatus == 0 {
+				revertStatus = http.StatusOK
+			}
+			var payload struct {
+				MessageID string `json:"messageID"`
+			}
+			_ = json.Unmarshal(revertBody, &payload)
+			if revertResponseBody == "" {
+				data := map[string]any{"messageID": payload.MessageID}
+				if files, exists := f.revertFilesByMessage[payload.MessageID]; exists {
+					data["files"] = files
+				}
+				encoded, _ := json.Marshal(map[string]any{"data": data})
+				revertResponseBody = string(encoded)
+			}
+			if revertStatus == http.StatusOK {
+				revertState := map[string]any{"messageID": payload.MessageID}
+				if files, exists := f.revertFilesByMessage[payload.MessageID]; exists {
+					revertState["files"] = files
+				}
+				found := false
+				for i := range f.sessions {
+					if f.sessions[i].ID == revertSessionId {
+						f.sessions[i].Revert = revertState
+						found = true
+						break
+					}
+				}
+				if !found {
+					f.sessions = append(f.sessions, webFakeOpenCodeSession{ID: revertSessionId, Revert: revertState})
+				}
+			}
+		} else {
+			if revertStatus == 0 {
+				revertStatus = http.StatusNoContent
+			}
+			if revertStatus == http.StatusNoContent {
+				for i := range f.sessions {
+					if f.sessions[i].ID == revertSessionId {
+						f.sessions[i].Revert = nil
+					}
+				}
+			}
+		}
+		f.mu.Unlock()
+		if revertResponseBody != "" {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		w.WriteHeader(revertStatus)
+		if revertResponseBody != "" {
+			_, _ = w.Write([]byte(revertResponseBody))
+		}
 		return
 	}
 	dir := r.URL.Query().Get("location[directory]")
@@ -568,7 +720,13 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if sessionGetPath {
 		if sessionGetStatus != 0 && sessionGetStatus != http.StatusOK {
+			if sessionBody != "" {
+				w.Header().Set("Content-Type", "application/json")
+			}
 			w.WriteHeader(sessionGetStatus)
+			if sessionBody != "" {
+				_, _ = w.Write([]byte(sessionBody))
+			}
 			return
 		}
 		if sessionBody != "" {
@@ -745,6 +903,9 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			if s.HasParent {
 				item["parentID"] = s.ParentID
 			}
+			if s.Revert != nil {
+				item["revert"] = s.Revert
+			}
 			data = append(data, item)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
@@ -791,10 +952,17 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				if s.HasParent {
 					item["parentID"] = s.ParentID
 				}
+				if s.Revert != nil {
+					item["revert"] = s.Revert
+				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": item})
 				return
 			}
-			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"id":       id,
+				"outcome":  "",
+				"location": map[string]any{"directory": ""},
+			}})
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)

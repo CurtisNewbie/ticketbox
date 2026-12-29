@@ -126,8 +126,8 @@ func TestNewChatFirstMessageImagesUsePromptFilesAndDeleteOnlyAfterDelivery(t *te
 	if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
 		t.Fatalf("events = %q, want create, window then prompt", events)
 	}
-	if len(requests) != 2 {
-		t.Fatalf("requests = %+v, want one session create and one prompt", requests)
+	if len(requests) != 3 {
+		t.Fatalf("requests = %+v, want session create, session read and prompt", requests)
 	}
 	var req newChatOpenCodeRequest
 	for _, candidate := range requests {
@@ -188,10 +188,10 @@ func TestNewChatFirstMessageSlashCommandTextIsDeliveredAsPrefixedNormalPrompt(t 
 			if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
 				t.Fatalf("events = %q, want create, window then prompt", events)
 			}
-			if len(requests) != 2 {
-				t.Fatalf("requests = %+v, want session create and prompt only", requests)
+			if len(requests) != 3 {
+				t.Fatalf("requests = %+v, want session create, session read and prompt", requests)
 			}
-			req := requests[1]
+			req := requests[2]
 			if req.Path != "/api/session/"+res.SessionId+"/prompt" {
 				t.Fatalf("prompt request = %+v, want /api/session/%s/prompt", req, res.SessionId)
 			}
@@ -227,10 +227,10 @@ func TestNewChatFirstMessageImageOnlyPrependsBuiltinPrompt(t *testing.T) {
 	if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
 		t.Fatalf("events = %q, want create, window then prompt", events)
 	}
-	if len(requests) != 2 {
-		t.Fatalf("requests = %+v, want session create and prompt only", requests)
+	if len(requests) != 3 {
+		t.Fatalf("requests = %+v, want session create, session read and prompt", requests)
 	}
-	req := requests[1]
+	req := requests[2]
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(req.Body), &payload); err != nil {
 		t.Fatalf("decode prompt body %q: %v", req.Body, err)

@@ -154,9 +154,16 @@ func (f *fakeNewChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		_, _ = w.Write([]byte(`{"data":{"id":"msg_compacted"}}`))
-	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/message"):
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/message"):
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":[]}`))
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && !strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/"):
+		w.Header().Set("Content-Type", "application/json")
+		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+			"id":       id,
+			"location": map[string]any{"directory": ""},
+		}})
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
