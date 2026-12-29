@@ -25,6 +25,12 @@ const (
 )
 
 const (
+	MinWorkers        = 1
+	MaxWorkers        = 10
+	DefaultMaxWorkers = 1
+)
+
+const (
 	ErrCodeValidationFailed   = "VALIDATION_FAILED"
 	ErrCodeHomeOptionNotFound = "HOME_OPTION_NOT_FOUND"
 )
@@ -35,6 +41,7 @@ type HomeOption struct {
 	NameFolded   string    `json:"-" gorm:"not null;default:''"`
 	AbsolutePath string    `json:"absolutePath" gorm:"not null;default:''"`
 	ExtraPrompt  string    `json:"extraPrompt" gorm:"not null;default:''"`
+	MaxWorkers   int       `json:"maxWorkers" gorm:"not null;default:1"`
 	Deleted      bool      `json:"deleted" gorm:"not null;default:0;index:idx_home_option_deleted_created,priority:1"`
 	CreatedAt    atom.Time `json:"createdAt" gorm:"autoCreateTime;index:idx_home_option_deleted_created,priority:2"`
 	UpdatedAt    atom.Time `json:"updatedAt" gorm:"autoUpdateTime"`
@@ -49,6 +56,7 @@ type Entry struct {
 	Name         string    `json:"name"`
 	AbsolutePath string    `json:"absolutePath"`
 	ExtraPrompt  string    `json:"extraPrompt"`
+	MaxWorkers   int       `json:"maxWorkers"`
 	CreatedAt    atom.Time `json:"createdAt"`
 	UpdatedAt    atom.Time `json:"updatedAt"`
 }
@@ -66,6 +74,7 @@ type CreateParam struct {
 	Name         string
 	AbsolutePath string
 	ExtraPrompt  string
+	MaxWorkers   *int
 }
 
 func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
@@ -74,6 +83,13 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 	extraPrompt := strings.TrimSpace(p.ExtraPrompt)
 	if err := validateName(name); err != nil {
 		return Entry{}, err
+	}
+	maxWorkers := DefaultMaxWorkers
+	if p.MaxWorkers != nil {
+		if err := validateMaxWorkers(*p.MaxWorkers); err != nil {
+			return Entry{}, err
+		}
+		maxWorkers = *p.MaxWorkers
 	}
 
 	writeLock.Lock()
@@ -94,6 +110,7 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 		NameFolded:   foldName(name),
 		AbsolutePath: absolutePath,
 		ExtraPrompt:  extraPrompt,
+		MaxWorkers:   maxWorkers,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -108,6 +125,7 @@ type UpdateParam struct {
 	Name         string
 	AbsolutePath string
 	ExtraPrompt  string
+	MaxWorkers   *int
 }
 
 func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
@@ -116,6 +134,11 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	extraPrompt := strings.TrimSpace(p.ExtraPrompt)
 	if err := validateName(name); err != nil {
 		return Entry{}, err
+	}
+	if p.MaxWorkers != nil {
+		if err := validateMaxWorkers(*p.MaxWorkers); err != nil {
+			return Entry{}, err
+		}
 	}
 
 	writeLock.Lock()
@@ -135,21 +158,27 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 
 	now := atom.Now()
 	folded := foldName(name)
-	if err := dbquery.NewQuery(rail, db).
+	update := dbquery.NewQuery(rail, db).
 		Table(TableHomeOption).
 		Eq("record_id", p.RecordId).
 		Set("name", name).
 		Set("name_folded", folded).
 		Set("absolute_path", absolutePath).
 		Set("extra_prompt", extraPrompt).
-		Set("updated_at", now).
-		UpdateAny(); err != nil {
+		Set("updated_at", now)
+	if p.MaxWorkers != nil {
+		update = update.Set("max_workers", *p.MaxWorkers)
+	}
+	if err := update.UpdateAny(); err != nil {
 		return Entry{}, errs.Wrapf(err, "failed to update home option %s", p.RecordId)
 	}
 	row.Name = name
 	row.NameFolded = folded
 	row.AbsolutePath = absolutePath
 	row.ExtraPrompt = extraPrompt
+	if p.MaxWorkers != nil {
+		row.MaxWorkers = *p.MaxWorkers
+	}
 	row.UpdatedAt = now
 	return toEntry(row), nil
 }
@@ -318,6 +347,7 @@ func toEntry(row HomeOption) Entry {
 		Name:         row.Name,
 		AbsolutePath: row.AbsolutePath,
 		ExtraPrompt:  row.ExtraPrompt,
+		MaxWorkers:   row.MaxWorkers,
 		CreatedAt:    row.CreatedAt,
 		UpdatedAt:    row.UpdatedAt,
 	}
@@ -333,6 +363,13 @@ func validateName(name string) error {
 	}
 	if utf8.RuneCountInString(name) > MaxNameLen {
 		return validationErr("Name must be at most %d characters", MaxNameLen)
+	}
+	return nil
+}
+
+func validateMaxWorkers(value int) error {
+	if value < MinWorkers || value > MaxWorkers {
+		return validationErr("Max Workers must be between %d and %d", MinWorkers, MaxWorkers)
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ package homeoption
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
 	"gorm.io/gorm"
 )
 
@@ -693,5 +695,185 @@ func TestConcurrentCreatesOfSameNameAllowOnlyOne(t *testing.T) {
 	}
 	if res.Total != 1 {
 		t.Fatalf("list total = %d, want 1", res.Total)
+	}
+}
+
+func intPtr(v int) *int {
+	return &v
+}
+
+type legacyHomeOption struct {
+	RecordId     string    `gorm:"primaryKey;size:27"`
+	Name         string    `gorm:"not null"`
+	NameFolded   string    `gorm:"not null;default:''"`
+	AbsolutePath string    `gorm:"not null;default:''"`
+	ExtraPrompt  string    `gorm:"not null;default:''"`
+	Deleted      bool      `gorm:"not null;default:0"`
+	CreatedAt    atom.Time `gorm:"autoCreateTime"`
+	UpdatedAt    atom.Time `gorm:"autoUpdateTime"`
+}
+
+func (legacyHomeOption) TableName() string {
+	return TableHomeOption
+}
+
+func TestAutoMigrateAddsMaxWorkersDefaultingExistingRowsTo1(t *testing.T) {
+	db, err := sqlite.NewConn(filepath.Join(t.TempDir(), "ticketbox.db"), false)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&legacyHomeOption{}); err != nil {
+		t.Fatalf("migrate legacy home_option: %v", err)
+	}
+	now := atom.Now()
+	legacy := legacyHomeOption{
+		RecordId:   "legacy-record-id-0000000001",
+		Name:       "legacy",
+		NameFolded: "legacy",
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatalf("insert legacy row: %v", err)
+	}
+
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("AutoMigrate: %v", err)
+	}
+
+	var got HomeOption
+	if err := db.First(&got, "record_id = ?", legacy.RecordId).Error; err != nil {
+		t.Fatalf("load migrated row: %v", err)
+	}
+	if got.MaxWorkers != DefaultMaxWorkers {
+		t.Fatalf("migrated maxWorkers = %d, want %d", got.MaxWorkers, DefaultMaxWorkers)
+	}
+
+	type columnInfo struct {
+		Name    string  `gorm:"column:name"`
+		NotNull int     `gorm:"column:notnull"`
+		Dflt    *string `gorm:"column:dflt_value"`
+	}
+	cols := make([]columnInfo, 0)
+	if err := db.Raw("PRAGMA table_info(home_option)").Scan(&cols).Error; err != nil {
+		t.Fatalf("table_info: %v", err)
+	}
+	found := false
+	for _, col := range cols {
+		if col.Name != "max_workers" {
+			continue
+		}
+		found = true
+		if col.NotNull != 1 {
+			t.Fatalf("max_workers notnull = %d, want 1", col.NotNull)
+		}
+		if col.Dflt == nil || *col.Dflt != "1" {
+			t.Fatalf("max_workers default = %v, want 1", col.Dflt)
+		}
+	}
+	if !found {
+		t.Fatal("max_workers column missing after migrate")
+	}
+}
+
+func TestCreateMaxWorkersDefaultsAndValidatesRange(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	omitted, err := Create(rail, db, CreateParam{Name: "omitted"})
+	if err != nil {
+		t.Fatalf("Create omitted: %v", err)
+	}
+	if omitted.MaxWorkers != DefaultMaxWorkers {
+		t.Fatalf("omitted maxWorkers = %d, want %d", omitted.MaxWorkers, DefaultMaxWorkers)
+	}
+
+	for _, want := range []int{MinWorkers, 5, MaxWorkers} {
+		created, err := Create(rail, db, CreateParam{Name: fmt.Sprintf("workers-%d", want), MaxWorkers: intPtr(want)})
+		if err != nil {
+			t.Fatalf("Create maxWorkers %d: %v", want, err)
+		}
+		if created.MaxWorkers != want {
+			t.Fatalf("created maxWorkers = %d, want %d", created.MaxWorkers, want)
+		}
+	}
+
+	for _, bad := range []int{0, -1, MaxWorkers + 1} {
+		name := fmt.Sprintf("bad-%d", bad)
+		if _, err := Create(rail, db, CreateParam{Name: name, MaxWorkers: intPtr(bad)}); errorCode(err) != ErrCodeValidationFailed {
+			t.Fatalf("Create maxWorkers %d err = %v (code %q), want %q", bad, err, errorCode(err), ErrCodeValidationFailed)
+		}
+		var count int64
+		if err := db.Table(TableHomeOption).Where("name = ?", name).Count(&count).Error; err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		if count != 0 {
+			t.Fatalf("invalid maxWorkers %d persisted %d rows, want 0", bad, count)
+		}
+	}
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != int64(1+len([]int{MinWorkers, 5, MaxWorkers})) {
+		t.Fatalf("total = %d, want only valid rows", res.Total)
+	}
+	byName := map[string]int{}
+	for _, entry := range res.HomeOptions {
+		byName[entry.Name] = entry.MaxWorkers
+	}
+	if byName["omitted"] != DefaultMaxWorkers || byName["workers-1"] != MinWorkers ||
+		byName["workers-5"] != 5 || byName["workers-10"] != MaxWorkers {
+		t.Fatalf("stored maxWorkers = %+v, want persisted values", byName)
+	}
+}
+
+func TestUpdateMaxWorkersPreservesWhenOmittedChangesWhenPresentAndRejectsInvalid(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	created, err := Create(rail, db, CreateParam{Name: "ticketbox", MaxWorkers: intPtr(3)})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	preserved, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox"})
+	if err != nil {
+		t.Fatalf("Update omitted: %v", err)
+	}
+	if preserved.MaxWorkers != 3 {
+		t.Fatalf("omitted update maxWorkers = %d, want preserved 3", preserved.MaxWorkers)
+	}
+
+	changed, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox", MaxWorkers: intPtr(MaxWorkers)})
+	if err != nil {
+		t.Fatalf("Update present: %v", err)
+	}
+	if changed.MaxWorkers != MaxWorkers {
+		t.Fatalf("changed maxWorkers = %d, want %d", changed.MaxWorkers, MaxWorkers)
+	}
+
+	for _, bad := range []int{0, -1, MaxWorkers + 1} {
+		_, err := Update(rail, db, UpdateParam{
+			RecordId:   created.RecordId,
+			Name:       "renamed-with-invalid-workers",
+			MaxWorkers: intPtr(bad),
+		})
+		if errorCode(err) != ErrCodeValidationFailed {
+			t.Fatalf("Update maxWorkers %d err = %v (code %q), want %q", bad, err, errorCode(err), ErrCodeValidationFailed)
+		}
+	}
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != 1 || len(res.HomeOptions) != 1 {
+		t.Fatalf("list = %+v, want one entry", res.HomeOptions)
+	}
+	got := res.HomeOptions[0]
+	if got.Name != "ticketbox" || got.MaxWorkers != MaxWorkers {
+		t.Fatalf("after invalid updates = %+v, want name ticketbox and maxWorkers %d unchanged", got, MaxWorkers)
 	}
 }

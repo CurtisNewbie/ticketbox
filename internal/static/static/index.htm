@@ -3111,6 +3111,9 @@
       <label>Absolute Path
         <input id="home-option-absolute-path" name="absolutePath" type="text" placeholder="Optional" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       </label>
+      <label>Max Workers
+        <input id="home-option-max-workers" name="maxWorkers" type="number" min="1" max="10" step="1" value="1" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+      </label>
       <label>Extra Prompt
         <textarea id="home-option-extra-prompt" name="extraPrompt" rows="4" placeholder="Optional" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
       </label>
@@ -10261,10 +10264,12 @@
       : {
           name: entry ? entry.name : '',
           absolutePath: entry ? TicketboxTicketLogic.homeOptionAbsolutePath(entry) : '',
-          extraPrompt: entry ? TicketboxTicketLogic.homeOptionExtraPrompt(entry) : ''
+          extraPrompt: entry ? TicketboxTicketLogic.homeOptionExtraPrompt(entry) : '',
+          maxWorkers: TicketboxTicketLogic.homeOptionMaxWorkers(entry)
         };
     byId('home-option-name').value = prefill.name;
     byId('home-option-absolute-path').value = prefill.absolutePath;
+    byId('home-option-max-workers').value = String(prefill.maxWorkers);
     byId('home-option-extra-prompt').value = prefill.extraPrompt;
     if (homeState.maxNameLen > 0) {
       byId('home-option-name').maxLength = homeState.maxNameLen;
@@ -10289,7 +10294,8 @@
     var name = byId('home-option-name').value.trim();
     var absolutePath = byId('home-option-absolute-path').value.trim();
     var extraPrompt = byId('home-option-extra-prompt').value.trim();
-    if (editing && TicketboxTicketLogic.homeOptionFormUnchanged(editing, name, absolutePath, extraPrompt)) {
+    var maxWorkers = byId('home-option-max-workers').value;
+    if (editing && TicketboxTicketLogic.homeOptionFormUnchanged(editing, name, absolutePath, extraPrompt, maxWorkers)) {
       closeHomeOptionDialog();
       return;
     }
@@ -10302,7 +10308,7 @@
         }
       }
       var url = editing ? '/home-option/update' : '/home-option/create';
-      var payload = TicketboxTicketLogic.homeOptionPayload(editing ? editing.id : '', name, absolutePath, extraPrompt);
+      var payload = TicketboxTicketLogic.homeOptionPayload(editing ? editing.id : '', name, absolutePath, extraPrompt, maxWorkers);
       try {
         await postJson(url, payload);
       } catch (err) {

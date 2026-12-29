@@ -18,6 +18,9 @@
   var TAB_WORKERS = 'workers';
   var TAB_REMOTE = 'remote';
   var TAB_DIFF = 'diff';
+  var HOME_OPTION_MIN_MAX_WORKERS = 1;
+  var HOME_OPTION_MAX_MAX_WORKERS = 10;
+  var HOME_OPTION_DEFAULT_MAX_WORKERS = 1;
   var WORKER_STATE_RUNNING = 'running';
   var WORKER_STATE_WAITING = 'waiting';
   var WORKER_STATE_IDLE = 'idle';
@@ -5269,11 +5272,36 @@
     return typeof value === 'string' ? value.trim() : '';
   }
 
-  function homeOptionPayload(id, name, absolutePath, extraPrompt) {
+  function homeOptionMaxWorkersValue(value) {
+    var parsed;
+    if (typeof value === 'number') {
+      parsed = value;
+    } else if (typeof value === 'string' && value.trim() !== '') {
+      parsed = Number(value.trim());
+    } else {
+      return HOME_OPTION_DEFAULT_MAX_WORKERS;
+    }
+    if (!isFinite(parsed) || Math.floor(parsed) !== parsed) {
+      return HOME_OPTION_DEFAULT_MAX_WORKERS;
+    }
+    return parsed;
+  }
+
+  function homeOptionMaxWorkers(entry) {
+    var value = entry && typeof entry === 'object' ? entry.maxWorkers : undefined;
+    if (typeof value !== 'number' || !isFinite(value) || Math.floor(value) !== value ||
+      value < HOME_OPTION_MIN_MAX_WORKERS || value > HOME_OPTION_MAX_MAX_WORKERS) {
+      return HOME_OPTION_DEFAULT_MAX_WORKERS;
+    }
+    return value;
+  }
+
+  function homeOptionPayload(id, name, absolutePath, extraPrompt, maxWorkers) {
     var payload = {
       name: homeOptionTrim(name),
       absolutePath: homeOptionTrim(absolutePath),
-      extraPrompt: homeOptionTrim(extraPrompt)
+      extraPrompt: homeOptionTrim(extraPrompt),
+      maxWorkers: homeOptionMaxWorkersValue(maxWorkers)
     };
     if (typeof id === 'string' && id !== '') {
       payload.id = id;
@@ -5281,13 +5309,14 @@
     return payload;
   }
 
-  function homeOptionFormUnchanged(entry, name, absolutePath, extraPrompt) {
+  function homeOptionFormUnchanged(entry, name, absolutePath, extraPrompt, maxWorkers) {
     if (!entry) {
       return false;
     }
     return homeOptionTrim(name) === homeOptionTrim(entry.name) &&
       homeOptionTrim(absolutePath) === homeOptionTrim(entry.absolutePath) &&
-      homeOptionTrim(extraPrompt) === homeOptionTrim(entry.extraPrompt);
+      homeOptionTrim(extraPrompt) === homeOptionTrim(entry.extraPrompt) &&
+      homeOptionMaxWorkersValue(maxWorkers) === homeOptionMaxWorkers(entry);
   }
 
   function homeOptionAbsolutePath(entry) {
@@ -5324,7 +5353,8 @@
     return {
       name: '',
       absolutePath: homeOptionAbsolutePath(entry),
-      extraPrompt: homeOptionExtraPrompt(entry)
+      extraPrompt: homeOptionExtraPrompt(entry),
+      maxWorkers: homeOptionMaxWorkers(entry)
     };
   }
 
@@ -6335,6 +6365,9 @@
     homeOptionListData: homeOptionListData,
     homeOptionRenameConfirm: homeOptionRenameConfirm,
     homeOptionDeleteConfirm: homeOptionDeleteConfirm,
+    homeOptionMaxWorkers: homeOptionMaxWorkers,
+    homeOptionMaxWorkersValue: homeOptionMaxWorkersValue,
+    HOME_OPTION_DEFAULT_MAX_WORKERS: HOME_OPTION_DEFAULT_MAX_WORKERS,
     homeOptionPayload: homeOptionPayload,
     homeOptionFormUnchanged: homeOptionFormUnchanged,
     homeOptionAbsolutePath: homeOptionAbsolutePath,

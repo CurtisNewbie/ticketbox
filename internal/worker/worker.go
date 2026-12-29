@@ -202,6 +202,7 @@ func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult,
 			RecordId:     entry.RecordId,
 			Name:         entry.Name,
 			AbsolutePath: entry.AbsolutePath,
+			MaxWorkers:   entry.MaxWorkers,
 		})
 	}
 	entries, err := s.buildEntries(rail, db, options)

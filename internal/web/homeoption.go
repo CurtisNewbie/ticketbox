@@ -12,6 +12,7 @@ type CreateHomeOptionReq struct {
 	Name         string `json:"name"`
 	AbsolutePath string `json:"absolutePath"`
 	ExtraPrompt  string `json:"extraPrompt"`
+	MaxWorkers   *int   `json:"maxWorkers"`
 }
 
 type ListHomeOptionReq struct {
@@ -33,6 +34,7 @@ type UpdateHomeOptionReq struct {
 	Name         string `json:"name"`
 	AbsolutePath string `json:"absolutePath"`
 	ExtraPrompt  string `json:"extraPrompt"`
+	MaxWorkers   *int   `json:"maxWorkers"`
 }
 
 type HomeOptionIDReq struct {
@@ -60,12 +62,13 @@ func ListHomeOptions(inb *miso.Inbound, req ListHomeOptionReq) (ListHomeOptionRe
 }
 
 // misoapi-http: POST /home-option/create
-// misoapi-desc: Create a Home Option
+// misoapi-desc: Create a Home Option; maxWorkers is optional and defaults to 1 when omitted or null, otherwise it must be an integer from 1 to 10
 func CreateHomeOption(inb *miso.Inbound, req CreateHomeOptionReq) (homeoption.Entry, error) {
 	entry, err := homeoption.Create(inb.Rail(), sqlite.GetDB(), homeoption.CreateParam{
 		Name:         req.Name,
 		AbsolutePath: req.AbsolutePath,
 		ExtraPrompt:  req.ExtraPrompt,
+		MaxWorkers:   req.MaxWorkers,
 	})
 	if err != nil {
 		return homeoption.Entry{}, err
@@ -75,13 +78,14 @@ func CreateHomeOption(inb *miso.Inbound, req CreateHomeOptionReq) (homeoption.En
 }
 
 // misoapi-http: POST /home-option/update
-// misoapi-desc: Update an active Home Option
+// misoapi-desc: Update an active Home Option; maxWorkers is optional and preserves the current value when omitted or null, otherwise it must be an integer from 1 to 10
 func UpdateHomeOption(inb *miso.Inbound, req UpdateHomeOptionReq) (homeoption.Entry, error) {
 	entry, err := homeoption.Update(inb.Rail(), sqlite.GetDB(), homeoption.UpdateParam{
 		RecordId:     req.RecordId,
 		Name:         req.Name,
 		AbsolutePath: req.AbsolutePath,
 		ExtraPrompt:  req.ExtraPrompt,
+		MaxWorkers:   req.MaxWorkers,
 	})
 	if err != nil {
 		return homeoption.Entry{}, err

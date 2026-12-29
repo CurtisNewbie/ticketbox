@@ -3704,6 +3704,7 @@
         - "name": (string) 
         - "absolutePath": (string) 
         - "extraPrompt": (string) 
+        - "maxWorkers": (int) 
         - "createdAt": (int64) 
         - "updatedAt": (int64) 
 - cURL:
@@ -3726,6 +3727,7 @@
   	Name string `json:"name"`
   	AbsolutePath string `json:"absolutePath"`
   	ExtraPrompt string `json:"extraPrompt"`
+  	MaxWorkers int `json:"maxWorkers"`
   	CreatedAt atom.Time `json:"createdAt"`
   	UpdatedAt atom.Time `json:"updatedAt"`
   }
@@ -3769,6 +3771,7 @@
     name?: string;
     absolutePath?: string;
     extraPrompt?: string;
+    maxWorkers?: number;
     createdAt?: number;
     updatedAt?: number;
   }
@@ -3807,11 +3810,12 @@
 
 ## POST /home-option/create
 
-- Description: Create a Home Option
+- Description: Create a Home Option; maxWorkers is optional and defaults to 1 when omitted or null, otherwise it must be an integer from 1 to 10
 - JSON Request:
     - "name": (string) 
     - "absolutePath": (string) 
     - "extraPrompt": (string) 
+    - "maxWorkers": (*int) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3821,13 +3825,14 @@
       - "name": (string) 
       - "absolutePath": (string) 
       - "extraPrompt": (string) 
+      - "maxWorkers": (int) 
       - "createdAt": (int64) 
       - "updatedAt": (int64) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/home-option/create' \
     -H 'Content-Type: application/json' \
-    -d '{"absolutePath":"","extraPrompt":"","name":""}'
+    -d '{"absolutePath":"","extraPrompt":"","maxWorkers":0,"name":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3836,6 +3841,7 @@
   	Name string `json:"name"`
   	AbsolutePath string `json:"absolutePath"`
   	ExtraPrompt string `json:"extraPrompt"`
+  	MaxWorkers *int `json:"maxWorkers"`
   }
 
   type Entry struct {
@@ -3843,11 +3849,12 @@
   	Name string `json:"name"`
   	AbsolutePath string `json:"absolutePath"`
   	ExtraPrompt string `json:"extraPrompt"`
+  	MaxWorkers int `json:"maxWorkers"`
   	CreatedAt atom.Time `json:"createdAt"`
   	UpdatedAt atom.Time `json:"updatedAt"`
   }
 
-  // Create a Home Option
+  // Create a Home Option; maxWorkers is optional and defaults to 1 when omitted or null, otherwise it must be an integer from 1 to 10
   func CreateHomeOption(rail miso.Rail, req CreateHomeOptionReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/home-option/create", "ticketbox").
@@ -3867,6 +3874,7 @@
     name?: string;
     absolutePath?: string;
     extraPrompt?: string;
+    maxWorkers?: number;
   }
 
   export interface Resp {
@@ -3881,6 +3889,7 @@
     name?: string;
     absolutePath?: string;
     extraPrompt?: string;
+    maxWorkers?: number;
     createdAt?: number;
     updatedAt?: number;
   }
@@ -3917,12 +3926,13 @@
 
 ## POST /home-option/update
 
-- Description: Update an active Home Option
+- Description: Update an active Home Option; maxWorkers is optional and preserves the current value when omitted or null, otherwise it must be an integer from 1 to 10
 - JSON Request:
     - "id": (string) 
     - "name": (string) 
     - "absolutePath": (string) 
     - "extraPrompt": (string) 
+    - "maxWorkers": (*int) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3932,13 +3942,14 @@
       - "name": (string) 
       - "absolutePath": (string) 
       - "extraPrompt": (string) 
+      - "maxWorkers": (int) 
       - "createdAt": (int64) 
       - "updatedAt": (int64) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/home-option/update' \
     -H 'Content-Type: application/json' \
-    -d '{"absolutePath":"","extraPrompt":"","id":"","name":""}'
+    -d '{"absolutePath":"","extraPrompt":"","id":"","maxWorkers":0,"name":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3948,6 +3959,7 @@
   	Name string `json:"name"`
   	AbsolutePath string `json:"absolutePath"`
   	ExtraPrompt string `json:"extraPrompt"`
+  	MaxWorkers *int `json:"maxWorkers"`
   }
 
   type Entry struct {
@@ -3955,11 +3967,12 @@
   	Name string `json:"name"`
   	AbsolutePath string `json:"absolutePath"`
   	ExtraPrompt string `json:"extraPrompt"`
+  	MaxWorkers int `json:"maxWorkers"`
   	CreatedAt atom.Time `json:"createdAt"`
   	UpdatedAt atom.Time `json:"updatedAt"`
   }
 
-  // Update an active Home Option
+  // Update an active Home Option; maxWorkers is optional and preserves the current value when omitted or null, otherwise it must be an integer from 1 to 10
   func UpdateHomeOption(rail miso.Rail, req UpdateHomeOptionReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/home-option/update", "ticketbox").
@@ -3980,6 +3993,7 @@
     name?: string;
     absolutePath?: string;
     extraPrompt?: string;
+    maxWorkers?: number;
   }
 
   export interface Resp {
@@ -3994,6 +4008,7 @@
     name?: string;
     absolutePath?: string;
     extraPrompt?: string;
+    maxWorkers?: number;
     createdAt?: number;
     updatedAt?: number;
   }
@@ -4042,6 +4057,7 @@
       - "name": (string) 
       - "absolutePath": (string) 
       - "extraPrompt": (string) 
+      - "maxWorkers": (int) 
       - "createdAt": (int64) 
       - "updatedAt": (int64) 
 - cURL:
@@ -4062,6 +4078,7 @@
   	Name string `json:"name"`
   	AbsolutePath string `json:"absolutePath"`
   	ExtraPrompt string `json:"extraPrompt"`
+  	MaxWorkers int `json:"maxWorkers"`
   	CreatedAt atom.Time `json:"createdAt"`
   	UpdatedAt atom.Time `json:"updatedAt"`
   }
@@ -4098,6 +4115,7 @@
     name?: string;
     absolutePath?: string;
     extraPrompt?: string;
+    maxWorkers?: number;
     createdAt?: number;
     updatedAt?: number;
   }

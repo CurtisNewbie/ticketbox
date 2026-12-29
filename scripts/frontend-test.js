@@ -908,32 +908,52 @@ test('homeOptionDeleteConfirm names the target and permanent consequence', () =>
   assert.match(confirm.message, /existing tickets/i);
 });
 
-test('homeOptionPayload trims fields and builds create and update payloads', () => {
+test('homeOptionPayload trims fields and builds create and update payloads with maxWorkers', () => {
   assert.deepEqual(
-    logic.homeOptionPayload('', '  TICKETBOX  ', '  /Users/me/ticketbox  ', '  line one\nline two  '),
-    { name: 'TICKETBOX', absolutePath: '/Users/me/ticketbox', extraPrompt: 'line one\nline two' }
+    logic.homeOptionPayload('', '  TICKETBOX  ', '  /Users/me/ticketbox  ', '  line one\nline two  ', ' 3 '),
+    { name: 'TICKETBOX', absolutePath: '/Users/me/ticketbox', extraPrompt: 'line one\nline two', maxWorkers: 3 }
   );
-  assert.deepEqual(logic.homeOptionPayload('id1', 'TICKETBOX', '', '   '), {
+  assert.deepEqual(logic.homeOptionPayload('id1', 'TICKETBOX', '', '   ', 10), {
     id: 'id1',
     name: 'TICKETBOX',
     absolutePath: '',
-    extraPrompt: ''
+    extraPrompt: '',
+    maxWorkers: 10
   });
-  assert.deepEqual(logic.homeOptionPayload('', null, null, undefined), {
+  assert.deepEqual(logic.homeOptionPayload('', null, null, undefined, undefined), {
     name: '',
     absolutePath: '',
-    extraPrompt: ''
+    extraPrompt: '',
+    maxWorkers: 1
+  });
+  assert.deepEqual(logic.homeOptionPayload('', 'x', '', '', 'many'), {
+    name: 'x',
+    absolutePath: '',
+    extraPrompt: '',
+    maxWorkers: 1
   });
 });
 
-test('homeOptionFormUnchanged compares trimmed fields against the stored option', () => {
-  const entry = { name: 'ticketbox', absolutePath: '/Users/me/ticketbox', extraPrompt: 'line one\nline two' };
-  assert.equal(logic.homeOptionFormUnchanged(entry, ' ticketbox ', ' /Users/me/ticketbox ', ' line one\nline two '), true);
-  assert.equal(logic.homeOptionFormUnchanged(entry, 'portal', '/Users/me/ticketbox', 'line one\nline two'), false);
-  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/other', 'line one\nline two'), false);
-  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', ''), false);
-  assert.equal(logic.homeOptionFormUnchanged(null, 'ticketbox', '', ''), false);
-  assert.equal(logic.homeOptionFormUnchanged({ name: 'ticketbox' }, 'ticketbox', ' ', ''), true);
+test('homeOptionMaxWorkers returns stored valid limits or defaults to 1', () => {
+  assert.equal(logic.homeOptionMaxWorkers({ maxWorkers: 3 }), 3);
+  assert.equal(logic.homeOptionMaxWorkers({ maxWorkers: 1 }), 1);
+  assert.equal(logic.homeOptionMaxWorkers({ maxWorkers: 10 }), 10);
+  assert.equal(logic.homeOptionMaxWorkers({ maxWorkers: 0 }), 1);
+  assert.equal(logic.homeOptionMaxWorkers({ maxWorkers: 11 }), 1);
+  assert.equal(logic.homeOptionMaxWorkers({ maxWorkers: '4' }), 1);
+  assert.equal(logic.homeOptionMaxWorkers({}), 1);
+  assert.equal(logic.homeOptionMaxWorkers(null), 1);
+});
+
+test('homeOptionFormUnchanged compares trimmed fields and maxWorkers against the stored option', () => {
+  const entry = { name: 'ticketbox', absolutePath: '/Users/me/ticketbox', extraPrompt: 'line one\nline two', maxWorkers: 3 };
+  assert.equal(logic.homeOptionFormUnchanged(entry, ' ticketbox ', ' /Users/me/ticketbox ', ' line one\nline two ', ' 3 '), true);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'portal', '/Users/me/ticketbox', 'line one\nline two', '3'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/other', 'line one\nline two', '3'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', '', '3'), false);
+  assert.equal(logic.homeOptionFormUnchanged(entry, 'ticketbox', '/Users/me/ticketbox', 'line one\nline two', '4'), false);
+  assert.equal(logic.homeOptionFormUnchanged(null, 'ticketbox', '', '', '1'), false);
+  assert.equal(logic.homeOptionFormUnchanged({ name: 'ticketbox' }, 'ticketbox', ' ', '', '1'), true);
 });
 
 test('homeOptionAbsolutePath returns the stored path or a blank string', () => {
@@ -950,43 +970,51 @@ test('homeOptionExtraPrompt returns the stored prompt or a blank string', () => 
   assert.equal(logic.homeOptionExtraPrompt(null), '');
 });
 
-test('homeOptionCopyPrefill clears Name and copies Absolute Path and Extra Prompt', () => {
+test('homeOptionCopyPrefill clears Name and copies Absolute Path, Extra Prompt and Max Workers', () => {
   assert.deepEqual(logic.homeOptionCopyPrefill({
     name: 'ticketbox',
     absolutePath: '/Users/me/ticketbox',
-    extraPrompt: 'line one\nline two'
+    extraPrompt: 'line one\nline two',
+    maxWorkers: 4
   }), {
     name: '',
     absolutePath: '/Users/me/ticketbox',
-    extraPrompt: 'line one\nline two'
+    extraPrompt: 'line one\nline two',
+    maxWorkers: 4
   });
   assert.deepEqual(logic.homeOptionCopyPrefill({ name: 'minimal' }), {
     name: '',
     absolutePath: '',
-    extraPrompt: ''
+    extraPrompt: '',
+    maxWorkers: 1
   });
   assert.deepEqual(logic.homeOptionCopyPrefill({
     name: 'bad',
     absolutePath: 42,
-    extraPrompt: ['line']
+    extraPrompt: ['line'],
+    maxWorkers: '4'
   }), {
     name: '',
     absolutePath: '',
-    extraPrompt: ''
+    extraPrompt: '',
+    maxWorkers: 1
   });
   assert.deepEqual(logic.homeOptionCopyPrefill({
     name: 'nulls',
     absolutePath: null,
-    extraPrompt: undefined
+    extraPrompt: undefined,
+    maxWorkers: 0
   }), {
     name: '',
     absolutePath: '',
-    extraPrompt: ''
+    extraPrompt: '',
+    maxWorkers: 1
   });
   assert.deepEqual(logic.homeOptionCopyPrefill(null), {
     name: '',
     absolutePath: '',
-    extraPrompt: ''
+    extraPrompt: '',
+    maxWorkers: 1
   });
 });
 
@@ -6260,6 +6288,77 @@ test('embedded Homes tab Home Option Extra Prompt auto-grows on input without in
   assert.match(rule[2], /flex-shrink:\s*0/);
 });
 
+test('embedded Homes tab Home Option dialog defines a Max Workers number field', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const label = index.match(/<label>Max Workers\s*<input\b[^>]*id="home-option-max-workers"[^>]*>/);
+  assert.ok(label, 'missing Max Workers field label');
+  assert.match(label[0], /name="maxWorkers"/);
+  assert.match(label[0], /type="number"/);
+  assert.match(label[0], /min="1"/);
+  assert.match(label[0], /max="10"/);
+  assert.match(label[0], /step="1"/);
+  assert.match(label[0], /value="1"/);
+});
+
+test('embedded Homes tab Edit and Copy dialogs prefill Max Workers', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeHomeOptionDialogHarness(index);
+  const entry = { id: 'h1', name: 'Alpha', absolutePath: '/tmp/alpha', extraPrompt: 'prompt', maxWorkers: 5 };
+
+  harness.sandbox.openHomeOptionDialog(entry);
+  assert.equal(harness.elements['home-option-max-workers'].value, '5');
+
+  harness.sandbox.openHomeOptionDialog(null);
+  assert.equal(harness.elements['home-option-max-workers'].value, '1');
+
+  harness.sandbox.openHomeOptionDialog(null, entry);
+  assert.equal(harness.elements['home-option-name'].value, '');
+  assert.equal(harness.elements['home-option-max-workers'].value, '5');
+
+  harness.sandbox.openHomeOptionDialog(null, { name: 'minimal' });
+  assert.equal(harness.elements['home-option-max-workers'].value, '1');
+});
+
+test('embedded Homes tab Home Option submit includes Max Workers, handles unchanged detection and copy payloads', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeHomeOptionDialogHarness(index);
+  const entry = { id: 'h1', name: 'Alpha', absolutePath: '/tmp/alpha', extraPrompt: 'prompt', maxWorkers: 3 };
+  const event = { preventDefault() {} };
+
+  harness.sandbox.openHomeOptionDialog(entry);
+  await harness.sandbox.submitHomeOption(event);
+  assert.equal(harness.records.posts.length, 0);
+  assert.equal(harness.elements['home-option-dialog'].open, false);
+
+  harness.sandbox.openHomeOptionDialog(entry);
+  harness.elements['home-option-max-workers'].value = '4';
+  await harness.sandbox.submitHomeOption(event);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.records.posts)), [{
+    url: '/home-option/update',
+    payload: {
+      id: 'h1',
+      name: 'Alpha',
+      absolutePath: '/tmp/alpha',
+      extraPrompt: 'prompt',
+      maxWorkers: 4
+    }
+  }]);
+
+  harness.records.posts.length = 0;
+  harness.sandbox.openHomeOptionDialog(null, entry);
+  harness.elements['home-option-name'].value = 'Beta';
+  await harness.sandbox.submitHomeOption(event);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.records.posts)), [{
+    url: '/home-option/create',
+    payload: {
+      name: 'Beta',
+      absolutePath: '/tmp/alpha',
+      extraPrompt: 'prompt',
+      maxWorkers: 3
+    }
+  }]);
+});
+
 test('embedded Homes tab Edit dialog Delete cancel returns to the Edit dialog with entered fields intact', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeHomeOptionDialogHarness(index, { wireDelete: true, confirmAnswer: false });
@@ -9745,6 +9844,7 @@ function makeHomeOptionDialogHarness(indexSource, options) {
     ['home-option-dialog-title', 'h2'],
     ['home-option-name', 'input'],
     ['home-option-absolute-path', 'input'],
+    ['home-option-max-workers', 'input'],
     ['home-option-extra-prompt', 'textarea'],
     ['home-option-form-error', 'p'],
     ['home-option-error', 'p'],
@@ -9760,6 +9860,7 @@ function makeHomeOptionDialogHarness(indexSource, options) {
   elements['home-option-form'].reset = function () {
     elements['home-option-name'].value = '';
     elements['home-option-absolute-path'].value = '';
+    elements['home-option-max-workers'].value = '1';
     elements['home-option-extra-prompt'].value = '';
   };
 
@@ -9770,6 +9871,7 @@ function makeHomeOptionDialogHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openHomeOptionDialog(entry, copySource) {'),
     extractEmbeddedFunction(indexSource, 'function closeHomeOptionDialog() {'),
     extractEmbeddedFunction(indexSource, 'function setHomeOptionPending(pending) {'),
+    extractEmbeddedFunction(indexSource, 'async function submitHomeOption(event) {'),
     extractEmbeddedFunction(indexSource, 'async function deleteHomeOption(entry) {')
   ].join('\n\n');
   if (config.wireDelete) {

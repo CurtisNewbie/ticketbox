@@ -18,6 +18,7 @@ type homeOptionEntryData struct {
 	Name         string `json:"name"`
 	AbsolutePath string `json:"absolutePath"`
 	ExtraPrompt  string `json:"extraPrompt"`
+	MaxWorkers   int    `json:"maxWorkers"`
 	CreatedAt    int64  `json:"createdAt"`
 	UpdatedAt    int64  `json:"updatedAt"`
 }
@@ -438,5 +439,99 @@ func TestHomeOptionMutationsLeaveTicketsUnchanged(t *testing.T) {
 	}
 	if len(list.Data.Tickets) != 1 || list.Data.Tickets[0].Home != "ticketbox" {
 		t.Fatalf("tickets = %+v, want Home ticketbox unchanged", list.Data.Tickets)
+	}
+}
+
+func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	defaultedRec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"defaulted"}`)
+	defaulted := decodeResp[homeOptionEntryData](t, defaultedRec)
+	if defaulted.Error {
+		t.Fatalf("create defaulted: %+v", defaulted)
+	}
+	if defaulted.Data.MaxWorkers != homeoption.DefaultMaxWorkers {
+		t.Fatalf("default maxWorkers = %d, want %d", defaulted.Data.MaxWorkers, homeoption.DefaultMaxWorkers)
+	}
+	if !strings.Contains(defaultedRec.Body.String(), `"maxWorkers":1`) {
+		t.Fatalf("create body = %s, want maxWorkers", defaultedRec.Body.String())
+	}
+
+	explicitRec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"explicit","maxWorkers":4}`)
+	explicit := decodeResp[homeOptionEntryData](t, explicitRec)
+	if explicit.Error {
+		t.Fatalf("create explicit: %+v", explicit)
+	}
+	if explicit.Data.MaxWorkers != 4 {
+		t.Fatalf("created maxWorkers = %d, want 4", explicit.Data.MaxWorkers)
+	}
+
+	for _, body := range []string{
+		`{"name":"zero","maxWorkers":0}`,
+		`{"name":"negative","maxWorkers":-1}`,
+		`{"name":"too-many","maxWorkers":11}`,
+	} {
+		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/create", body))
+		if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
+			t.Fatalf("create invalid %s = %+v, want %q", body, resp, homeoption.ErrCodeValidationFailed)
+		}
+	}
+
+	preserved := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
+		fmt.Sprintf(`{"id":%q,"name":"explicit"}`, explicit.Data.ID)))
+	if preserved.Error {
+		t.Fatalf("update omitted maxWorkers: %+v", preserved)
+	}
+	if preserved.Data.MaxWorkers != 4 {
+		t.Fatalf("omitted update maxWorkers = %d, want preserved 4", preserved.Data.MaxWorkers)
+	}
+
+	changed := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
+		fmt.Sprintf(`{"id":%q,"name":"explicit","maxWorkers":10}`, explicit.Data.ID)))
+	if changed.Error {
+		t.Fatalf("update maxWorkers: %+v", changed)
+	}
+	if changed.Data.MaxWorkers != 10 {
+		t.Fatalf("updated maxWorkers = %d, want 10", changed.Data.MaxWorkers)
+	}
+
+	for _, bad := range []int{0, -1, 11} {
+		body := fmt.Sprintf(`{"id":%q,"name":"changed-with-%d","maxWorkers":%d}`, explicit.Data.ID, bad, bad)
+		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/update", body))
+		if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
+			t.Fatalf("update invalid maxWorkers %d = %+v, want %q", bad, resp, homeoption.ErrCodeValidationFailed)
+		}
+	}
+
+	listRec := serve(t, engine, http.MethodGet, "/home-option/list", "")
+	list := decodeResp[homeOptionListData](t, listRec)
+	if list.Error {
+		t.Fatalf("list: %+v", list)
+	}
+	if list.Data.Total != 2 || len(list.Data.HomeOptions) != 2 {
+		t.Fatalf("list = %+v, want two entries", list.Data)
+	}
+	byId := map[string]homeOptionEntryData{}
+	for _, entry := range list.Data.HomeOptions {
+		byId[entry.ID] = entry
+	}
+	if byId[explicit.Data.ID].Name != "explicit" || byId[explicit.Data.ID].MaxWorkers != 10 {
+		t.Fatalf("persisted explicit = %+v, want name explicit and maxWorkers 10 unchanged", byId[explicit.Data.ID])
+	}
+	if byId[defaulted.Data.ID].MaxWorkers != homeoption.DefaultMaxWorkers {
+		t.Fatalf("persisted defaulted = %+v, want maxWorkers %d", byId[defaulted.Data.ID], homeoption.DefaultMaxWorkers)
+	}
+	if !strings.Contains(listRec.Body.String(), `"maxWorkers":10`) {
+		t.Fatalf("list body = %s, want maxWorkers", listRec.Body.String())
+	}
+
+	deletedRec := serve(t, engine, http.MethodPost, "/home-option/delete", fmt.Sprintf(`{"id":%q}`, explicit.Data.ID))
+	deleted := decodeResp[homeOptionEntryData](t, deletedRec)
+	if deleted.Error {
+		t.Fatalf("delete: %+v", deleted)
+	}
+	if deleted.Data.MaxWorkers != 10 || !strings.Contains(deletedRec.Body.String(), `"maxWorkers":10`) {
+		t.Fatalf("delete response = %+v body %s, want maxWorkers 10", deleted.Data, deletedRec.Body.String())
 	}
 }
