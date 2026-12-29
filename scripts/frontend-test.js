@@ -29035,20 +29035,20 @@ test('Prioritized checkbox uses the app checkbox sizing, accent color and disabl
   assert.match(disabled[1], /cursor:\s*not-allowed/);
 });
 
-test('Edit dialog places the Prioritized checkbox on the right of the Status row', () => {
+test('Edit dialog places the Prioritized checkbox on the right of the Add Images row', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
-  assert.match(editDialog, /<div class="status-prioritized-row">\s*<label[^>]*>Status\s*<select id="t-status-select" aria-label="Status"><\/select>\s*<\/label>\s*<label[^>]*class="[^"]*\bprioritized-field\b[^"]*"[^>]*>\s*<input[^>]*id="t-edit-prioritized"[^>]*>\s*Prioritized\s*<\/label>\s*<\/div>/);
-  const rowRule = index.match(/\.status-prioritized-row\s*\{([^}]*)\}/);
-  assert.ok(rowRule, 'missing .status-prioritized-row style');
+  assert.match(editDialog, /<label[^>]*>Status\s*<select id="t-status-select" aria-label="Status"><\/select>\s*<\/label>/);
+  assert.doesNotMatch(editDialog, /status-prioritized-row/);
+  assert.match(editDialog, /<div class="edit-image-actions-row">\s*<div id="t-image-actions" class="image-attach-actions">\s*<button id="t-image-pick" type="button">Add Images<\/button>\s*<input id="t-image-file"[^>]*>\s*<\/div>\s*<label[^>]*class="[^"]*\bprioritized-field\b[^"]*"[^>]*>\s*<input[^>]*id="t-edit-prioritized"[^>]*>\s*Prioritized\s*<\/label>\s*<\/div>/);
+  const rowRule = index.match(/\.edit-image-actions-row\s*\{([^}]*)\}/);
+  assert.ok(rowRule, 'missing .edit-image-actions-row style');
   assert.match(rowRule[1], /display:\s*flex/);
-  assert.match(rowRule[1], /align-items:\s*flex-end/);
-  const fieldRule = index.match(/\.status-prioritized-row \.status-field\s*\{([^}]*)\}/);
-  assert.ok(fieldRule, 'missing .status-field flex style');
-  assert.match(fieldRule[1], /flex:\s*1/);
-  const prioritizedRule = index.match(/\.status-prioritized-row \.prioritized-field\s*\{([^}]*)\}/);
+  assert.match(rowRule[1], /align-items:\s*center/);
+  assert.match(rowRule[1], /justify-content:\s*space-between/);
+  const prioritizedRule = index.match(/\.edit-image-actions-row \.prioritized-field\s*\{([^}]*)\}/);
   assert.ok(prioritizedRule, 'missing prioritized row alignment style');
-  assert.match(prioritizedRule[1], /padding-bottom:\s*\d+px/);
+  assert.match(prioritizedRule[1], /flex:\s*none/);
 });
 
 test('Edit dialog unsaved drafts store, restore and mirror Prioritized with the other edit fields', () => {

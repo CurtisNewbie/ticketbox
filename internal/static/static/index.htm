@@ -1575,9 +1575,8 @@
   .copy-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .copy-icon-button.copied { color: var(--status-green-text); border-color: var(--status-green-border); }
   .edit-form { display: flex; flex-direction: column; gap: 12px; }
-  .status-prioritized-row { display: flex; align-items: flex-end; gap: 16px; }
-  .status-prioritized-row .status-field { flex: 1; min-width: 0; }
-  .status-prioritized-row .prioritized-field { flex: none; padding-bottom: 6px; white-space: nowrap; }
+  .edit-image-actions-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .edit-image-actions-row .prioritized-field { flex: none; white-space: nowrap; }
   .prioritized-field { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
   .prioritized-field input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); }
   .prioritized-field input:disabled { opacity: .3; cursor: not-allowed; }
@@ -3011,14 +3010,9 @@
   </header>
   <div class="dialog-body">
     <form id="t-edit-form" class="edit-form">
-      <div class="status-prioritized-row">
-        <label class="status-field">Status
-          <select id="t-status-select" aria-label="Status"></select>
-        </label>
-        <label class="prioritized-field">
-          <input id="t-edit-prioritized" name="prioritized" type="checkbox"> Prioritized
-        </label>
-      </div>
+      <label>Status
+        <select id="t-status-select" aria-label="Status"></select>
+      </label>
       <label>Title
         <input id="t-edit-title" name="title" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       </label>
@@ -3032,9 +3026,14 @@
         <textarea id="t-edit-description" name="description" rows="1" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
       </label>
       <div class="image-attach">
-        <div id="t-image-actions" class="image-attach-actions">
-          <button id="t-image-pick" type="button">Add Images</button>
-          <input id="t-image-file" type="file" accept="image/*" multiple hidden>
+        <div class="edit-image-actions-row">
+          <div id="t-image-actions" class="image-attach-actions">
+            <button id="t-image-pick" type="button">Add Images</button>
+            <input id="t-image-file" type="file" accept="image/*" multiple hidden>
+          </div>
+          <label class="prioritized-field">
+            <input id="t-edit-prioritized" name="prioritized" type="checkbox"> Prioritized
+          </label>
         </div>
         <div id="t-images" class="image-thumbnails" hidden></div>
       </div>
