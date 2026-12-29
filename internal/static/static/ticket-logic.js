@@ -1265,7 +1265,7 @@
     if (!positiveInteger(outputTokens) || !positiveInteger(durationMs)) {
       return '';
     }
-    return (outputTokens / (durationMs / 1000)).toFixed(1) + ' tok/s';
+    return (outputTokens / (durationMs / 1000)).toFixed(1);
   }
 
   function normalizeLastResponse(lastResponse) {
@@ -1321,8 +1321,8 @@
     }
     var speed = agentChatResponseSpeed(normalized.outputTokens, normalized.durationMs);
     if (speed !== '') {
-      textParts.push(speed);
-      tooltipParts.push('Output speed: ' + speed + ' (' + formatExactTokenCount(normalized.outputTokens) +
+      textParts.push(speed + ' t/s');
+      tooltipParts.push('Output speed: ' + speed + ' tok/s (' + formatExactTokenCount(normalized.outputTokens) +
         ' output+reasoning tokens in ' + (normalized.durationMs / 1000).toFixed(1) + 's)');
     }
     if (textParts.length === 0) {
@@ -1393,7 +1393,7 @@
     var duration = agentChatResponseDuration(normalized.durationMs);
     var text = '';
     if (totalTokens > 0) {
-      text = 'Session ' + formatTokenCount(totalTokens) + ' tok';
+      text = 'Session ' + formatTokenCount(totalTokens);
     } else if (responses > 0) {
       text = 'Session ' + responses + (responses === 1 ? ' response' : ' responses');
     } else if (duration !== '') {
