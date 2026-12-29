@@ -8,15 +8,15 @@ How to exercise an embedded frontend diff in a browser against isolated data.
   the machine, so 17788 can already be taken.
 - Build first (`go build -o <tmp>/ticketbox .`), create `<tmp>/tmux`, then run
   `HOME=<tmp> MISO_SERVER_PORT=<free-port> MISO_TICKETBOX_OPEN_URL=false TMUX_TMPDIR=<tmp>/tmux <tmp>/ticketbox`.
-  The SQLite file is `<tmp>/.ticketbox/ticketbox.db`. Agent shells inherit `TMUX` and
-  `TMUX_PANE` from opencode running inside tmux, and tmux uses `TMUX` over `TMUX_TMPDIR`:
-  run `unset TMUX TMUX_PANE` before any tmux command, or the command hits the user's real
-  tmux server.
+  The SQLite file is `<tmp>/.ticketbox/ticketbox.db`. For tmux commands, run
+  `unset TMUX TMUX_PANE; export TMUX_TMPDIR=<tmp>/tmux` in the shell that creates and cleans up
+  sessions; when opencode runs inside tmux, its shell inherits `TMUX` and tmux prefers `TMUX` over
+  `TMUX_TMPDIR`, so the commands would otherwise hit the user's real tmux server.
 - Seed tickets, comments, Home Options, and other API-owned rows over
   `curl -sk https://127.0.0.1:<free-port>/...`.
 - When done, stop the backend, proxy, and fake opencode process, kill any tmux session you created
-  with `tmux kill-session -t <name>` after `unset TMUX TMUX_PANE` (never `tmux kill-server` on the
-  shared server), close your browser tab, and delete `<tmp>`.
+  with `tmux kill-session -t <name>` in a shell where `unset TMUX TMUX_PANE; export TMUX_TMPDIR=<tmp>/tmux` ran
+  (never `tmux kill-server` on the shared server), close your browser tab, and delete `<tmp>`.
 
 ## Self-signed HTTPS in browse
 

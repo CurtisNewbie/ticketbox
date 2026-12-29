@@ -486,3 +486,7 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
 - Do not mark a ticket `done` before the work is verified. A false `done` is unrecoverable, because
   `done` is terminal. A Ticketbox Worker Session also waits for the code to be merged and the
   user's explicit agreement that the task is done before moving the ticket to `done`.
+- When a verification or prototype script calls `tmux`, run it with `TMUX` and `TMUX_PANE` unset and
+  `TMUX_TMPDIR` set to a private directory, in the same shell that cleans up; an opencode shell
+  inside tmux inherits `TMUX` and `TMUX_PANE`, so scripts can otherwise reach the user's real sessions.
+  Kill only sessions the script created; see the ticketbox repo's `doc/agents/frontend-verification.md`.
