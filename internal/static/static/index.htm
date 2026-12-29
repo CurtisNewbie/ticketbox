@@ -652,6 +652,37 @@
   }
   .agent-chat-error-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent-chat-error-row .error { margin: 0; }
+  .agent-chat-transcript {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .agent-chat-jump {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 4px 12px var(--shadow);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .agent-chat-jump:hover { background: var(--surface-alt); }
+  .agent-chat-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .agent-chat-messages {
     display: flex;
     flex-direction: column;
@@ -943,7 +974,9 @@
     #agent-chat-dialog #agent-chat-worker { order: 1; flex: 0 0 auto; min-width: 0; }
     #agent-chat-dialog #agent-chat-status .session-pill { max-width: 100%; }
     #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
+    #agent-chat-dialog .agent-chat-transcript { flex: 1 1 auto; min-width: 0; min-height: 0; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
+    #agent-chat-dialog .agent-chat-jump { min-height: 44px; padding: 10px 16px; }
     .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-x: clip; overflow-y: auto; }
     #agent-chat-dialog .dialog-body > *,
     #agent-chat-dialog .agent-chat-message,
@@ -1096,7 +1129,13 @@
       overflow: clip;
     }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-error-row { flex: 0 0 auto; }
-    main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-messages {
+    main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-transcript {
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+    main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-transcript>.agent-chat-messages {
       flex: 1 1 auto;
       min-height: 0;
       max-height: none;
@@ -3066,7 +3105,10 @@
       <p id="agent-chat-error" class="error"></p>
       <button id="agent-chat-retry" type="button">Retry</button>
     </div>
-    <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
+    <div class="agent-chat-transcript">
+      <div id="agent-chat-messages" class="agent-chat-messages" role="log" aria-live="polite"></div>
+      <button id="agent-chat-jump" class="agent-chat-jump" type="button" hidden>Jump to latest</button>
+    </div>
     <div id="agent-chat-composer" class="agent-chat-composer">
       <div id="agent-chat-suggestions" class="agent-chat-suggestions" role="group" aria-label="Suggested Replies" hidden></div>
       <div class="agent-chat-input-wrap">
@@ -3467,6 +3509,8 @@
       attachErrorMessage: '',
       abortErrorMessage: '',
       followBottom: false,
+      jumpCount: 0,
+      seenMessageIds: [],
       scrollToQuestionOnOpen: false,
       maxImages: 0,
       commands: [],
@@ -7089,7 +7133,9 @@
     Array.prototype.forEach.call(existingPermissions, function (node) {
       container.appendChild(node);
     });
-    syncAgentChatScroll(container, anchor);
+    if (arguments[0] !== true) {
+      syncAgentChatScroll(container, anchor);
+    }
   }
 
   function syncAgentChatPermissions() {
@@ -7215,7 +7261,9 @@
         container.appendChild(card);
       }
     }
-    syncAgentChatScroll(container, anchor);
+    if (arguments[0] !== true) {
+      syncAgentChatScroll(container, anchor);
+    }
   }
 
   async function replyAgentChatPermission(requestId, decision) {
@@ -7423,10 +7471,12 @@
   }
 
   function syncAgentChatScroll(container, anchor) {
-    if (agentChatKeepAtBottom()) {
-      return;
+    if (!agentChatKeepAtBottom()) {
+      restoreAgentChatScrollAnchor(container, anchor);
     }
-    restoreAgentChatScrollAnchor(container, anchor);
+    if (typeof syncAgentChatJumpState === 'function') {
+      syncAgentChatJumpState();
+    }
   }
 
   function agentChatKeepAtBottom() {
@@ -7435,6 +7485,66 @@
       return true;
     }
     return false;
+  }
+
+  function handleAgentChatMessagesResize() {
+    if (!agentChatKeepAtBottom()) {
+      syncAgentChatFollowBottom();
+    }
+  }
+
+  function renderAgentChatJumpPill(view) {
+    var pill = byId('agent-chat-jump');
+    if (!pill) {
+      return;
+    }
+    var visible = !!(view && view.visible === true);
+    pill.hidden = !visible;
+    pill.textContent = visible ? view.label : 'Jump to latest';
+  }
+
+  function syncAgentChatJumpState() {
+    var container = byId('agent-chat-messages');
+    var messages = agentChatMergedMessages().filter(function (message) {
+      return message && message.role !== TicketboxTicketLogic.AGENT_CHAT_ROLE_COMPACTION;
+    });
+    var queuedMessages = TicketboxTicketLogic.agentChatQueuedDisplayMessages(
+      messages,
+      agentChatState.queuedMessages,
+      agentChatState.pendingSends
+    );
+    var ids = messages.concat(queuedMessages).map(function (message) {
+      return message && message.id;
+    });
+    var atBottom = agentChatState.followBottom === true || ids.length === 0 || !container ||
+      TicketboxTicketLogic.agentChatAtBottom(
+        container.scrollTop,
+        container.scrollHeight,
+        container.clientHeight
+      );
+    var reconciled = TicketboxTicketLogic.agentChatReconcileJumpCount(
+      agentChatState.seenMessageIds,
+      ids,
+      atBottom,
+      agentChatState.jumpCount
+    );
+    agentChatState.seenMessageIds = reconciled.seenIds;
+    agentChatState.jumpCount = reconciled.count;
+    renderAgentChatJumpPill(TicketboxTicketLogic.agentChatJumpPillState(atBottom, agentChatState.jumpCount));
+  }
+
+  function jumpAgentChatToBottom() {
+    agentChatState.followBottom = true;
+    scrollAgentChatToBottom();
+    syncAgentChatJumpState();
+  }
+
+  function initAgentChatJumpPill() {
+    var pill = byId('agent-chat-jump');
+    if (!pill) {
+      return;
+    }
+    pill.addEventListener('click', jumpAgentChatToBottom);
   }
 
   function syncAgentChatFollowBottom() {
@@ -7447,6 +7557,9 @@
       container.scrollHeight,
       container.clientHeight
     );
+    if (typeof syncAgentChatJumpState === 'function') {
+      syncAgentChatJumpState();
+    }
   }
 
   function agentChatMergedMessages() {
@@ -7501,8 +7614,8 @@
         container.appendChild(agentChatMessageNode(message));
       });
     }
-    renderAgentChatForms();
-    renderAgentChatPermissions();
+    renderAgentChatForms(true);
+    renderAgentChatPermissions(true);
     renderAgentChatCompletions();
     syncAgentChatScroll(container, anchor);
   }
@@ -7530,6 +7643,9 @@
     if (existing) {
       existing.parentNode.replaceChild(node, existing);
       renderAgentChatCompletions();
+      if (typeof syncAgentChatJumpState === 'function') {
+        syncAgentChatJumpState();
+      }
       return;
     }
     if (container.querySelector('.agent-chat-empty')) {
@@ -7563,6 +7679,9 @@
       container.appendChild(node);
     }
     renderAgentChatCompletions();
+    if (typeof syncAgentChatJumpState === 'function') {
+      syncAgentChatJumpState();
+    }
   }
 
   function agentChatComposerDisabled() {
@@ -15101,6 +15220,9 @@
       agentChatImageFlow.reset([]);
       resetAgentChatContextUsage();
       byId('agent-chat-messages').textContent = '';
+      if (typeof syncAgentChatJumpState === 'function') {
+        syncAgentChatJumpState();
+      }
       resetAgentChatCompletions(false);
       renderAgentChatTitle('');
       renderAgentChatHome('');
@@ -15215,8 +15337,9 @@
     });
     byId('agent-chat-messages').addEventListener('scroll', syncAgentChatFollowBottom);
     byId('agent-chat-messages').addEventListener('scroll', maybeLoadOlderAgentChat);
+    initAgentChatJumpPill();
     if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(agentChatKeepAtBottom).observe(byId('agent-chat-messages'));
+      new ResizeObserver(handleAgentChatMessagesResize).observe(byId('agent-chat-messages'));
     }
     byId('v-agent-chat').addEventListener('click', openTicketAgentChat);
     byId('create-form').addEventListener('submit', submitCreate);

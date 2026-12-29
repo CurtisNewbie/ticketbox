@@ -3820,6 +3820,66 @@
     return restored;
   }
 
+  function agentChatJumpPillState(atBottom, count) {
+    if (atBottom !== false) {
+      return { visible: false, count: 0, label: '' };
+    }
+    var newCount = Math.max(0, Math.floor(finiteNumber(count)));
+    return {
+      visible: true,
+      count: newCount,
+      label: newCount > 0 ? 'Jump to latest (' + newCount + ')' : 'Jump to latest'
+    };
+  }
+
+  function agentChatUniqueIds(ids) {
+    var result = [];
+    var seen = Object.create(null);
+    if (!Array.isArray(ids)) {
+      return result;
+    }
+    ids.forEach(function (id) {
+      if (typeof id !== 'string' || id.trim() === '' || seen[id]) {
+        return;
+      }
+      seen[id] = true;
+      result.push(id);
+    });
+    return result;
+  }
+
+  function agentChatReconcileJumpCount(seenIds, currentIds, atBottom, count) {
+    var seen = agentChatUniqueIds(seenIds);
+    var current = agentChatUniqueIds(currentIds);
+    if (atBottom === true) {
+      return { seenIds: current, count: 0 };
+    }
+    if (seen.length === 0) {
+      return { seenIds: seen, count: current.length };
+    }
+    var known = Object.create(null);
+    seen.forEach(function (id) {
+      known[id] = true;
+    });
+    var anchor = -1;
+    for (var i = 0; i < current.length; i++) {
+      if (known[current[i]]) {
+        anchor = i;
+        break;
+      }
+    }
+    if (anchor === -1) {
+      return { seenIds: seen, count: Math.max(0, Math.floor(finiteNumber(count))) };
+    }
+    var added = 0;
+    for (var j = anchor + 1; j < current.length; j++) {
+      if (!known[current[j]]) {
+        added += 1;
+      }
+    }
+    return { seenIds: seen, count: added };
+  }
+
   function agentChatButtonState(ticket, pending) {
     var deleted = !!(ticket && typeof ticket === 'object' && (ticket.deleted === true || ticket.restorable === true));
     var sessionId = ticket && typeof ticket === 'object' && typeof ticket.agentChatSessionId === 'string'
@@ -6407,6 +6467,8 @@
     agentChatAtBottom: agentChatAtBottom,
     agentChatQuestionStartScrollTop: agentChatQuestionStartScrollTop,
     agentChatRestoredScrollTop: agentChatRestoredScrollTop,
+    agentChatJumpPillState: agentChatJumpPillState,
+    agentChatReconcileJumpCount: agentChatReconcileJumpCount,
     agentChatButtonState: agentChatButtonState,
     agentChatErrorView: agentChatErrorView,
     markdownHtml: markdownHtml,
