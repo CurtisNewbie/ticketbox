@@ -167,7 +167,9 @@ func TestWorkerUnexpectedDeadActiveSessionCommentsFinishesLeavesFollowedAndStops
 	settleTickets()
 	second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
-	svc, _, _ := startWorkerClaim(t, rail, db, opt, launcher, nil)
+	probe := newFakeWorkerProbe()
+	svc, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, nil, WithOpenCodeSessionProbe(probe.probe))
+	probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true})
 	launcher.removeWindow("@w1")
 	if err := svc.Reconcile(rail, db); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -218,6 +220,113 @@ func TestWorkerUnexpectedDeadActiveSessionCommentsFinishesLeavesFollowedAndStops
 	launcher.mu.Unlock()
 	if windowCount != 1 {
 		t.Fatalf("windows after second reconcile = %d, want still one", windowCount)
+	}
+}
+
+func TestWorkerTmuxWindowCloseKeepsActiveSessionRunning(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		probe spawn.OpenCodeSessionProbe
+	}{
+		{"session exists", spawn.OpenCodeSessionProbe{Known: true, Exists: true}},
+		{"session probe unknown", spawn.OpenCodeSessionProbe{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			db := newWorkerTestDB(t)
+			rail := miso.EmptyRail()
+			opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
+			first := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
+			settleTickets()
+			second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
+			launcher := newFakeWorkerLauncher()
+			probe := newFakeWorkerProbe()
+			svc, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, nil, WithOpenCodeSessionProbe(probe.probe))
+			probe.set(sessionId, c.probe)
+			launcher.removeWindow("@w1")
+			if err := svc.Reconcile(rail, db); err != nil {
+				t.Fatalf("Reconcile: %v", err)
+			}
+			list, err := svc.List(rail, db, 0, 0)
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			if len(list.Workers) != 1 || !list.Workers[0].Started || list.Workers[0].State != StateRunning ||
+				list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+				t.Fatalf("worker after tmux close = %+v, want still running on first ticket", list.Workers)
+			}
+			var session WorkerSession
+			if err := db.Where("session_id = ?", sessionId).First(&session).Error; err != nil {
+				t.Fatalf("load Worker Session: %v", err)
+			}
+			if session.State != SessionStateActive || session.FinishedAt != nil {
+				t.Fatalf("session after tmux close = %+v, want active", session)
+			}
+			if comments, err := ticket.ListComments(rail, db, first.RecordId); err != nil || len(comments) != 0 {
+				t.Fatalf("comments after tmux close = %+v, %v; want none", comments, err)
+			}
+			if _, err := ticket.Transition(rail, db, first.RecordId, ticket.StatusDone, "finished"); err != nil {
+				t.Fatalf("transition done: %v", err)
+			}
+			if err := svc.Reconcile(rail, db); err != nil {
+				t.Fatalf("Reconcile after Done: %v", err)
+			}
+			list, err = svc.List(rail, db, 0, 0)
+			if err != nil {
+				t.Fatalf("List after Done: %v", err)
+			}
+			if len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+				t.Fatalf("worker after Done with tmux closed = %+v, want next ticket claimed", list.Workers)
+			}
+			comments, err := ticket.ListComments(rail, db, first.RecordId)
+			if err != nil || len(comments) != 0 {
+				t.Fatalf("comments after Done with tmux closed = %+v, %v; want none", comments, err)
+			}
+		})
+	}
+}
+
+func TestWorkerFinishRequestedTmuxWindowCloseWaitsForOpenCodeStatus(t *testing.T) {
+	db := newWorkerTestDB(t)
+	rail := miso.EmptyRail()
+	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
+	first := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
+	settleTickets()
+	second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
+	launcher := newFakeWorkerLauncher()
+	probe := newFakeWorkerProbe()
+	svc, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, nil, WithOpenCodeSessionProbe(probe.probe))
+	if _, err := ticket.Transition(rail, db, first.RecordId, ticket.StatusDone, "finished"); err != nil {
+		t.Fatalf("transition done: %v", err)
+	}
+	if _, err := svc.Finish(rail, db, FinishParam{TicketId: first.RecordId, SessionId: sessionId}); err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true, Exists: true, Status: spawn.SessionStatusWorking})
+	launcher.removeWindow("@w1")
+	if err := svc.Reconcile(rail, db); err != nil {
+		t.Fatalf("Reconcile working: %v", err)
+	}
+	list, err := svc.List(rail, db, 0, 0)
+	if err != nil || len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != first.RecordId {
+		t.Fatalf("worker while finishing pty closed = %+v, %v; want waiting on first ticket", list.Workers, err)
+	}
+	var session WorkerSession
+	if err := db.Where("session_id = ?", sessionId).First(&session).Error; err != nil {
+		t.Fatalf("load Worker Session: %v", err)
+	}
+	if session.State != SessionStateFinishRequested {
+		t.Fatalf("session while working = %+v, want finish_requested", session)
+	}
+	probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true, Exists: true, Status: spawn.SessionStatusIdle})
+	if err := svc.Reconcile(rail, db); err != nil {
+		t.Fatalf("Reconcile idle: %v", err)
+	}
+	list, err = svc.List(rail, db, 0, 0)
+	if err != nil || len(list.Workers) != 1 || list.Workers[0].CurrentTicket == nil || list.Workers[0].CurrentTicket.ID != second.RecordId {
+		t.Fatalf("worker after finish pty closed = %+v, %v; want next ticket claimed", list.Workers, err)
+	}
+	if comments, err := ticket.ListComments(rail, db, first.RecordId); err != nil || len(comments) != 0 {
+		t.Fatalf("comments after finish = %+v, %v; want none", comments, err)
 	}
 }
 
@@ -414,13 +523,15 @@ func TestWorkerFinishRequestedLostSessionFinishesAndContinues(t *testing.T) {
 	settleTickets()
 	second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
-	svc, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, nil)
+	probe := newFakeWorkerProbe()
+	svc, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, nil, WithOpenCodeSessionProbe(probe.probe))
 	if _, err := ticket.Transition(rail, db, first.RecordId, ticket.StatusDone, "finished"); err != nil {
 		t.Fatalf("transition done: %v", err)
 	}
 	if _, err := svc.Finish(rail, db, FinishParam{TicketId: first.RecordId, SessionId: sessionId}); err != nil {
 		t.Fatalf("Finish: %v", err)
 	}
+	probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true})
 	launcher.removeWindow("@w1")
 	if err := svc.Reconcile(rail, db); err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -505,7 +616,9 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("Finish: %v", err)
 		}
 		launcher.removeWindow("@w1")
-		svc2 := NewService(launcher, nil)
+		probe := newFakeWorkerProbe()
+		probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true})
+		svc2 := NewService(launcher, nil, WithOpenCodeSessionProbe(probe.probe))
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -580,8 +693,15 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 		if _, err := svc1.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
+		claimed, err := ticket.Get(rail, db, first.RecordId)
+		if err != nil {
+			t.Fatalf("Get claimed ticket: %v", err)
+		}
+		sessionId := ticket.RemarkSessionId(claimed.FollowedRemark)
+		probe := newFakeWorkerProbe()
+		probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true})
 		launcher.removeWindow("@w1")
-		svc2 := NewService(launcher, nil)
+		svc2 := NewService(launcher, nil, WithOpenCodeSessionProbe(probe.probe))
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}

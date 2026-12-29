@@ -15,6 +15,7 @@ var workerService = worker.NewDynamicService(
 		}
 		return spawnChecker.SessionStatus(sessionId)
 	},
+	worker.WithOpenCodeSessionProbe(spawn.ProbeOpenCodeSession),
 )
 
 type ListWorkersReq struct {

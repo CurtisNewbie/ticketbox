@@ -176,6 +176,33 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(messagePage))
 		return
 	}
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && r.URL.Path != "/api/session/active" {
+		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
+		if !strings.Contains(id, "/") {
+			for _, s := range sessions {
+				if s.ID != id {
+					continue
+				}
+				item := map[string]any{
+					"id":       s.ID,
+					"outcome":  s.Outcome,
+					"location": map[string]any{"directory": s.Directory},
+					"time":     map[string]any{"updated": s.Updated},
+				}
+				if s.Title != "" {
+					item["title"] = s.Title
+				}
+				if s.HasParent {
+					item["parentID"] = s.ParentID
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": item})
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+	}
 	if status != 0 && status != http.StatusOK {
 		w.WriteHeader(status)
 		return

@@ -139,10 +139,19 @@ type FinishResult struct {
 type Service struct {
 	launcher      func() spawn.Launcher
 	sessionStatus func(string) string
+	sessionProbe  func(miso.Rail, string) spawn.OpenCodeSessionProbe
 	stateMu       sync.Mutex
 	targets       map[string]tmuxTarget
 	lastStates    map[string]string
 	wake          chan struct{}
+}
+
+type ServiceOption func(*Service)
+
+func WithOpenCodeSessionProbe(probe func(miso.Rail, string) spawn.OpenCodeSessionProbe) ServiceOption {
+	return func(s *Service) {
+		s.sessionProbe = probe
+	}
 }
 
 type tmuxTarget struct {
@@ -152,21 +161,34 @@ type tmuxTarget struct {
 	windowName string
 }
 
-func NewService(launcher spawn.Launcher, sessionStatus func(string) string) *Service {
-	return NewDynamicService(func() spawn.Launcher { return launcher }, sessionStatus)
+func NewService(launcher spawn.Launcher, sessionStatus func(string) string, opts ...ServiceOption) *Service {
+	return NewDynamicService(func() spawn.Launcher { return launcher }, sessionStatus, opts...)
 }
 
-func NewDynamicService(launcher func() spawn.Launcher, sessionStatus func(string) string) *Service {
+func NewDynamicService(launcher func() spawn.Launcher, sessionStatus func(string) string, opts ...ServiceOption) *Service {
 	if sessionStatus == nil {
 		sessionStatus = func(string) string { return "" }
 	}
-	return &Service{
+	s := &Service{
 		launcher:      launcher,
 		sessionStatus: sessionStatus,
 		targets:       make(map[string]tmuxTarget),
 		lastStates:    make(map[string]string),
 		wake:          make(chan struct{}, 1),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
+}
+
+func (s *Service) probeOpenCodeSession(rail miso.Rail, sessionId string) spawn.OpenCodeSessionProbe {
+	if s == nil || s.sessionProbe == nil {
+		return spawn.OpenCodeSessionProbe{}
+	}
+	return s.sessionProbe(rail, sessionId)
 }
 
 func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult, error) {
@@ -589,14 +611,18 @@ func (s *Service) processSessionLocked(rail miso.Rail, db *gorm.DB, opt homeopti
 		}
 		return true, nil
 	}
-	launcher := s.launcherInstance()
-	if _, _, err := s.resolveSessionTarget(rail, db, session); err != nil {
+	live, _, err := s.sessionWindowLiveState(rail, db, session)
+	if err != nil {
 		return false, err
 	}
-	live, known := s.sessionWindowLive(rail, launcher, session.SessionId)
 	if session.State == SessionStateFinishRequested {
 		status := s.sessionStatus(session.SessionId)
-		if status == spawn.SessionStatusIdle || status == spawn.SessionStatusError || (known && !live) {
+		probe := spawn.OpenCodeSessionProbe{}
+		if status == "" {
+			probe = s.probeOpenCodeSession(rail, session.SessionId)
+			status = probe.Status
+		}
+		if status == spawn.SessionStatusIdle || status == spawn.SessionStatusError || (probe.Known && !probe.Exists) {
 			if err := s.closeSessionTarget(rail, db, opt, session); err != nil {
 				return false, err
 			}
@@ -607,11 +633,14 @@ func (s *Service) processSessionLocked(rail miso.Rail, db *gorm.DB, opt homeopti
 		}
 		return false, nil
 	}
-	if known && !live {
-		if err := s.handleUnexpectedDeathLocked(rail, db, opt, session, "Worker Session ended unexpectedly while the ticket is still Followed; the Worker was stopped."); err != nil {
-			return false, err
+	if !live {
+		probe := s.probeOpenCodeSession(rail, session.SessionId)
+		if probe.Known && !probe.Exists {
+			if err := s.handleUnexpectedDeathLocked(rail, db, opt, session, "Worker Session ended unexpectedly while the ticket is still Followed; the Worker was stopped."); err != nil {
+				return false, err
+			}
+			return true, nil
 		}
-		return true, nil
 	}
 	return false, nil
 }
@@ -741,7 +770,28 @@ func (s *Service) sessionWindowLive(rail miso.Rail, launcher spawn.Launcher, ses
 	return false, true
 }
 
+func (s *Service) sessionWindowLiveState(rail miso.Rail, db *gorm.DB, session *WorkerSession) (bool, bool, error) {
+	if _, _, err := s.resolveSessionTarget(rail, db, session); err != nil {
+		return false, false, err
+	}
+	launcher := s.launcherInstance()
+	live, known := s.sessionWindowLive(rail, launcher, session.SessionId)
+	if known && !live {
+		if _, cached := s.getTarget(session.SessionId); cached {
+			s.removeTarget(session.SessionId)
+			if _, _, err := s.resolveSessionTarget(rail, db, session); err != nil {
+				return false, false, err
+			}
+			live, known = s.sessionWindowLive(rail, launcher, session.SessionId)
+		}
+	}
+	return live, known, nil
+}
+
 func (s *Service) closeSessionTarget(rail miso.Rail, db *gorm.DB, opt homeoption.HomeOption, session *WorkerSession) error {
+	if _, _, err := s.sessionWindowLiveState(rail, db, session); err != nil {
+		return err
+	}
 	target, found, err := s.resolveSessionTarget(rail, db, session)
 	if err != nil {
 		return err

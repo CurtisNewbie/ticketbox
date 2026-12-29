@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
 	"gorm.io/gorm"
@@ -33,13 +34,34 @@ func (f *fakeWorkerStatus) get(sessionId string) string {
 	return f.statuses[sessionId]
 }
 
-func startWorkerClaim(t *testing.T, rail miso.Rail, db *gorm.DB, opt homeoption.Entry, launcher *fakeWorkerLauncher, status *fakeWorkerStatus) (*Service, ticket.Entry, string) {
+type fakeWorkerProbe struct {
+	mu     sync.Mutex
+	probes map[string]spawn.OpenCodeSessionProbe
+}
+
+func newFakeWorkerProbe() *fakeWorkerProbe {
+	return &fakeWorkerProbe{probes: map[string]spawn.OpenCodeSessionProbe{}}
+}
+
+func (f *fakeWorkerProbe) set(sessionId string, probe spawn.OpenCodeSessionProbe) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.probes[sessionId] = probe
+}
+
+func (f *fakeWorkerProbe) probe(_ miso.Rail, sessionId string) spawn.OpenCodeSessionProbe {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.probes[sessionId]
+}
+
+func startWorkerClaim(t *testing.T, rail miso.Rail, db *gorm.DB, opt homeoption.Entry, launcher *fakeWorkerLauncher, status *fakeWorkerStatus, opts ...ServiceOption) (*Service, ticket.Entry, string) {
 	t.Helper()
 	var statusFunc func(string) string
 	if status != nil {
 		statusFunc = status.get
 	}
-	svc := NewService(launcher, statusFunc)
+	svc := NewService(launcher, statusFunc, opts...)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
