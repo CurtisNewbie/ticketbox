@@ -723,6 +723,13 @@
     box-shadow: 0 4px 12px var(--shadow);
     font: inherit;
     cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .agent-chat-transcript:hover .agent-chat-prev-user,
+  .agent-chat-prev-user:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
   }
   .agent-chat-prev-user:hover { background: var(--surface-alt); }
   .agent-chat-prev-user:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

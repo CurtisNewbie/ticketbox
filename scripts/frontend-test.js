@@ -7417,6 +7417,9 @@ test('embedded Agent Chat previous user button markup and overlay CSS mirror the
   assert.match(prevRule[1], /border-radius:\s*999px/);
   assert.match(prevRule[1], /background:\s*var\(--surface\)/);
   assert.match(prevRule[1], /box-shadow:\s*0 4px 12px var\(--shadow\)/);
+  assert.match(prevRule[1], /opacity:\s*0/);
+  assert.match(prevRule[1], /pointer-events:\s*none/);
+  assert.match(index, /\.agent-chat-transcript:hover \.agent-chat-prev-user,\s*\.agent-chat-prev-user:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
   assert.match(index, /\.agent-chat-prev-user:hover\s*\{[^}]*background:\s*var\(--surface-alt\)/);
   assert.match(index, /\.agent-chat-prev-user:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
   const narrow = narrowCss(index);
