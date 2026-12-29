@@ -7435,7 +7435,9 @@ test('embedded Agent Chat previous user button markup and overlay CSS mirror the
   assert.match(prevRule[1], /box-shadow:\s*0 4px 12px var\(--shadow\)/);
   assert.match(prevRule[1], /opacity:\s*0/);
   assert.match(prevRule[1], /pointer-events:\s*none/);
-  assert.match(index, /\.agent-chat-transcript:hover \.agent-chat-prev-user,\s*\.agent-chat-prev-user:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
+  assert.match(index, /\.agent-chat-prev-user:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
+  assert.match(index, /@media \(hover: hover\) and \(pointer: fine\) \{\s*\.agent-chat-transcript:hover \.agent-chat-prev-user\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
+  assert.match(index, /@media \(hover: none\) \{\s*\.agent-chat-prev-user\[data-scrolled-up="true"\]\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/);
   assert.match(index, /\.agent-chat-prev-user:hover\s*\{[^}]*background:\s*var\(--surface-alt\)/);
   assert.match(index, /\.agent-chat-prev-user:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
   const narrow = narrowCss(index);
@@ -7607,6 +7609,9 @@ test('embedded Agent Chat previous user button wiring computes targets, scrolls 
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const syncJump = extractEmbeddedFunction(index, 'function syncAgentChatJumpState() {');
   assert.match(syncJump, /syncAgentChatPrevUserButton\(\)/);
+  const renderJump = extractEmbeddedFunction(index, 'function renderAgentChatJumpPill(view) {');
+  assert.match(renderJump, /byId\('agent-chat-prev-user'\)/);
+  assert.match(renderJump, /prev\.setAttribute\('data-scrolled-up', visible \? 'true' : 'false'\);/);
   const syncPrev = extractEmbeddedFunction(index, 'function syncAgentChatPrevUserButton() {');
   assert.match(syncPrev, /agentChatPrevUserTarget\(container\)/);
   assert.match(syncPrev, /\.hidden\s*=/);
@@ -7673,14 +7678,17 @@ test('embedded Agent Chat previous user button stays in sync on scroll, render, 
   sandbox.renderAgentChatMessages();
   assert.equal(container.scrollTop, 300);
   assert.equal(button.hidden, false, 'render shows button when a user message is above');
+  assert.equal(button.getAttribute('data-scrolled-up'), 'false', 'at bottom the jump pill is hidden');
 
   container.scrollTop = 0;
   sandbox.syncAgentChatFollowBottom();
   assert.equal(button.hidden, true, 'scroll to viewport top hides button');
+  assert.equal(button.getAttribute('data-scrolled-up'), 'true', 'scrolled away from bottom marks the button');
 
   container.scrollTop = 100;
   sandbox.syncAgentChatFollowBottom();
   assert.equal(button.hidden, false, 'scrolling down shows button');
+  assert.equal(button.getAttribute('data-scrolled-up'), 'true');
 
   container.clientHeight = 600;
   container.clamp();
