@@ -30931,10 +30931,14 @@ test('embedded Agent Chat header carries a hidden Worker badge and the Workers p
   const badgeRule = index.match(/\.agent-chat-worker-badge\s*\{([^}]*)\}/);
   assert.ok(badgeRule, 'missing .agent-chat-worker-badge CSS rule');
   assert.match(badgeRule[1], /border-radius:\s*999px/);
-  assert.match(badgeRule[1], /background:\s*var\(--session-bg\)/);
-  assert.match(badgeRule[1], /color:\s*var\(--session-text\)/);
-  assert.match(badgeRule[1], /border:\s*1px solid var\(--session-border\)/);
-  assert.equal(/status-purple/.test(badgeRule[1]), false, 'Worker badge must follow the session tone, not hardcoded purple');
+  assert.match(badgeRule[1], /background:\s*var\(--status-purple-bg\)/);
+  assert.match(badgeRule[1], /color:\s*var\(--status-purple-text\)/);
+  assert.match(badgeRule[1], /border:\s*1px solid var\(--status-purple-border\)/);
+  const grayBadgeRule = index.match(/\.agent-chat-worker-badge\.session-tone-gray\s*\{([^}]*)\}/);
+  assert.ok(grayBadgeRule, 'missing finished Worker badge gray override rule');
+  assert.match(grayBadgeRule[1], /background:\s*var\(--session-bg\)/);
+  assert.match(grayBadgeRule[1], /color:\s*var\(--session-text\)/);
+  assert.match(grayBadgeRule[1], /border-color:\s*var\(--session-border\)/);
 
   const narrow = narrowCss(index);
   assert.match(narrow, /#agent-chat-dialog #agent-chat-worker\s*\{[^}]*order:\s*1/);
