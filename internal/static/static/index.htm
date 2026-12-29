@@ -3512,6 +3512,9 @@
   var agentChatSubagentPopoverSessionId = '';
   var openedAgentChatTitle = '';
   var agentChatDraftHome = '';
+  var agentAutoOpenConsumed = false;
+  var agentAutoOpenDesktopPending = false;
+  var agentListLoads = 0;
   var openedAgentChatContextUsage = null;
   var openedAgentChatLastResponse = null;
   var openedAgentChatSessionUsage = null;
@@ -3670,6 +3673,21 @@
     var dialog = byId('agent-chat-dialog');
     if (dialog && host && dialog.parentNode !== host && host.appendChild) {
       host.appendChild(dialog);
+    }
+  }
+
+  function maybeAutoOpenActiveAgentChat(listReady) {
+    if (agentAutoOpenConsumed || agentChatNarrow()) {
+      return;
+    }
+    agentAutoOpenConsumed = true;
+    agentAutoOpenDesktopPending = false;
+    if (openedAgentChatSessionId !== '' || agentChatDraftHome !== '' || listReady !== true) {
+      return;
+    }
+    var target = TicketboxTicketLogic.agentChatAutoOpenTarget(agentChats);
+    if (target !== '') {
+      openAgentChat(target);
     }
   }
 
@@ -4963,8 +4981,12 @@
       if (typeof resetAgentSplitPages === 'function') {
         resetAgentSplitPages();
       }
+      var autoOpenActive = options && options.autoOpenActive === true;
       var reloadId = openedAgentChatSessionId;
-      await refreshAgentChats(false);
+      var listLoaded = (await refreshAgentChats(false)) === true;
+      if (autoOpenActive || agentAutoOpenDesktopPending) {
+        maybeAutoOpenActiveAgentChat(listLoaded);
+      }
       if ((!options || options.skipAgentChatReload !== true) &&
         reloadId !== '' && openedAgentChatSessionId === reloadId) {
         loadAgentChat(reloadId, false);
@@ -4995,6 +5017,19 @@
     } catch (err) {
       showError('page-error', err.message);
     }
+  }
+
+  function agentsTabClicked() {
+    if (state.tab === TicketboxTicketLogic.TAB_AGENTS) {
+      if (agentAutoOpenConsumed || agentChatNarrow()) {
+        maybeAutoOpenActiveAgentChat(agentChats !== null);
+        return Promise.resolve();
+      }
+      return refreshAgentChats(false).then(function (loaded) {
+        maybeAutoOpenActiveAgentChat(loaded === true);
+      });
+    }
+    return switchTab(TicketboxTicketLogic.TAB_AGENTS, { autoOpenActive: true });
   }
 
   function refreshActiveTab() {
@@ -5628,7 +5663,7 @@
     try {
       var data = await TicketboxTicketLogic.agentChatLoadPage(target, size, fetchPage, home);
       if (seq !== agentChatsSeq) {
-        return;
+        return false;
       }
       agentPage.page = data.page;
       if (data.size > 0) {
@@ -5653,9 +5688,10 @@
           loadOpenedAgentChatEntry(openedAgentChatSessionId);
         }
       }
+      return true;
     } catch (err) {
       if (seq !== agentChatsSeq || quiet) {
-        return;
+        return false;
       }
       throw err;
     }
@@ -5664,23 +5700,27 @@
   async function refreshAgentChats(quiet, page) {
     var pagerPending = typeof page === 'number';
     if (pagerPending && agentChatPagePending) {
-      return;
+      return false;
     }
     if (pagerPending) {
       agentChatPagePending = true;
       renderAgentChatPager();
     }
+    agentListLoads++;
     try {
-      await loadAgentChats(quiet, page);
+      var loaded = await loadAgentChats(quiet, page);
+      return loaded === true;
     } catch (err) {
       if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
         showError('agents-error', err.message);
       }
+      return false;
     } finally {
       if (pagerPending) {
         agentChatPagePending = false;
         renderAgentChatPager();
       }
+      agentListLoads--;
     }
   }
 
@@ -5858,14 +5898,15 @@
         TicketboxTicketLogic.agentChatLoadPage(detachedPage, detachedSize, fetchFor('detached', detachedSeq), home, false)
       ]);
       if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || !agentsSplitLayoutActive()) {
-        return;
+        return false;
       }
       applyAgentSplitSectionData('attached', results[0]);
       applyAgentSplitSectionData('detached', results[1]);
       applyAgentSplitMergedChats();
+      return true;
     } catch (err) {
       if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || quiet || !agentsSplitLayoutActive()) {
-        return;
+        return false;
       }
       throw err;
     } finally {
@@ -9858,6 +9899,13 @@
       renderAgentChatDiffContent();
     }
     transferAgentChatOnBreakpoint();
+    if (!agentChatNarrow() && state.tab === TicketboxTicketLogic.TAB_AGENTS) {
+      if (agentListLoads > 0) {
+        agentAutoOpenDesktopPending = true;
+      } else {
+        maybeAutoOpenActiveAgentChat(agentChats !== null);
+      }
+    }
     if (typeof renderWorkersSplitLayout === 'function') {
       renderWorkersSplitLayout();
     }
@@ -14945,7 +14993,7 @@
     byId('tab-tickets').addEventListener('click', function () { switchTab('tickets'); });
     byId('tab-deleted').addEventListener('click', function () { switchTab('deleted'); });
     byId('tab-homes').addEventListener('click', function () { switchTab('homes'); });
-    byId('tab-agents').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_AGENTS); });
+    byId('tab-agents').addEventListener('click', agentsTabClicked);
     byId('tab-workers').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_WORKERS); });
     byId('tab-remote').addEventListener('click', function () { switchTab(TicketboxTicketLogic.TAB_REMOTE); });
     byId('refresh').addEventListener('click', refreshActiveTab);

@@ -4265,6 +4265,32 @@ test('agentChatListView preserves server order without client-side sorting', () 
   assert.deepEqual(views.map((view) => view.sessionId), ['ses_plain_detached', 'ses_attached_waiting']);
 });
 
+test('agentChatAutoOpenTarget picks the first waiting or working chat in server order', () => {
+  assert.equal(logic.agentChatAutoOpenTarget(null), '');
+  assert.equal(logic.agentChatAutoOpenTarget({ chats: [] }), '');
+  assert.equal(logic.agentChatAutoOpenTarget({
+    chats: [
+      { sessionId: 'ses_idle', running: true, sessionStatus: 'idle' },
+      { sessionId: 'ses_error', running: true, sessionStatus: 'error' },
+      { sessionId: 'ses_unknown', running: true },
+      { sessionId: 'ses_stopped', running: false, sessionStatus: 'working' }
+    ]
+  }), '');
+  assert.equal(logic.agentChatAutoOpenTarget({
+    chats: [
+      { sessionId: 'ses_unknown', running: true },
+      { sessionId: 'ses_working_detached', running: true, sessionStatus: 'working', attachedTicketIds: [] },
+      { sessionId: 'ses_waiting', running: true, sessionStatus: 'waiting', attachedTicketIds: ['t1'] }
+    ]
+  }), 'ses_working_detached', 'server order wins over rank and attachment');
+  assert.equal(logic.agentChatAutoOpenTarget({
+    chats: [
+      { sessionId: 'ses_idle', running: true, sessionStatus: 'idle' },
+      { sessionId: 'ses_waiting', running: true, sessionStatus: 'waiting' }
+    ]
+  }), 'ses_waiting');
+});
+
 test('agentChatRemoveConfirm names the chat and opencode session consequence', () => {
   const confirm = logic.agentChatRemoveConfirm('ses_a');
   assert.equal(confirm.title, 'Remove Agent Chat');
@@ -14876,9 +14902,9 @@ test('embedded Agents pager disables both buttons and ignores clicks while a pag
   const refreshFnEnd = index.indexOf('async function removeAgentChat(', refreshFnStart);
   assert.ok(refreshFnStart !== -1 && refreshFnEnd !== -1, 'missing refreshAgentChats');
   const refreshFnBody = index.slice(refreshFnStart, refreshFnEnd);
-  assert.match(refreshFnBody, /if \(pagerPending && agentChatPagePending\) \{\s*return;\s*\}/);
+  assert.match(refreshFnBody, /if \(pagerPending && agentChatPagePending\) \{\s*return false;\s*\}/);
   assert.match(refreshFnBody, /if \(pagerPending\) \{\s*agentChatPagePending = true;\s*renderAgentChatPager\(\);\s*\}/);
-  assert.match(refreshFnBody, /finally \{\s*if \(pagerPending\) \{\s*agentChatPagePending = false;\s*renderAgentChatPager\(\);\s*\}\s*\}/);
+  assert.match(refreshFnBody, /finally \{\s*if \(pagerPending\) \{\s*agentChatPagePending = false;\s*renderAgentChatPager\(\);\s*\}\s*agentListLoads--;\s*\}/);
 });
 
 test('embedded Agent Chat header status uses single-entry lookup for off-page sessions and clears when not found', () => {
@@ -19846,6 +19872,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
     agentPage,
     agentChats: config.agentChats || null,
     agentChatsSeq: 0,
+    agentListLoads: 0,
     agentChatPagePending: false,
     openedAgentChatSessionId: '',
     agentChatDraftHome: '',
@@ -20168,6 +20195,7 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     agentPage: config.agentPage || { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0 },
     agentChats: config.agentChats || null,
     agentChatsSeq: 0,
+    agentListLoads: 0,
     agentSplitPages: {
       attached: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null },
       detached: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null }
@@ -24753,6 +24781,8 @@ function makeAgentChatDiffHarness(indexSource, options) {
     config.narrow === true ? 'var narrowMedia = { matches: true };' : 'var narrowMedia = { matches: false };',
     'var agentChatDiffReturnTab = TicketboxTicketLogic.TAB_TICKETS;',
     'var agentChatDiffSeq = 0;',
+    'var agentListLoads = 0;',
+    'var agentAutoOpenDesktopPending = false;',
     'var agentChatRepositoriesSeq = 0;',
     'var agentChatBranchDiffSeq = 0;',
     'var keywordTimer = null;',
@@ -26773,6 +26803,9 @@ function makeAgentChatSplitHarness(indexSource, options) {
     agentChatAttachPending: false,
     openedAgentChatSessionId: '',
     agentChatDraftHome: '',
+    agentAutoOpenConsumed: false,
+    agentAutoOpenDesktopPending: false,
+    agentListLoads: 0,
     openedViewTicket: null,
     viewCommentsSeq: 0,
     viewAttachmentSeq: 0,
@@ -26841,7 +26874,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     loadOpenedAgentChatEntry() { return Promise.resolve(); },
     loadAgentChat(id, reset) { chatLoads.push([id, reset]); return Promise.resolve(); },
     loadAgentChatCommands() { return Promise.resolve(); },
-    refreshAgentChats(quiet) { refreshes.push(quiet); return Promise.resolve(); },
+    refreshAgentChats(quiet) { refreshes.push(quiet); return Promise.resolve(true); },
     markAgentChatRead(id) { reads.push(id); return Promise.resolve(); },
     showDialog(target) {
       showDialogCalls.push(target.id);
@@ -26895,6 +26928,8 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
     extractEmbeddedFunction(indexSource, 'function cancelAgentRowLongPress() {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function agentSessionIconNode(status) {'),
+    extractEmbeddedFunction(indexSource, 'function agentSessionPillNode(status) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
@@ -26910,6 +26945,8 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
     extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {'),
+    extractEmbeddedFunction(indexSource, 'function agentsTabClicked() {'),
+    extractEmbeddedFunction(indexSource, 'function maybeAutoOpenActiveAgentChat(listReady) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
@@ -27367,6 +27404,256 @@ test('activating the Agents tab reloads the selected open chat once and entry po
   await harness.sandbox.openTicketAgentChat();
   await harness.settle();
   assert.deepEqual(harness.chatLoads, [['ses_b', true]], 'entry point must load only the newly selected chat');
+});
+
+test('first desktop Agents tab click auto-opens the top active chat, marks it active and keeps the split layout', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 3,
+      chats: [
+        { sessionId: 'ses_idle', sessionName: 'Idle', running: true, sessionStatus: 'idle', attachedTicketIds: ['t1'] },
+        { sessionId: 'ses_waiting', sessionName: 'Waiting', running: true, sessionStatus: 'waiting', attachedTicketIds: [] },
+        { sessionId: 'ses_working', sessionName: 'Working', running: true, sessionStatus: 'working', attachedTicketIds: ['t2'] }
+      ]
+    }
+  });
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_waiting');
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+  assert.equal(harness.dialog.parentNode, harness.elements['agent-chat-panel']);
+  assert.equal(harness.dialog.open, true);
+  assert.deepEqual(harness.showDialogCalls, []);
+  assert.deepEqual(harness.reads, ['ses_waiting']);
+  assert.deepEqual(harness.chatLoads, [['ses_waiting', true]]);
+  assert.match(index, /byId\('tab-agents'\)\.addEventListener\('click', agentsTabClicked\);/);
+});
+
+test('desktop Agents auto-open runs once per page load and a first check with no active chat consumes it', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+    }
+  });
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_working');
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  await harness.sandbox.switchTab(logic.TAB_TICKETS);
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'second desktop Agents visit stays standalone');
+
+  const empty = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: { page: 1, size: 10, total: 0, chats: [] }
+  });
+  await empty.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  assert.equal(empty.sandbox.openedAgentChatSessionId, '');
+  empty.sandbox.agentChats = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+  };
+  await empty.sandbox.switchTab(logic.TAB_TICKETS);
+  await empty.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await empty.settle();
+  assert.equal(empty.sandbox.openedAgentChatSessionId, '', 'a chat becoming active later does not open');
+});
+
+test('narrow Agents tab click does not auto-open or consume and widening to desktop opens the active chat', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, {
+    narrow: true,
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+    }
+  });
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.deepEqual(harness.showDialogCalls, []);
+  assert.equal(harness.dialog.open, false);
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.onNarrowMediaChange();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_working');
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  assert.equal(harness.elements['agent-chat-panel'].hidden, false);
+});
+
+test('programmatic Agents switches do not auto-open or consume, and an existing selection or draft is kept', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+    }
+  });
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'programmatic switch keeps its own target');
+  await harness.sandbox.switchTab(logic.TAB_TICKETS);
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_working', 'programmatic switch did not consume the first desktop check');
+
+  const selected = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS }
+  });
+  selected.sandbox.openedAgentChatSessionId = 'ses_a';
+  await selected.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await selected.settle();
+  assert.equal(selected.sandbox.openedAgentChatSessionId, 'ses_a', 'existing selection is kept');
+  assert.deepEqual(selected.chatLoads, [['ses_a', false]], 'selected chat reloads once instead of auto-opening');
+  await selected.sandbox.switchTab(logic.TAB_TICKETS);
+  selected.sandbox.openedAgentChatSessionId = '';
+  selected.sandbox.agentChats = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+  };
+  await selected.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await selected.settle();
+  assert.equal(selected.sandbox.openedAgentChatSessionId, '', 'first desktop check was consumed by the existing selection');
+
+  const draft = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+    }
+  });
+  draft.sandbox.agentChatDraftHome = 'Ticketbox';
+  await draft.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await draft.settle();
+  assert.equal(draft.sandbox.agentChatDraftHome, 'Ticketbox', 'existing draft is kept');
+  assert.equal(draft.sandbox.openedAgentChatSessionId, '');
+  draft.sandbox.agentChatDraftHome = '';
+  await draft.sandbox.switchTab(logic.TAB_TICKETS);
+  await draft.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await draft.settle();
+  assert.equal(draft.sandbox.openedAgentChatSessionId, '', 'first desktop check was consumed by the existing draft');
+});
+
+test('failed Agents list load leaves the standalone list and consumes the first desktop check', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: null
+  });
+  let loaded = false;
+  harness.sandbox.refreshAgentChats = async function () {
+    return loaded;
+  };
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '');
+  assert.equal(harness.dialog.open, false);
+  loaded = true;
+  harness.sandbox.agentChats = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+  };
+  await harness.sandbox.switchTab(logic.TAB_TICKETS);
+  await harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'failed first desktop check is consumed');
+});
+
+test('clicking the already active desktop Agents tab after a programmatic switch runs the first check once', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, {
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+    }
+  });
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'programmatic switch does not auto-open');
+  await harness.sandbox.agentsTabClicked();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_working');
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), true);
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  await harness.sandbox.agentsTabClicked();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'later clicks do not auto-open again');
+});
+
+test('widening during an in-flight narrow Agents list load waits for the load then opens the active chat', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let resolveLoad;
+  const harness = makeAgentChatSplitHarness(index, {
+    narrow: true,
+    state: { tab: logic.TAB_TICKETS },
+    agentChats: null
+  });
+  harness.sandbox.refreshAgentChats = function () {
+    harness.sandbox.agentListLoads++;
+    return new Promise((resolve) => {
+      resolveLoad = (value) => {
+        harness.sandbox.agentListLoads--;
+        resolve(value);
+      };
+    });
+  };
+  const switching = harness.sandbox.switchTab(logic.TAB_AGENTS, { autoOpenActive: true });
+  assert.equal(harness.sandbox.agentListLoads, 1);
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.onNarrowMediaChange();
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, '', 'in-flight load must not consume the check');
+  harness.sandbox.agentChats = {
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_working', running: true, sessionStatus: 'working' }]
+  };
+  resolveLoad(true);
+  await switching;
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_working');
+  assert.equal(harness.sandbox.agentAutoOpenConsumed, true);
+});
+
+test('Agents list refresh reports failure so a failed load is not ready for auto-open', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const failed = makeAgentsHomeFilterHarness(index, {
+    requestData() { return Promise.reject(new Error('boom')); }
+  });
+  assert.equal(await failed.sandbox.refreshAgentChats(false), false);
+  const ok = makeAgentsHomeFilterHarness(index, {});
+  assert.equal(await ok.sandbox.refreshAgentChats(false), true);
 });
 
 test('Agent Chat mark-read requires the selected chat visible on the active Agents tab and a visible document', async () => {
@@ -30378,6 +30665,8 @@ function makeWorkersHarness(indexSource, options) {
     refreshHomeOptions() {},
     refreshAgentChatDiff() {},
     openedAgentChatSessionId: '',
+    agentListLoads: 0,
+    agentAutoOpenDesktopPending: false,
     agentRowLongPressTimer: null,
     openAgentRowMenu() { return false; },
     workerSessionsData: null,

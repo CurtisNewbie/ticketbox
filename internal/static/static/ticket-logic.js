@@ -1808,6 +1808,21 @@
     };
   }
 
+  function agentChatAutoOpenTarget(data) {
+    var views = agentChatListView(data);
+    for (var i = 0; i < views.length; i++) {
+      var status = views[i].status;
+      if (!status || status.kind !== 'pill') {
+        continue;
+      }
+      if (status.value !== AGENT_CHAT_SESSION_STATUS_WAITING && status.value !== AGENT_CHAT_SESSION_STATUS_WORKING) {
+        continue;
+      }
+      return views[i].sessionId;
+    }
+    return '';
+  }
+
   function agentChatListView(data) {
     var chats = agentChatListData(data).chats;
     var views = [];
@@ -6374,6 +6389,7 @@
     agentChatView: agentChatView,
     ticketOpenTab: ticketOpenTab,
     agentChatListView: agentChatListView,
+    agentChatAutoOpenTarget: agentChatAutoOpenTarget,
     agentChatListUrl: agentChatListUrl,
     agentChatEntryUrl: agentChatEntryUrl,
     agentChatListData: agentChatListData,
