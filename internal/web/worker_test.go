@@ -94,6 +94,10 @@ func TestWorkerEndpointsListStartStopValidationAndDraining(t *testing.T) {
 	if again.Error || !again.Data.Started || again.Data.State != worker.StateIdle {
 		t.Fatalf("second start = %+v, want idempotent started idle", again)
 	}
+	idleList := getWorkers(t, engine, "?size=1")
+	if idleList.Error || idleList.Data.Total != 2 || len(idleList.Data.Workers) != 1 || idleList.Data.Workers[0].HomeOptionId != usable.ID || idleList.Data.Workers[0].State != worker.StateIdle {
+		t.Fatalf("idle list page 1 = %+v, want idle usable before stopped blocked", idleList)
+	}
 
 	tk := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	if err := workerService.Reconcile(miso.EmptyRail(), testDB); err != nil {

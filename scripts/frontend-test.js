@@ -28247,7 +28247,7 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(workersView[0], /<p id="workers-error" class="error" hidden><\/p>/);
   assert.match(
     workersView[0],
-    /<thead>\s*<tr>\s*<th>Home<\/th>\s*<th>State<\/th>\s*<th>Current Ticket<\/th>\s*<th>Queued<\/th>\s*<th>Next Ticket<\/th>\s*<th>Blocked Reason<\/th>\s*<\/tr>\s*<\/thead>/
+    /<thead>\s*<tr>\s*<th>Home<\/th>\s*<th>State<\/th>\s*<th>Current<\/th>\s*<th>Queued<\/th>\s*<th>Next<\/th>\s*<th>Blocked Reason<\/th>\s*<\/tr>\s*<\/thead>/
   );
   assert.equal(workersView[0].includes('<th>Actions</th>'), false, 'Workers list must not have an Actions column');
   assert.match(workersView[0], /<tbody id="workers"><\/tbody>/);
@@ -28264,9 +28264,9 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(panel[2], /<button id="worker-panel-back" type="button" hidden>Back<\/button>/);
   assert.match(panel[2], /<h2 id="worker-panel-title"><\/h2>/);
   assert.match(panel[2], /<p id="worker-panel-error" class="error" hidden><\/p>/);
-  assert.match(panel[2], /<dt>Current Ticket<\/dt><dd id="worker-panel-current-ticket"><\/dd>/);
+  assert.match(panel[2], /<dt>Current<\/dt><dd id="worker-panel-current-ticket"><\/dd>/);
   assert.match(panel[2], /<dt>Queued<\/dt><dd id="worker-panel-queued"><\/dd>/);
-  assert.match(panel[2], /<dt>Next Ticket<\/dt><dd id="worker-panel-next-ticket"><\/dd>/);
+  assert.match(panel[2], /<dt>Next<\/dt><dd id="worker-panel-next-ticket"><\/dd>/);
   assert.match(panel[2], /<dt>Blocked Reason<\/dt><dd id="worker-panel-blocked-reason"><\/dd>/);
   assert.match(panel[2], /<dt>State<\/dt><dd id="worker-panel-state"><\/dd>/);
   assert.match(panel[2], /<button id="worker-panel-start" type="button">Start<\/button>/);
@@ -28661,7 +28661,7 @@ test('embedded Workers tab renders rows without row Start/Stop, runs panel Start
   assert.equal(firstRow.getAttribute('aria-current'), 'true');
   assert.deepEqual(
     firstRow.children.map((cell) => cell.getAttribute('data-label')),
-    ['Home', 'State', 'Current Ticket', 'Queued', 'Next Ticket', 'Blocked Reason']
+    ['Home', 'State', 'Current', 'Queued', 'Next', 'Blocked Reason']
   );
   assert.equal(firstRow.children[0].textContent, 'ticketbox');
   const firstPill = flattenFakeDom(firstRow.children[1]).find((node) => (node.className || '').includes('session-pill'));

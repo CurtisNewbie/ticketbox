@@ -2699,9 +2699,9 @@
               <tr>
                 <th>Home</th>
                 <th>State</th>
-                <th>Current Ticket</th>
+                <th>Current</th>
                 <th>Queued</th>
-                <th>Next Ticket</th>
+                <th>Next</th>
                 <th>Blocked Reason</th>
               </tr>
             </thead>
@@ -2722,9 +2722,9 @@
         <p id="worker-panel-error" class="error" hidden></p>
         <dl class="detail worker-panel-summary">
           <dt>State</dt><dd id="worker-panel-state"></dd>
-          <dt>Current Ticket</dt><dd id="worker-panel-current-ticket"></dd>
+          <dt>Current</dt><dd id="worker-panel-current-ticket"></dd>
           <dt>Queued</dt><dd id="worker-panel-queued"></dd>
-          <dt>Next Ticket</dt><dd id="worker-panel-next-ticket"></dd>
+          <dt>Next</dt><dd id="worker-panel-next-ticket"></dd>
           <dt>Blocked Reason</dt><dd id="worker-panel-blocked-reason"></dd>
         </dl>
         <div class="row-actions worker-panel-controls">
@@ -10057,7 +10057,7 @@
       tr.appendChild(stateCell);
       var currentCell = document.createElement('td');
       currentCell.className = 'cut';
-      currentCell.setAttribute('data-label', 'Current Ticket');
+      currentCell.setAttribute('data-label', 'Current');
       currentCell.textContent = view.currentTicketLabel;
       currentCell.title = view.currentTicketTooltip || view.currentTicketLabel;
       tr.appendChild(currentCell);
@@ -10069,7 +10069,7 @@
       tr.appendChild(queuedCell);
       var nextCell = document.createElement('td');
       nextCell.className = 'cut';
-      nextCell.setAttribute('data-label', 'Next Ticket');
+      nextCell.setAttribute('data-label', 'Next');
       nextCell.textContent = view.nextTicketLabel;
       nextCell.title = view.nextTicketTooltip || view.nextTicketLabel;
       tr.appendChild(nextCell);

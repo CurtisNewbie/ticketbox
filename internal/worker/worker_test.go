@@ -100,7 +100,7 @@ func TestWorkerListCoversActiveHomeOptionsWithBlockedStateAndOrder(t *testing.T)
 	}
 }
 
-func TestWorkerListOrdersRunningFirstBeforePagingAndKeepsHomeOptionOrder(t *testing.T) {
+func TestWorkerListOrdersNonStoppedFirstBeforePagingAndKeepsHomeOptionOrder(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
 	launcher := newFakeWorkerLauncher()
@@ -114,12 +114,14 @@ func TestWorkerListOrdersRunningFirstBeforePagingAndKeepsHomeOptionOrder(t *test
 	gamma := createWorkerHomeOption(t, rail, db, "gamma", t.TempDir())
 	settleTickets()
 	delta := createWorkerHomeOption(t, rail, db, "delta", t.TempDir())
+	settleTickets()
+	epsilon := createWorkerHomeOption(t, rail, db, "epsilon", t.TempDir())
 	readyTickets := map[string]ticket.Entry{}
 	for _, home := range []string{"alpha", "beta", "gamma"} {
 		readyTickets[home] = createWorkerTicket(t, rail, db, home, home+" ticket", ticket.StatusReady)
 	}
 
-	for _, opt := range []homeoption.Entry{alpha, beta, gamma} {
+	for _, opt := range []homeoption.Entry{alpha, beta, gamma, epsilon} {
 		if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start %s: %v", opt.Name, err)
 		}
@@ -132,7 +134,7 @@ func TestWorkerListOrdersRunningFirstBeforePagingAndKeepsHomeOptionOrder(t *test
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	wantOrder := []string{beta.RecordId, alpha.RecordId, delta.RecordId, gamma.RecordId}
+	wantOrder := []string{epsilon.RecordId, gamma.RecordId, beta.RecordId, alpha.RecordId, delta.RecordId}
 	if len(res.Workers) != len(wantOrder) || res.Total != int64(len(wantOrder)) {
 		t.Fatalf("workers = %+v, total %d; want %d entries", res.Workers, res.Total, len(wantOrder))
 	}
@@ -141,30 +143,40 @@ func TestWorkerListOrdersRunningFirstBeforePagingAndKeepsHomeOptionOrder(t *test
 			t.Fatalf("worker[%d] = %q (%s), want %q; order %+v", i, res.Workers[i].HomeOptionId, res.Workers[i].Home, wantId, res.Workers)
 		}
 	}
-	if res.Workers[0].State != StateRunning || res.Workers[1].State != StateRunning || res.Workers[2].State != StateStopped || res.Workers[3].State != StateWaiting {
-		t.Fatalf("states = %s, %s, %s, %s; want running, running, stopped, waiting", res.Workers[0].State, res.Workers[1].State, res.Workers[2].State, res.Workers[3].State)
+	wantStates := []string{StateIdle, StateWaiting, StateRunning, StateRunning, StateStopped}
+	for i, wantState := range wantStates {
+		if res.Workers[i].State != wantState {
+			t.Fatalf("worker[%d] state = %q, want %q; order %+v", i, res.Workers[i].State, wantState, res.Workers)
+		}
 	}
 
 	pageOne, err := svc.List(rail, db, 1, 2)
 	if err != nil {
 		t.Fatalf("List page 1: %v", err)
 	}
-	if pageOne.Total != 4 || len(pageOne.Workers) != 2 || pageOne.Workers[0].HomeOptionId != beta.RecordId || pageOne.Workers[1].HomeOptionId != alpha.RecordId {
-		t.Fatalf("page 1 = %+v, want running beta then alpha", pageOne)
+	if pageOne.Total != 5 || len(pageOne.Workers) != 2 || pageOne.Workers[0].HomeOptionId != epsilon.RecordId || pageOne.Workers[1].HomeOptionId != gamma.RecordId {
+		t.Fatalf("page 1 = %+v, want idle epsilon then waiting gamma", pageOne)
 	}
 	pageTwo, err := svc.List(rail, db, 2, 2)
 	if err != nil {
 		t.Fatalf("List page 2: %v", err)
 	}
-	if len(pageTwo.Workers) != 2 || pageTwo.Workers[0].HomeOptionId != delta.RecordId || pageTwo.Workers[1].HomeOptionId != gamma.RecordId {
-		t.Fatalf("page 2 = %+v, want delta then gamma", pageTwo)
+	if len(pageTwo.Workers) != 2 || pageTwo.Workers[0].HomeOptionId != beta.RecordId || pageTwo.Workers[1].HomeOptionId != alpha.RecordId {
+		t.Fatalf("page 2 = %+v, want running beta then alpha", pageTwo)
 	}
 	pageThree, err := svc.List(rail, db, 3, 2)
 	if err != nil {
 		t.Fatalf("List page 3: %v", err)
 	}
-	if pageThree.Total != 4 || len(pageThree.Workers) != 0 || pageThree.Workers == nil {
-		t.Fatalf("page 3 = %+v, want empty non-nil page with total 4", pageThree)
+	if len(pageThree.Workers) != 1 || pageThree.Workers[0].HomeOptionId != delta.RecordId {
+		t.Fatalf("page 3 = %+v, want stopped delta", pageThree)
+	}
+	pageFour, err := svc.List(rail, db, 4, 2)
+	if err != nil {
+		t.Fatalf("List page 4: %v", err)
+	}
+	if pageFour.Total != 5 || len(pageFour.Workers) != 0 || pageFour.Workers == nil {
+		t.Fatalf("page 4 = %+v, want empty non-nil page with total 5", pageFour)
 	}
 }
 

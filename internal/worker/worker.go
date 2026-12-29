@@ -224,7 +224,7 @@ func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult,
 		return ListResult{}, err
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
-		return entries[i].State == StateRunning && entries[j].State != StateRunning
+		return entries[i].State != StateStopped && entries[j].State == StateStopped
 	})
 	total := int64(len(entries))
 	start := (page - 1) * size
