@@ -75,6 +75,51 @@ func TestFollowedRemarkSurvivesLeavingFollowed(t *testing.T) {
 	}
 }
 
+func TestFollowedRemarkSurvivesDraftMoves(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	ready := seedTicket(t, db, StatusReady)
+
+	if _, err := Transition(rail, db, ready.RecordId, StatusFollowed, "first pass"); err != nil {
+		t.Fatalf("Transition to followed: %v", err)
+	}
+	draft, err := Transition(rail, db, ready.RecordId, StatusDraft, "")
+	if err != nil {
+		t.Fatalf("Transition followed to draft: %v", err)
+	}
+	if draft.FollowedRemark != "first pass" {
+		t.Fatalf("followedRemark after followed to draft = %q, want %q", draft.FollowedRemark, "first pass")
+	}
+	if _, err := Transition(rail, db, ready.RecordId, StatusReady, ""); err != nil {
+		t.Fatalf("Transition draft to ready: %v", err)
+	}
+	back, err := Transition(rail, db, ready.RecordId, StatusDraft, "")
+	if err != nil {
+		t.Fatalf("Transition ready to draft: %v", err)
+	}
+	if back.FollowedRemark != "first pass" {
+		t.Fatalf("followedRemark after ready to draft = %q, want %q", back.FollowedRemark, "first pass")
+	}
+}
+
+func TestDraftMovesAcceptWhitespaceRemark(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	ready := seedTicket(t, db, StatusReady)
+	if _, err := Transition(rail, db, ready.RecordId, StatusDraft, "   "); err != nil {
+		t.Fatalf("Transition ready to draft with whitespace remark: %v", err)
+	}
+
+	followed := seedTicket(t, db, StatusReady)
+	if _, err := Transition(rail, db, followed.RecordId, StatusFollowed, ""); err != nil {
+		t.Fatalf("Transition to followed: %v", err)
+	}
+	if _, err := Transition(rail, db, followed.RecordId, StatusDraft, "   "); err != nil {
+		t.Fatalf("Transition followed to draft with whitespace remark: %v", err)
+	}
+}
+
 func TestEnteringFollowedWithBlankRemarkRecordsEmpty(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
@@ -106,7 +151,9 @@ func TestRemarkRejectedForOtherTargets(t *testing.T) {
 		{StatusDraft, StatusReady},
 		{StatusDraft, StatusClosed},
 		{StatusReady, StatusClosed},
+		{StatusReady, StatusDraft},
 		{StatusFollowed, StatusReady},
+		{StatusFollowed, StatusDraft},
 		{StatusFollowed, StatusClosed},
 		{StatusClosed, StatusDraft},
 	}

@@ -44,7 +44,7 @@ _Avoid_: Planned, approved
 
 **Followed**:
 A **Ticket** an agent has taken up. Its fields are frozen while it is followed; it may finish to
-done, return to ready, or close.
+done, return to ready or draft, or close.
 _Avoid_: In progress, claimed, taken
 
 **Follow-Up Ticket**:

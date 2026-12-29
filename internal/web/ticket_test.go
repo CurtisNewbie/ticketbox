@@ -446,8 +446,79 @@ func TestStatusTicketEndpointReturnsUpdatedEntry(t *testing.T) {
 	if !resp.Data.Editable {
 		t.Fatal("ready ticket editable = false, want true")
 	}
-	if !slices.Equal(resp.Data.NextStatuses, []string{ticket.StatusFollowed, ticket.StatusClosed}) {
-		t.Fatalf("ready nextStatuses = %v, want [followed closed]", resp.Data.NextStatuses)
+	if !slices.Equal(resp.Data.NextStatuses, []string{ticket.StatusFollowed, ticket.StatusDraft, ticket.StatusClosed}) {
+		t.Fatalf("ready nextStatuses = %v, want [followed draft closed]", resp.Data.NextStatuses)
+	}
+}
+
+func TestStatusTicketEndpointMovesReadyAndFollowedToDraft(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	ready := createTicket(t, engine, ticket.StatusReady)
+	time.Sleep(10 * time.Millisecond)
+	readyDraft := postStatus(t, engine, ready.RecordId, ticket.StatusDraft)
+	if readyDraft.Error {
+		t.Fatalf("ready to draft: %+v", readyDraft)
+	}
+	if readyDraft.Data.Status != ticket.StatusDraft {
+		t.Fatalf("status = %q, want %q", readyDraft.Data.Status, ticket.StatusDraft)
+	}
+	if !readyDraft.Data.Editable {
+		t.Fatal("draft ticket editable = false, want true")
+	}
+	if !slices.Equal(readyDraft.Data.NextStatuses, []string{ticket.StatusReady, ticket.StatusClosed}) {
+		t.Fatalf("draft nextStatuses = %v, want [ready closed]", readyDraft.Data.NextStatuses)
+	}
+	if !readyDraft.Data.UpdatedAt.After(ready.UpdatedAt) {
+		t.Fatalf("updatedAt = %v, want after %v", readyDraft.Data.UpdatedAt, ready.UpdatedAt)
+	}
+	if readyDraft.Data.Title != ready.Title || readyDraft.Data.Home != ready.Home || readyDraft.Data.Description != ready.Description {
+		t.Fatalf("draft entry = %+v, want fields unchanged from %+v", readyDraft.Data, ready)
+	}
+
+	followedReady := createTicket(t, engine, ticket.StatusReady)
+	followed := postStatusRemark(t, engine, followedReady.RecordId, ticket.StatusFollowed, "agent takes it")
+	if followed.Error {
+		t.Fatalf("ready to followed: %+v", followed)
+	}
+	time.Sleep(10 * time.Millisecond)
+	followedDraft := postStatus(t, engine, followedReady.RecordId, ticket.StatusDraft)
+	if followedDraft.Error {
+		t.Fatalf("followed to draft: %+v", followedDraft)
+	}
+	if followedDraft.Data.Status != ticket.StatusDraft {
+		t.Fatalf("status = %q, want %q", followedDraft.Data.Status, ticket.StatusDraft)
+	}
+	if !followedDraft.Data.Editable {
+		t.Fatal("draft ticket editable = false, want true")
+	}
+	if !slices.Equal(followedDraft.Data.NextStatuses, []string{ticket.StatusReady, ticket.StatusClosed}) {
+		t.Fatalf("draft nextStatuses = %v, want [ready closed]", followedDraft.Data.NextStatuses)
+	}
+	if !followedDraft.Data.UpdatedAt.After(followed.Data.UpdatedAt) {
+		t.Fatalf("updatedAt = %v, want after %v", followedDraft.Data.UpdatedAt, followed.Data.UpdatedAt)
+	}
+	if followedDraft.Data.FollowedRemark != "agent takes it" {
+		t.Fatalf("followedRemark = %q, want %q", followedDraft.Data.FollowedRemark, "agent takes it")
+	}
+}
+
+func TestStatusTicketEndpointRejectsRemarkOnDraftMoves(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	ready := createTicket(t, engine, ticket.StatusReady)
+	if resp := postStatusRemark(t, engine, ready.RecordId, ticket.StatusDraft, "no"); resp.ErrorCode != ticket.ErrCodeValidationFailed {
+		t.Fatalf("ready to draft with remark errorCode = %q, want %q", resp.ErrorCode, ticket.ErrCodeValidationFailed)
+	}
+
+	followed := createTicket(t, engine, ticket.StatusReady)
+	if resp := postStatus(t, engine, followed.RecordId, ticket.StatusFollowed); resp.Error {
+		t.Fatalf("ready to followed: %+v", resp)
+	}
+	if resp := postStatusRemark(t, engine, followed.RecordId, ticket.StatusDraft, "no"); resp.ErrorCode != ticket.ErrCodeValidationFailed {
+		t.Fatalf("followed to draft with remark errorCode = %q, want %q", resp.ErrorCode, ticket.ErrCodeValidationFailed)
 	}
 }
 

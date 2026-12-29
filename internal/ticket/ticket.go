@@ -88,11 +88,13 @@ type statusSpec struct {
 
 var statusTable = []statusSpec{
 	{value: StatusDraft, label: "Draft", creatable: true, editable: true, next: []string{StatusReady, StatusClosed}},
-	{value: StatusReady, label: "Ready", creatable: true, editable: true, isDefault: true, next: []string{StatusFollowed, StatusClosed}},
-	{value: StatusFollowed, label: "Followed", remark: true, next: []string{StatusDone, StatusReady, StatusClosed}},
+	{value: StatusReady, label: "Ready", creatable: true, editable: true, isDefault: true, next: []string{StatusFollowed, StatusDraft, StatusClosed}},
+	{value: StatusFollowed, label: "Followed", remark: true, next: []string{StatusDone, StatusReady, StatusDraft, StatusClosed}},
 	{value: StatusDone, label: "Done", remark: true},
 	{value: StatusClosed, label: "Closed", next: []string{StatusDraft}},
 }
+
+var agentAttachmentClearingStatuses = []string{StatusDone, StatusReady, StatusClosed, StatusDraft}
 
 func statusSpecOf(status string) (statusSpec, bool) {
 	for _, spec := range statusTable {

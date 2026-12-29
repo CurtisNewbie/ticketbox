@@ -139,7 +139,7 @@ func ListLinkedClearedAgentTickets(rail miso.Rail, db *gorm.DB) ([]LinkedCleared
 		Select("link.ticket_id, link.session_id").
 		Joins("JOIN "+TableTicket+" ticket ON ticket.record_id = link.ticket_id").
 		Eq("ticket.deleted", false).
-		In("ticket.status", []string{StatusDone, StatusReady, StatusClosed}).
+		In("ticket.status", agentAttachmentClearingStatuses).
 		Where("ticket.agent_spawn_id IS NULL OR ticket.agent_spawn_id = ''").
 		Order("link.ticket_id").
 		Scan(&rows); err != nil {

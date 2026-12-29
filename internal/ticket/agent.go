@@ -2,6 +2,7 @@ package ticket
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/curtisnewbie/miso/errs"
@@ -300,11 +301,7 @@ func AgentSpawnTicketIds(rail miso.Rail, db *gorm.DB, spawnId string) ([]string,
 }
 
 func clearsAgentAttachmentOnStatus(target string) bool {
-	switch target {
-	case StatusDone, StatusReady, StatusClosed:
-		return true
-	}
-	return false
+	return slices.Contains(agentAttachmentClearingStatuses, target)
 }
 
 func deleteOrphanAgentSpawn(rail miso.Rail, db *gorm.DB, spawnId string) error {

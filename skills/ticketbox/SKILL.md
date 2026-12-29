@@ -20,7 +20,8 @@ Lifecycle:
 
 - `draft → ready → followed → done` is the forward path. Work passes through `followed`: a move
   straight from `ready` to `done` is refused.
-- from `followed` a ticket may also go back to `ready`.
+- `ready` may return to `draft`.
+- from `followed` a ticket may also go back to `ready` or `draft`.
 - `closed` can be entered from draft, ready or followed, and only reopens to `draft`.
 - `done` is terminal and read-only.
 

@@ -24,7 +24,6 @@ func seedTicketEntry(t *testing.T, db *gorm.DB, tk Ticket) Entry {
 	return toEntry(tk, nil, nil)
 }
 
-
 func TestStatusesMarksReadyAsDefault(t *testing.T) {
 	var defaults []string
 	for _, status := range Statuses() {
@@ -47,8 +46,8 @@ func TestEntryCarriesEditableAndNextStatuses(t *testing.T) {
 		next     []string
 	}{
 		{StatusDraft, true, []string{StatusReady, StatusClosed}},
-		{StatusReady, true, []string{StatusFollowed, StatusClosed}},
-		{StatusFollowed, false, []string{StatusDone, StatusReady, StatusClosed}},
+		{StatusReady, true, []string{StatusFollowed, StatusDraft, StatusClosed}},
+		{StatusFollowed, false, []string{StatusDone, StatusReady, StatusDraft, StatusClosed}},
 		{StatusDone, false, []string{}},
 		{StatusClosed, false, []string{StatusDraft}},
 	}
@@ -95,8 +94,8 @@ func TestStatusTransitionReturnsUpdatedEntry(t *testing.T) {
 	if !entry.Editable {
 		t.Fatal("ready ticket should be editable")
 	}
-	if !slices.Equal(entry.NextStatuses, []string{StatusFollowed, StatusClosed}) {
-		t.Fatalf("nextStatuses = %v, want [followed closed]", entry.NextStatuses)
+	if !slices.Equal(entry.NextStatuses, []string{StatusFollowed, StatusDraft, StatusClosed}) {
+		t.Fatalf("nextStatuses = %v, want [followed draft closed]", entry.NextStatuses)
 	}
 }
 
@@ -126,8 +125,14 @@ func TestStatusTransitionLegalPairs(t *testing.T) {
 	t.Run("ready to closed", func(t *testing.T) {
 		walk(t, seedTicket(t, db, StatusReady).RecordId, StatusClosed)
 	})
+	t.Run("ready back to draft and ready again", func(t *testing.T) {
+		walk(t, seedTicket(t, db, StatusReady).RecordId, StatusDraft, StatusReady)
+	})
 	t.Run("followed back to ready and followed again", func(t *testing.T) {
 		walk(t, seedTicket(t, db, StatusReady).RecordId, StatusFollowed, StatusReady, StatusFollowed)
+	})
+	t.Run("followed back to draft and ready again", func(t *testing.T) {
+		walk(t, seedTicket(t, db, StatusReady).RecordId, StatusFollowed, StatusDraft, StatusReady, StatusFollowed)
 	})
 	t.Run("followed to closed", func(t *testing.T) {
 		walk(t, seedTicket(t, db, StatusReady).RecordId, StatusFollowed, StatusClosed)
@@ -217,8 +222,8 @@ func TestStatusTransitionRejectsIllegalPairs(t *testing.T) {
 		code    string
 	}{
 		{StatusDraft, []string{StatusDraft, StatusFollowed, StatusDone}, ErrCodeInvalidTransition},
-		{StatusReady, []string{StatusReady, StatusDraft, StatusDone}, ErrCodeInvalidTransition},
-		{StatusFollowed, []string{StatusFollowed, StatusDraft}, ErrCodeInvalidTransition},
+		{StatusReady, []string{StatusReady, StatusDone}, ErrCodeInvalidTransition},
+		{StatusFollowed, []string{StatusFollowed}, ErrCodeInvalidTransition},
 		// A closed ticket is read-only for status changes; only reopening to draft may proceed.
 		{StatusClosed, []string{StatusClosed, StatusReady, StatusFollowed, StatusDone}, ErrCodeTicketReadOnly},
 	}

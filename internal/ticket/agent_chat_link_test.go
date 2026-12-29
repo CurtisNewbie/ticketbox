@@ -39,6 +39,39 @@ func findAgentChatBySession(t *testing.T, rail miso.Rail, db *gorm.DB, sessionId
 	return nil
 }
 
+func TestListLinkedClearedAgentTicketsIncludesDraftWithClearedAttachment(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+
+	draft := seedTicket(t, db, StatusReady)
+	recordAttachment(t, rail, db, []string{draft.RecordId}, "ses_draft_cleared", "@1", "window-1")
+	if _, err := Transition(rail, db, draft.RecordId, StatusDraft, ""); err != nil {
+		t.Fatalf("Transition ready to draft: %v", err)
+	}
+	entry := findListEntry(t, rail, db, draft.RecordId)
+	if entry.AgentAttachment != nil {
+		t.Fatalf("draft attachment = %+v, want nil", entry.AgentAttachment)
+	}
+	if entry.AgentChatSessionId != "ses_draft_cleared" {
+		t.Fatalf("draft AgentChatSessionId = %q, want ses_draft_cleared", entry.AgentChatSessionId)
+	}
+
+	followed := seedTicket(t, db, StatusReady)
+	recordAttachment(t, rail, db, []string{followed.RecordId}, "ses_followed_attached", "@2", "window-2")
+	if _, err := Transition(rail, db, followed.RecordId, StatusFollowed, ""); err != nil {
+		t.Fatalf("Transition ready to followed: %v", err)
+	}
+
+	got, err := ListLinkedClearedAgentTickets(rail, db)
+	if err != nil {
+		t.Fatalf("ListLinkedClearedAgentTickets: %v", err)
+	}
+	want := []LinkedClearedAgentTicket{{TicketId: draft.RecordId, SessionId: "ses_draft_cleared"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("linked cleared tickets = %+v, want %+v", got, want)
+	}
+}
+
 func TestAgentChatLinkLifecycleOnAttachmentRemarkStatusAndDelete(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()

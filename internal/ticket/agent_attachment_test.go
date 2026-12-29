@@ -170,6 +170,67 @@ func TestTransitionToFollowedKeepsAgentAttachmentAndClearingTargetsRemoveIt(t *t
 	}
 }
 
+func TestTransitionToDraftClearsAgentAttachmentAndKeepsChatLink(t *testing.T) {
+	cases := []struct {
+		name        string
+		viaFollowed bool
+	}{
+		{"ready to draft", false},
+		{"followed to draft", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := newDB(t)
+			rail := miso.EmptyRail()
+			attachmentEvents, unsubscribeAttachments := SubscribeAgentAttachmentChanges()
+			t.Cleanup(unsubscribeAttachments)
+			chatEvents, unsubscribeChats := SubscribeAgentChatChanges()
+			t.Cleanup(unsubscribeChats)
+			seeded := seedTicket(t, db, StatusReady)
+			recordAttachment(t, rail, db, []string{seeded.RecordId}, "ses_draft", "@1", "window")
+			if c.viaFollowed {
+				if _, err := Transition(rail, db, seeded.RecordId, StatusFollowed, ""); err != nil {
+					t.Fatalf("Transition to followed: %v", err)
+				}
+			}
+			before := findListEntry(t, rail, db, seeded.RecordId)
+
+			if _, err := Transition(rail, db, seeded.RecordId, StatusDraft, ""); err != nil {
+				t.Fatalf("Transition to draft: %v", err)
+			}
+			after := findListEntry(t, rail, db, seeded.RecordId)
+			if after.AgentAttachment != nil {
+				t.Fatalf("attachment after moving to draft = %+v, want nil", after.AgentAttachment)
+			}
+			if got := countAgentSpawns(t, rail, db); got != 0 {
+				t.Fatalf("orphan agent spawn rows after moving to draft = %d, want 0", got)
+			}
+			if after.AgentChatSessionId != "ses_draft" {
+				t.Fatalf("AgentChatSessionId after moving to draft = %q, want ses_draft", after.AgentChatSessionId)
+			}
+			if after.Title != before.Title || after.Home != before.Home || after.Description != before.Description {
+				t.Fatalf("ticket fields changed moving to draft: before %+v, after %+v", before, after)
+			}
+			select {
+			case ids := <-attachmentEvents:
+				if !slices.Equal(ids, []string{seeded.RecordId}) {
+					t.Fatalf("agent-attachments-changed ticketIds = %v, want [%s]", ids, seeded.RecordId)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("no agent-attachments-changed event on moving to draft")
+			}
+			select {
+			case ids := <-chatEvents:
+				if !slices.Equal(ids, []string{"ses_draft"}) {
+					t.Fatalf("agent-chats-changed sessionIds = %v, want [ses_draft]", ids)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("no agent-chats-changed event on moving to draft")
+			}
+		})
+	}
+}
+
 func TestDeleteClearsAgentAttachmentAndRestoreLeavesNone(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
