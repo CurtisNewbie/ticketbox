@@ -119,6 +119,7 @@ type Ticket struct {
 	Home                 string           `json:"home" gorm:"not null"`
 	Description          string           `json:"description" gorm:"not null;default:''"`
 	Status               string           `json:"status" gorm:"not null;index:idx_ticket_status_created,priority:1"`
+	Prioritized          bool             `json:"prioritized" gorm:"not null;default:false"`
 	FollowUpOf           string           `json:"followUpOf" gorm:"not null;default:''"`
 	FollowedRemark       string           `json:"followedRemark" gorm:"not null;default:''"`
 	DoneRemark           string           `json:"doneRemark" gorm:"not null;default:''"`
@@ -146,6 +147,7 @@ type Entry struct {
 	Home               string           `json:"home"`
 	Description        string           `json:"description"`
 	Status             string           `json:"status"`
+	Prioritized        bool             `json:"prioritized"`
 	FollowUpOf         string           `json:"followUpOf"`
 	FollowedRemark     string           `json:"followedRemark"`
 	DoneRemark         string           `json:"doneRemark"`
@@ -586,6 +588,7 @@ type UpdateParam struct {
 	Title       string
 	Home        string
 	Description string
+	Prioritized *bool
 	ImageIds    []string
 	ArtifactIds []string
 }
@@ -644,14 +647,17 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 				return err
 			}
 		}
-		if err := dbquery.NewQuery(rail, tx).
+		update := dbquery.NewQuery(rail, tx).
 			Table(TableTicket).
 			Eq("record_id", p.RecordId).
 			Set("title", title).
 			Set("home", home).
 			Set("description", description).
-			Set("updated_at", now).
-			UpdateAny(); err != nil {
+			Set("updated_at", now)
+		if p.Prioritized != nil {
+			update = update.Set("prioritized", *p.Prioritized)
+		}
+		if err := update.UpdateAny(); err != nil {
 			return errs.Wrapf(err, "failed to update ticket %s", p.RecordId)
 		}
 		if p.ImageIds != nil {
@@ -678,6 +684,9 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	RemoveArtifactFiles(rail, removedArtifacts)
 	notifyTicketChanged()
 	t.Title, t.Home, t.Description = title, home, description
+	if p.Prioritized != nil {
+		t.Prioritized = *p.Prioritized
+	}
 	linkSession, err := FindAgentChatSessionId(rail, db, p.RecordId)
 	if err != nil {
 		return Entry{}, err
@@ -1570,6 +1579,7 @@ func toEntry(t Ticket, images []TicketImage, artifacts []TicketArtifact) Entry {
 		Home:               t.Home,
 		Description:        t.Description,
 		Status:             t.Status,
+		Prioritized:        t.Prioritized,
 		FollowUpOf:         t.FollowUpOf,
 		FollowedRemark:     t.FollowedRemark,
 		DoneRemark:         t.DoneRemark,

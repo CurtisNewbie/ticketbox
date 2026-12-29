@@ -2841,6 +2841,7 @@
     - "title": (string) 
     - "home": (string) 
     - "description": (string) 
+    - "prioritized": (bool) 
     - "editedAt": (int64) 
     - "imageIds": ([]string) 
 - JSON Response:
@@ -2853,6 +2854,7 @@
       - "title": (string) 
       - "home": (string) 
       - "description": (string) 
+      - "prioritized": (bool) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -2864,7 +2866,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/edit-draft/ticket/save' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"recordId":"","ticketId":"","title":""}'
+    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"prioritized":false,"recordId":"","ticketId":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -2875,6 +2877,7 @@
   	Title string `json:"title"`
   	Home string `json:"home"`
   	Description string `json:"description"`
+  	Prioritized bool `json:"prioritized"`
   	EditedAt int64 `json:"editedAt"`
   	ImageIds []string `json:"imageIds"`
   }
@@ -2885,6 +2888,7 @@
   	Title string `json:"title"`
   	Home string `json:"home"`
   	Description string `json:"description"`
+  	Prioritized bool `json:"prioritized"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -2919,6 +2923,7 @@
     title?: string;
     home?: string;
     description?: string;
+    prioritized?: boolean;
     editedAt?: number;
     imageIds?: string[];
   }
@@ -2936,6 +2941,7 @@
     title?: string;
     home?: string;
     description?: string;
+    prioritized?: boolean;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -2993,6 +2999,7 @@
       - "title": (string) 
       - "home": (string) 
       - "description": (string) 
+      - "prioritized": (bool) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3013,6 +3020,7 @@
   	Title string `json:"title"`
   	Home string `json:"home"`
   	Description string `json:"description"`
+  	Prioritized bool `json:"prioritized"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3054,6 +3062,7 @@
     title?: string;
     home?: string;
     description?: string;
+    prioritized?: boolean;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3193,6 +3202,7 @@
         - "title": (string) 
         - "home": (string) 
         - "description": (string) 
+        - "prioritized": (bool) 
         - "editedAt": (int64) 
         - "images": ([]ticket.TicketImage) 
           - "id": (string) 
@@ -3217,6 +3227,7 @@
   	Title string `json:"title"`
   	Home string `json:"home"`
   	Description string `json:"description"`
+  	Prioritized bool `json:"prioritized"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3262,6 +3273,7 @@
     title?: string;
     home?: string;
     description?: string;
+    prioritized?: boolean;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -5275,6 +5287,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
@@ -5333,6 +5346,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -5416,6 +5430,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -5505,6 +5520,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
@@ -5551,6 +5567,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -5625,6 +5642,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -5716,6 +5734,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
@@ -5770,6 +5789,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -5849,6 +5869,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -5925,12 +5946,13 @@
 
 ## POST /ticket/update
 
-- Description: Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
+- Description: Edit a ticket title, home, description and prioritized flag (omitted preserves it); omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
 - JSON Request:
     - "id": (string) 
     - "title": (string) 
     - "home": (string) 
     - "description": (string) 
+    - "prioritized": (*bool) 
     - "imageIds": ([]string) 
     - "artifactIds": ([]string) 
 - JSON Response:
@@ -5943,6 +5965,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
@@ -5980,7 +6003,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/update' \
     -H 'Content-Type: application/json' \
-    -d '{"artifactIds":[],"description":"","home":"","id":"","imageIds":[],"title":""}'
+    -d '{"artifactIds":[],"description":"","home":"","id":"","imageIds":[],"prioritized":false,"title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -5990,6 +6013,7 @@
   	Title string `json:"title"`
   	Home string `json:"home"`
   	Description string `json:"description"`
+  	Prioritized *bool `json:"prioritized"`
   	ImageIds []string `json:"imageIds"`
   	ArtifactIds []string `json:"artifactIds"`
   }
@@ -6000,6 +6024,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -6044,7 +6069,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
+  // Edit a ticket title, home, description and prioritized flag (omitted preserves it); omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
   func UpdateTicket(rail miso.Rail, req UpdateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/update", "ticketbox").
@@ -6065,6 +6090,7 @@
     title?: string;
     home?: string;
     description?: string;
+    prioritized?: boolean;
     imageIds?: string[];
     artifactIds?: string[];
   }
@@ -6082,6 +6108,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -6985,6 +7012,7 @@
         - "home": (string) 
         - "description": (string) 
         - "status": (string) 
+        - "prioritized": (bool) 
         - "followUpOf": (string) 
         - "followedRemark": (string) 
         - "doneRemark": (string) 
@@ -7049,6 +7077,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -7145,6 +7174,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -7254,6 +7284,7 @@
         - "home": (string) 
         - "description": (string) 
         - "status": (string) 
+        - "prioritized": (bool) 
         - "followUpOf": (string) 
         - "followedRemark": (string) 
         - "doneRemark": (string) 
@@ -7318,6 +7349,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -7414,6 +7446,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -7507,6 +7540,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
@@ -7559,6 +7593,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -7636,6 +7671,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;
@@ -7725,6 +7761,7 @@
       - "home": (string) 
       - "description": (string) 
       - "status": (string) 
+      - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
@@ -7777,6 +7814,7 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Status string `json:"status"`
+  	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
@@ -7854,6 +7892,7 @@
     home?: string;
     description?: string;
     status?: string;
+    prioritized?: boolean;
     followUpOf?: string;
     followedRemark?: string;
     doneRemark?: string;

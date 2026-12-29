@@ -85,6 +85,10 @@ _Avoid_: Saved home, frequent home, repo option
 The per-Home automatic Ticket worker. One Worker exists per active **Home Option**; while started it claims that Home's **Ready** **Tickets** one at a time into **Followed** and gives each a fresh **Worker Session**. A Worker can be stopped to drain its current **Worker Session**, and it stays stopped when that session ends.
 _Avoid_: Bot, Auto Agent, Auto Worker, dispatcher
 
+**Prioritized**:
+A binary attribute of a **Ticket** that makes its **Home**'s **Worker** claim it before non-prioritized **Ready** **Tickets**, while each group keeps oldest-first order. The user sets it while the **Ticket** is editable and it persists through **Status** changes; it does not change **Spawn** or the ticket list page order.
+_Avoid_: Pinned, starred, urgent, high priority
+
 **Worker Session**:
 One opencode session and tmux window a **Worker** starts for one **Ticket**. It runs the worker prompt, ends through the session finish API or when the **Ticket** leaves **Followed**, and remains viewable as an **Agent Chat** marked as worker-created.
 _Avoid_: Bot session, Worker run, Worker chat

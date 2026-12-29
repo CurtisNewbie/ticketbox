@@ -1236,6 +1236,9 @@ func claimableTicketsForHome(home string, ready []ticket.Ticket) []ticket.Ticket
 		result = append(result, t)
 	}
 	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].Prioritized != result[j].Prioritized {
+			return result[i].Prioritized
+		}
 		if !result[i].CreatedAt.Equal(result[j].CreatedAt.Time) {
 			return result[i].CreatedAt.Time.Before(result[j].CreatedAt.Time)
 		}

@@ -196,7 +196,8 @@
   var FIELDS = [
     { key: 'title', label: 'Title', multiline: false },
     { key: 'home', label: 'Home', multiline: false },
-    { key: 'description', label: 'Description', multiline: true }
+    { key: 'description', label: 'Description', multiline: true },
+    { key: 'prioritized', label: 'Prioritized', multiline: false }
   ];
   var TICKET_TABLE_COLUMNS = [
     { key: 'select', label: '', field: null, kind: CELL_KIND_SELECT },
@@ -359,8 +360,8 @@
   function fieldRows(field, oldText, newText) {
     if (!field.multiline) {
       return [
-        { type: OP_DEL, text: oldText, oldNo: 1 },
-        { type: OP_INS, text: newText, newNo: 1 }
+        { type: OP_DEL, text: String(oldText), oldNo: 1 },
+        { type: OP_INS, text: String(newText), newNo: 1 }
       ];
     }
     var ops = lineOps(oldText, newText);
@@ -4680,7 +4681,8 @@
   function fieldsMatch(fields, saved) {
     return fields.title === saved.title &&
       fields.home === saved.home &&
-      fields.description === saved.description;
+      fields.description === saved.description &&
+      !!fields.prioritized === !!saved.prioritized;
   }
 
   function statusChangeOutcome(fields, saved) {
@@ -4730,6 +4732,13 @@
     return { visible: n > 0, count: n };
   }
 
+  function prioritizedMarkerView(ticket) {
+    if (!ticket || ticket.prioritized !== true) {
+      return null;
+    }
+    return { visible: true, tooltip: 'Prioritized', accessibleLabel: 'Prioritized' };
+  }
+
   function statusGroups(tickets, statuses) {
     var list = Array.isArray(tickets) ? tickets : [];
     var metadata = Array.isArray(statuses) ? statuses : [];
@@ -4773,6 +4782,7 @@
       };
       if (column.key === COLUMN_KEY_TITLE) {
         cell.tooltip = titleTooltip(source.title, source.id);
+        cell.prioritized = prioritizedMarkerView(source);
         cell.unreadBadge = unreadBadgeView(deleted ? 0 : source.unreadCommentCount);
         var statusView = agentRowSessionStatusView(source.agentAttachment, deleted);
         cell.agentStatus = statusView.visible ? statusView : null;
@@ -6260,6 +6270,7 @@
     statusChangeOutcome: statusChangeOutcome,
     rowActions: rowActions,
     unreadBadgeView: unreadBadgeView,
+    prioritizedMarkerView: prioritizedMarkerView,
     statusGroups: statusGroups,
     titleTooltip: titleTooltip,
     ticketTableRow: ticketTableRow,

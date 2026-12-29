@@ -88,7 +88,7 @@ test('embedded ticket table passes item.tooltip to cutCell and titleCell and the
   );
   assert.match(
     indexSource,
-    /if \(item\.kind === TicketboxTicketLogic\.CELL_KIND_TEXT\) \{\s*if \(item\.unreadBadge\) \{\s*return titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus\);\s*\}\s*return cutCell\(item\.value, item\.tooltip\);\s*\}/
+    /if \(item\.kind === TicketboxTicketLogic\.CELL_KIND_TEXT\) \{\s*if \(item\.unreadBadge\) \{\s*return titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized\);\s*\}\s*return cutCell\(item\.value, item\.tooltip\);\s*\}/
   );
   assert.match(
     indexSource,
@@ -96,7 +96,7 @@ test('embedded ticket table passes item.tooltip to cutCell and titleCell and the
   );
   assert.match(
     indexSource,
-    /function titleCell\(text, tooltip, badge, agentStatus\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/
+    /function titleCell\(text, tooltip, badge, agentStatus, prioritized\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/
   );
 });
 
@@ -193,20 +193,22 @@ test('saveButtonVisible shows only for an editable ticket with changes outside r
   assert.equal(logic.saveButtonVisible(true, true, true), false);
 });
 
-test('fieldsMatch compares Title, Home and Description only', () => {
-  const saved = { title: 'Title', home: 'Home', description: 'Description', status: 'draft' };
-  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Home', description: 'Description' }, saved), true);
-  assert.equal(logic.fieldsMatch({ title: 'Changed', home: 'Home', description: 'Description' }, saved), false);
-  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Changed', description: 'Description' }, saved), false);
-  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Home', description: 'Changed' }, saved), false);
+test('fieldsMatch compares Title, Home, Description and Prioritized', () => {
+  const saved = { title: 'Title', home: 'Home', description: 'Description', prioritized: false, status: 'draft' };
+  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Home', description: 'Description', prioritized: false }, saved), true);
+  assert.equal(logic.fieldsMatch({ title: 'Changed', home: 'Home', description: 'Description', prioritized: false }, saved), false);
+  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Changed', description: 'Description', prioritized: false }, saved), false);
+  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Home', description: 'Changed', prioritized: false }, saved), false);
+  assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Home', description: 'Description', prioritized: true }, saved), false);
 });
 
-test('statusChangeOutcome closes only when Title, Home and Description match the saved ticket', () => {
-  const saved = { title: 'Title', home: 'Home', description: 'Description' };
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Description' }, saved), 'close');
-  assert.equal(logic.statusChangeOutcome({ title: 'Changed', home: 'Home', description: 'Description' }, saved), 'stay');
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Changed', description: 'Description' }, saved), 'stay');
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Changed' }, saved), 'stay');
+test('statusChangeOutcome closes only when Title, Home, Description and Prioritized match the saved ticket', () => {
+  const saved = { title: 'Title', home: 'Home', description: 'Description', prioritized: false };
+  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Description', prioritized: false }, saved), 'close');
+  assert.equal(logic.statusChangeOutcome({ title: 'Changed', home: 'Home', description: 'Description', prioritized: false }, saved), 'stay');
+  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Changed', description: 'Description', prioritized: false }, saved), 'stay');
+  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Changed', prioritized: false }, saved), 'stay');
+  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Description', prioritized: true }, saved), 'stay');
 });
 
 test('rowActions shows Edit only on every live row', () => {
@@ -222,11 +224,12 @@ test('rowActions offers Restore only on restorable deleted rows and no action ot
   assert.deepEqual(logic.rowActions(null, true), []);
 });
 
-test('field descriptors keep Title, Home and Description ordering', () => {
+test('field descriptors keep Title, Home, Description and Prioritized ordering', () => {
   assert.deepEqual(logic.FIELDS, [
     { key: 'title', label: 'Title', multiline: false },
     { key: 'home', label: 'Home', multiline: false },
-    { key: 'description', label: 'Description', multiline: true }
+    { key: 'description', label: 'Description', multiline: true },
+    { key: 'prioritized', label: 'Prioritized', multiline: false }
   ]);
 });
 
@@ -1091,7 +1094,7 @@ test('ticket table rows map updatedAt to the Updated At cell and omit createdAt'
   };
   const expected = [
     { key: 'select', kind: logic.CELL_KIND_SELECT, value: null },
-    { key: 'title', kind: logic.CELL_KIND_TEXT, value: 'Title', tooltip: 'Title \u00b7 t-1', unreadBadge: { visible: false, count: 0 }, agentStatus: null },
+    { key: 'title', kind: logic.CELL_KIND_TEXT, value: 'Title', tooltip: 'Title \u00b7 t-1', prioritized: null, unreadBadge: { visible: false, count: 0 }, agentStatus: null },
     { key: 'status', kind: logic.CELL_KIND_STATUS, value: 'draft' },
     { key: 'home', kind: logic.CELL_KIND_TEXT, value: 'ticketbox' },
     { key: 'updatedAt', kind: logic.CELL_KIND_TIME, value: 1700000060000 },
@@ -1115,6 +1118,7 @@ test('ticket table title tooltip appends the last 8 record id chars and leaves o
     kind: logic.CELL_KIND_TEXT,
     value: 'Fix login bug',
     tooltip: 'Fix login bug \u00b7 6MMWX122',
+    prioritized: null,
     unreadBadge: { visible: false, count: 0 },
     agentStatus: null
   });
@@ -2222,6 +2226,27 @@ test('spawnEachRequests builds one payload per selected ticket snapshot in selec
   assert.deepEqual(logic.spawnEachRequests([]), []);
 });
 
+test('spawn selection order ignores prioritized for batch and each requests', () => {
+  const tickets = [
+    { id: 'a', status: 'ready', home: 'ticketbox', prioritized: false },
+    { id: 'b', status: 'ready', home: 'ticketbox', prioritized: true },
+    { id: 'c', status: 'ready', home: 'ticketbox', prioritized: true }
+  ];
+  const selection = ['a', 'c', 'b'].reduce((selected, id) => {
+    const ticket = tickets.find((item) => item.id === id);
+    return logic.spawnSelectionAdd(selected, ticket);
+  }, []);
+  assert.deepEqual(selection.map((entry) => entry.id), ['a', 'c', 'b']);
+  assert.deepEqual(logic.spawnBatchRequests(selection), [
+    { ticketIds: ['a', 'c', 'b'], agent: 'opencode' }
+  ]);
+  assert.deepEqual(logic.spawnEachRequests(selection), [
+    { ticketIds: ['a'], agent: 'opencode' },
+    { ticketIds: ['c'], agent: 'opencode' },
+    { ticketIds: ['b'], agent: 'opencode' }
+  ]);
+});
+
 test('runSpawnRequests runs requests sequentially and stops at the first failure', async () => {
   const requests = [
     { ticketIds: ['a'], agent: 'opencode' },
@@ -2922,9 +2947,9 @@ test('frontend markup and wiring show the unread badge beside Title and mark Com
   assert.match(index, /\.title-cell\s*\{[^}]*display:\s*flex/);
   assert.match(index, /\.title-cell-text\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(index, /\.unread-badge\s*\{[^}]*border-radius:\s*999px/);
-  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/);
+  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/);
   assert.match(index, /circle\.className = 'unread-badge'/);
-  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus\)/);
+  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized\)/);
   assert.match(index, /TicketboxTicketLogic\.loadTicketComments\(/);
   assert.match(index, /postJson\('\/ticket\/comments\/read', \{ id: id \}\)/);
 });
@@ -11708,7 +11733,7 @@ test('embedded dialogs wrap only create and edit save payloads and keep drafts a
   );
   assert.match(
     index,
-    /function ticketEditFields\(\) \{\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value\s*\};/
+    /function ticketEditFields\(\) \{\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value,\s*prioritized: byId\('t-edit-prioritized'\)\.checked\s*\};/
   );
   assert.match(
     index,
@@ -28739,4 +28764,153 @@ test('embedded page container caps content width at 1920px, stays centered with 
   assert.match(rule[1], /max-width:\s*1920px/);
   assert.match(rule[1], /margin:\s*0 auto/);
   assert.match(rule[1], /padding:\s*24px/);
+});
+
+test('fieldRows renders a Prioritized change as false and true lines', () => {
+  const prioritized = logic.FIELDS.find((field) => field.key === 'prioritized');
+  assert.ok(prioritized, 'missing Prioritized field descriptor');
+  assert.deepEqual(logic.fieldRows(prioritized, false, true), [
+    { type: logic.OP_DEL, text: 'false', oldNo: 1 },
+    { type: logic.OP_INS, text: 'true', newNo: 1 }
+  ]);
+});
+
+test('prioritizedMarkerView exposes a Prioritized marker only for prioritized tickets', () => {
+  assert.equal(logic.prioritizedMarkerView(null), null);
+  assert.equal(logic.prioritizedMarkerView({}), null);
+  assert.equal(logic.prioritizedMarkerView({ prioritized: false }), null);
+  assert.deepEqual(logic.prioritizedMarkerView({ prioritized: true }), {
+    visible: true,
+    tooltip: 'Prioritized',
+    accessibleLabel: 'Prioritized'
+  });
+});
+
+test('ticketTableRow exposes the Prioritized marker view on the Title cell only when prioritized', () => {
+  const base = {
+    id: 't-1',
+    title: 'Title',
+    status: 'ready',
+    home: 'ticketbox',
+    updatedAt: 1700000060000
+  };
+  assert.equal(logic.ticketTableRow(base)[1].prioritized, null);
+  assert.deepEqual(logic.ticketTableRow(Object.assign({}, base, { prioritized: true }))[1].prioritized, {
+    visible: true,
+    tooltip: 'Prioritized',
+    accessibleLabel: 'Prioritized'
+  });
+});
+
+test('Edit dialog markup and wiring include a Prioritized checkbox disabled when read-only and saved with ticket fields', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
+  const checkbox = editDialog.match(/<input[^>]*id="t-edit-prioritized"[^>]*>/);
+  assert.ok(checkbox, 'missing Prioritized checkbox in Edit dialog');
+  assert.match(checkbox[0], /\btype="checkbox"/);
+  assert.match(editDialog, /<label[^>]*class="[^"]*\bprioritized-field\b[^"]*"[^>]*>\s*<input[^>]*id="t-edit-prioritized"[^>]*>\s*Prioritized\s*<\/label>/);
+
+  const renderStart = index.indexOf('function renderEditTicket(ticket, preserveFields) {');
+  const renderEnd = index.indexOf('function setDetailRow(', renderStart);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderEditTicket');
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.match(renderBody, /byId\('t-edit-prioritized'\)\.disabled = !editable;/);
+  assert.match(renderBody, /byId\('t-edit-prioritized'\)\.checked = !!ticket\.prioritized;/);
+
+  const fieldsStart = index.indexOf('function ticketEditFields() {');
+  const fieldsEnd = index.indexOf('function ticketEditImageBaseline()', fieldsStart);
+  assert.ok(fieldsStart !== -1 && fieldsEnd !== -1, 'missing ticket edit field helpers');
+  const fieldsBody = index.slice(fieldsStart, fieldsEnd);
+  assert.match(fieldsBody, /prioritized: byId\('t-edit-prioritized'\)\.checked/);
+  assert.match(fieldsBody, /prioritized: !!openedTicket\.prioritized/);
+
+  const saveStart = index.indexOf('async function saveTicket(ticket) {');
+  const saveEnd = index.indexOf('function showError(id, message) {', saveStart);
+  assert.ok(saveStart !== -1 && saveEnd !== -1, 'missing saveTicket');
+  const saveBody = index.slice(saveStart, saveEnd);
+  assert.match(saveBody, /prioritized: byId\('t-edit-prioritized'\)\.checked/);
+});
+
+test('Edit dialog unsaved drafts store, restore and mirror Prioritized with the other edit fields', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const readStart = index.indexOf('function readStoredTicketEdit(recordId) {');
+  const readEnd = index.indexOf('function writeStoredTicketEdit(edit) {', readStart);
+  const readBody = index.slice(readStart, readEnd);
+  assert.match(readBody, /edit\.prioritized = edit\.prioritized === true;/);
+
+  const writeStart = index.indexOf('function writeStoredTicketEdit(edit) {');
+  const writeEnd = index.indexOf('function dropStoredTicketEdit(recordId) {', writeStart);
+  const writeBody = index.slice(writeStart, writeEnd);
+  assert.match(writeBody, /prioritized: !!edit\.prioritized/);
+
+  const saveStart = index.indexOf('function saveTicketEditLocal() {');
+  const saveEnd = index.indexOf('function scheduleTicketEditSave() {', saveStart);
+  const saveBody = index.slice(saveStart, saveEnd);
+  assert.match(saveBody, /existing\.prioritized = !!fields\.prioritized;/);
+  assert.match(saveBody, /prioritized: !!fields\.prioritized/);
+
+  const resumeStart = index.indexOf('function resumeTicketEdit() {');
+  const resumeEnd = index.indexOf('function resetTicketEditFields() {', resumeStart);
+  const resumeBody = index.slice(resumeStart, resumeEnd);
+  assert.match(resumeBody, /byId\('t-edit-prioritized'\)\.checked = !!edit\.prioritized;/);
+
+  const resetStart = index.indexOf('function resetTicketEditFields() {');
+  const resetEnd = index.indexOf('async function discardTicketEdit() {', resetStart);
+  const resetBody = index.slice(resetStart, resetEnd);
+  assert.match(resetBody, /byId\('t-edit-prioritized'\)\.checked = base\.prioritized;/);
+
+  const storeStart = index.indexOf('function storeServerTicketEdit(server) {');
+  const storeEnd = index.indexOf('async function syncTicketEdit(sent) {', storeStart);
+  const storeBody = index.slice(storeStart, storeEnd);
+  assert.match(storeBody, /prioritized: server\.prioritized === true/);
+
+  const syncStart = index.indexOf('async function syncTicketEdit(sent) {');
+  const syncEnd = index.indexOf('async function syncTicketEditDeletion(', syncStart);
+  const syncBody = index.slice(syncStart, syncEnd);
+  assert.match(syncBody, /prioritized: !!sent\.prioritized/);
+});
+
+test('View dialog shows the Prioritized row and marker only for prioritized tickets', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
+  assert.match(viewDialog, /<dt hidden>Prioritized<\/dt><dd id="v-prioritized" hidden><\/dd>/);
+
+  const renderStart = index.indexOf('function renderViewTicket(ticket) {');
+  const renderEnd = index.indexOf('function renderViewAgentAttachment(', renderStart);
+  assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderViewTicket');
+  const renderBody = index.slice(renderStart, renderEnd);
+  assert.match(renderBody, /var prioritized = TicketboxTicketLogic\.prioritizedMarkerView\(ticket\);/);
+  assert.match(renderBody, /setDetailRow\('v-prioritized', !!prioritized\);/);
+  assert.match(renderBody, /renderPrioritizedMarker\('v-prioritized', prioritized\);/);
+  const markerRenderStart = index.indexOf('function renderPrioritizedMarker(id, view) {');
+  const markerRenderEnd = index.indexOf('function ', markerRenderStart + 'function renderPrioritizedMarker(id, view) {'.length);
+  assert.ok(markerRenderStart !== -1 && markerRenderEnd !== -1, 'missing renderPrioritizedMarker');
+  assert.match(index.slice(markerRenderStart, markerRenderEnd), /host\.textContent = '';/);
+});
+
+test('ticket list table and narrow rows show the Prioritized marker beside the title with tooltip and accessible label', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /<template id="prioritized-marker-template">\s*<span class="prioritized-marker" role="img" aria-label="Prioritized" title="Prioritized">[\s\S]*?<\/span>\s*<\/template>/);
+
+  const markerStart = index.indexOf('function prioritizedMarkerNode(view) {');
+  const markerEnd = index.indexOf('function ', markerStart + 'function prioritizedMarkerNode(view) {'.length);
+  assert.ok(markerStart !== -1 && markerEnd !== -1, 'missing prioritizedMarkerNode');
+  const markerBody = index.slice(markerStart, markerEnd);
+  assert.match(markerBody, /if \(!view \|\| !view\.visible\) \{\s*return null;\s*\}/);
+  assert.match(markerBody, /cloneNode\(true\)/);
+  assert.match(markerBody, /marker\.title = view\.tooltip;/);
+  assert.match(markerBody, /marker\.setAttribute\('aria-label', view\.accessibleLabel\);/);
+
+  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized\) \{[\s\S]*?var prioritizedMarker = prioritizedMarkerNode\(prioritized\);\s*if \(prioritizedMarker\) \{\s*wrap\.appendChild\(prioritizedMarker\);\s*\}[\s\S]*?\}/);
+  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized\)/);
+
+  const narrowStart = index.indexOf('function narrowRow(ticket, tickets, deleted) {');
+  const narrowEnd = index.indexOf('function narrowHomeChip(ticket)', narrowStart);
+  assert.ok(narrowStart !== -1 && narrowEnd !== -1, 'missing narrowRow');
+  const narrowBody = index.slice(narrowStart, narrowEnd);
+  assert.match(narrowBody, /var prioritizedMarker = prioritizedMarkerNode\(TicketboxTicketLogic\.prioritizedMarkerView\(ticket\)\);\s*if \(prioritizedMarker\) \{\s*titleLine\.appendChild\(prioritizedMarker\);\s*\}/);
+
+  const rule = index.match(/\.prioritized-marker\s*\{([^}]*)\}/);
+  assert.ok(rule, 'missing .prioritized-marker style');
+  assert.match(rule[1], /display:\s*inline-flex/);
 });

@@ -193,6 +193,141 @@ func expectedWorkerPrompt(home, ticketId, ticketTitle, sessionId, extraPrompt st
 	return strings.Join(lines, "\n")
 }
 
+func prioritizeWorkerTicket(t *testing.T, rail miso.Rail, db *gorm.DB, entry ticket.Entry, prioritized bool) ticket.Entry {
+	t.Helper()
+	value := prioritized
+	updated, err := ticket.Update(rail, db, ticket.UpdateParam{
+		RecordId: entry.RecordId, Title: entry.Title, Home: entry.Home, Description: entry.Description,
+		Prioritized: &value,
+	})
+	if err != nil {
+		t.Fatalf("set prioritized=%v on ticket %q: %v", prioritized, entry.Title, err)
+	}
+	return updated
+}
+
+func TestWorkerClaimsPrioritizedReadyTicketsFirstOldestFirstAndKeepsEligibility(t *testing.T) {
+	db := newWorkerTestDB(t)
+	rail := miso.EmptyRail()
+	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
+
+	deleted := createWorkerTicket(t, rail, db, "ticketbox", "Prioritized deleted", ticket.StatusReady)
+	prioritizeWorkerTicket(t, rail, db, deleted, true)
+	if _, err := ticket.Delete(rail, db, deleted.RecordId); err != nil {
+		t.Fatalf("delete prioritized ticket: %v", err)
+	}
+	attached := createWorkerTicket(t, rail, db, "ticketbox", "Prioritized attached", ticket.StatusReady)
+	prioritizeWorkerTicket(t, rail, db, attached, true)
+	if err := ticket.RecordAgentAttachments(rail, db, ticket.RecordAgentAttachmentsParam{
+		TicketIds: []string{attached.RecordId}, Agent: spawn.AgentOpencode, SessionId: "ses_manual",
+		TmuxSession: "dev", TmuxWindowId: "@manual", TmuxWindowName: "manual",
+	}); err != nil {
+		t.Fatalf("attach prioritized ticket: %v", err)
+	}
+	otherHome := createWorkerTicket(t, rail, db, "other", "Prioritized other home", ticket.StatusReady)
+	prioritizeWorkerTicket(t, rail, db, otherHome, true)
+	followed := createWorkerTicket(t, rail, db, "ticketbox", "Prioritized followed", ticket.StatusReady)
+	prioritizeWorkerTicket(t, rail, db, followed, true)
+	if _, err := ticket.Transition(rail, db, followed.RecordId, ticket.StatusFollowed, "manual"); err != nil {
+		t.Fatalf("follow prioritized ticket: %v", err)
+	}
+	draft := createWorkerTicket(t, rail, db, "ticketbox", "Prioritized draft", ticket.StatusDraft)
+	prioritizeWorkerTicket(t, rail, db, draft, true)
+
+	settleTickets()
+	oldNormal := createWorkerTicket(t, rail, db, "ticketbox", "Old normal", ticket.StatusReady)
+	settleTickets()
+	secondNormal := createWorkerTicket(t, rail, db, " TICKETBOX ", "Second normal", ticket.StatusReady)
+	settleTickets()
+	prioritizedOld := createWorkerTicket(t, rail, db, "ticketbox", "Prioritized old", ticket.StatusReady)
+	prioritizeWorkerTicket(t, rail, db, prioritizedOld, true)
+	settleTickets()
+	prioritizedNew := createWorkerTicket(t, rail, db, "ticketbox", "Prioritized new", ticket.StatusReady)
+	prioritizeWorkerTicket(t, rail, db, prioritizedNew, true)
+
+	launcher := newFakeWorkerLauncher()
+	svc := NewService(launcher, nil)
+	list, err := svc.List(rail, db, 0, 0)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(list.Workers) != 1 || list.Workers[0].QueuedCount != 4 ||
+		list.Workers[0].NextTicket == nil || list.Workers[0].NextTicket.ID != prioritizedOld.RecordId {
+		t.Fatalf("worker before start = %+v, want queued 4 and next prioritized old", list.Workers)
+	}
+
+	started, err := svc.Start(rail, db, opt.RecordId)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if started.CurrentTicket == nil || started.CurrentTicket.ID != prioritizedOld.RecordId {
+		t.Fatalf("started currentTicket = %+v, want prioritized old %s", started.CurrentTicket, prioritizedOld.RecordId)
+	}
+	if started.QueuedCount != 3 || started.NextTicket == nil || started.NextTicket.ID != prioritizedNew.RecordId {
+		t.Fatalf("started queue = %d %+v, want queued 3 and next prioritized new", started.QueuedCount, started.NextTicket)
+	}
+	claimed, err := ticket.Get(rail, db, prioritizedOld.RecordId)
+	if err != nil {
+		t.Fatalf("Get claimed ticket: %v", err)
+	}
+	if !claimed.Prioritized {
+		t.Fatalf("claimed prioritized = %v, want true", claimed.Prioritized)
+	}
+
+	steps := []struct {
+		current         ticket.Entry
+		expectedCurrent *ticket.Entry
+		expectedNext    *ticket.Entry
+		queue           int
+	}{
+		{prioritizedOld, &prioritizedNew, &oldNormal, 2},
+		{prioritizedNew, &oldNormal, &secondNormal, 1},
+		{oldNormal, &secondNormal, nil, 0},
+	}
+	for _, step := range steps {
+		if _, err := ticket.Transition(rail, db, step.current.RecordId, ticket.StatusDone, "done"); err != nil {
+			t.Fatalf("transition %s done: %v", step.current.Title, err)
+		}
+		if err := svc.Reconcile(rail, db); err != nil {
+			t.Fatalf("Reconcile: %v", err)
+		}
+		list, err := svc.List(rail, db, 0, 0)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if len(list.Workers) != 1 {
+			t.Fatalf("workers after %s = %+v, want one worker", step.current.Title, list.Workers)
+		}
+		current := list.Workers[0].CurrentTicket
+		if step.expectedCurrent == nil {
+			if current != nil {
+				t.Fatalf("current ticket after %s = %+v, want nil", step.current.Title, current)
+			}
+		} else if current == nil || current.ID != step.expectedCurrent.RecordId {
+			t.Fatalf("current ticket after %s = %+v, want %s", step.current.Title, current, step.expectedCurrent.Title)
+		}
+		if list.Workers[0].QueuedCount != step.queue {
+			t.Fatalf("queued count after %s = %d, want %d", step.current.Title, list.Workers[0].QueuedCount, step.queue)
+		}
+		next := list.Workers[0].NextTicket
+		if step.expectedNext == nil {
+			if next != nil {
+				t.Fatalf("next ticket after %s = %+v, want nil", step.current.Title, next)
+			}
+		} else if next == nil || next.ID != step.expectedNext.RecordId {
+			t.Fatalf("next ticket after %s = %+v, want %s", step.current.Title, next, step.expectedNext.Title)
+		}
+		done, err := ticket.Get(rail, db, step.current.RecordId)
+		if err != nil {
+			t.Fatalf("Get done ticket: %v", err)
+		}
+		wantPrioritized := step.current.RecordId == prioritizedOld.RecordId || step.current.RecordId == prioritizedNew.RecordId
+		if done.Prioritized != wantPrioritized {
+			t.Fatalf("%s prioritized after Done = %v, want %v", step.current.Title, done.Prioritized, wantPrioritized)
+		}
+	}
+}
+
 func TestWorkerStartClaimsOldestEligibleTicketWithExactPromptAndDedicatedSession(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/editdraft"
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
@@ -172,6 +173,62 @@ func TestCreateTicketEndpoint(t *testing.T) {
 	}
 	if resp.Data.CreatedAt.IsZero() || resp.Data.UpdatedAt.IsZero() {
 		t.Fatalf("timestamps not set: %+v", resp.Data)
+	}
+}
+
+type prioritizedEntryResult struct {
+	Error          bool
+	ErrorCode      string
+	Msg            string
+	Data           ticket.Entry
+	HasPrioritized bool
+}
+
+func decodePrioritizedEntry(t *testing.T, rec *httptest.ResponseRecorder) prioritizedEntryResult {
+	t.Helper()
+	raw := decodeResp[json.RawMessage](t, rec)
+	result := prioritizedEntryResult{Error: raw.Error, ErrorCode: raw.ErrorCode, Msg: raw.Msg}
+	if len(raw.Data) == 0 || string(raw.Data) == "null" {
+		return result
+	}
+	if err := json.Unmarshal(raw.Data, &result.Data); err != nil {
+		t.Fatalf("decode entry data %s: %v", raw.Data, err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw.Data, &fields); err != nil {
+		t.Fatalf("decode entry fields %s: %v", raw.Data, err)
+	}
+	_, result.HasPrioritized = fields["prioritized"]
+	return result
+}
+
+func TestCreateTicketEndpointDefaultsPrioritizedFalseAndExposesField(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	rec := serve(t, engine, http.MethodPost, "/ticket/create", `{
+		"title": "Ship the box",
+		"home": "ticketbox",
+		"description": "The box lists tickets.",
+		"status": "ready"
+	}`)
+	resp := decodePrioritizedEntry(t, rec)
+	if resp.Error {
+		t.Fatalf("error response: %+v", resp)
+	}
+	if !resp.HasPrioritized {
+		t.Fatalf("created response missing prioritized: %s", rec.Body.String())
+	}
+	if resp.Data.Prioritized {
+		t.Fatalf("created prioritized = %v, want false", resp.Data.Prioritized)
+	}
+
+	getResp := decodePrioritizedEntry(t, serve(t, engine, http.MethodGet, "/ticket/get?id="+resp.Data.RecordId, ""))
+	if getResp.Error {
+		t.Fatalf("get: %+v", getResp)
+	}
+	if !getResp.HasPrioritized || getResp.Data.Prioritized {
+		t.Fatalf("get prioritized = %+v, want present false", getResp)
 	}
 }
 
@@ -509,6 +566,168 @@ func TestUpdateTicketEndpointAcceptsClearedDescription(t *testing.T) {
 	}
 	if stored := listTicket(t, engine, created.RecordId); stored.Description != "" {
 		t.Fatalf("listed description = %q, want empty", stored.Description)
+	}
+}
+
+func postUpdatePriority(t *testing.T, engine *gin.Engine, id, title, home, description string, prioritized bool) prioritizedEntryResult {
+	t.Helper()
+	body := fmt.Sprintf(`{"id":%q,"title":%q,"home":%q,"description":%q,"prioritized":%t}`, id, title, home, description, prioritized)
+	return decodePrioritizedEntry(t, serve(t, engine, http.MethodPost, "/ticket/update", body))
+}
+
+func TestUpdateTicketEndpointStoresPreservesAndClearsPrioritized(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	created := createTicket(t, engine, ticket.StatusReady)
+
+	set := postUpdatePriority(t, engine, created.RecordId, "title", "ticketbox", "d", true)
+	if set.Error {
+		t.Fatalf("set prioritized: %+v", set)
+	}
+	if !set.HasPrioritized || !set.Data.Prioritized {
+		t.Fatalf("updated prioritized = %+v, want present true", set)
+	}
+	stored := listTicket(t, engine, created.RecordId)
+	if !stored.Prioritized {
+		t.Fatalf("listed prioritized = %v, want true", stored.Prioritized)
+	}
+
+	omitted := postUpdate(t, engine, created.RecordId, "renamed", "ticketbox", "d")
+	if omitted.Error || !omitted.Data.Prioritized {
+		t.Fatalf("omitted prioritized response = %+v, want preserved true", omitted)
+	}
+	if stored := listTicket(t, engine, created.RecordId); !stored.Prioritized {
+		t.Fatalf("listed prioritized after omit = %v, want true", stored.Prioritized)
+	}
+
+	cleared := postUpdatePriority(t, engine, created.RecordId, "renamed", "ticketbox", "d", false)
+	if cleared.Error {
+		t.Fatalf("clear prioritized: %+v", cleared)
+	}
+	if !cleared.HasPrioritized || cleared.Data.Prioritized {
+		t.Fatalf("cleared prioritized = %+v, want present false", cleared)
+	}
+	if stored := listTicket(t, engine, created.RecordId); stored.Prioritized {
+		t.Fatalf("listed prioritized after clear = %v, want false", stored.Prioritized)
+	}
+}
+
+func TestUpdatePrioritizedOnNonEditableTicketReturnsReadOnlyAndKeepsValue(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	followedTicket := createTicket(t, engine, ticket.StatusReady)
+	if resp := postUpdatePriority(t, engine, followedTicket.RecordId, "title", "ticketbox", "d", true); resp.Error {
+		t.Fatalf("set ready prioritized: %+v", resp)
+	}
+	if resp := postStatus(t, engine, followedTicket.RecordId, ticket.StatusFollowed); resp.Error {
+		t.Fatalf("follow: %+v", resp)
+	}
+	if resp := postUpdatePriority(t, engine, followedTicket.RecordId, "title", "ticketbox", "d", false); resp.ErrorCode != ticket.ErrCodeTicketReadOnly {
+		t.Fatalf("followed errorCode = %q, want %q", resp.ErrorCode, ticket.ErrCodeTicketReadOnly)
+	}
+	if stored := listTicket(t, engine, followedTicket.RecordId); !stored.Prioritized {
+		t.Fatalf("followed prioritized = %v, want true", stored.Prioritized)
+	}
+
+	doneTicket := createTicket(t, engine, ticket.StatusReady)
+	if resp := postUpdatePriority(t, engine, doneTicket.RecordId, "title", "ticketbox", "d", true); resp.Error {
+		t.Fatalf("set done candidate prioritized: %+v", resp)
+	}
+	if resp := postStatus(t, engine, doneTicket.RecordId, ticket.StatusFollowed); resp.Error {
+		t.Fatalf("follow done candidate: %+v", resp)
+	}
+	if resp := postStatus(t, engine, doneTicket.RecordId, ticket.StatusDone); resp.Error {
+		t.Fatalf("done: %+v", resp)
+	}
+	if resp := postUpdatePriority(t, engine, doneTicket.RecordId, "title", "ticketbox", "d", false); resp.ErrorCode != ticket.ErrCodeTicketReadOnly {
+		t.Fatalf("done errorCode = %q, want %q", resp.ErrorCode, ticket.ErrCodeTicketReadOnly)
+	}
+	if stored := listTicket(t, engine, doneTicket.RecordId); !stored.Prioritized {
+		t.Fatalf("done prioritized = %v, want true", stored.Prioritized)
+	}
+
+	closedTicket := createTicket(t, engine, ticket.StatusDraft)
+	if resp := postUpdatePriority(t, engine, closedTicket.RecordId, "title", "ticketbox", "d", true); resp.Error {
+		t.Fatalf("set closed candidate prioritized: %+v", resp)
+	}
+	if resp := postStatus(t, engine, closedTicket.RecordId, ticket.StatusClosed); resp.Error {
+		t.Fatalf("close: %+v", resp)
+	}
+	if resp := postUpdatePriority(t, engine, closedTicket.RecordId, "title", "ticketbox", "d", false); resp.ErrorCode != ticket.ErrCodeTicketReadOnly {
+		t.Fatalf("closed errorCode = %q, want %q", resp.ErrorCode, ticket.ErrCodeTicketReadOnly)
+	}
+	if stored := listTicket(t, engine, closedTicket.RecordId); !stored.Prioritized {
+		t.Fatalf("closed prioritized = %v, want true", stored.Prioritized)
+	}
+}
+
+func TestTicketPrioritizedPersistsAcrossTransitionsDeleteAndRestore(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	created := createTicket(t, engine, ticket.StatusReady)
+	if resp := postUpdatePriority(t, engine, created.RecordId, "title", "ticketbox", "d", true); resp.Error {
+		t.Fatalf("set prioritized: %+v", resp)
+	}
+	followed := decodePrioritizedEntry(t, serve(t, engine, http.MethodPost, "/ticket/status", fmt.Sprintf(`{"id":%q,"status":%q,"remark":""}`, created.RecordId, ticket.StatusFollowed)))
+	if followed.Error || !followed.HasPrioritized || !followed.Data.Prioritized {
+		t.Fatalf("followed prioritized = %+v, want present true", followed)
+	}
+	done := decodePrioritizedEntry(t, serve(t, engine, http.MethodPost, "/ticket/status", fmt.Sprintf(`{"id":%q,"status":%q,"remark":"done"}`, created.RecordId, ticket.StatusDone)))
+	if done.Error || !done.HasPrioritized || !done.Data.Prioritized {
+		t.Fatalf("done prioritized = %+v, want present true", done)
+	}
+	deleted := decodePrioritizedEntry(t, serve(t, engine, http.MethodPost, "/ticket/delete", fmt.Sprintf(`{"id":%q}`, created.RecordId)))
+	if deleted.Error || !deleted.HasPrioritized || !deleted.Data.Prioritized {
+		t.Fatalf("deleted prioritized = %+v, want present true", deleted)
+	}
+	restored := decodePrioritizedEntry(t, serve(t, engine, http.MethodPost, "/ticket/restore", fmt.Sprintf(`{"id":%q}`, created.RecordId)))
+	if restored.Error || !restored.HasPrioritized || !restored.Data.Prioritized {
+		t.Fatalf("restored prioritized = %+v, want present true", restored)
+	}
+
+	closed := createTicket(t, engine, ticket.StatusDraft)
+	if resp := postUpdatePriority(t, engine, closed.RecordId, "title", "ticketbox", "d", true); resp.Error {
+		t.Fatalf("set draft prioritized: %+v", resp)
+	}
+	if resp := postStatus(t, engine, closed.RecordId, ticket.StatusClosed); resp.Error || !resp.Data.Prioritized {
+		t.Fatalf("closed prioritized = %+v, want true", resp)
+	}
+	reopened := postStatus(t, engine, closed.RecordId, ticket.StatusDraft)
+	if reopened.Error || !reopened.Data.Prioritized {
+		t.Fatalf("reopened prioritized = %+v, want true", reopened)
+	}
+}
+
+func TestListTicketsEndpointKeepsUpdatedAtOrderForPrioritizedTicket(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	prioritized := createTicket(t, engine, ticket.StatusReady)
+	if resp := postUpdatePriority(t, engine, prioritized.RecordId, prioritized.Title, prioritized.Home, prioritized.Description, true); resp.Error {
+		t.Fatalf("set prioritized: %+v", resp)
+	}
+	nonPrioritized := createTicket(t, engine, ticket.StatusReady)
+	time.Sleep(5 * time.Millisecond)
+	if resp := postUpdate(t, engine, nonPrioritized.RecordId, "Updated later", nonPrioritized.Home, nonPrioritized.Description); resp.Error {
+		t.Fatalf("update non-prioritized: %+v", resp)
+	}
+
+	resp := decodeResp[ListTicketRes](t, serve(t, engine, http.MethodGet, "/ticket/list?status=ready&size=10", ""))
+	if resp.Error {
+		t.Fatalf("list: %+v", resp)
+	}
+	if len(resp.Data.Tickets) != 2 {
+		t.Fatalf("tickets = %+v, want both ready tickets", resp.Data.Tickets)
+	}
+	if resp.Data.Tickets[0].RecordId != nonPrioritized.RecordId || resp.Data.Tickets[1].RecordId != prioritized.RecordId {
+		t.Fatalf("list order = %s, %s; want updated non-prioritized %s before prioritized %s",
+			resp.Data.Tickets[0].Title, resp.Data.Tickets[1].Title, nonPrioritized.RecordId, prioritized.RecordId)
+	}
+	if resp.Data.Tickets[0].Prioritized || !resp.Data.Tickets[1].Prioritized {
+		t.Fatalf("list priorities = %v, %v; want false, true", resp.Data.Tickets[0].Prioritized, resp.Data.Tickets[1].Prioritized)
 	}
 }
 

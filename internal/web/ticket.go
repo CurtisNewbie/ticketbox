@@ -52,6 +52,7 @@ type UpdateTicketReq struct {
 	Title       string   `json:"title"`
 	Home        string   `json:"home"`
 	Description string   `json:"description"`
+	Prioritized *bool    `json:"prioritized"`
 	ImageIds    []string `json:"imageIds"`
 	ArtifactIds []string `json:"artifactIds"`
 }
@@ -328,13 +329,14 @@ func StatusTicket(inb *miso.Inbound, req StatusTicketReq) (ticket.Entry, error) 
 }
 
 // misoapi-http: POST /ticket/update
-// misoapi-desc: Edit a ticket title, home and description; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
+// misoapi-desc: Edit a ticket title, home, description and prioritized flag (omitted preserves it); omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set; omitted or null artifactIds keeps attached Ticket Artifacts, [] removes all, a list replaces the ordered set
 func UpdateTicket(inb *miso.Inbound, req UpdateTicketReq) (ticket.Entry, error) {
 	return ticket.Update(inb.Rail(), sqlite.GetDB(), ticket.UpdateParam{
 		RecordId:    req.RecordId,
 		Title:       req.Title,
 		Home:        req.Home,
 		Description: req.Description,
+		Prioritized: req.Prioritized,
 		ImageIds:    req.ImageIds,
 		ArtifactIds: req.ArtifactIds,
 	})

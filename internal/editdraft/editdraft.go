@@ -45,6 +45,7 @@ type ticketEditPayload struct {
 	Title       string   `json:"title"`
 	Home        string   `json:"home"`
 	Description string   `json:"description"`
+	Prioritized bool     `json:"prioritized"`
 	ImageIds    []string `json:"imageIds"`
 }
 
@@ -63,6 +64,7 @@ type TicketEditEntry struct {
 	Title       string               `json:"title"`
 	Home        string               `json:"home"`
 	Description string               `json:"description"`
+	Prioritized bool                 `json:"prioritized"`
 	EditedAt    int64                `json:"editedAt"`
 	Images      []ticket.TicketImage `json:"images"`
 }
@@ -73,6 +75,7 @@ type TicketEditParam struct {
 	Title       string
 	Home        string
 	Description string
+	Prioritized bool
 	EditedAt    int64
 	ImageIds    []string
 }
@@ -273,7 +276,9 @@ func SaveTicketEdit(rail miso.Rail, db *gorm.DB, p TicketEditParam) (TicketEditE
 		if err := ticket.ValidateUnsavedEditImageIds(rail, tx, p.TicketId, imageIds); err != nil {
 			return err
 		}
-		payload, err := json.Marshal(ticketEditPayload{Title: title, Home: home, Description: description, ImageIds: imageIds})
+		payload, err := json.Marshal(ticketEditPayload{
+			Title: title, Home: home, Description: description, Prioritized: p.Prioritized, ImageIds: imageIds,
+		})
 		if err != nil {
 			return errs.Wrapf(err, "failed to encode ticket edit payload")
 		}
@@ -531,6 +536,7 @@ func toEntry(rail miso.Rail, db *gorm.DB, row ticketEdit) (TicketEditEntry, erro
 		Title:       payload.Title,
 		Home:        payload.Home,
 		Description: payload.Description,
+		Prioritized: payload.Prioritized,
 		EditedAt:    row.EditedAt,
 		Images:      images,
 	}, nil

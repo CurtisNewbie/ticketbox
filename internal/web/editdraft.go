@@ -12,6 +12,7 @@ type SaveTicketEditReq struct {
 	Title       string   `json:"title"`
 	Home        string   `json:"home"`
 	Description string   `json:"description"`
+	Prioritized bool     `json:"prioritized"`
 	EditedAt    int64    `json:"editedAt"`
 	ImageIds    []string `json:"imageIds"`
 }
@@ -62,6 +63,7 @@ func SaveTicketEdit(inb *miso.Inbound, req SaveTicketEditReq) (editdraft.TicketE
 		Title:       req.Title,
 		Home:        req.Home,
 		Description: req.Description,
+		Prioritized: req.Prioritized,
 		EditedAt:    req.EditedAt,
 		ImageIds:    req.ImageIds,
 	})
