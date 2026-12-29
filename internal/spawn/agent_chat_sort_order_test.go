@@ -1,6 +1,5 @@
-// Seam: Spawn domain service — Agent Chat list ordering by status priority, OpenCode session
-// time.updated recency, Agent Chat createdAt fallback and session id tie-break against temporary
-// SQLite and a fake OpenCode session list.
+// Seam: Spawn domain service — Agent Chat list ordering by status priority, Agent Chat createdAt
+// recency and session id tie-break against temporary SQLite and a fake OpenCode session list.
 package spawn
 
 import (
@@ -79,19 +78,19 @@ func TestListAgentChatsPagedAppliesHomeFilterBeforeOrderingAndPaging(t *testing.
 		t.Fatalf("page 1: %v", err)
 	}
 	if first.Page != 1 || first.Size != 1 || first.Total != 2 || len(first.Chats) != 1 ||
-		first.Chats[0].SessionId != "ses_home_old" {
-		t.Fatalf("page 1 = page %d size %d total %d chats %+v, want total 2 with ses_home_old", first.Page, first.Size, first.Total, first.Chats)
+		first.Chats[0].SessionId != "ses_home_new" {
+		t.Fatalf("page 1 = page %d size %d total %d chats %+v, want total 2 with ses_home_new", first.Page, first.Size, first.Total, first.Chats)
 	}
 	second, err := ListAgentChatsPaged(rail, db, checker, AgentChatListParam{Page: 2, Size: 1, Home: "TicketBox"})
 	if err != nil {
 		t.Fatalf("page 2: %v", err)
 	}
-	if second.Page != 2 || second.Total != 2 || len(second.Chats) != 1 || second.Chats[0].SessionId != "ses_home_new" {
-		t.Fatalf("page 2 = page %d total %d chats %+v, want total 2 with ses_home_new", second.Page, second.Total, second.Chats)
+	if second.Page != 2 || second.Total != 2 || len(second.Chats) != 1 || second.Chats[0].SessionId != "ses_home_old" {
+		t.Fatalf("page 2 = page %d total %d chats %+v, want total 2 with ses_home_old", second.Page, second.Total, second.Chats)
 	}
 }
 
-func TestListAgentChatsPagedFallsBackToCreatedAtWhenOpenCodeUnavailable(t *testing.T) {
+func TestListAgentChatsPagedOrdersByCreatedAtWhenOpenCodeUnavailable(t *testing.T) {
 	rail, db, _, checker, oc := newSessionStatusFixture(t)
 	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	tk := createSpawnFixtureTicket(t, rail, db, "Unavailable attached")

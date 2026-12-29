@@ -246,7 +246,7 @@ func TestListAgentChatsEndpointFiltersAttachedAfterHomeBeforePagingAndRejectsInv
 	}
 }
 
-func TestListAgentChatsEndpointOrdersByStatusThenOpenCodeUpdatedTimeWithoutAttachedFirst(t *testing.T) {
+func TestListAgentChatsEndpointOrdersByStatusThenCreatedAtWithoutAttachedFirst(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 	launcher := newFakeLauncher()
@@ -307,8 +307,8 @@ func TestListAgentChatsEndpointOrdersByStatusThenOpenCodeUpdatedTimeWithoutAttac
 	}
 
 	want := []string{
-		"ses_wait_page", "ses_work_page", "ses_idle_new", "ses_err_page",
-		"ses_idle_old", "ses_unknown_page", "ses_detached_page", "ses_stopped_page",
+		"ses_wait_page", "ses_work_page", "ses_err_page", "ses_idle_new",
+		"ses_idle_old", "ses_unknown_page", "ses_stopped_page", "ses_detached_page",
 	}
 	pages := []struct {
 		page    int

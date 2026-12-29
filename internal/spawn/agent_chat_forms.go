@@ -27,9 +27,6 @@ type openCodeSessionSummary struct {
 	Title    string           `json:"title"`
 	Outcome  string           `json:"outcome"`
 	Location openCodeLocation `json:"location"`
-	Time     struct {
-		Updated int64 `json:"updated"`
-	} `json:"time"`
 }
 
 type openCodeForm struct {

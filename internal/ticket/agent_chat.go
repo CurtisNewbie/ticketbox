@@ -600,12 +600,17 @@ func ListAgentChats(rail miso.Rail, db *gorm.DB) ([]AgentChatEntry, error) {
 		return nil, err
 	}
 	sort.Slice(entries, func(i, j int) bool {
-		if !entries[i].CreatedAt.Equal(entries[j].CreatedAt.Time) {
-			return entries[i].CreatedAt.After(entries[j].CreatedAt)
-		}
-		return entries[i].SessionId < entries[j].SessionId
+		return AgentChatNewerFirst(entries[i], entries[j])
 	})
 	return entries, nil
+}
+
+// AgentChatNewerFirst orders Agent Chats by created time descending, then session id ascending.
+func AgentChatNewerFirst(a, b AgentChatEntry) bool {
+	if !a.CreatedAt.Equal(b.CreatedAt.Time) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	return a.SessionId < b.SessionId
 }
 
 func buildAgentChatEntry(row AgentChat, attachment *agentChatAttachment) AgentChatEntry {

@@ -138,7 +138,7 @@ func seedPagingAgentChat(t *testing.T, db *gorm.DB, sessionId string, at time.Ti
 	}
 }
 
-func TestListAgentChatsPagedOrdersByStatusPriorityThenUpdatedTimeAndSessionIdAndSlicesPages(t *testing.T) {
+func TestListAgentChatsPagedOrdersByStatusThenCreatedAtAndSessionIdAndSlicesPages(t *testing.T) {
 	rail, db, launcher, checker, oc := newSessionStatusFixture(t)
 	base := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	attached := []struct {
@@ -210,9 +210,9 @@ func TestListAgentChatsPagedOrdersByStatusPriorityThenUpdatedTimeAndSessionIdAnd
 	}
 
 	want := []string{
-		"ses_wait", "ses_work", "ses_idle_new", "ses_err", "ses_idle_old",
-		"ses_unknown", "ses_detached_a", "ses_detached_b", "ses_stopped",
-		"ses_detached_new", "ses_detached_zero",
+		"ses_wait", "ses_work", "ses_err", "ses_idle_old", "ses_idle_new",
+		"ses_unknown", "ses_stopped", "ses_detached_new", "ses_detached_a", "ses_detached_b",
+		"ses_detached_zero",
 	}
 	pages := []struct {
 		page    int
