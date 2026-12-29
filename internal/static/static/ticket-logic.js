@@ -1161,8 +1161,6 @@
     return parts.join(' ');
   }
 
-  var AGENT_CHAT_SUBAGENT_NAME_LIMIT = 3;
-
   function agentChatSubagentNames(names) {
     if (!Array.isArray(names)) {
       return [];
@@ -1182,14 +1180,16 @@
       return null;
     }
     var normalized = agentChatSubagentNames(names);
-    if (normalized.length > 0 && normalized.length === count) {
-      var shown = normalized.slice(0, AGENT_CHAT_SUBAGENT_NAME_LIMIT);
-      var overflow = normalized.length - shown.length;
-      var list = shown.join(', ') + (overflow > 0 ? ' +' + overflow + ' more' : '');
+    if (normalized.length === count) {
+      var listed = normalized.join(', ');
       return {
-        text: list,
-        tooltip: list,
-        accessibleLabel: (count === 1 ? '1 subagent running: ' : count + ' subagents running: ') + list
+        kind: 'summary',
+        text: String(count),
+        name: normalized[0],
+        more: count > 1 ? '+' + (count - 1) : '',
+        names: normalized,
+        tooltip: listed,
+        accessibleLabel: (count === 1 ? '1 subagent running: ' : count + ' subagents running: ') + listed
       };
     }
     var label = count === 1 ? '1 subagent running' : count + ' subagents running';

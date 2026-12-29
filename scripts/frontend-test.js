@@ -4092,21 +4092,33 @@ test('agentChatSubagentBadgeView shows positive counts with singular and plural 
   });
 });
 
-test('agentChatSubagentBadgeView lists trimmed Subagent names with a cap and falls back to count wording', () => {
+test('agentChatSubagentBadgeView summarizes trimmed Subagent names and falls back to count wording', () => {
   assert.deepEqual(logic.agentChatSubagentBadgeView(2, ['  Explore ', ' Review  ']), {
-    text: 'Explore, Review',
+    kind: 'summary',
+    text: '2',
+    name: 'Explore',
+    more: '+1',
+    names: ['Explore', 'Review'],
     tooltip: 'Explore, Review',
     accessibleLabel: '2 subagents running: Explore, Review'
   });
   assert.deepEqual(logic.agentChatSubagentBadgeView(1, ['  Worker  ']), {
-    text: 'Worker',
+    kind: 'summary',
+    text: '1',
+    name: 'Worker',
+    more: '',
+    names: ['Worker'],
     tooltip: 'Worker',
     accessibleLabel: '1 subagent running: Worker'
   });
   assert.deepEqual(logic.agentChatSubagentBadgeView(5, ['A', 'B', 'C', 'D', 'E']), {
-    text: 'A, B, C +2 more',
-    tooltip: 'A, B, C +2 more',
-    accessibleLabel: '5 subagents running: A, B, C +2 more'
+    kind: 'summary',
+    text: '5',
+    name: 'A',
+    more: '+4',
+    names: ['A', 'B', 'C', 'D', 'E'],
+    tooltip: 'A, B, C, D, E',
+    accessibleLabel: '5 subagents running: A, B, C, D, E'
   });
   assert.deepEqual(logic.agentChatSubagentBadgeView(2, ['Explore']), logic.agentChatSubagentBadgeView(2));
   assert.deepEqual(logic.agentChatSubagentBadgeView(2, []), logic.agentChatSubagentBadgeView(2));
@@ -4138,7 +4150,10 @@ test('agentChatView exposes the running Subagent badge only for running chats wi
     runningSubagentCount: 2,
     runningSubagentNames: ['Explore', 'Review']
   });
-  assert.equal(named.subagentBadge.text, 'Explore, Review');
+  assert.equal(named.subagentBadge.kind, 'summary');
+  assert.equal(named.subagentBadge.text, '2');
+  assert.equal(named.subagentBadge.name, 'Explore');
+  assert.equal(named.subagentBadge.more, '+1');
   assert.equal(named.subagentBadge.tooltip, 'Explore, Review');
 });
 
@@ -9988,7 +10003,10 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatHome(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatSubagentPopover(sessionId, badge) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSubagentBadge(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function toggleAgentChatSubagentPopover(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChatSubagentPopover() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentChatContextUsage() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
@@ -10002,7 +10020,6 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const home = { textContent: '', title: '', hidden: true };
   const badge = {
     hidden: true,
-    textContent: '',
     title: '',
     className: 'agent-chat-subagent-badge',
     attributes: {},
@@ -10011,6 +10028,31 @@ function makeAgentChatOpenHarness(indexSource, options) {
     },
     getAttribute(name) {
       return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+    }
+  };
+  const badgeName = { textContent: '' };
+  const badgeMore = { textContent: '' };
+  const badgeNumber = { textContent: '' };
+  const subagentPopover = { hidden: true };
+  const subagentPopoverList = {
+    textContent: '',
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+    }
+  };
+  const fakeDocument = {
+    createElement(tag) {
+      return {
+        tagName: String(tag).toUpperCase(),
+        className: '',
+        title: '',
+        textContent: '',
+        children: [],
+        appendChild(child) {
+          this.children.push(child);
+        }
+      };
     }
   };
   const dialog = { id: 'agent-chat-dialog' };
@@ -10032,6 +10074,11 @@ function makeAgentChatOpenHarness(indexSource, options) {
     'agent-chat-session': session,
     'agent-chat-home': home,
     'agent-chat-subagent-count': badge,
+    'agent-chat-subagent-name': badgeName,
+    'agent-chat-subagent-more': badgeMore,
+    'agent-chat-subagent-number': badgeNumber,
+    'agent-chat-subagent-popover': subagentPopover,
+    'agent-chat-subagent-popover-list': subagentPopoverList,
     'agent-chat-dialog': dialog,
     'agent-chat-context-usage': contextUsage
   };
@@ -10059,6 +10106,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
   };
   const sandbox = {
     TicketboxTicketLogic: logic,
+    document: fakeDocument,
     byId(id) {
       if (!elements[id]) {
         elements[id] = { textContent: '' };
@@ -10142,6 +10190,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     openedAgentChatContextUsage: null,
     openedAgentChatLastResponse: null,
     openedAgentChatSessionUsage: null,
+    agentChatSubagentPopoverSessionId: '',
     agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatState: null
@@ -10154,6 +10203,11 @@ function makeAgentChatOpenHarness(indexSource, options) {
     session,
     home,
     badge,
+    badgeName,
+    badgeMore,
+    badgeNumber,
+    subagentPopover,
+    subagentPopoverList,
     contextUsage,
     narrowMedia: sandbox.narrowMedia,
     renderValues,
@@ -12970,7 +13024,7 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   assert.match(
     dialog[1],
-    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden><\/span>\s*<span id="agent-chat-status"><\/span>\s*<span id="agent-chat-subagent-count" class="agent-chat-subagent-badge" role="img" hidden><\/span>/
+    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden><\/span>\s*<span id="agent-chat-status"><\/span>\s*<button id="agent-chat-subagent-count" class="agent-chat-subagent-badge" type="button" hidden>\s*<span id="agent-chat-subagent-name" class="agent-chat-subagent-name"><\/span>\s*<span id="agent-chat-subagent-more" class="agent-chat-subagent-more"><\/span>\s*<span class="agent-chat-subagent-caret" aria-hidden="true">▾<\/span>\s*<span id="agent-chat-subagent-number" class="agent-chat-subagent-number"><\/span>\s*<\/button>\s*<div id="agent-chat-subagent-popover" class="agent-chat-subagent-popover" hidden>/
   );
 
   const badgeRule = index.match(/\.agent-chat-subagent-badge\s*\{([^}]*)\}/);
@@ -12981,10 +13035,18 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.match(badgeRule[1], /border:\s*1px solid var\(--status-gray-border\)/);
   assert.match(badgeRule[1], /background:\s*var\(--status-gray-bg\)/);
   assert.match(badgeRule[1], /color:\s*var\(--status-gray-text\)/);
-  assert.match(badgeRule[1], /max-width:\s*min\(18rem,\s*50vw\)/);
-  assert.match(badgeRule[1], /overflow:\s*hidden/);
-  assert.match(badgeRule[1], /text-overflow:\s*ellipsis/);
+  assert.match(badgeRule[1], /max-width:\s*min\(18rem,\s*30vw\)/);
+  assert.match(badgeRule[1], /cursor:\s*pointer/);
   assert.equal(/danger|status-red|session-tone-error/i.test(badgeRule[1]), false, 'Subagent badge must use neutral styling, not unread or error tones');
+  const badgeName = index.match(/\.agent-chat-subagent-badge \.agent-chat-subagent-name\s*\{([^}]*)\}/);
+  assert.ok(badgeName, 'missing .agent-chat-subagent-badge .agent-chat-subagent-name CSS rule');
+  assert.match(badgeName[1], /overflow:\s*hidden/);
+  assert.match(badgeName[1], /text-overflow:\s*ellipsis/);
+  assert.match(badgeName[1], /white-space:\s*nowrap/);
+  const popoverRule = index.match(/\.agent-chat-subagent-popover\s*\{([^}]*)\}/);
+  assert.ok(popoverRule, 'missing .agent-chat-subagent-popover CSS rule');
+  assert.match(popoverRule[1], /position:\s*absolute/);
+  assert.match(popoverRule[1], /background:\s*var\(--surface\)/);
   assert.match(index, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
 
   const desktop = desktopCss(index);
@@ -13073,14 +13135,14 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
 
   harness.sandbox.openAgentChat('ses_a');
   assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, '2');
+  assert.equal(harness.badgeNumber.textContent, '2');
   assert.equal(badge.title, '2 subagents running');
   assert.equal(badge.getAttribute('aria-label'), '2 subagents running');
 
   entryRequests[0].resolve({ chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 1 } });
   await settle();
   assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, '1');
+  assert.equal(harness.badgeNumber.textContent, '1');
   assert.equal(badge.title, '1 subagent running');
   assert.equal(badge.getAttribute('aria-label'), '1 subagent running');
 
@@ -13092,21 +13154,21 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
   };
   await harness.sandbox.loadAgentChats(true, 1);
   assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, '1', 'matching opened entry must take precedence over a stale list row');
+  assert.equal(harness.badgeNumber.textContent, '1', 'matching opened entry must take precedence over a stale list row');
   assert.equal(badge.title, '1 subagent running');
 
   const refreshed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
   entryRequests[1].resolve({ chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 3 } });
   await refreshed;
   assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, '3');
+  assert.equal(harness.badgeNumber.textContent, '3');
   assert.equal(badge.title, '3 subagents running');
 
   const cleared = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
   entryRequests[2].resolve({ chat: { sessionId: 'ses_a', running: true, runningSubagentCount: 0 } });
   await cleared;
   assert.equal(badge.hidden, true, 'zero count must hide the badge');
-  assert.equal(badge.textContent, '');
+  assert.equal(harness.badgeNumber.textContent, '');
   assert.equal(badge.title, '');
   assert.equal(badge.getAttribute('aria-label'), '');
 
@@ -13121,7 +13183,7 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
   });
   fallback.sandbox.openAgentChat('ses_a');
   assert.equal(fallback.badge.hidden, false);
-  assert.equal(fallback.badge.textContent, '3', 'list row count is used when no opened entry exists');
+  assert.equal(fallback.badgeNumber.textContent, '3', 'list row count is used when no opened entry exists');
   listData = {
     page: 1,
     size: 10,
@@ -13130,7 +13192,7 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
   };
   await fallback.sandbox.loadAgentChats(true, 1);
   assert.equal(fallback.badge.hidden, true, 'non-running chat must hide the badge');
-  assert.equal(fallback.badge.textContent, '');
+  assert.equal(fallback.badgeNumber.textContent, '');
   assert.equal(fallback.badge.title, '');
   assert.equal(fallback.badge.getAttribute('aria-label'), '');
 
@@ -13148,7 +13210,7 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
   requests[0].resolve({ chat: { sessionId: 'ses_off', running: true, runningSubagentCount: 1 } });
   await settle();
   assert.equal(offPage.badge.hidden, false);
-  assert.equal(offPage.badge.textContent, '1');
+  assert.equal(offPage.badgeNumber.textContent, '1');
   assert.equal(offPage.badge.title, '1 subagent running');
   assert.equal(offPage.badge.getAttribute('aria-label'), '1 subagent running');
 
@@ -13156,7 +13218,7 @@ test('embedded Agent Chat header shows the Subagent badge from server entries, u
   requests[1].resolve({ chat: { sessionId: 'ses_off', running: true, runningSubagentCount: 0 } });
   await offPageCleared;
   assert.equal(offPage.badge.hidden, true, 'zero count must hide the badge');
-  assert.equal(offPage.badge.textContent, '');
+  assert.equal(offPage.badgeNumber.textContent, '');
   assert.equal(offPage.badge.title, '');
   assert.equal(offPage.badge.getAttribute('aria-label'), '');
 });
@@ -13195,7 +13257,10 @@ test('embedded Agent Chat header renders Subagent names and falls back to count 
 
   harness.sandbox.openAgentChat('ses_a');
   assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, 'Explore, Review');
+  assert.equal(badge.getAttribute('data-kind'), 'summary');
+  assert.equal(harness.badgeName.textContent, 'Explore');
+  assert.equal(harness.badgeMore.textContent, '+1');
+  assert.equal(harness.badgeNumber.textContent, '2');
   assert.equal(badge.title, 'Explore, Review');
   assert.equal(badge.getAttribute('aria-label'), '2 subagents running: Explore, Review');
 
@@ -13204,7 +13269,10 @@ test('embedded Agent Chat header renders Subagent names and falls back to count 
   });
   await settle();
   assert.equal(badge.hidden, false);
-  assert.equal(badge.textContent, '2', 'incomplete titles fall back to the count');
+  assert.equal(badge.getAttribute('data-kind'), 'count');
+  assert.equal(harness.badgeName.textContent, '');
+  assert.equal(harness.badgeMore.textContent, '');
+  assert.equal(harness.badgeNumber.textContent, '2', 'incomplete titles fall back to the count');
   assert.equal(badge.title, '2 subagents running');
   assert.equal(badge.getAttribute('aria-label'), '2 subagents running');
 
@@ -13218,8 +13286,34 @@ test('embedded Agent Chat header renders Subagent names and falls back to count 
     }
   });
   await refreshed;
-  assert.equal(badge.textContent, 'Explore, Review');
+  assert.equal(badge.getAttribute('data-kind'), 'summary');
+  assert.equal(harness.badgeName.textContent, 'Explore');
+  assert.equal(harness.badgeMore.textContent, '+1');
+  assert.equal(harness.badgeNumber.textContent, '2');
   assert.equal(badge.title, 'Explore, Review');
+
+  harness.sandbox.toggleAgentChatSubagentPopover('ses_a');
+  assert.equal(harness.subagentPopover.hidden, false);
+  assert.equal(badge.getAttribute('aria-expanded'), 'true');
+  assert.equal(harness.subagentPopoverList.children.length, 2);
+  assert.equal(harness.subagentPopoverList.children[0].children[1].textContent, 'Explore');
+  assert.equal(harness.subagentPopoverList.children[1].children[1].textContent, 'Review');
+  harness.sandbox.toggleAgentChatSubagentPopover('ses_a');
+  assert.equal(harness.subagentPopover.hidden, true);
+  assert.equal(badge.getAttribute('aria-expanded'), 'false');
+
+  const narrow = makeAgentChatOpenHarness(indexSource, {
+    narrow: true,
+    agentChats: listData,
+    requestData() {
+      return new Promise(() => {});
+    }
+  });
+  narrow.sandbox.openAgentChat('ses_a');
+  assert.equal(narrow.badge.getAttribute('data-kind'), 'summary');
+  assert.equal(narrow.badgeNumber.textContent, '2');
+  narrow.sandbox.toggleAgentChatSubagentPopover('ses_a');
+  assert.equal(narrow.subagentPopover.hidden, true, 'narrow view keeps the count badge without the names popover');
 });
 
 test('Agent Chat aligns User messages right at 85% and Assistant messages left at 95%', () => {
