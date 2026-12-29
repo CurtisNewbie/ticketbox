@@ -13144,7 +13144,7 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   assert.match(
     dialog[1],
-    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden><\/span>\s*<span id="agent-chat-status"><\/span>\s*<button id="agent-chat-subagent-count" class="agent-chat-subagent-badge" type="button" hidden>\s*<span id="agent-chat-subagent-name" class="agent-chat-subagent-name"><\/span>\s*<span id="agent-chat-subagent-more" class="agent-chat-subagent-more"><\/span>\s*<span class="agent-chat-subagent-caret" aria-hidden="true">▾<\/span>\s*<span id="agent-chat-subagent-number" class="agent-chat-subagent-number"><\/span>\s*<\/button>\s*<div id="agent-chat-subagent-popover" class="agent-chat-subagent-popover" hidden>/
+    /<header class="dialog-header">[\s\S]*?<h2>Agent Chat<\/h2>\s*<span id="agent-chat-home" class="narrow-home" hidden><\/span>\s*<span id="agent-chat-session"><\/span>\s*<span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden><\/span>\s*<span id="agent-chat-status"><\/span>\s*<button id="agent-chat-subagent-count" class="agent-chat-subagent-badge" type="button" hidden>\s*<span class="agent-chat-subagent-dot" aria-hidden="true"><\/span>\s*<span id="agent-chat-subagent-name" class="agent-chat-subagent-name"><\/span>\s*<span id="agent-chat-subagent-more" class="agent-chat-subagent-more"><\/span>\s*<span class="agent-chat-subagent-caret" aria-hidden="true">▾<\/span>\s*<span id="agent-chat-subagent-number" class="agent-chat-subagent-number"><\/span>\s*<\/button>\s*<div id="agent-chat-subagent-popover" class="agent-chat-subagent-popover" hidden>/
   );
 
   const badgeRule = index.match(/\.agent-chat-subagent-badge\s*\{([^}]*)\}/);
@@ -13155,9 +13155,22 @@ test('embedded Agent Chat header pins a hidden neutral Subagent count badge afte
   assert.match(badgeRule[1], /border:\s*1px solid var\(--status-gray-border\)/);
   assert.match(badgeRule[1], /background:\s*var\(--status-gray-bg\)/);
   assert.match(badgeRule[1], /color:\s*var\(--status-gray-text\)/);
-  assert.match(badgeRule[1], /max-width:\s*min\(18rem,\s*30vw\)/);
+  assert.match(badgeRule[1], /max-width:\s*min\(210px,\s*30vw\)/);
+  assert.match(badgeRule[1], /gap:\s*5px/);
+  assert.match(badgeRule[1], /height:\s*22px/);
+  assert.match(badgeRule[1], /line-height:\s*20px/);
   assert.match(badgeRule[1], /cursor:\s*pointer/);
   assert.equal(/danger|status-red|session-tone-error/i.test(badgeRule[1]), false, 'Subagent badge must use neutral styling, not unread or error tones');
+  const badgeDot = index.match(/\.agent-chat-subagent-badge \.agent-chat-subagent-dot\s*\{([^}]*)\}/);
+  assert.ok(badgeDot, 'missing .agent-chat-subagent-badge .agent-chat-subagent-dot CSS rule');
+  assert.match(badgeDot[1], /width:\s*6px/);
+  assert.match(badgeDot[1], /height:\s*6px/);
+  assert.match(badgeDot[1], /background:\s*var\(--accent\)/);
+  assert.match(badgeDot[1], /animation:\s*agent-chat-subagent-pulse 1\.4s ease-in-out infinite/);
+  const pulseRule = index.match(/@keyframes agent-chat-subagent-pulse\s*\{([\s\S]*?)\n\s*\}/);
+  assert.ok(pulseRule, 'missing agent-chat-subagent-pulse keyframes');
+  assert.match(pulseRule[1], /opacity:\s*0\.35;\s*transform:\s*scale\(0\.85\)/);
+  assert.match(pulseRule[1], /opacity:\s*1;\s*transform:\s*scale\(1\.1\)/);
   const badgeName = index.match(/\.agent-chat-subagent-badge \.agent-chat-subagent-name\s*\{([^}]*)\}/);
   assert.ok(badgeName, 'missing .agent-chat-subagent-badge .agent-chat-subagent-name CSS rule');
   assert.match(badgeName[1], /overflow:\s*hidden/);

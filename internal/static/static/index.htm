@@ -408,12 +408,12 @@
   .agent-chat-subagent-badge {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 4px;
+    justify-content: flex-start;
+    gap: 5px;
     flex: 0 0 auto;
     min-width: 18px;
-    max-width: min(18rem, 30vw);
-    height: 20px;
+    max-width: min(210px, 30vw);
+    height: 22px;
     padding: 0 9px;
     border: 1px solid var(--status-gray-border);
     border-radius: 999px;
@@ -423,16 +423,25 @@
     font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    line-height: 18px;
+    line-height: 20px;
     white-space: nowrap;
     cursor: pointer;
   }
   .agent-chat-subagent-badge[data-kind="count"] {
+    justify-content: center;
     min-width: 18px;
     max-width: none;
     height: 18px;
     padding: 0 5px;
     cursor: default;
+  }
+  .agent-chat-subagent-badge .agent-chat-subagent-dot {
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: agent-chat-subagent-pulse 1.4s ease-in-out infinite;
   }
   .agent-chat-subagent-badge .agent-chat-subagent-name {
     min-width: 0;
@@ -452,7 +461,12 @@
   }
   .agent-chat-subagent-badge .agent-chat-subagent-number { display: none; }
   .agent-chat-subagent-badge[data-kind="count"] .agent-chat-subagent-number { display: inline; }
-  .agent-chat-subagent-badge[data-kind="count"] .agent-chat-subagent-caret { display: none; }
+  .agent-chat-subagent-badge[data-kind="count"] .agent-chat-subagent-caret,
+  .agent-chat-subagent-badge[data-kind="count"] .agent-chat-subagent-dot { display: none; }
+  @keyframes agent-chat-subagent-pulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
   .agent-chat-subagent-popover {
     position: absolute;
     z-index: 20;
@@ -851,7 +865,8 @@
     #agent-chat-dialog #agent-chat-subagent-count { order: 1; flex: 0 0 auto; min-width: 0; max-width: 20%; height: 18px; padding: 0 5px; gap: 0; }
     #agent-chat-dialog #agent-chat-subagent-count .agent-chat-subagent-name,
     #agent-chat-dialog #agent-chat-subagent-count .agent-chat-subagent-more,
-    #agent-chat-dialog #agent-chat-subagent-count .agent-chat-subagent-caret { display: none; }
+    #agent-chat-dialog #agent-chat-subagent-count .agent-chat-subagent-caret,
+    #agent-chat-dialog #agent-chat-subagent-count .agent-chat-subagent-dot { display: none; }
     #agent-chat-dialog #agent-chat-subagent-count .agent-chat-subagent-number { display: inline; }
     #agent-chat-dialog #agent-chat-subagent-popover { display: none !important; }
     #agent-chat-dialog #agent-chat-worker { order: 1; flex: 0 0 auto; min-width: 0; }
@@ -2940,6 +2955,7 @@
     <span id="agent-chat-worker" class="agent-chat-worker-badge" role="img" hidden></span>
     <span id="agent-chat-status"></span>
     <button id="agent-chat-subagent-count" class="agent-chat-subagent-badge" type="button" hidden>
+      <span class="agent-chat-subagent-dot" aria-hidden="true"></span>
       <span id="agent-chat-subagent-name" class="agent-chat-subagent-name"></span>
       <span id="agent-chat-subagent-more" class="agent-chat-subagent-more"></span>
       <span class="agent-chat-subagent-caret" aria-hidden="true">▾</span>
