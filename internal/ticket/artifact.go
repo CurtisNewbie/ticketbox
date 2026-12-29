@@ -620,6 +620,94 @@ func RemoveAgentChatArtifactsBeforeTx(rail miso.Rail, tx *gorm.DB, sessionId str
 	return removed, nil
 }
 
+type RemoveAgentChatArtifactResult struct {
+	SessionId  string
+	ArtifactId string
+}
+
+func RemoveAgentChatArtifact(rail miso.Rail, db *gorm.DB, sessionId, artifactId string) (RemoveAgentChatArtifactResult, error) {
+	session := strings.TrimSpace(sessionId)
+	if session == "" {
+		return RemoveAgentChatArtifactResult{}, validationErr("Session id is required")
+	}
+	artifact := strings.TrimSpace(artifactId)
+	if artifact == "" {
+		return RemoveAgentChatArtifactResult{}, validationErr("Ticket Artifact id is required")
+	}
+	unlock := agentChatLocks.Lock(session)
+	_, found, err := FindAgentChatRow(rail, db, session)
+	if err != nil {
+		unlock()
+		return RemoveAgentChatArtifactResult{}, err
+	}
+	if !found {
+		unlock()
+		return RemoveAgentChatArtifactResult{}, errs.NewErrfCode(ErrCodeAgentChatNotFound, "Agent Chat %s not found", session)
+	}
+	unlockImages := LockImageLifecycle()
+	var removed []string
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var row struct {
+			RecordId           string  `gorm:"column:record_id"`
+			TicketRecordId     *string `gorm:"column:ticket_record_id"`
+			CommentRecordId    *string `gorm:"column:comment_record_id"`
+			AgentChatSessionId *string `gorm:"column:agent_chat_session_id"`
+		}
+		n, err := dbquery.NewQuery(rail, tx).
+			Table(TableTicketArtifact).
+			Select("record_id, ticket_record_id, comment_record_id, agent_chat_session_id").
+			Eq("record_id", artifact).
+			Scan(&row)
+		if err != nil {
+			return errs.Wrapf(err, "failed to load Ticket Artifact %s", artifact)
+		}
+		if n < 1 {
+			return ticketArtifactNotFoundErr(artifact)
+		}
+		if row.AgentChatSessionId == nil || *row.AgentChatSessionId != session {
+			return validationErr("Ticket Artifact %s is not linked to Agent Chat %s", artifact, session)
+		}
+		if row.TicketRecordId == nil && row.CommentRecordId == nil {
+			affected, err := dbquery.NewQuery(rail, tx).
+				Table(TableTicketArtifact).
+				Eq("record_id", artifact).
+				Eq("agent_chat_session_id", session).
+				IsNull("ticket_record_id").
+				IsNull("comment_record_id").
+				Delete()
+			if err != nil {
+				return errs.Wrapf(err, "failed to delete Ticket Artifact %s", artifact)
+			}
+			if affected != 1 {
+				return ticketArtifactNotFoundErr(artifact)
+			}
+			removed = append(removed, artifact)
+			return nil
+		}
+		if err := dbquery.NewQuery(rail, tx).
+			Table(TableTicketArtifact).
+			Eq("record_id", artifact).
+			Eq("agent_chat_session_id", session).
+			NotInsertModelFields().
+			Set("agent_chat_session_id", nil).
+			Set("updated_at", atom.Now()).
+			UpdateAny(); err != nil {
+			return errs.Wrapf(err, "failed to detach Ticket Artifact %s from Agent Chat", artifact)
+		}
+		return nil
+	})
+	if err != nil {
+		unlockImages()
+		unlock()
+		return RemoveAgentChatArtifactResult{}, err
+	}
+	RemoveArtifactFiles(rail, removed)
+	unlockImages()
+	unlock()
+	NotifyAgentChatRefresh(session)
+	return RemoveAgentChatArtifactResult{SessionId: session, ArtifactId: artifact}, nil
+}
+
 func ListChatArtifacts(rail miso.Rail, db *gorm.DB, sessionId string) ([]TicketArtifact, error) {
 	artifacts := make([]TicketArtifact, 0)
 	id := strings.TrimSpace(sessionId)

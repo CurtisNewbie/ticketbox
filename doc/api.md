@@ -25,6 +25,7 @@
 - [POST /ticket/agent-chats/tmux/close](#post-ticketagent-chatstmuxclose)
 - [POST /ticket/agent-chats/tmux/attach](#post-ticketagent-chatstmuxattach)
 - [POST /ticket/artifact](#post-ticketartifact)
+- [POST /ticket/agent-chats/artifacts/remove](#post-ticketagent-chatsartifactsremove)
 - [GET /ticket/artifact](#get-ticketartifact)
 - [POST /edit-draft/ticket/save](#post-edit-draftticketsave)
 - [GET /edit-draft/ticket](#get-edit-draftticket)
@@ -2782,6 +2783,101 @@
     this.http.post<TicketArtifact>(`/ticketbox/ticket/artifact`, null)
       .subscribe({
         next: (resp) => {
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/artifacts/remove
+
+- Description: Remove one Ticket Artifact from an Agent Chat as the user-side prototype removal; trims sessionId and artifactId, requires a known Agent Chat and a Ticket Artifact linked to that chat, deletes the artifact row and file when the artifact has no Ticket or Comment owner, clears only the Agent Chat link and keeps the row and file when a Ticket or Comment still owns it, notifies the Agent Chat refresh on success, and returns {sessionId, artifactId}; blank fields or an artifact not linked to the named chat return VALIDATION_FAILED, an unknown chat returns AGENT_CHAT_NOT_FOUND and an unknown artifact returns TICKET_ARTIFACT_NOT_FOUND
+- JSON Request:
+    - "sessionId": (string) 
+    - "artifactId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (RemoveAgentChatArtifactRes) response data
+      - "sessionId": (string) 
+      - "artifactId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/artifacts/remove' \
+    -H 'Content-Type: application/json' \
+    -d '{"artifactId":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type RemoveAgentChatArtifactReq struct {
+  	SessionId string `json:"sessionId"`
+  	ArtifactId string `json:"artifactId"`
+  }
+
+  type RemoveAgentChatArtifactRes struct {
+  	SessionId string `json:"sessionId"`
+  	ArtifactId string `json:"artifactId"`
+  }
+
+  // Remove one Ticket Artifact from an Agent Chat as the user-side prototype removal; trims sessionId and artifactId, requires a known Agent Chat and a Ticket Artifact linked to that chat, deletes the artifact row and file when the artifact has no Ticket or Comment owner, clears only the Agent Chat link and keeps the row and file when a Ticket or Comment still owns it, notifies the Agent Chat refresh on success, and returns {sessionId, artifactId}; blank fields or an artifact not linked to the named chat return VALIDATION_FAILED, an unknown chat returns AGENT_CHAT_NOT_FOUND and an unknown artifact returns TICKET_ARTIFACT_NOT_FOUND
+  func RemoveAgentChatArtifact(rail miso.Rail, req RemoveAgentChatArtifactReq) (RemoveAgentChatArtifactRes, error) {
+  	var res miso.GnResp[RemoveAgentChatArtifactRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/artifacts/remove", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat RemoveAgentChatArtifactRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface RemoveAgentChatArtifactReq {
+    sessionId?: string;
+    artifactId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: RemoveAgentChatArtifactRes;
+  }
+
+  export interface RemoveAgentChatArtifactRes {
+    sessionId?: string;
+    artifactId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  removeAgentChatArtifact() {
+    let req: RemoveAgentChatArtifactReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/artifacts/remove`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: RemoveAgentChatArtifactRes = resp.data;
         },
         error: (err) => {
           console.log(err)

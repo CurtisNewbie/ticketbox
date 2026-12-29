@@ -204,6 +204,252 @@ func TestListChatArtifactsReturnsThatChatArtifactsNewestFirstWithUploadTime(t *t
 	}
 }
 
+func TestRemoveAgentChatArtifactDeletesChatOnlyAndDetachesTicketAndCommentArtifacts(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	for _, sessionId := range []string{"ses_remove", "ses_other"} {
+		if err := CreateHomeAgentChat(rail, db, CreateHomeAgentChatParam{
+			SessionId: sessionId, Agent: "opencode", Home: "h",
+		}); err != nil {
+			t.Fatalf("CreateHomeAgentChat %s: %v", sessionId, err)
+		}
+	}
+
+	chatOnly, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "chat.html", Data: artifactTestHTML("chat"), SessionId: "ses_remove",
+	})
+	if err != nil {
+		t.Fatalf("upload chat-only: %v", err)
+	}
+	sibling, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "sibling.html", Data: artifactTestHTML("sibling"), SessionId: "ses_remove",
+	})
+	if err != nil {
+		t.Fatalf("upload sibling: %v", err)
+	}
+	ticketBound, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "ticket.html", Data: artifactTestHTML("ticket"), SessionId: "ses_remove",
+	})
+	if err != nil {
+		t.Fatalf("upload ticket-bound: %v", err)
+	}
+	entry, err := Create(rail, db, CreateParam{
+		Title: "owner", Home: "h", Description: "d", Status: StatusReady,
+		ArtifactIds: []string{ticketBound.RecordId},
+	})
+	if err != nil {
+		t.Fatalf("Create ticket: %v", err)
+	}
+	commentBound, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "comment.html", Data: artifactTestHTML("comment"), SessionId: "ses_remove",
+	})
+	if err != nil {
+		t.Fatalf("upload comment-bound: %v", err)
+	}
+	commentId := "20123456789ABCDEFGHJKMNPQR2"
+	if err := db.Table(TableTicketArtifact).Where("record_id = ?", commentBound.RecordId).
+		Updates(map[string]any{"comment_record_id": commentId, "position": 0}).Error; err != nil {
+		t.Fatalf("attach comment artifact: %v", err)
+	}
+	otherChat, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "other.html", Data: artifactTestHTML("other"), SessionId: "ses_other",
+	})
+	if err != nil {
+		t.Fatalf("upload other chat artifact: %v", err)
+	}
+	oldUpdatedAt := atom.WrapTime(time.UnixMilli(1000))
+	for _, shared := range []TicketArtifact{ticketBound, commentBound} {
+		if err := db.Table(TableTicketArtifact).Where("record_id = ?", shared.RecordId).
+			Update("updated_at", oldUpdatedAt).Error; err != nil {
+			t.Fatalf("set old updated_at for %s: %v", shared.Filename, err)
+		}
+	}
+
+	events, cancel := SubscribeAgentChatEvents()
+	defer cancel()
+
+	res, err := RemoveAgentChatArtifact(rail, db, "  ses_remove  ", "  "+chatOnly.RecordId+"  ")
+	if err != nil {
+		t.Fatalf("RemoveAgentChatArtifact: %v", err)
+	}
+	if res.SessionId != "ses_remove" || res.ArtifactId != chatOnly.RecordId {
+		t.Fatalf("result = %+v, want trimmed sessionId and artifactId", res)
+	}
+	if _, err := DownloadArtifact(rail, db, ticketBound.RecordId); err != nil {
+		t.Fatalf("ticket-bound artifact must stay while chat-only is removed: %v", err)
+	}
+	select {
+	case event := <-events:
+		if event.SessionId != "ses_remove" || event.Type != AgentChatEventRefresh {
+			t.Fatalf("event = %+v, want refresh for ses_remove", event)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Agent Chat refresh event")
+	}
+
+	if _, err := DownloadArtifact(rail, db, chatOnly.RecordId); errorCode(err) != ErrCodeTicketArtifactNotFound {
+		t.Fatalf("chat-only artifact download err = %v (code %q), want %q", err, errorCode(err), ErrCodeTicketArtifactNotFound)
+	}
+	if _, err := os.Stat(filepath.Join(ArtifactDir(), chatOnly.RecordId)); !os.IsNotExist(err) {
+		t.Fatalf("chat-only artifact file stat err = %v, want not exist", err)
+	}
+
+	for _, shared := range []TicketArtifact{ticketBound, commentBound} {
+		res, err := RemoveAgentChatArtifact(rail, db, "ses_remove", shared.RecordId)
+		if err != nil {
+			t.Fatalf("RemoveAgentChatArtifact %s: %v", shared.Filename, err)
+		}
+		if res.SessionId != "ses_remove" || res.ArtifactId != shared.RecordId {
+			t.Fatalf("result = %+v, want shared id %s", res, shared.RecordId)
+		}
+		select {
+		case event := <-events:
+			if event.SessionId != "ses_remove" || event.Type != AgentChatEventRefresh {
+				t.Fatalf("event = %+v, want refresh for ses_remove", event)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for Agent Chat refresh event")
+		}
+	}
+
+	for _, kept := range []TicketArtifact{ticketBound, commentBound, sibling, otherChat} {
+		if _, err := DownloadArtifact(rail, db, kept.RecordId); err != nil {
+			t.Fatalf("kept artifact %s download: %v", kept.Filename, err)
+		}
+		if _, err := os.Stat(filepath.Join(ArtifactDir(), kept.RecordId)); err != nil {
+			t.Fatalf("kept artifact %s file: %v", kept.Filename, err)
+		}
+	}
+	for _, kept := range []TicketArtifact{ticketBound, commentBound} {
+		var row struct {
+			TicketRecordId     *string   `gorm:"column:ticket_record_id"`
+			CommentRecordId    *string   `gorm:"column:comment_record_id"`
+			AgentChatSessionId *string   `gorm:"column:agent_chat_session_id"`
+			UpdatedAt          atom.Time `gorm:"column:updated_at"`
+		}
+		if err := db.Table(TableTicketArtifact).
+			Select("ticket_record_id, comment_record_id, agent_chat_session_id, updated_at").
+			Where("record_id = ?", kept.RecordId).
+			Scan(&row).Error; err != nil {
+			t.Fatalf("load kept artifact row: %v", err)
+		}
+		if row.AgentChatSessionId != nil {
+			t.Fatalf("kept artifact %s agentChatSessionId = %q, want cleared", kept.Filename, *row.AgentChatSessionId)
+		}
+		if !row.UpdatedAt.Time.After(time.UnixMilli(1000)) {
+			t.Fatalf("kept artifact %s updated_at = %v, want updated after detach", kept.Filename, row.UpdatedAt)
+		}
+		if kept.RecordId == ticketBound.RecordId && row.TicketRecordId == nil {
+			t.Fatalf("ticket-bound artifact lost ticket owner: %+v", row)
+		}
+		if kept.RecordId == commentBound.RecordId && row.CommentRecordId == nil {
+			t.Fatalf("comment-bound artifact lost comment owner: %+v", row)
+		}
+	}
+	gotEntry, err := Get(rail, db, entry.RecordId)
+	if err != nil {
+		t.Fatalf("Get ticket: %v", err)
+	}
+	if len(gotEntry.Artifacts) != 1 || gotEntry.Artifacts[0].RecordId != ticketBound.RecordId {
+		t.Fatalf("ticket artifacts = %+v, want kept ticket-bound artifact", gotEntry.Artifacts)
+	}
+	chatArtifacts, err := ListChatArtifacts(rail, db, "ses_remove")
+	if err != nil {
+		t.Fatalf("ListChatArtifacts after remove: %v", err)
+	}
+	if len(chatArtifacts) != 1 || chatArtifacts[0].RecordId != sibling.RecordId {
+		t.Fatalf("chat artifacts after remove = %+v, want only sibling %s", chatArtifacts, sibling.RecordId)
+	}
+	otherArtifacts, err := ListChatArtifacts(rail, db, "ses_other")
+	if err != nil {
+		t.Fatalf("ListChatArtifacts other chat: %v", err)
+	}
+	if len(otherArtifacts) != 1 || otherArtifacts[0].RecordId != otherChat.RecordId {
+		t.Fatalf("other chat artifacts = %+v, want unchanged other artifact", otherArtifacts)
+	}
+}
+
+func TestRemoveAgentChatArtifactRejectsInvalidRequestsWithoutChanges(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	for _, sessionId := range []string{"ses_known", "ses_other"} {
+		if err := CreateHomeAgentChat(rail, db, CreateHomeAgentChatParam{
+			SessionId: sessionId, Agent: "opencode", Home: "h",
+		}); err != nil {
+			t.Fatalf("CreateHomeAgentChat %s: %v", sessionId, err)
+		}
+	}
+	known, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "known.html", Data: artifactTestHTML("known"), SessionId: "ses_known",
+	})
+	if err != nil {
+		t.Fatalf("upload known: %v", err)
+	}
+	other, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "other.html", Data: artifactTestHTML("other"), SessionId: "ses_other",
+	})
+	if err != nil {
+		t.Fatalf("upload other: %v", err)
+	}
+	unbound, err := UploadArtifact(rail, db, UploadArtifactParam{
+		Filename: "unbound.html", Data: artifactTestHTML("unbound"),
+	})
+	if err != nil {
+		t.Fatalf("upload unbound: %v", err)
+	}
+
+	events, cancel := SubscribeAgentChatEvents()
+	defer cancel()
+
+	cases := []struct {
+		name       string
+		sessionId  string
+		artifactId string
+		wantCode   string
+	}{
+		{"blank session", "  ", known.RecordId, ErrCodeValidationFailed},
+		{"blank artifact", "ses_known", "  ", ErrCodeValidationFailed},
+		{"unknown chat", "ses_missing", known.RecordId, ErrCodeAgentChatNotFound},
+		{"unknown artifact", "ses_known", "art_missing", ErrCodeTicketArtifactNotFound},
+		{"other chat artifact", "ses_known", other.RecordId, ErrCodeValidationFailed},
+		{"unbound artifact", "ses_known", unbound.RecordId, ErrCodeValidationFailed},
+	}
+	for _, tc := range cases {
+		_, err := RemoveAgentChatArtifact(rail, db, tc.sessionId, tc.artifactId)
+		if errorCode(err) != tc.wantCode {
+			t.Fatalf("%s err = %v (code %q), want %q", tc.name, err, errorCode(err), tc.wantCode)
+		}
+	}
+
+	for _, kept := range []TicketArtifact{known, other, unbound} {
+		if _, err := DownloadArtifact(rail, db, kept.RecordId); err != nil {
+			t.Fatalf("artifact %s download after rejected removals: %v", kept.Filename, err)
+		}
+		if _, err := os.Stat(filepath.Join(ArtifactDir(), kept.RecordId)); err != nil {
+			t.Fatalf("artifact %s file after rejected removals: %v", kept.Filename, err)
+		}
+	}
+	knownArtifacts, err := ListChatArtifacts(rail, db, "ses_known")
+	if err != nil {
+		t.Fatalf("ListChatArtifacts known: %v", err)
+	}
+	if len(knownArtifacts) != 1 || knownArtifacts[0].RecordId != known.RecordId {
+		t.Fatalf("known chat artifacts = %+v, want unchanged known artifact", knownArtifacts)
+	}
+	otherArtifacts, err := ListChatArtifacts(rail, db, "ses_other")
+	if err != nil {
+		t.Fatalf("ListChatArtifacts other: %v", err)
+	}
+	if len(otherArtifacts) != 1 || otherArtifacts[0].RecordId != other.RecordId {
+		t.Fatalf("other chat artifacts = %+v, want unchanged other artifact", otherArtifacts)
+	}
+	select {
+	case event := <-events:
+		t.Fatalf("rejected removal emitted event %+v, want none", event)
+	default:
+	}
+}
+
 func TestRemoveAgentChatDeletesChatOnlyArtifactsAndDetachesTicketAndCommentArtifacts(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()

@@ -4251,6 +4251,19 @@ test('agentChatRemoveConfirm names the chat and opencode session consequence', (
   assert.match(confirm.message, /opencode session stays untouched/i);
 });
 
+test('agentChatPrototypeRemoveConfirm names the prototype and deletion consequence', () => {
+  assert.equal(logic.AGENT_CHAT_PROTOTYPE_REMOVE_LABEL, 'Remove Prototype');
+  const confirm = logic.agentChatPrototypeRemoveConfirm('proto.html');
+  assert.deepEqual(confirm, {
+    title: 'Remove Prototype',
+    okLabel: 'Remove',
+    message: 'Remove prototype "proto.html" from this Agent Chat? It is deleted if no Ticket or Comment uses it.'
+  });
+  const fallback = logic.agentChatPrototypeRemoveConfirm('  ');
+  assert.equal(fallback.title, 'Remove Prototype');
+  assert.equal(fallback.message, 'Remove prototype "Ticket Artifact" from this Agent Chat? It is deleted if no Ticket or Comment uses it.');
+});
+
 test('agentChatView exposes canCloseTmux from the server without requiring running', () => {
   const closable = logic.agentChatView({
     sessionId: 'ses_a',
@@ -14572,7 +14585,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       'async function loadAgentChat(sessionId, reset) {',
       'async function loadOlderAgentChat() {',
       'async function refreshAgentChatAfterFormChange(rootId, state, formId) {'
-    ],
+    ].concat(config.extraFunctions || []),
     filename: 'index.htm#agent-chat-open-scroll',
     setup(sb, c) {
       sb.openedAgentChatSessionId = '';
@@ -14580,6 +14593,8 @@ function makeAgentChatOpenScrollHarness(index, config) {
       sb.openedAgentChatTitle = '';
       sb.agentChatEntrySeq = 0;
       sb.agentChatSeq = 0;
+      sb.agentChatPrototypeRemovePending = false;
+      sb.agentChatPrototypesError = '';
       sb.agentChatCommandsSeq = 0;
       sb.agentChats = null;
       sb.agentChatImageFlow = { reset() {} };
@@ -14598,6 +14613,13 @@ function makeAgentChatOpenScrollHarness(index, config) {
       sb.loadOpenedAgentChatEntry = function () {};
       sb.renderAgentChatError = function () {};
       sb.showDialog = function () {};
+      sb.showError = function (id, message) {
+        var node = sb.byId(id);
+        if (node) {
+          node.textContent = message;
+          node.hidden = !message;
+        }
+      };
       sb.markAgentChatRead = function () {};
       sb.loadAgentChatCommands = function () {};
       sb.refreshAgentChats = function () {};
@@ -26698,6 +26720,7 @@ function makeArtifactFrontendHarness(indexSource, options) {
     ['agent-chat-prototypes-dialog', 'dialog'],
     ['agent-chat-prototypes-list', 'div'],
     ['agent-chat-prototypes-empty', 'p'],
+    ['agent-chat-prototypes-error', 'p'],
     ['agent-chat-prototypes-close', 'button']
   ].forEach(([id, tag]) => {
     elements[id] = makeNode(tag, id);
@@ -26737,6 +26760,8 @@ function makeArtifactFrontendHarness(indexSource, options) {
   };
   const sandbox = Object.assign({
     TicketboxTicketLogic: logic,
+    agentChatPrototypeRemovePending: false,
+    agentChatPrototypesError: '',
     byId(id) {
       return elements[id] || null;
     },
@@ -26749,6 +26774,13 @@ function makeArtifactFrontendHarness(indexSource, options) {
     showDialog(target) {
       if (target) {
         target.open = true;
+      }
+    },
+    showError(id, message) {
+      const node = elements[id];
+      if (node) {
+        node.textContent = message;
+        node.hidden = !message;
       }
     },
     console: { warn() {} }
@@ -27215,6 +27247,140 @@ function makeChatPrototypesButton() {
   };
 }
 
+function makePrototypeNode(tagName) {
+  let text = '';
+  const localListeners = {};
+  const node = {
+    tagName: String(tagName || 'DIV').toUpperCase(),
+    children: [],
+    parentNode: null,
+    attributes: {},
+    className: '',
+    title: '',
+    type: '',
+    hidden: false,
+    disabled: false,
+    innerHTML: '',
+    appendChild(child) {
+      child.parentNode = node;
+      node.children.push(child);
+      return child;
+    },
+    setAttribute(name, value) {
+      node.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+    },
+    addEventListener(type, handler) {
+      if (!localListeners[type]) {
+        localListeners[type] = [];
+      }
+      localListeners[type].push(handler);
+    },
+    dispatchEvent(event) {
+      const evt = event || {};
+      if (!evt.target) {
+        evt.target = node;
+      }
+      (localListeners[evt.type] || []).forEach((handler) => handler(evt));
+      return true;
+    },
+    click() {
+      node.dispatchEvent({ type: 'click', target: node });
+    }
+  };
+  Object.defineProperty(node, 'textContent', {
+    get() {
+      return text;
+    },
+    set(value) {
+      text = String(value);
+      node.children = [];
+    }
+  });
+  return node;
+}
+
+function makeChatPrototypeRemoveHarness(index, options) {
+  const config = options || {};
+  const dialog = makePrototypeNode('dialog');
+  dialog.open = false;
+  const list = makePrototypeNode('div');
+  const empty = makePrototypeNode('p');
+  empty.hidden = true;
+  const error = makePrototypeNode('p');
+  error.hidden = true;
+  const button = makeChatPrototypesButton();
+  const count = { hidden: true, textContent: '' };
+  const confirmCalls = [];
+  const postCalls = [];
+  const closeCalls = [];
+  let confirmResult = config.confirmResult !== false;
+  let postHandler = config.postJson || function () { return Promise.resolve({}); };
+  const harness = makeAgentChatOpenScrollHarness(index, {
+    pages: config.pages || [],
+    elements: {
+      'agent-chat-prototypes-dialog': dialog,
+      'agent-chat-prototypes-list': list,
+      'agent-chat-prototypes-empty': empty,
+      'agent-chat-prototypes-error': error,
+      'agent-chat-prototypes': button,
+      'agent-chat-prototypes-count': count
+    },
+    extraFunctions: [
+      'async function removeAgentChatPrototype(artifactId) {',
+      'function closeAgentChatPrototypes() {'
+    ],
+    setup(sb) {
+      sb.document = { createElement(tag) { return makePrototypeNode(tag); } };
+      sb.showDialog = function (target) {
+        if (target) {
+          target.open = true;
+        }
+      };
+      sb.closeDialogElement = function (target) {
+        if (target) {
+          target.open = false;
+        }
+      };
+      sb.askConfirm = function (title, message, okLabel, danger, withRemark) {
+        confirmCalls.push({ title, message, okLabel, danger, withRemark });
+        return Promise.resolve(confirmResult);
+      };
+      sb.postJson = function (url, payload) {
+        postCalls.push({ url, payload });
+        return postHandler(url, payload, postCalls.length);
+      };
+      sb.artifactPreviewState = config.previewState || null;
+      sb.closeArtifactPreview = function (restoreFocus) {
+        closeCalls.push({ restoreFocus, artifact: sb.artifactPreviewState && sb.artifactPreviewState.artifact });
+        sb.artifactPreviewState = null;
+      };
+      if (config.setup) {
+        config.setup(sb);
+      }
+    }
+  });
+  return Object.assign(harness, {
+    dialog,
+    list,
+    empty,
+    error,
+    button,
+    count,
+    confirmCalls,
+    postCalls,
+    closeCalls,
+    setConfirmResult(value) {
+      confirmResult = value;
+    },
+    setPostHandler(handler) {
+      postHandler = handler;
+    }
+  });
+}
+
 test('embedded Agent Chat footer places the Prototypes count button next to Diff', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const footerStart = index.indexOf('id="agent-chat-context-usage"');
@@ -27302,46 +27468,15 @@ test('embedded Prototypes count badge is red and shakes with varying angles unle
 
 test('embedded open Prototypes list re-renders when loadAgentChat refreshes chat artifacts', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const makeNode = (tag) => {
-    let text = '';
-    const node = {
-      tagName: String(tag).toUpperCase(),
-      children: [],
-      parentNode: null,
-      attributes: {},
-      className: '',
-      title: '',
-      type: '',
-      hidden: false,
-      appendChild(child) {
-        child.parentNode = node;
-        node.children.push(child);
-        return child;
-      },
-      setAttribute(name, value) {
-        node.attributes[name] = String(value);
-      },
-      getAttribute(name) {
-        return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
-      },
-      addEventListener() {}
-    };
-    Object.defineProperty(node, 'textContent', {
-      get() {
-        return text;
-      },
-      set(value) {
-        text = String(value);
-        node.children = [];
-      }
-    });
-    return node;
-  };
-  const dialog = makeNode('dialog');
+  const dialog = makePrototypeNode('dialog');
   dialog.open = false;
-  const list = makeNode('div');
-  const empty = makeNode('p');
+  const list = makePrototypeNode('div');
+  const empty = makePrototypeNode('p');
   empty.hidden = true;
+  const error = makePrototypeNode('p');
+  error.hidden = true;
+  const button = makeChatPrototypesButton();
+  const count = { hidden: true, textContent: '' };
   const harness = makeAgentChatOpenScrollHarness(index, {
     pages: [
       chatScrollPageWithArtifacts([
@@ -27351,15 +27486,19 @@ test('embedded open Prototypes list re-renders when loadAgentChat refreshes chat
       chatScrollPageWithArtifacts([
         { id: 'c', filename: 'fresh.html', contentType: 'text/html; charset=utf-8', size: 30, url: '/ticket/artifact?id=c', createdAt: 3000 },
         { id: 'b', filename: 'new.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 }
-      ])
+      ]),
+      chatScrollPageWithArtifacts([])
     ],
     elements: {
       'agent-chat-prototypes-dialog': dialog,
       'agent-chat-prototypes-list': list,
-      'agent-chat-prototypes-empty': empty
+      'agent-chat-prototypes-empty': empty,
+      'agent-chat-prototypes-error': error,
+      'agent-chat-prototypes': button,
+      'agent-chat-prototypes-count': count
     },
     setup(sb) {
-      sb.document = { createElement(tag) { return makeNode(tag); } };
+      sb.document = { createElement(tag) { return makePrototypeNode(tag); } };
       sb.showDialog = function (target) {
         if (target) {
           target.open = true;
@@ -27373,13 +27512,26 @@ test('embedded open Prototypes list re-renders when loadAgentChat refreshes chat
   assert.equal(dialog.open, true);
   assert.deepEqual(list.children.map((row) => row.getAttribute('data-artifact-id')), ['b', 'a']);
   assert.equal(empty.hidden, true);
+  assert.equal(error.hidden, true);
 
   await harness.sandbox.loadAgentChat('ses_a', false);
   await harness.settle();
   assert.deepEqual(list.children.map((row) => row.getAttribute('data-artifact-id')), ['c', 'b']);
-  assert.equal(list.children[0].children[0].textContent, 'fresh.html');
-  assert.equal(list.children[1].children[0].textContent, 'new.html');
+  assert.equal(list.children[0].children[0].children[0].textContent, 'fresh.html');
+  assert.equal(list.children[1].children[0].children[0].textContent, 'new.html');
   assert.equal(empty.hidden, true);
+  assert.equal(button.hidden, false);
+  assert.equal(button.getAttribute('aria-label'), 'Prototypes (2)');
+  assert.equal(count.textContent, '2');
+
+  await harness.sandbox.loadAgentChat('ses_a', false);
+  await harness.settle();
+  assert.equal(list.children.length, 0);
+  assert.equal(empty.hidden, false);
+  assert.equal(button.hidden, true);
+  assert.equal(button.getAttribute('aria-label'), 'Prototypes');
+  assert.equal(count.hidden, true);
+  assert.equal(count.textContent, '');
 });
 
 test('embedded Agent Chat Prototypes list dialog markup and CSS are centered, scrollable and mobile touch-targeted', () => {
@@ -27387,8 +27539,9 @@ test('embedded Agent Chat Prototypes list dialog markup and CSS are centered, sc
   const dialog = index.match(/<dialog id="agent-chat-prototypes-dialog">[\s\S]*?<\/dialog>/);
   assert.ok(dialog, 'missing Agent Chat Prototypes list dialog');
   assert.match(dialog[0], /<header class="dialog-header"><h2>Prototypes<\/h2><\/header>/);
-  assert.match(dialog[0], /<div id="agent-chat-prototypes-list" class="picker-list" role="listbox" aria-label="Prototypes"><\/div>/);
+  assert.match(dialog[0], /<div id="agent-chat-prototypes-list" class="picker-list" role="list" aria-label="Prototypes"><\/div>/);
   assert.match(dialog[0], /<p id="agent-chat-prototypes-empty" class="picker-empty" hidden>No prototypes\.<\/p>/);
+  assert.match(dialog[0], /<p id="agent-chat-prototypes-error" class="error" role="alert" hidden><\/p>/);
   assert.match(dialog[0], /<button id="agent-chat-prototypes-close" type="button">Close<\/button>/);
 
   const desktop = desktopCss(index);
@@ -27399,11 +27552,26 @@ test('embedded Agent Chat Prototypes list dialog markup and CSS are centered, sc
   assert.ok(listRule, 'missing scrollable Prototypes list rule');
   assert.match(listRule[1], /overflow-y:\s*auto/);
   assert.match(listRule[1], /max-height:/);
+  const rowRule = desktop.match(/\.agent-chat-prototype-row\s*\{([^}]*)\}/);
+  assert.ok(rowRule, 'missing Prototypes row rule');
+  assert.match(rowRule[1], /min-height:\s*44px/);
+  const openRule = desktop.match(/\.agent-chat-prototype-open\s*\{([^}]*)\}/);
+  assert.ok(openRule, 'missing Prototypes preview row button rule');
+  assert.match(openRule[1], /min-height:\s*44px/);
+  const removeRule = desktop.match(/\.agent-chat-prototype-remove\s*\{([^}]*)\}/);
+  assert.ok(removeRule, 'missing Prototypes remove button rule');
+  assert.match(removeRule[1], /color:\s*var\(--danger\)/);
+  assert.match(removeRule[1], /min-width:\s*44px/);
+  assert.match(removeRule[1], /min-height:\s*44px/);
+  const removeHover = desktop.match(/\.agent-chat-prototype-remove:hover\s*\{([^}]*)\}/);
+  assert.ok(removeHover, 'missing Prototypes remove button hover rule');
+  assert.match(removeHover[1], /background:\s*var\(--danger\)/);
+  assert.match(removeHover[1], /color:\s*var\(--on-solid\)/);
 
-  const narrow = narrowCss(index);
-  assert.match(narrow, /#agent-chat-prototypes-dialog \.picker-row\s*\{[^}]*min-height:\s*44px/);
-  assert.match(narrow, /#agent-chat-prototypes-dialog \.picker-row\s*\{[^}]*align-items:\s*center/);
-
+  assert.match(index, /remove\.className = 'copy-icon-button danger agent-chat-prototype-remove';/);
+  assert.match(index, /var removeLabel = TicketboxTicketLogic\.AGENT_CHAT_PROTOTYPE_REMOVE_LABEL;/);
+  assert.match(index, /remove\.setAttribute\('aria-label', removeLabel\);/);
+  assert.match(index, /remove\.title = removeLabel;/);
   assert.match(index, /byId\('agent-chat-prototypes'\)\.addEventListener\('click', openAgentChatPrototypes\);/);
   assert.match(index, /byId\('agent-chat-prototypes-close'\)\.addEventListener\('click', closeAgentChatPrototypes\);/);
   assert.match(index, /bindBackdropClose\('agent-chat-prototypes-dialog', closeAgentChatPrototypes\);/);
@@ -27450,22 +27618,38 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(list.children.length, 2);
   const firstRow = list.children[0];
   const secondRow = list.children[1];
-  assert.equal(firstRow.className, 'picker-row');
-  assert.equal(firstRow.getAttribute('role'), 'option');
+  assert.equal(firstRow.className, 'agent-chat-prototype-row');
+  assert.equal(firstRow.getAttribute('role'), 'listitem');
   assert.equal(firstRow.getAttribute('data-artifact-id'), 'b');
-  const firstTitle = firstRow.children[0];
-  const firstTime = firstRow.children[1];
+  const firstPreview = firstRow.children[0];
+  const firstRemove = firstRow.children[1];
+  assert.equal(firstPreview.className, 'agent-chat-prototype-open');
+  assert.equal(firstPreview.getAttribute('role'), null);
+  assert.equal(firstPreview.getAttribute('data-artifact-id'), 'b');
+  const firstTitle = firstPreview.children[0];
+  const firstTime = firstPreview.children[1];
   assert.equal(firstTitle.className, 'picker-row-title');
   assert.equal(firstTitle.textContent, 'newest.html');
   assert.equal(firstTitle.title, 'newest.html');
   assert.equal(firstTime.className, 'picker-row-time');
   assert.equal(firstTime.textContent, logic.formatTime(createdAt));
+  assert.equal(firstRemove.className, 'copy-icon-button danger agent-chat-prototype-remove');
+  assert.equal(firstRemove.getAttribute('aria-label'), 'Remove Prototype');
+  assert.equal(firstRemove.title, 'Remove Prototype');
+  assert.equal(firstRemove.getAttribute('data-artifact-id'), 'b');
+  assert.equal(firstRemove.disabled, false);
+  assert.match(firstRemove.innerHTML, /<svg/);
+  assert.equal(secondRow.className, 'agent-chat-prototype-row');
   assert.equal(secondRow.getAttribute('data-artifact-id'), 'a');
-  assert.equal(secondRow.children[0].textContent, 'oldest.png');
-  assert.equal(secondRow.children[0].title, 'oldest.png');
-  assert.equal(secondRow.children[1].textContent, logic.formatTime(createdAt - 1000));
+  const secondPreview = secondRow.children[0];
+  const secondRemove = secondRow.children[1];
+  assert.equal(secondPreview.children[0].textContent, 'oldest.png');
+  assert.equal(secondPreview.children[0].title, 'oldest.png');
+  assert.equal(secondPreview.children[1].textContent, logic.formatTime(createdAt - 1000));
+  assert.equal(secondRemove.getAttribute('data-artifact-id'), 'a');
+  assert.equal(secondRemove.getAttribute('aria-label'), 'Remove Prototype');
 
-  firstRow.click();
+  firstPreview.click();
   assert.equal(harness.overlay.hidden, false);
   assert.equal(harness.overlay.parentNode, protoDialog, 'preview overlay must sit above the Prototypes list dialog');
   assert.equal(harness.title.textContent, 'newest.html');
@@ -27481,7 +27665,7 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(list.children.length, 2);
   assert.deepEqual(harness.closedDialogs, []);
 
-  secondRow.click();
+  secondPreview.click();
   assert.equal(harness.overlay.hidden, false);
   assert.equal(harness.title.textContent, 'oldest.png');
   assert.equal(harness.image.src, '/ticket/artifact?id=a');
@@ -27501,6 +27685,132 @@ test('embedded Prototypes list renders newest-first filename rows and opens the 
   assert.equal(list.children.length, 0);
   assert.equal(empty.hidden, false);
   assert.equal(protoDialog.open, true);
+});
+
+test('embedded Prototypes remove button confirms, posts removal, reloads chat and closes stale preview', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let resolvePost = null;
+  const harness = makeChatPrototypeRemoveHarness(index, {
+    pages: [
+      chatScrollPageWithArtifacts([
+        { id: 'b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 },
+        { id: 'a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+      ]),
+      chatScrollPageWithArtifacts([
+        { id: 'a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+      ])
+    ],
+    previewState: { artifact: { id: 'b' } },
+    postJson: function () {
+      return new Promise((resolve) => {
+        resolvePost = resolve;
+      });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.openAgentChatPrototypes();
+  assert.equal(harness.list.children.length, 2);
+
+  harness.setConfirmResult(false);
+  harness.list.children[0].children[1].click();
+  await harness.settle();
+  assert.equal(harness.confirmCalls.length, 1);
+  assert.equal(harness.confirmCalls[0].title, 'Remove Prototype');
+  assert.equal(harness.confirmCalls[0].okLabel, 'Remove');
+  assert.equal(harness.confirmCalls[0].danger, true);
+  assert.match(harness.confirmCalls[0].message, /"b\.html"/);
+  assert.match(harness.confirmCalls[0].message, /deleted if no Ticket or Comment uses it/);
+  assert.equal(harness.postCalls.length, 0);
+  assert.equal(harness.list.children.length, 2);
+  assert.equal(harness.error.hidden, true);
+  assert.equal(harness.list.children[0].children[1].disabled, false);
+
+  harness.setConfirmResult(true);
+  harness.list.children[0].children[1].click();
+  await harness.settle();
+  assert.equal(harness.postCalls.length, 1);
+  assert.equal(harness.postCalls[0].url, '/ticket/agent-chats/artifacts/remove');
+  assert.equal(harness.postCalls[0].payload.sessionId, 'ses_a');
+  assert.equal(harness.postCalls[0].payload.artifactId, 'b');
+  assert.equal(harness.sandbox.agentChatPrototypeRemovePending, true);
+  assert.equal(harness.list.children.length, 2, 'list stays unchanged while removal is in flight');
+  assert.equal(harness.list.children[0].children[1].disabled, true);
+  assert.equal(harness.list.children[1].children[1].disabled, true);
+  const confirmCount = harness.confirmCalls.length;
+  harness.list.children[1].children[1].click();
+  await harness.settle();
+  assert.equal(harness.confirmCalls.length, confirmCount, 'duplicate click while pending must not ask again');
+  assert.equal(harness.postCalls.length, 1, 'duplicate click while pending must not post again');
+
+  assert.ok(resolvePost, 'expected pending removal request');
+  resolvePost({ sessionId: 'ses_a', artifactId: 'b' });
+  await harness.settle();
+  await harness.settle();
+  assert.deepEqual(harness.closeCalls.map((call) => call.restoreFocus), [false]);
+  assert.equal(harness.postCalls.length, 1);
+  assert.equal(harness.sandbox.agentChatPrototypeRemovePending, false);
+  assert.equal(harness.list.children.length, 1);
+  assert.equal(harness.list.children[0].getAttribute('data-artifact-id'), 'a');
+  assert.equal(harness.list.children[0].children[1].disabled, false);
+  assert.equal(harness.button.hidden, false);
+  assert.equal(harness.button.getAttribute('aria-label'), 'Prototypes (1)');
+  assert.equal(harness.count.textContent, '1');
+  assert.equal(harness.error.hidden, true);
+});
+
+test('embedded Prototypes remove failure shows inline error, keeps list and clears on reopen or success', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let shouldFail = true;
+  const harness = makeChatPrototypeRemoveHarness(index, {
+    pages: [
+      chatScrollPageWithArtifacts([
+        { id: 'b', filename: 'b.html', contentType: 'text/html; charset=utf-8', size: 20, url: '/ticket/artifact?id=b', createdAt: 2000 },
+        { id: 'a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+      ]),
+      chatScrollPageWithArtifacts([
+        { id: 'a', filename: 'a.html', contentType: 'text/html; charset=utf-8', size: 10, url: '/ticket/artifact?id=a', createdAt: 1000 }
+      ])
+    ],
+    postJson: function () {
+      if (shouldFail) {
+        return Promise.reject(new Error('prototype removal failed'));
+      }
+      return Promise.resolve({ sessionId: 'ses_a', artifactId: 'b' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.openAgentChatPrototypes();
+
+  harness.list.children[0].children[1].click();
+  await harness.settle();
+  assert.equal(harness.error.hidden, false);
+  assert.equal(harness.error.textContent, 'prototype removal failed');
+  assert.equal(harness.list.children.length, 2);
+  assert.equal(harness.sandbox.agentChatPrototypeRemovePending, false);
+  assert.equal(harness.list.children[0].children[1].disabled, false);
+  assert.equal(harness.button.getAttribute('aria-label'), 'Prototypes (2)');
+
+  harness.sandbox.closeAgentChatPrototypes();
+  assert.equal(harness.dialog.open, false);
+  harness.sandbox.openAgentChatPrototypes();
+  assert.equal(harness.error.hidden, true);
+  assert.equal(harness.error.textContent, '');
+  assert.equal(harness.list.children.length, 2);
+
+  harness.list.children[0].children[1].click();
+  await harness.settle();
+  assert.equal(harness.error.hidden, false);
+  shouldFail = false;
+  harness.list.children[0].children[1].click();
+  await harness.settle();
+  await harness.settle();
+  assert.equal(harness.error.hidden, true);
+  assert.equal(harness.error.textContent, '');
+  assert.equal(harness.list.children.length, 1);
+  assert.equal(harness.list.children[0].getAttribute('data-artifact-id'), 'a');
+  assert.equal(harness.button.getAttribute('aria-label'), 'Prototypes (1)');
 });
 
 test('workerListView maps Worker entries into state, current ticket, queue and control views', () => {

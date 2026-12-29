@@ -1925,6 +1925,17 @@
     };
   }
 
+  var AGENT_CHAT_PROTOTYPE_REMOVE_LABEL = 'Remove Prototype';
+
+  function agentChatPrototypeRemoveConfirm(filename) {
+    var name = typeof filename === 'string' && filename.trim() !== '' ? filename.trim() : 'Ticket Artifact';
+    return {
+      title: AGENT_CHAT_PROTOTYPE_REMOVE_LABEL,
+      okLabel: 'Remove',
+      message: 'Remove prototype "' + name + '" from this Agent Chat? It is deleted if no Ticket or Comment uses it.'
+    };
+  }
+
   function agentChatStatusKey(view) {
     return JSON.stringify([
       view && view.status ? view.status : null,
@@ -6221,6 +6232,8 @@
     agentChatHeaderSubagentBadge: agentChatHeaderSubagentBadge,
     agentChatHeaderWorker: agentChatHeaderWorker,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
+    AGENT_CHAT_PROTOTYPE_REMOVE_LABEL: AGENT_CHAT_PROTOTYPE_REMOVE_LABEL,
+    agentChatPrototypeRemoveConfirm: agentChatPrototypeRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatAttachState: agentChatAttachState,
     agentChatAbortState: agentChatAbortState,

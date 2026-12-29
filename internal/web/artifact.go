@@ -91,6 +91,26 @@ func UploadTicketArtifact(inb *miso.Inbound) {
 	inb.HandleResult(artifact, nil)
 }
 
+type RemoveAgentChatArtifactReq struct {
+	SessionId  string `json:"sessionId"`
+	ArtifactId string `json:"artifactId"`
+}
+
+type RemoveAgentChatArtifactRes struct {
+	SessionId  string `json:"sessionId"`
+	ArtifactId string `json:"artifactId"`
+}
+
+// misoapi-http: POST /ticket/agent-chats/artifacts/remove
+// misoapi-desc: Remove one Ticket Artifact from an Agent Chat as the user-side prototype removal; trims sessionId and artifactId, requires a known Agent Chat and a Ticket Artifact linked to that chat, deletes the artifact row and file when the artifact has no Ticket or Comment owner, clears only the Agent Chat link and keeps the row and file when a Ticket or Comment still owns it, notifies the Agent Chat refresh on success, and returns {sessionId, artifactId}; blank fields or an artifact not linked to the named chat return VALIDATION_FAILED, an unknown chat returns AGENT_CHAT_NOT_FOUND and an unknown artifact returns TICKET_ARTIFACT_NOT_FOUND
+func RemoveAgentChatArtifact(inb *miso.Inbound, req RemoveAgentChatArtifactReq) (RemoveAgentChatArtifactRes, error) {
+	res, err := ticket.RemoveAgentChatArtifact(inb.Rail(), sqlite.GetDB(), req.SessionId, req.ArtifactId)
+	if err != nil {
+		return RemoveAgentChatArtifactRes{}, err
+	}
+	return RemoveAgentChatArtifactRes{SessionId: res.SessionId, ArtifactId: res.ArtifactId}, nil
+}
+
 // misoapi-http: GET /ticket/artifact
 // misoapi-desc: Download a Ticket Artifact's exact uploaded bytes with its stored Content-Type (text/html; charset=utf-8 for HTML, or image/png, image/jpeg, image/gif or image/webp for images), Content-Length, an inline Content-Disposition carrying the sanitized filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses additionally carry the sandbox Content-Security-Policy that isolates previews and direct navigation, while image responses omit it; failures use the standard JSON envelope. Every Ticket entry lists description artifacts[] ordered by position, each with relative url /ticket/artifact?id=<id>. An agent downloads each artifact by resolving its url against the box base URL, e.g. curl -sk 'https://127.0.0.1:7788/ticket/artifact?id=<id>' -o <tmp>/<filename>.
 // misoapi-query: id: Ticket Artifact id

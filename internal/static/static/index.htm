@@ -403,6 +403,44 @@
   #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
   #agent-chat-prototypes-dialog { width: min(34rem, 92vw); }
   #agent-chat-prototypes-list { max-height: min(60vh, 32rem); overflow-y: auto; }
+  .agent-chat-prototype-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+  .agent-chat-prototype-open {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+  }
+  .agent-chat-prototype-open:hover { background: var(--surface-alt); }
+  #agent-chat-prototypes-dialog .agent-chat-prototype-remove {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: 4px;
+    color: var(--danger);
+  }
+  #agent-chat-prototypes-dialog .agent-chat-prototype-remove:hover {
+    color: var(--on-solid);
+    background: var(--danger);
+    border-color: var(--danger);
+  }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; flex-shrink: 0; }
   .agent-chat-subagent-badge {
@@ -2296,10 +2334,6 @@
       width: 20px;
       height: 20px;
     }
-    #agent-chat-prototypes-dialog .picker-row {
-      min-height: 44px;
-      align-items: center;
-    }
     #view-dialog .dialog-footer {
       padding: 12px calc(8px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
     }
@@ -3012,7 +3046,8 @@
 <dialog id="agent-chat-prototypes-dialog">
   <header class="dialog-header"><h2>Prototypes</h2></header>
   <div class="dialog-body">
-    <div id="agent-chat-prototypes-list" class="picker-list" role="listbox" aria-label="Prototypes"></div>
+    <p id="agent-chat-prototypes-error" class="error" role="alert" hidden></p>
+    <div id="agent-chat-prototypes-list" class="picker-list" role="list" aria-label="Prototypes"></div>
     <p id="agent-chat-prototypes-empty" class="picker-empty" hidden>No prototypes.</p>
   </div>
   <footer class="dialog-footer">
@@ -3279,6 +3314,8 @@
   var agentChatPagePending = false;
   var agentChatRemovePending = false;
   var agentChatClosePending = false;
+  var agentChatPrototypeRemovePending = false;
+  var agentChatPrototypesError = '';
   var agentChatAttachPending = false;
   var agentChatReadPending = {};
   var agentChatReadAgain = {};
@@ -8052,12 +8089,15 @@
     var rows = TicketboxTicketLogic.agentChatArtifactRows(agentChatState.artifacts);
     list.textContent = '';
     rows.forEach(function (row) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'picker-row';
-      button.setAttribute('role', 'option');
-      button.setAttribute('aria-selected', 'false');
-      button.setAttribute('data-artifact-id', row.id);
+      var wrapper = document.createElement('div');
+      wrapper.className = 'agent-chat-prototype-row';
+      wrapper.setAttribute('role', 'listitem');
+      wrapper.setAttribute('data-artifact-id', row.id);
+
+      var preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'agent-chat-prototype-open';
+      preview.setAttribute('data-artifact-id', row.id);
       var filename = document.createElement('span');
       filename.className = 'picker-row-title';
       filename.textContent = row.filename;
@@ -8065,26 +8105,94 @@
       var time = document.createElement('span');
       time.className = 'picker-row-time';
       time.textContent = row.time;
-      button.appendChild(filename);
-      button.appendChild(time);
-      button.addEventListener('click', function () {
-        openArtifactPreview(row.artifact, button);
+      preview.appendChild(filename);
+      preview.appendChild(time);
+      preview.addEventListener('click', function () {
+        openArtifactPreview(row.artifact, preview);
       });
-      list.appendChild(button);
+      wrapper.appendChild(preview);
+
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'copy-icon-button danger agent-chat-prototype-remove';
+      var removeLabel = TicketboxTicketLogic.AGENT_CHAT_PROTOTYPE_REMOVE_LABEL;
+      remove.setAttribute('aria-label', removeLabel);
+      remove.title = removeLabel;
+      remove.setAttribute('data-artifact-id', row.id);
+      remove.disabled = agentChatPrototypeRemovePending;
+      remove.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>';
+      remove.addEventListener('click', function () {
+        removeAgentChatPrototype(row.id);
+      });
+      wrapper.appendChild(remove);
+      list.appendChild(wrapper);
     });
     var empty = byId('agent-chat-prototypes-empty');
     if (empty) {
       empty.hidden = rows.length > 0;
     }
+    showError('agent-chat-prototypes-error', agentChatPrototypesError);
   }
 
   function openAgentChatPrototypes() {
+    agentChatPrototypesError = '';
     renderAgentChatPrototypes();
     showDialog(byId('agent-chat-prototypes-dialog'));
   }
 
   function closeAgentChatPrototypes() {
     closeDialogElement(byId('agent-chat-prototypes-dialog'));
+  }
+
+  async function removeAgentChatPrototype(artifactId) {
+    if (agentChatPrototypeRemovePending) {
+      return;
+    }
+    var id = typeof artifactId === 'string' ? artifactId.trim() : '';
+    if (id === '') {
+      return;
+    }
+    var artifact = null;
+    var artifacts = Array.isArray(agentChatState.artifacts) ? agentChatState.artifacts : [];
+    for (var i = 0; i < artifacts.length; i++) {
+      if (artifacts[i] && artifacts[i].id === id) {
+        artifact = artifacts[i];
+        break;
+      }
+    }
+    if (!artifact) {
+      return;
+    }
+    var confirm = TicketboxTicketLogic.agentChatPrototypeRemoveConfirm(artifact.filename);
+    var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
+    if (!ok || agentChatPrototypeRemovePending) {
+      return;
+    }
+    var sessionId = openedAgentChatSessionId;
+    if (sessionId === '') {
+      return;
+    }
+    agentChatPrototypeRemovePending = true;
+    agentChatPrototypesError = '';
+    renderAgentChatPrototypes();
+    var failure = '';
+    try {
+      await postJson('/ticket/agent-chats/artifacts/remove', { sessionId: sessionId, artifactId: id });
+      if (artifactPreviewState && artifactPreviewState.artifact && artifactPreviewState.artifact.id === id) {
+        closeArtifactPreview(false);
+      }
+      await loadAgentChat(sessionId, false);
+    } catch (err) {
+      if (openedAgentChatSessionId === sessionId) {
+        failure = err && err.message ? err.message : 'Remove failed';
+      }
+    } finally {
+      agentChatPrototypeRemovePending = false;
+      if (openedAgentChatSessionId === sessionId) {
+        agentChatPrototypesError = failure;
+        updateAgentChatControls();
+      }
+    }
   }
 
   function closeAgentChat() {
