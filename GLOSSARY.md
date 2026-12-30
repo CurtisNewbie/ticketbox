@@ -200,6 +200,10 @@ per message. Only files inside the opencode session workspace are accepted; reje
 links stay ordinary markdown.
 _Avoid_: Assistant image, tool image, Agent Chat Image
 
+**Agent Chat Local File Preview**:
+A viewing of a local markdown or HTML file linked from an **Agent Chat** assistant message, accepted only when the target is a regular file inside the opencode session workspace. The markdown link stays in the message text and opens a full-screen preview overlay on click; the ticket box stores no copy, and previews are **Local access** only.
+_Avoid_: Local file attachment, workspace preview, linked prototype, chat artifact
+
 **Branch Diff**:
 A mode of the Diff page that compares two locally selected branches of a repository associated
 with an **Agent Chat**. The other mode is the normal opencode session diff.

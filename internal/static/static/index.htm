@@ -1798,6 +1798,7 @@
   .artifact-preview-body { flex: 1 1 auto; min-height: 0; padding: 0; display: flex; }
   .artifact-preview-image { display: block; flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; }
   .artifact-preview-iframe { display: block; flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; }
+  .artifact-preview-markdown { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 16px; background: var(--surface); color: var(--text); }
   .detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
   .detail dt { color: var(--text-muted); font-weight: 500; }
   .detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -3552,6 +3553,7 @@
     <div id="artifact-preview-body" class="artifact-preview-body">
       <img id="artifact-preview-image" class="artifact-preview-image" alt="" hidden>
       <iframe id="artifact-preview-frame" class="artifact-preview-iframe" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Ticket Artifact" hidden></iframe>
+      <div id="artifact-preview-markdown" class="artifact-preview-markdown agent-chat-markdown" hidden></div>
     </div>
   </div>
 </div>
@@ -3626,9 +3628,21 @@
 
   if (window.DOMPurify && typeof window.DOMPurify.addHook === 'function') {
     window.DOMPurify.addHook('afterSanitizeAttributes', function (node) {
-      if (node && node.tagName === 'A' && node.hasAttribute('href')) {
+      if (!node) {
+        return;
+      }
+      if (node.tagName === 'A' && node.hasAttribute('href')) {
         node.setAttribute('target', '_blank');
         node.setAttribute('rel', 'noopener noreferrer');
+        return;
+      }
+      if (node.attributes && typeof node.removeAttribute === 'function') {
+        Array.prototype.forEach.call(node.attributes, function (attribute) {
+          if (typeof attribute.value === 'string' &&
+            TicketboxTicketLogic.AGENT_CHAT_LOCAL_FILE_URI_PATTERN.test(attribute.value.trim())) {
+            node.removeAttribute(attribute.name);
+          }
+        });
       }
     });
   }
@@ -4322,6 +4336,7 @@
   var imagePreviewState = null;
   var imagePreviewTouchStart = null;
   var artifactPreviewState = null;
+  var artifactPreviewFetchSeq = 0;
   var TICKET_DIFF_OP_EQ = TicketboxTicketLogic.OP_EQ;
   var TICKET_DIFF_OP_DEL = TicketboxTicketLogic.OP_DEL;
   var TICKET_DIFF_OP_INS = TicketboxTicketLogic.OP_INS;
@@ -7585,6 +7600,98 @@
     return row;
   }
 
+  function agentChatPreviewBaseUrl() {
+    if (document && typeof document.baseURI === 'string' && document.baseURI !== '') {
+      return document.baseURI;
+    }
+    if (window && window.location && typeof window.location.href === 'string' && window.location.href !== '') {
+      return window.location.href;
+    }
+    return 'http://localhost/';
+  }
+
+  function agentChatResolvePreviewUrl(value) {
+    if (typeof value !== 'string' || value.trim() === '') {
+      return '';
+    }
+    try {
+      return new URL(value, agentChatPreviewBaseUrl()).href;
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function agentChatBindLocalFileLinks(container, localFiles) {
+    if (!container || typeof container.querySelectorAll !== 'function') {
+      return;
+    }
+    var files = Array.isArray(localFiles) ? localFiles : [];
+    var byRawHref = Object.create(null);
+    var byResolvedHref = Object.create(null);
+    files.forEach(function (file) {
+      if (!file || typeof file !== 'object') {
+        return;
+      }
+      if (typeof file.href === 'string' && !Object.prototype.hasOwnProperty.call(byRawHref, file.href)) {
+        byRawHref[file.href] = file;
+      }
+      var resolved = agentChatResolvePreviewUrl(file.href);
+      if (resolved !== '' && !Object.prototype.hasOwnProperty.call(byResolvedHref, resolved)) {
+        byResolvedHref[resolved] = file;
+      }
+    });
+    var anchors = container.querySelectorAll('a');
+    for (var i = 0; i < anchors.length; i++) {
+      var anchor = anchors[i];
+      if (!anchor || typeof anchor.getAttribute !== 'function') {
+        continue;
+      }
+      var rawHref = anchor.getAttribute('href');
+      var resolvedAnchor = agentChatResolvePreviewUrl(rawHref);
+      var file = null;
+      if (typeof rawHref === 'string' && Object.prototype.hasOwnProperty.call(byRawHref, rawHref)) {
+        file = byRawHref[rawHref];
+      } else if (resolvedAnchor !== '' && Object.prototype.hasOwnProperty.call(byResolvedHref, resolvedAnchor)) {
+        file = byResolvedHref[resolvedAnchor];
+      }
+      if (!file) {
+        if (typeof rawHref === 'string' && TicketboxTicketLogic.AGENT_CHAT_LOCAL_FILE_URI_PATTERN.test(rawHref.trim()) &&
+          typeof anchor.removeAttribute === 'function') {
+          anchor.removeAttribute('href');
+          anchor.removeAttribute('target');
+          anchor.removeAttribute('rel');
+        }
+        continue;
+      }
+      if (typeof anchor.setAttribute === 'function') {
+        anchor.setAttribute('data-local-file-id', file.id);
+      }
+      if (anchor.classList && typeof anchor.classList.add === 'function') {
+        anchor.classList.add('agent-chat-local-file-link');
+      }
+      (function (link, target) {
+        if (typeof link.addEventListener !== 'function') {
+          return;
+        }
+        link.addEventListener('click', function (event) {
+          if (!event || event.defaultPrevented) {
+            return;
+          }
+          if (typeof event.button === 'number' && event.button !== 0) {
+            return;
+          }
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+          }
+          if (typeof event.preventDefault === 'function') {
+            event.preventDefault();
+          }
+          openArtifactPreview(target, link);
+        });
+      })(anchor, file);
+    }
+  }
+
   function agentChatMessageNode(message) {
     var wrap = document.createElement('div');
     wrap.className = 'agent-chat-message ' + message.role;
@@ -7647,7 +7754,8 @@
             textBubble.className = 'agent-chat-bubble';
             var textMarkdown = document.createElement('div');
             textMarkdown.className = 'agent-chat-markdown';
-            textMarkdown.innerHTML = TicketboxTicketLogic.markdownHtml(part.text, window.marked, window.DOMPurify);
+            textMarkdown.innerHTML = TicketboxTicketLogic.markdownHtml(part.text, window.marked, window.DOMPurify, { ALLOWED_URI_REGEXP: TicketboxTicketLogic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP });
+            agentChatBindLocalFileLinks(textMarkdown, message.localFiles);
             textBubble.appendChild(textMarkdown);
             wrap.appendChild(textBubble);
             return;
@@ -7662,7 +7770,8 @@
         if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT) {
           var container = document.createElement('div');
           container.className = 'agent-chat-markdown';
-          container.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify);
+          container.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify, { ALLOWED_URI_REGEXP: TicketboxTicketLogic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP });
+          agentChatBindLocalFileLinks(container, message.localFiles);
           node.appendChild(container);
         } else {
           node.textContent = message.text;
@@ -15745,6 +15854,11 @@
     return !!artifact && typeof artifact.contentType === 'string' && artifact.contentType.indexOf('image/') === 0;
   }
 
+  function artifactIsMarkdown(artifact) {
+    return !!artifact && typeof artifact.contentType === 'string' &&
+      artifact.contentType.indexOf(TicketboxTicketLogic.AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX) === 0;
+  }
+
   function artifactImageNode(artifact) {
     var img = document.createElement('img');
     img.alt = artifact.filename || 'Ticket Artifact';
@@ -15851,6 +15965,48 @@
     }
   }
 
+  function resetArtifactPreviewMarkdown() {
+    artifactPreviewFetchSeq++;
+    var markdown = byId('artifact-preview-markdown');
+    if (markdown) {
+      markdown.textContent = '';
+      markdown.hidden = true;
+    }
+  }
+
+  async function loadArtifactPreviewMarkdown(state) {
+    var markdown = byId('artifact-preview-markdown');
+    if (!markdown || !state) {
+      return;
+    }
+    var seq = ++artifactPreviewFetchSeq;
+    state.fetchSeq = seq;
+    try {
+      var response = await fetch(state.artifact.url, { credentials: 'same-origin' });
+      if (!response || !response.ok) {
+        throw new Error('HTTP ' + (response ? response.status : 0));
+      }
+      var contentType = response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('Content-Type')
+        : '';
+      if (typeof contentType === 'string' && contentType.indexOf(TicketboxTicketLogic.APPLICATION_JSON_CONTENT_TYPE_PREFIX) === 0) {
+        throw new Error('Preview request failed');
+      }
+      var text = await response.text();
+      if (artifactPreviewState !== state || state.fetchSeq !== seq) {
+        return;
+      }
+      markdown.innerHTML = TicketboxTicketLogic.markdownHtml(text, window.marked, window.DOMPurify);
+      markdown.hidden = false;
+    } catch (err) {
+      if (artifactPreviewState !== state || state.fetchSeq !== seq) {
+        return;
+      }
+      markdown.textContent = 'Failed to load preview.';
+      markdown.hidden = false;
+    }
+  }
+
   function renderArtifactPreview() {
     var state = artifactPreviewState;
     if (!state) {
@@ -15862,8 +16018,11 @@
     }
     var frame = byId('artifact-preview-frame');
     var image = byId('artifact-preview-image');
+    var markdown = byId('artifact-preview-markdown');
+    resetArtifactPreviewFrame();
+    resetArtifactPreviewImage();
+    resetArtifactPreviewMarkdown();
     if (artifactIsImage(state.artifact)) {
-      resetArtifactPreviewFrame();
       if (image) {
         image.src = state.artifact.url;
         image.alt = state.artifact.filename || 'Ticket Artifact';
@@ -15871,7 +16030,13 @@
       }
       return;
     }
-    resetArtifactPreviewImage();
+    if (artifactIsMarkdown(state.artifact)) {
+      if (markdown) {
+        markdown.hidden = false;
+      }
+      loadArtifactPreviewMarkdown(state);
+      return;
+    }
     if (frame) {
       frame.src = state.artifact.url;
       frame.title = state.artifact.filename || 'Ticket Artifact';
@@ -15895,6 +16060,7 @@
     }
     resetArtifactPreviewFrame();
     resetArtifactPreviewImage();
+    resetArtifactPreviewMarkdown();
     if (restoreFocus !== false && state.trigger && typeof state.trigger.focus === 'function') {
       state.trigger.focus();
     }

@@ -58,7 +58,7 @@ func (w *agentChatWorkspace) resolve() string {
 	return w.root
 }
 
-func openCodeResponseImagePath(raw string) (string, bool) {
+func openCodeLocalFilePath(raw string) (string, bool) {
 	destination := strings.TrimSpace(raw)
 	if destination == "" {
 		return "", false
@@ -97,11 +97,11 @@ func openCodeResponseImagePath(raw string) (string, bool) {
 	return path, true
 }
 
-func openCodeResponseImagePathInWorkspace(root, destination string) (string, bool) {
+func openCodeLocalFilePathInWorkspace(root, destination string) (string, bool) {
 	if strings.TrimSpace(root) == "" {
 		return "", false
 	}
-	path, ok := openCodeResponseImagePath(destination)
+	path, ok := openCodeLocalFilePath(destination)
 	if !ok {
 		return "", false
 	}
@@ -124,7 +124,7 @@ func openCodeResponseImagePathInWorkspace(root, destination string) (string, boo
 }
 
 func loadOpenCodeResponseImageFile(root, destination string) (openCodeDecodedImage, bool) {
-	path, ok := openCodeResponseImagePathInWorkspace(root, destination)
+	path, ok := openCodeLocalFilePathInWorkspace(root, destination)
 	if !ok {
 		return openCodeDecodedImage{}, false
 	}
@@ -221,6 +221,19 @@ func removeOpenCodeMarkdownSpans(source string, spans []openCodeMarkdownSpan) st
 	return out.String()
 }
 
+func openCodeMarkdownLinkDestination(node ast.Node, source string) (string, bool) {
+	switch n := node.(type) {
+	case *ast.Link:
+		return string(n.Destination), true
+	case *ast.Image:
+		return string(n.Destination), true
+	case *ast.AutoLink:
+		return string(n.URL([]byte(source))), true
+	default:
+		return "", false
+	}
+}
+
 func extractOpenCodeMarkdownResponseImages(source string, workspace *agentChatWorkspace, remaining int) (string, []openCodeDecodedImage) {
 	if strings.TrimSpace(source) == "" || remaining <= 0 {
 		return source, nil
@@ -235,21 +248,14 @@ func extractOpenCodeMarkdownResponseImages(source string, workspace *agentChatWo
 		if !entering {
 			return ast.WalkContinue, nil
 		}
-		var destination string
-		switch n := node.(type) {
-		case *ast.Link:
-			destination = string(n.Destination)
-		case *ast.Image:
-			destination = string(n.Destination)
-		case *ast.AutoLink:
-			destination = string(n.URL([]byte(source)))
-		default:
+		destination, ok := openCodeMarkdownLinkDestination(node, source)
+		if !ok {
 			return ast.WalkContinue, nil
 		}
 		if len(images) >= remaining {
 			return ast.WalkContinue, nil
 		}
-		if _, ok := openCodeResponseImagePath(destination); !ok {
+		if _, ok := openCodeLocalFilePath(destination); !ok {
 			return ast.WalkContinue, nil
 		}
 		root := workspace.resolve()
@@ -278,6 +284,7 @@ type openCodeAssistantContent struct {
 	textParts    []string
 	chatParts    []AgentChatPart
 	images       []openCodeDecodedImage
+	localFiles   []openCodeLocalFile
 	settledForms []AgentChatSettledForm
 	hasToolPart  bool
 }
@@ -305,11 +312,12 @@ func openCodeToolResponseImages(rail miso.Rail, state json.RawMessage) []openCod
 	return decodeOpenCodeFileImagesWithLimit(rail, files, ticket.MaxImageSize)
 }
 
-func extractOpenCodeAssistantContent(rail miso.Rail, message openCodeMessage, workspace *agentChatWorkspace) openCodeAssistantContent {
+func extractOpenCodeAssistantContent(rail miso.Rail, message openCodeMessage, workspace *agentChatWorkspace, options openCodeAssistantContentOptions) openCodeAssistantContent {
 	content := openCodeAssistantContent{
 		chatParts:    make([]AgentChatPart, 0),
 		settledForms: make([]AgentChatSettledForm, 0),
 	}
+	seenLocalFileHrefs := make(map[string]bool)
 	seenToolIDs := make(map[string]bool)
 	for _, part := range message.Content {
 		if part.Type == openCodeContentPartTypeText && strings.TrimSpace(part.Text) != "" {
@@ -317,6 +325,15 @@ func extractOpenCodeAssistantContent(rail miso.Rail, message openCodeMessage, wo
 			cleaned, images := extractOpenCodeMarkdownResponseImages(part.Text, workspace, remaining)
 			if remaining > 0 && len(images) > 0 {
 				content.images = append(content.images, images...)
+			}
+			if options.includeLocalFiles {
+				remainingLocalFiles := maxAgentChatLocalFiles - len(content.localFiles)
+				if remainingLocalFiles > 0 {
+					files := extractOpenCodeLocalFiles(rail, cleaned, workspace, remainingLocalFiles, seenLocalFileHrefs, options.keepLocalFileData)
+					if len(files) > 0 {
+						content.localFiles = append(content.localFiles, files...)
+					}
+				}
 			}
 			if strings.TrimSpace(cleaned) != "" {
 				content.textParts = append(content.textParts, cleaned)

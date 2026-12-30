@@ -83,6 +83,10 @@
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
+  var AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX = 'text/markdown';
+  var AGENT_CHAT_LOCAL_FILE_URI_PATTERN = /^file:/i;
+  var AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|file):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+  var APPLICATION_JSON_CONTENT_TYPE_PREFIX = 'application/json';
   var AGENT_CHAT_PART_TYPE_TEXT = 'text';
   var AGENT_CHAT_PART_TYPE_TOOL = 'tool';
   var AGENT_CHAT_TOOL_STATUS_RUNNING = 'running';
@@ -2583,6 +2587,43 @@
     return result;
   }
 
+  function agentChatLocalFile(file) {
+    if (!isPlainObject(file)) {
+      return null;
+    }
+    var id = typeof file.id === 'string' ? file.id : '';
+    var url = typeof file.url === 'string' ? file.url : '';
+    var href = typeof file.href === 'string' ? file.href : '';
+    if (id.trim() === '' || url === '' || href.trim() === '') {
+      return null;
+    }
+    return {
+      id: id,
+      filename: typeof file.filename === 'string' ? file.filename : '',
+      contentType: typeof file.contentType === 'string' ? file.contentType : '',
+      size: typeof file.size === 'number' && isFinite(file.size) ? file.size : 0,
+      url: url,
+      href: href
+    };
+  }
+
+  function agentChatLocalFiles(files) {
+    if (!Array.isArray(files)) {
+      return [];
+    }
+    var result = [];
+    var seen = Object.create(null);
+    files.forEach(function (file) {
+      var view = agentChatLocalFile(file);
+      if (!view || seen[view.id]) {
+        return;
+      }
+      seen[view.id] = true;
+      result.push(view);
+    });
+    return result;
+  }
+
   function agentChatTextPartView(raw) {
     if (!isPlainObject(raw) || raw.type !== AGENT_CHAT_PART_TYPE_TEXT) {
       return null;
@@ -2771,6 +2812,10 @@
       }
     }
     if (message.role === AGENT_CHAT_ROLE_ASSISTANT) {
+      var localFiles = agentChatLocalFiles(message.localFiles);
+      if (localFiles.length > 0) {
+        view.localFiles = localFiles;
+      }
       if (typeof message.error === 'string' && message.error.trim() !== '') {
         view.error = message.error;
       }
@@ -3948,6 +3993,9 @@
     if (Array.isArray(message.images) && message.images.length > 0) {
       copy.images = message.images.slice();
     }
+    if (Array.isArray(message.localFiles) && message.localFiles.length > 0) {
+      copy.localFiles = message.localFiles.slice();
+    }
     if (Array.isArray(message.parts) && message.parts.length > 0) {
       copy.parts = agentChatPartsWithText(
         message.parts,
@@ -4213,7 +4261,7 @@
       .replace(/'/g, '&#39;');
   }
 
-  function markdownHtml(text, markedLib, purifyLib) {
+  function markdownHtml(text, markedLib, purifyLib, options) {
     var source = typeof text === 'string' ? text : '';
     if (!markedLib || typeof markedLib.parse !== 'function' || !purifyLib || typeof purifyLib.sanitize !== 'function') {
       return escapeMarkdownHtml(source);
@@ -4222,7 +4270,9 @@
     if (typeof rendered !== 'string') {
       rendered = rendered == null ? '' : String(rendered);
     }
-    var sanitized = purifyLib.sanitize(rendered);
+    var sanitized = options && typeof options === 'object' && Object.keys(options).length > 0
+      ? purifyLib.sanitize(rendered, options)
+      : purifyLib.sanitize(rendered);
     return typeof sanitized === 'string' ? sanitized : '';
   }
 
@@ -6878,6 +6928,10 @@
     AGENT_CHAT_MODE_DIALOG: AGENT_CHAT_MODE_DIALOG,
     AGENT_CHAT_SELECTION_ACTION_DRAFT: AGENT_CHAT_SELECTION_ACTION_DRAFT,
     AGENT_CHAT_ROLE_USER: AGENT_CHAT_ROLE_USER,
+    AGENT_CHAT_LOCAL_FILE_URI_PATTERN: AGENT_CHAT_LOCAL_FILE_URI_PATTERN,
+    AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP: AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP,
+    AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX: AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX,
+    APPLICATION_JSON_CONTENT_TYPE_PREFIX: APPLICATION_JSON_CONTENT_TYPE_PREFIX,
     AGENT_CHAT_ROLE_ASSISTANT: AGENT_CHAT_ROLE_ASSISTANT,
     AGENT_CHAT_ROLE_COMPACTION: AGENT_CHAT_ROLE_COMPACTION,
     AGENT_CHAT_PART_TYPE_TEXT: AGENT_CHAT_PART_TYPE_TEXT,
@@ -7201,6 +7255,7 @@
     matchesCtrlC: matchesCtrlC,
     removeImagePlaceholder: removeImagePlaceholder,
     ticketImages: ticketImages,
+    agentChatLocalFiles: agentChatLocalFiles,
     normalizeTicketArtifact: normalizeTicketArtifact,
     ticketArtifacts: ticketArtifacts,
     agentChatPrototypesButtonView: agentChatPrototypesButtonView,

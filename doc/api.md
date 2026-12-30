@@ -13,6 +13,7 @@
 - [GET /ticket/agent-chats/diff/branch](#get-ticketagent-chatsdiffbranch)
 - [POST /ticket/agent-chats/repositories](#post-ticketagent-chatsrepositories)
 - [GET /ticket/agent-chats/image](#get-ticketagent-chatsimage)
+- [GET /ticket/agent-chats/file](#get-ticketagent-chatsfile)
 - [POST /ticket/agent-chats/messages](#post-ticketagent-chatsmessages)
 - [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
 - [POST /ticket/agent-chats/messages/abort](#post-ticketagent-chatsmessagesabort)
@@ -853,7 +854,7 @@
 
 ## GET /ticket/agent-chats/messages
 
-- Description: Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
+- Description: Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, assistant messages in Local access extract accepted Agent Chat Local File Preview markdown links to regular markdown or HTML files inside the opencode session workspace into always-present localFiles[] {id, filename, contentType, size, relative url to GET /ticket/agent-chats/file, href} capped at 20 per message while keeping the accepted markdown links visible, remote requests carry empty localFiles[] and ordinary links, other messages carry empty localFiles[], includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
 - Query Parameter:
   - "sessionId": 
   - "cursor": 
@@ -883,6 +884,13 @@
           - "contentType": (string) 
           - "size": (int64) 
           - "url": (string) 
+        - "localFiles": ([]spawn.AgentChatLocalFile) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
+          - "href": (string) 
         - "parts": ([]spawn.AgentChatPart) 
           - "type": (string) 
           - "text": (string) 
@@ -965,6 +973,7 @@
   	Text string `json:"text"`
   	CreatedAt int64 `json:"createdAt"`
   	Images []AgentChatImage `json:"images"`
+  	LocalFiles []AgentChatLocalFile `json:"localFiles"`
   	Parts []AgentChatPart `json:"parts,omitempty"`
   	Error string `json:"error,omitempty"`
   }
@@ -1010,6 +1019,15 @@
   	Url string `json:"url"`
   }
 
+  type AgentChatLocalFile struct {
+  	ID string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  	Href string `json:"href"`
+  }
+
   type AgentChatPart struct {
   	Type string `json:"type"`
   	Text string `json:"text"`
@@ -1036,7 +1054,7 @@
   	Deletions int `json:"deletions"`
   }
 
-  // Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
+  // Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), top-level artifacts[] listing the chat's Ticket Artifacts newest first by creation time descending then record id descending with id, filename, contentType, size, relative url to GET /ticket/artifact and createdAt upload time, never bytes and never null, Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], artifacts are chat-level only so assistant response text is not parsed for artifact references and artifact URLs stay ordinary text, message files and image bytes are never returned, assistant messages in Local access extract accepted Agent Chat Local File Preview markdown links to regular markdown or HTML files inside the opencode session workspace into always-present localFiles[] {id, filename, contentType, size, relative url to GET /ticket/agent-chats/file, href} capped at 20 per message while keeping the accepted markdown links visible, remote requests carry empty localFiles[] and ordinary links, other messages carry empty localFiles[], includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
   func GetAgentChatMessages(rail miso.Rail, sessionId string, cursor string) (AgentChatMessages, error) {
   	var res miso.GnResp[AgentChatMessages]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1090,6 +1108,7 @@
     text?: string;
     createdAt?: number;
     images?: AgentChatImage[];
+    localFiles?: AgentChatLocalFile[];
     parts?: AgentChatPart[];
     error?: string;
   }
@@ -1133,6 +1152,15 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface AgentChatLocalFile {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
+    href?: string;
   }
 
   export interface AgentChatPart {
@@ -1665,6 +1693,62 @@
     let cursor: any | null = null;
     let queued: any | null = null;
     this.http.get<any>(`/ticketbox/ticket/agent-chats/image?sessionId=${sessionId}&messageId=${messageId}&index=${index}&cursor=${cursor}&queued=${queued}`)
+      .subscribe({
+        next: () => {
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## GET /ticket/agent-chats/file
+
+- Description: Download one Agent Chat Local File Preview's current raw bytes from a regular markdown or HTML file inside the opencode session workspace with Content-Type text/markdown; charset=utf-8 or text/html; charset=utf-8, Content-Length, inline Content-Disposition filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses carry the exact Ticket Artifact sandbox Content-Security-Policy on every response including direct navigation; Local access only, rejecting non-loopback peers with 403 LOCAL_ONLY even with a Remote Session cookie and remote access disabled with 401; failures use the standard JSON envelope with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_CHAT_FILE_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND, AGENT_SESSION_LOCATION_NOT_FOUND or AGENT_CHAT_FAILED. Use the relative url returned in each assistant message's localFiles[] metadata.
+- Query Parameter:
+  - "sessionId": Agent Chat session id
+  - "messageId": opencode assistant message id
+  - "index": non-negative 0-based accepted local file index for that message
+- cURL:
+  ```sh
+  curl -X GET 'http://localhost:7788/ticket/agent-chats/file?sessionId=&messageId=&index='
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  // Download one Agent Chat Local File Preview's current raw bytes from a regular markdown or HTML file inside the opencode session workspace with Content-Type text/markdown; charset=utf-8 or text/html; charset=utf-8, Content-Length, inline Content-Disposition filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses carry the exact Ticket Artifact sandbox Content-Security-Policy on every response including direct navigation; Local access only, rejecting non-loopback peers with 403 LOCAL_ONLY even with a Remote Session cookie and remote access disabled with 401; failures use the standard JSON envelope with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_CHAT_FILE_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND, AGENT_SESSION_LOCATION_NOT_FOUND or AGENT_CHAT_FAILED. Use the relative url returned in each assistant message's localFiles[] metadata.
+  func DownloadAgentChatFile(rail miso.Rail, sessionId string, messageId string, index string) error {
+  	var res miso.GnResp[any]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/file", "ticketbox").
+  		AddQuery("sessionId", sessionId).
+  		AddQuery("messageId", messageId).
+  		AddQuery("index", index).
+  		Get().
+  		Json(&res)
+  	if err != nil {
+  		return err
+  	}
+  	return nil
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  downloadAgentChatFile() {
+    let sessionId: any | null = null;
+    let messageId: any | null = null;
+    let index: any | null = null;
+    this.http.get<any>(`/ticketbox/ticket/agent-chats/file?sessionId=${sessionId}&messageId=${messageId}&index=${index}`)
       .subscribe({
         next: () => {
         },

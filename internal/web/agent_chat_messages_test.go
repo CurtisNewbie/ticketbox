@@ -27,24 +27,35 @@ type agentChatImageData struct {
 	Url         string `json:"url"`
 }
 
+type agentChatLocalFileData struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"contentType"`
+	Size        int64  `json:"size"`
+	Url         string `json:"url"`
+	Href        string `json:"href"`
+}
+
 type agentChatMessagesData struct {
 	SessionId string `json:"sessionId"`
 	MaxImages int    `json:"maxImages"`
 	Messages  []struct {
-		ID        string               `json:"id"`
-		Role      string               `json:"role"`
-		Text      string               `json:"text"`
-		CreatedAt int64                `json:"createdAt"`
-		Images    []agentChatImageData `json:"images"`
-		Error     string               `json:"error"`
-		Parts     json.RawMessage      `json:"parts"`
+		ID         string                   `json:"id"`
+		Role       string                   `json:"role"`
+		Text       string                   `json:"text"`
+		CreatedAt  int64                    `json:"createdAt"`
+		Images     []agentChatImageData     `json:"images"`
+		LocalFiles []agentChatLocalFileData `json:"localFiles"`
+		Error      string                   `json:"error"`
+		Parts      json.RawMessage          `json:"parts"`
 	} `json:"messages"`
 	QueuedMessages []struct {
-		ID        string               `json:"id"`
-		Role      string               `json:"role"`
-		Text      string               `json:"text"`
-		CreatedAt int64                `json:"createdAt"`
-		Images    []agentChatImageData `json:"images"`
+		ID         string                   `json:"id"`
+		Role       string                   `json:"role"`
+		Text       string                   `json:"text"`
+		CreatedAt  int64                    `json:"createdAt"`
+		Images     []agentChatImageData     `json:"images"`
+		LocalFiles []agentChatLocalFileData `json:"localFiles"`
 	} `json:"queuedMessages"`
 	NextCursor   *string `json:"nextCursor"`
 	PendingForms []struct {

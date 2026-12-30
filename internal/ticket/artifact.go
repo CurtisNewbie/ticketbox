@@ -171,7 +171,7 @@ func DownloadArtifact(rail miso.Rail, db *gorm.DB, recordId string) (ArtifactDow
 	return ArtifactDownload{TicketArtifact: artifactMeta(row), Data: data}, nil
 }
 
-func SanitizeArtifactFilename(name string, contentType string) string {
+func SanitizeFilename(name, fallback string) string {
 	name = strings.ReplaceAll(name, `\`, "/")
 	if i := strings.LastIndexByte(name, '/'); i >= 0 {
 		name = name[i+1:]
@@ -185,12 +185,16 @@ func SanitizeArtifactFilename(name string, contentType string) string {
 	}
 	name = strings.TrimSpace(b.String())
 	if name == "" || name == "." || name == ".." {
-		name = "artifact." + artifactExtension(contentType)
+		name = fallback
 	}
 	if utf8.RuneCountInString(name) > MaxArtifactFilenameRunes {
 		name = string([]rune(name)[:MaxArtifactFilenameRunes])
 	}
 	return name
+}
+
+func SanitizeArtifactFilename(name string, contentType string) string {
+	return SanitizeFilename(name, "artifact."+artifactExtension(contentType))
 }
 
 func artifactExtension(contentType string) string {

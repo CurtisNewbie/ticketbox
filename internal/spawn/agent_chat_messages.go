@@ -158,36 +158,43 @@ func (p AgentChatPart) MarshalJSON() ([]byte, error) {
 }
 
 type AgentChatMessage struct {
-	ID        string           `json:"id"`
-	Role      string           `json:"role"`
-	Text      string           `json:"text"`
-	CreatedAt int64            `json:"createdAt"`
-	Images    []AgentChatImage `json:"images"`
-	Parts     []AgentChatPart  `json:"parts,omitempty"`
-	Error     string           `json:"error,omitempty"`
+	ID         string               `json:"id"`
+	Role       string               `json:"role"`
+	Text       string               `json:"text"`
+	CreatedAt  int64                `json:"createdAt"`
+	Images     []AgentChatImage     `json:"images"`
+	LocalFiles []AgentChatLocalFile `json:"localFiles"`
+	Parts      []AgentChatPart      `json:"parts,omitempty"`
+	Error      string               `json:"error,omitempty"`
 }
 
 func (m AgentChatMessage) MarshalJSON() ([]byte, error) {
 	type agentChatMessageAlias struct {
-		ID        string           `json:"id"`
-		Role      string           `json:"role"`
-		Text      string           `json:"text"`
-		CreatedAt int64            `json:"createdAt"`
-		Images    []AgentChatImage `json:"images"`
-		Parts     *[]AgentChatPart `json:"parts,omitempty"`
-		Error     string           `json:"error,omitempty"`
+		ID         string               `json:"id"`
+		Role       string               `json:"role"`
+		Text       string               `json:"text"`
+		CreatedAt  int64                `json:"createdAt"`
+		Images     []AgentChatImage     `json:"images"`
+		LocalFiles []AgentChatLocalFile `json:"localFiles"`
+		Parts      *[]AgentChatPart     `json:"parts,omitempty"`
+		Error      string               `json:"error,omitempty"`
 	}
 	images := m.Images
 	if images == nil {
 		images = []AgentChatImage{}
 	}
+	localFiles := m.LocalFiles
+	if localFiles == nil {
+		localFiles = []AgentChatLocalFile{}
+	}
 	out := agentChatMessageAlias{
-		ID:        m.ID,
-		Role:      m.Role,
-		Text:      m.Text,
-		CreatedAt: m.CreatedAt,
-		Images:    images,
-		Error:     m.Error,
+		ID:         m.ID,
+		Role:       m.Role,
+		Text:       m.Text,
+		CreatedAt:  m.CreatedAt,
+		Images:     images,
+		LocalFiles: localFiles,
+		Error:      m.Error,
 	}
 	if m.Role == agentChatRoleAssistant {
 		parts := m.Parts
@@ -332,7 +339,11 @@ type openCodeQuestionToolMetadata struct {
 	Answers [][]string `json:"answers"`
 }
 
-func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string) (AgentChatMessages, error) {
+func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string, localAccess ...bool) (AgentChatMessages, error) {
+	access := true
+	if len(localAccess) > 0 {
+		access = localAccess[0]
+	}
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
 		return AgentChatMessages{}, codedErr(ErrCodeValidationFailed, "Session id is required")
@@ -377,7 +388,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string)
 		}
 		next := page.Cursor.Next
 		workspace := newAgentChatWorkspace(endpoint, id)
-		messages, settledForms, err := mergeAgentChatCommandMessages(rail, endpoint, id, trimmedCursor, page, commands, workspace)
+		messages, settledForms, err := mergeAgentChatCommandMessages(rail, endpoint, id, trimmedCursor, page, commands, workspace, access)
 		if err != nil {
 			return AgentChatMessages{}, err
 		}
@@ -710,7 +721,7 @@ func openCodeMessageImages(rail miso.Rail, sessionId, messageId, cursor string, 
 	return openCodeDecodedImagesMetadata(sessionId, messageId, cursor, queued, decodeOpenCodeFileImages(rail, files))
 }
 
-func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string, workspace *agentChatWorkspace) (AgentChatMessage, []AgentChatSettledForm, bool) {
+func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string, workspace *agentChatWorkspace, localAccess bool) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
 		text := openCodeUserMessageText(message.Text, message.Files)
@@ -722,7 +733,7 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			Images:    openCodeMessageImages(rail, sessionId, message.ID, cursor, false, message.Files),
 		}, nil, true
 	case openCodeMessageTypeAssistant:
-		content := extractOpenCodeAssistantContent(rail, message, workspace)
+		content := extractOpenCodeAssistantContent(rail, message, workspace, openCodeAssistantContentOptions{includeLocalFiles: localAccess})
 		messageError := openCodeMessageErrorText(message.Error)
 		if messageError == openCodeErrorMessageStepInterrupted {
 			messageError = ""
@@ -735,13 +746,14 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			parts = content.chatParts
 		}
 		return AgentChatMessage{
-			ID:        message.ID,
-			Role:      agentChatRoleAssistant,
-			Text:      strings.Join(content.textParts, "\n\n"),
-			CreatedAt: message.Time.Created,
-			Images:    openCodeDecodedImagesMetadata(sessionId, message.ID, cursor, false, content.images),
-			Parts:     parts,
-			Error:     messageError,
+			ID:         message.ID,
+			Role:       agentChatRoleAssistant,
+			Text:       strings.Join(content.textParts, "\n\n"),
+			CreatedAt:  message.Time.Created,
+			Images:     openCodeDecodedImagesMetadata(sessionId, message.ID, cursor, false, content.images),
+			LocalFiles: openCodeLocalFilesMetadata(sessionId, message.ID, content.localFiles),
+			Parts:      parts,
+			Error:      messageError,
 		}, content.settledForms, true
 	case openCodeMessageTypeCompaction:
 		summary := openCodeCompactionSummaryText(message.Summary)

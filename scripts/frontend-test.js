@@ -18532,6 +18532,9 @@ test('agentChatMessageTime formats positive timestamps as local 24-hour HH:mm an
 
 function renderAgentChatMessageNode(index, message) {
   const source = [
+    extractEmbeddedFunction(index, 'function agentChatPreviewBaseUrl() {'),
+    extractEmbeddedFunction(index, 'function agentChatResolvePreviewUrl(value) {'),
+    extractEmbeddedFunction(index, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
     extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
     extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
     extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {')
@@ -18776,6 +18779,9 @@ function imagePreviewKeyEvent(key) {
 function renderAgentChatMessageNodeWithPreview(index, message) {
   const harness = makeImagePreviewHarness(index, {
     extraFunctions: [
+      'function agentChatPreviewBaseUrl() {',
+      'function agentChatResolvePreviewUrl(value) {',
+      'function agentChatBindLocalFileLinks(container, localFiles) {',
       'function agentChatSettledFormNode(form) {',
       'function agentChatCompactionNode(message) {',
       'function agentChatMessageImagesNode(images) {',
@@ -19495,6 +19501,9 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
   const options = config || {};
   const signatures = [
     'function newAgentChatState() {',
+    'function agentChatPreviewBaseUrl() {',
+    'function agentChatResolvePreviewUrl(value) {',
+    'function agentChatBindLocalFileLinks(container, localFiles) {',
     'function agentChatMergedMessages() {',
     'function agentChatQueuedDisplayMessages() {',
     'function agentChatStatusFor(sessionId) {',
@@ -24686,6 +24695,9 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     extractAgentChatDraftHelpers(indexSource),
     extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDraft() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatPreviewBaseUrl() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatResolvePreviewUrl(value) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMergedMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
@@ -26369,6 +26381,9 @@ function makeAgentChatToolRowsHarness(indexSource, options) {
   const source = [
     'var expandedAgentChatTools = {};',
     'var openedAgentChatSessionId = ' + JSON.stringify(config.sessionId || 'ses_a') + ';',
+    extractEmbeddedFunction(indexSource, 'function agentChatPreviewBaseUrl() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatResolvePreviewUrl(value) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSettledFormNode(form) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCompactionNode(message) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatToolPartNode(messageId, part) {'),
@@ -31683,17 +31698,21 @@ function makeArtifactFrontendHarness(indexSource, options) {
   const extraFunctions = config.extraFunctions || [];
   const source = [
     'var artifactPreviewState = null;',
+    'var artifactPreviewFetchSeq = 0;',
     'var imagePreviewState = null;',
     extractEmbeddedFunction(indexSource, 'function setImagePreviewInert(host, overlay) {'),
     extractEmbeddedFunction(indexSource, 'function restoreImagePreviewInert(inertSiblings) {'),
     extractEmbeddedFunction(indexSource, 'function artifactIframeNode(artifact) {'),
     extractEmbeddedFunction(indexSource, 'function artifactIsImage(artifact) {'),
+    extractEmbeddedFunction(indexSource, 'function artifactIsMarkdown(artifact) {'),
     extractEmbeddedFunction(indexSource, 'function artifactImageNode(artifact) {'),
     extractEmbeddedFunction(indexSource, 'function artifactCardNode(artifact) {'),
     extractEmbeddedFunction(indexSource, 'function renderViewArtifacts(artifacts) {'),
     extractEmbeddedFunction(indexSource, 'function openArtifactPreview(artifact, trigger) {'),
     extractEmbeddedFunction(indexSource, 'function resetArtifactPreviewFrame() {'),
     extractEmbeddedFunction(indexSource, 'function resetArtifactPreviewImage() {'),
+    extractEmbeddedFunction(indexSource, 'function resetArtifactPreviewMarkdown() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadArtifactPreviewMarkdown(state) {'),
     extractEmbeddedFunction(indexSource, 'function renderArtifactPreview() {'),
     extractEmbeddedFunction(indexSource, 'function closeArtifactPreview(restoreFocus) {'),
     extractEmbeddedFunction(indexSource, 'function closeArtifactPreviewForHost(host) {'),
@@ -31822,6 +31841,7 @@ function makeArtifactFrontendHarness(indexSource, options) {
     ['artifact-preview-body', 'div'],
     ['artifact-preview-image', 'img'],
     ['artifact-preview-frame', 'iframe'],
+    ['artifact-preview-markdown', 'div'],
     ['artifact-preview-close', 'button'],
     ['agent-chat-prototypes-dialog', 'dialog'],
     ['agent-chat-prototypes-list', 'div'],
@@ -31835,6 +31855,7 @@ function makeArtifactFrontendHarness(indexSource, options) {
   elements['artifact-preview-overlay'].hidden = true;
   elements['artifact-preview-image'].hidden = true;
   elements['artifact-preview-frame'].hidden = true;
+  elements['artifact-preview-markdown'].hidden = true;
   elements['artifact-preview-frame'].setAttribute('sandbox', 'allow-scripts');
   elements['artifact-preview-frame'].setAttribute('referrerpolicy', 'no-referrer');
   elements['agent-chat-prototypes-dialog'].open = false;
@@ -36518,4 +36539,449 @@ test('embedded page wires copy-to-select markup, styles and mouseup listener', (
   assert.match(index, /document\.addEventListener\('mouseup', copySelectionOnMouseUp\);/);
   const handler = extractEmbeddedFunction(index, 'function copySelectionOnMouseUp(event) {');
   assert.match(handler, /if \(agentChatNarrow\(\)\) \{\s*return;\s*\}/);
+});
+
+test('agentChatMessagesData normalizes assistant localFiles and preserves them through live merges', () => {
+  const file = {
+    id: 'msg_a:0',
+    filename: 'guide.md',
+    contentType: 'text/markdown; charset=utf-8',
+    size: 7,
+    url: '/ticket/agent-chats/file?sessionId=ses_a&messageId=msg_a&index=0',
+    href: 'docs/guide.md'
+  };
+  const page = logic.agentChatMessagesData({
+    messages: [
+      {
+        id: 'msg_a',
+        role: 'assistant',
+        text: 'Read [Guide](docs/guide.md)',
+        createdAt: 1,
+        localFiles: [
+          file,
+          { id: 'msg_a:1', filename: 'blank.md', contentType: 'text/markdown; charset=utf-8', size: 1, url: '/x', href: '' },
+          { id: '', url: '/x', href: 'x.md' },
+          { id: 'msg_a:2', url: '/x', href: 'x.md', size: '3' }
+        ]
+      },
+      { id: 'msg_u', role: 'user', text: 'hi', createdAt: 2, localFiles: [file] },
+      { id: 'msg_c', role: 'compaction', text: 'summary', createdAt: 3, localFiles: [file] }
+    ]
+  });
+  assert.deepEqual(page.messages[0].localFiles, [
+    file,
+    { id: 'msg_a:2', filename: '', contentType: '', size: 0, url: '/x', href: 'x.md' }
+  ]);
+  assert.equal(page.messages[1].localFiles, undefined);
+  assert.equal(page.messages[2].localFiles, undefined);
+  assert.deepEqual(logic.agentChatLocalFiles(null), []);
+  assert.deepEqual(logic.agentChatLocalFiles([
+    file,
+    { id: 'msg_a:0', filename: 'dupe.md', contentType: '', size: 1, url: '/dupe', href: 'dupe.md' }
+  ]), [file]);
+
+  let live = logic.agentChatEmptyLive();
+  live = logic.agentChatApplyDelta(live, {
+    sessionId: 'ses_a',
+    type: 'delta',
+    assistantMessageId: 'msg_a',
+    ordinal: 0,
+    delta: ' more'
+  });
+  const merged = logic.agentChatMergeLiveMessages([page.messages[0]], live);
+  assert.equal(merged[0].text, 'Read [Guide](docs/guide.md) more');
+  assert.deepEqual(merged[0].localFiles, page.messages[0].localFiles);
+  const older = [{ id: 'msg_old', role: 'assistant', text: 'old', createdAt: 0, localFiles: [file] }];
+  assert.deepEqual(logic.agentChatMergeMessages([page.messages[0]], older)[0].localFiles, [file]);
+});
+
+test('embedded Artifact Preview renders local markdown through sanitized markdown and HTML in the sandboxed frame', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const markdown = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/ticket-logic.js'), 'utf8');
+  assert.match(markdown, /function agentChatLocalFile\(file\)/);
+  assert.match(markdown, /function agentChatLocalFiles\(files\)/);
+  assert.match(markdown, /var AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX = 'text\/markdown';/);
+  assert.match(markdown, /var AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP = /);
+  assert.match(markdown, /var AGENT_CHAT_LOCAL_FILE_URI_PATTERN = \/\^file:\/i;/);
+  assert.match(index, /<div id="artifact-preview-markdown" class="artifact-preview-markdown agent-chat-markdown" hidden><\/div>/);
+  assert.match(index, /\.artifact-preview-markdown\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(index, /function artifactIsMarkdown\(artifact\) \{[\s\S]*?TicketboxTicketLogic\.AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX/);
+  assert.match(index, /function loadArtifactPreviewMarkdown\(state\) \{[\s\S]*?fetch\(state\.artifact\.url, \{ credentials: 'same-origin' \}\)[\s\S]*?TicketboxTicketLogic\.markdownHtml\(text, window\.marked, window\.DOMPurify\)/);
+  assert.match(index, /markdown\.textContent = 'Failed to load preview\.'/);
+  assert.equal(logic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP.test('file:///tmp/guide.md'), true);
+  assert.equal(logic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP.test('https://example.com/x.md'), true);
+  assert.equal(logic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP.test('mailto:user@example.com'), true);
+  assert.equal(logic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP.test('javascript:alert(1)'), false);
+  assert.equal(logic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP.test('data:text/html,x'), false);
+  assert.equal(/addHook\('beforeSanitizeAttributes'/.test(index), false, 'local file href handling must not alter other sanitized surfaces');
+  assert.match(index, /TicketboxTicketLogic\.markdownHtml\(part\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\)/);
+  assert.match(index, /TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\)/);
+
+  const parsed = [];
+  const sanitized = [];
+  const fetchCalls = [];
+  let failFetch = false;
+  const harness = makeArtifactFrontendHarness(index, {
+    globals: {
+      fetch: async function (url, options) {
+        fetchCalls.push({ url, options });
+        if (failFetch) {
+          throw new Error('offline');
+        }
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return '# Guide\n\n<script>alert(1)</script>';
+          }
+        };
+      }
+    }
+  });
+  harness.window.marked = {
+    parse(source) {
+      parsed.push(source);
+      return '<p>' + source + '</p>';
+    }
+  };
+  harness.window.DOMPurify = {
+    sanitize(html) {
+      sanitized.push(html);
+      return html.replace(/<script>[\s\S]*?<\/script>/g, '');
+    }
+  };
+  const file = {
+    id: 'msg_a:0',
+    filename: 'guide.md',
+    contentType: 'text/markdown; charset=utf-8',
+    size: 28,
+    url: '/ticket/agent-chats/file?sessionId=ses_a&messageId=msg_a&index=0',
+    href: 'docs/guide.md'
+  };
+  const trigger = harness.sandbox.document.createElement('button');
+  harness.sandbox.openArtifactPreview(file, trigger);
+  assert.equal(harness.title.textContent, 'guide.md');
+  assert.equal(harness.overlay.parentNode, harness.dialog);
+  assert.equal(harness.frame.src, '');
+  assert.equal(harness.image.src, '');
+  const markdownNode = harness.elements['artifact-preview-markdown'];
+  assert.equal(markdownNode.hidden, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, file.url);
+  assert.equal(fetchCalls[0].options.credentials, 'same-origin');
+  assert.deepEqual(parsed, ['# Guide\n\n<script>alert(1)</script>']);
+  assert.deepEqual(sanitized, ['<p># Guide\n\n<script>alert(1)</script></p>']);
+  assert.equal(markdownNode.innerHTML, '<p># Guide\n\n</p>');
+  assert.equal(markdownNode.hidden, false);
+
+  const html = {
+    id: 'msg_a:1',
+    filename: 'page.html',
+    contentType: 'text/html; charset=utf-8',
+    size: 20,
+    url: '/ticket/agent-chats/file?sessionId=ses_a&messageId=msg_a&index=1',
+    href: 'page.html'
+  };
+  harness.sandbox.openArtifactPreview(html, trigger);
+  assert.equal(harness.title.textContent, 'page.html');
+  assert.equal(harness.frame.src, html.url);
+  assert.equal(harness.frame.hidden, false);
+  assert.equal(harness.frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(harness.frame.getAttribute('referrerpolicy'), 'no-referrer');
+  assert.equal(/allow-same-origin/.test(harness.frame.getAttribute('sandbox')), false);
+  assert.equal(markdownNode.hidden, true);
+
+  failFetch = true;
+  harness.sandbox.openArtifactPreview(file, trigger);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(markdownNode.hidden, false);
+  assert.equal(markdownNode.textContent, 'Failed to load preview.');
+  const escape = artifactFrontendKeyEvent('Escape');
+  harness.window.dispatchEvent(escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(harness.overlay.hidden, true);
+  assert.equal(markdownNode.hidden, true);
+  assert.equal(harness.documentRef.activeElement, trigger);
+});
+
+function makeLocalFileMarkdownHarness(index, config) {
+  const options = config || {};
+  const listeners = {};
+  function makeNode(tagName) {
+    let contentText = '';
+    const local = {};
+    const node = {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      className: '',
+      attributes: {},
+      children: [],
+      parentNode: null,
+      textContent: '',
+      hidden: false,
+      src: '',
+      alt: '',
+      appendChild(child) {
+        child.parentNode = node;
+        node.children.push(child);
+        return child;
+      },
+      setAttribute(name, value) {
+        node.attributes[name] = String(value);
+      },
+      removeAttribute(name) {
+        delete node.attributes[name];
+      },
+      getAttribute(name) {
+        if (name === 'href' && typeof node.href === 'string' && node.href !== '') {
+          return node.href;
+        }
+        return Object.prototype.hasOwnProperty.call(node.attributes, name) ? node.attributes[name] : null;
+      },
+      addEventListener(type, handler) {
+        if (!local[type]) {
+          local[type] = [];
+        }
+        local[type].push(handler);
+      },
+      dispatchEvent(event) {
+        const evt = event || {};
+        const list = local[evt.type] || [];
+        list.forEach((handler) => handler(evt));
+        return true;
+      },
+      classList: {
+        add(name) {
+          if (!String(node.className).split(/\s+/).includes(name)) {
+            node.className = (node.className ? node.className + ' ' : '') + name;
+          }
+        }
+      },
+      querySelectorAll(selector) {
+        const matches = [];
+        const visit = (current, isRoot) => {
+          if (!isRoot && current.tagName === 'A' &&
+            (selector === 'a' || (selector === 'a[href]' && current.getAttribute('href')))) {
+            matches.push(current);
+          }
+          (current.children || []).forEach((child) => visit(child, false));
+        };
+        visit(node, true);
+        return matches;
+      }
+    };
+    let inner = '';
+    Object.defineProperty(node, 'innerHTML', {
+      get() {
+        return inner;
+      },
+      set(value) {
+        inner = String(value);
+        node.children = [];
+        const pattern = /<a\b([^>]*)>([^<]*)<\/a>/g;
+        let match = null;
+        while ((match = pattern.exec(inner)) !== null) {
+          const anchor = makeNode('a');
+          anchor.textContent = match[2];
+          const hrefMatch = match[1].match(/\bhref="([^"]*)"/);
+          const dataHrefMatch = match[1].match(/\bdata-agent-chat-local-href="([^"]*)"/);
+          if (hrefMatch) {
+            anchor.setAttribute('href', hrefMatch[1]);
+          }
+          if (dataHrefMatch) {
+            anchor.setAttribute('data-agent-chat-local-href', dataHrefMatch[1]);
+          }
+          node.appendChild(anchor);
+        }
+      }
+    });
+    Object.defineProperty(node, 'textContent', {
+      get() {
+        return contentText;
+      },
+      set(value) {
+        contentText = String(value);
+        node.children = [];
+      }
+    });
+    return node;
+  }
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: {
+      baseURI: 'https://127.0.0.1:7788/static/index.htm',
+      createElement: makeNode
+    },
+    window: {
+      marked: {
+        parse(source) {
+          return source;
+        }
+      },
+      DOMPurify: {
+        sanitize(html) {
+          return html;
+        }
+      }
+    },
+    URL: URL,
+    openArtifactPreview(file, trigger) {
+      options.openCalls.push({ file, trigger });
+    }
+  };
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatPreviewBaseUrl() {'),
+    extractEmbeddedFunction(index, 'function agentChatResolvePreviewUrl(value) {'),
+    extractEmbeddedFunction(index, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
+    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
+    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {')
+  ].join('\n\n');
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#local-file-links' });
+  return sandbox;
+}
+
+function localFileLinkClick(overrides) {
+  const event = Object.assign({
+    type: 'click',
+    button: 0,
+    defaultPrevented: false,
+    preventDefault() { event.defaultPrevented = true; }
+  }, overrides || {});
+  return event;
+}
+
+test('embedded Agent Chat binds local file links only from assistant metadata and opens the shared preview on plain click', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const openCalls = [];
+  const sandbox = makeLocalFileMarkdownHarness(index, { openCalls });
+  const file = {
+    id: 'msg_a:0',
+    filename: 'guide.md',
+    contentType: 'text/markdown; charset=utf-8',
+    size: 7,
+    url: '/ticket/agent-chats/file?sessionId=ses_a&messageId=msg_a&index=0',
+    href: 'docs/guide.md'
+  };
+  const fileUri = {
+    id: 'msg_a:1',
+    filename: 'file.md',
+    contentType: 'text/markdown; charset=utf-8',
+    size: 5,
+    url: '/ticket/agent-chats/file?sessionId=ses_a&messageId=msg_a&index=1',
+    href: 'file:///tmp/file.md'
+  };
+  const guideDot = {
+    id: 'msg_a:2',
+    filename: 'guide.md',
+    contentType: 'text/markdown; charset=utf-8',
+    size: 7,
+    url: '/ticket/agent-chats/file?sessionId=ses_a&messageId=msg_a&index=2',
+    href: './docs/guide.md'
+  };
+  const message = {
+    id: 'msg_a',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: 'Read [Guide](./docs/guide.md), [File](file:///tmp/file.md), [Guide](docs/guide.md) and [Other](other.md).',
+    createdAt: 1,
+    localFiles: [file, fileUri, guideDot],
+    settledForms: []
+  };
+  const sanitizeOptions = [];
+  sandbox.window.marked.parse = function () {
+    return '<p>Read <a href="./docs/guide.md">Guide</a>, <a href="file:///tmp/file.md">File</a>, <a href="docs/guide.md">Guide</a>, <a href="./docs/./guide.md">Guide</a>, <a href="other.md">Other</a> and <a href="file:///etc/passwd">Blocked</a>.</p>';
+  };
+  sandbox.window.DOMPurify.sanitize = function (html, options) {
+    sanitizeOptions.push(options);
+    return html;
+  };
+  const wrap = sandbox.agentChatMessageNode(message);
+  const bubbles = wrap.children.find((node) => node.className === 'agent-chat-bubble');
+  const container = bubbles.children[0];
+  assert.equal(sanitizeOptions.length, 1);
+  assert.equal(sanitizeOptions[0].ALLOWED_URI_REGEXP, logic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP);
+  const anchors = container.querySelectorAll('a');
+  assert.equal(anchors.length, 6);
+  assert.equal(anchors[0].textContent, 'Guide');
+  assert.equal(anchors[0].getAttribute('href'), './docs/guide.md');
+  assert.equal(anchors[0].getAttribute('data-local-file-id'), 'msg_a:2');
+  assert.match(anchors[0].className, /agent-chat-local-file-link/);
+  assert.equal(anchors[1].textContent, 'File');
+  assert.equal(anchors[1].getAttribute('href'), 'file:///tmp/file.md');
+  assert.equal(anchors[1].getAttribute('data-local-file-id'), 'msg_a:1');
+  assert.match(anchors[1].className, /agent-chat-local-file-link/);
+  assert.equal(anchors[2].getAttribute('href'), 'docs/guide.md');
+  assert.equal(anchors[2].getAttribute('data-local-file-id'), 'msg_a:0');
+  assert.equal(anchors[3].getAttribute('href'), './docs/./guide.md');
+  assert.equal(anchors[3].getAttribute('data-local-file-id'), 'msg_a:0');
+  assert.equal(anchors[4].getAttribute('data-local-file-id'), null);
+  assert.equal(anchors[4].className, '');
+  assert.equal(anchors[5].getAttribute('href'), null);
+  assert.equal(anchors[5].getAttribute('data-local-file-id'), null);
+  assert.equal(anchors[5].className, '');
+
+  const plain = localFileLinkClick();
+  anchors[0].dispatchEvent(plain);
+  assert.equal(plain.defaultPrevented, true);
+  assert.equal(openCalls.length, 1);
+  assert.equal(openCalls[0].file, guideDot);
+  assert.equal(openCalls[0].trigger, anchors[0]);
+  const fileUriClick = localFileLinkClick();
+  anchors[1].dispatchEvent(fileUriClick);
+  assert.equal(fileUriClick.defaultPrevented, true);
+  assert.equal(openCalls.length, 2);
+  assert.equal(openCalls[1].file, fileUri);
+  assert.equal(openCalls[1].trigger, anchors[1]);
+  const resolvedClick = localFileLinkClick();
+  anchors[3].dispatchEvent(resolvedClick);
+  assert.equal(resolvedClick.defaultPrevented, true);
+  assert.equal(openCalls.length, 3);
+  assert.equal(openCalls[2].file, file);
+
+  const meta = localFileLinkClick({ metaKey: true });
+  anchors[0].dispatchEvent(meta);
+  assert.equal(meta.defaultPrevented, false);
+  assert.equal(openCalls.length, 3);
+  const middle = localFileLinkClick({ button: 1 });
+  anchors[0].dispatchEvent(middle);
+  assert.equal(middle.defaultPrevented, false);
+  assert.equal(openCalls.length, 3);
+  anchors[4].dispatchEvent(localFileLinkClick());
+  anchors[5].dispatchEvent(localFileLinkClick());
+  assert.equal(openCalls.length, 3);
+
+  const user = sandbox.agentChatMessageNode({
+    id: 'msg_u',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: 'Read [Guide](docs/guide.md)',
+    createdAt: 2,
+    localFiles: [file],
+    settledForms: []
+  });
+  assert.equal(user.children.find((node) => node.className === 'agent-chat-bubble').textContent, 'Read [Guide](docs/guide.md)');
+
+  sandbox.window.marked.parse = function () {
+    return '<p><a href="file:///etc/passwd">Blocked</a></p>';
+  };
+  const unaccepted = sandbox.agentChatMessageNode({
+    id: 'msg_remote',
+    role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+    text: '[Blocked](file:///etc/passwd)',
+    createdAt: 3,
+    localFiles: [],
+    settledForms: []
+  });
+  const remoteAnchor = unaccepted.children
+    .find((node) => node.className === 'agent-chat-bubble')
+    .children[0]
+    .querySelectorAll('a')[0];
+  assert.equal(remoteAnchor.getAttribute('href'), null);
+  assert.equal(remoteAnchor.getAttribute('data-local-file-id'), null);
+
+  const compaction = extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {');
+  assert.equal(compaction.includes('agentChatBindLocalFileLinks'), false);
+  assert.equal((index.match(/agentChatBindLocalFileLinks\(/g) || []).length, 3, 'only assistant markdown containers bind local file links');
+  assert.match(index, /textMarkdown\.innerHTML = TicketboxTicketLogic\.markdownHtml\(part\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(textMarkdown, message\.localFiles\);/);
+  assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(container, message\.localFiles\);/);
 });

@@ -10,6 +10,7 @@ import (
 
 	"github.com/CurtisNewbie/ticketbox/internal/config"
 	"github.com/CurtisNewbie/ticketbox/internal/remote"
+	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
@@ -377,6 +378,8 @@ func isLocalOnlyRequest(r *http.Request) bool {
 	case r.Method == http.MethodPost && r.URL.Path == remoteSessionsRevokePath:
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == remoteSessionsRevokeAllPath:
+		return true
+	case r.Method == http.MethodGet && r.URL.Path == spawn.AgentChatLocalFilePath:
 		return true
 	}
 	return false

@@ -3,7 +3,6 @@ package spawn
 import (
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -36,7 +35,7 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 	if messageId == "" {
 		return AgentChatImageDownload{}, codedErr(ErrCodeValidationFailed, "Message id is required")
 	}
-	index, err := parseAgentChatImageIndex(p.Index)
+	index, err := parseAgentChatNonNegativeIndex(p.Index, "Image")
 	if err != nil {
 		return AgentChatImageDownload{}, err
 	}
@@ -68,7 +67,7 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 			}
 		}
 	} else {
-		message, err := fetchOpenCodeMessage(endpoint, sessionId, messageId)
+		message, err := fetchOpenCodeMessage(endpoint, sessionId, messageId, ErrCodeAgentChatImageNotFound, "Agent Chat Image %s not found")
 		if err != nil {
 			return AgentChatImageDownload{}, err
 		}
@@ -76,7 +75,7 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 		case openCodeMessageTypeUser:
 			images = decodeOpenCodeFileImages(rail, message.Files)
 		case openCodeMessageTypeAssistant:
-			content := extractOpenCodeAssistantContent(rail, message, newAgentChatWorkspace(endpoint, sessionId))
+			content := extractOpenCodeAssistantContent(rail, message, newAgentChatWorkspace(endpoint, sessionId), openCodeAssistantContentOptions{})
 			images = content.images
 		}
 	}
@@ -91,7 +90,7 @@ func GetAgentChatImage(rail miso.Rail, db *gorm.DB, p AgentChatImageParam) (Agen
 	return AgentChatImageDownload{}, errs.NewErrfCode(ErrCodeAgentChatImageNotFound, "Agent Chat Image %s[%d] not found", messageId, index)
 }
 
-func fetchOpenCodeMessage(endpoint openCodeEndpoint, sessionId, messageId string) (openCodeMessage, error) {
+func fetchOpenCodeMessage(endpoint openCodeEndpoint, sessionId, messageId, notFoundCode, notFoundMessage string) (openCodeMessage, error) {
 	var response struct {
 		Data openCodeMessage `json:"data"`
 	}
@@ -102,7 +101,7 @@ func fetchOpenCodeMessage(endpoint openCodeEndpoint, sessionId, messageId string
 		notFound: func(resp *http.Response) error {
 			payload := readOpenCodeErrorResponse(resp)
 			if payload.Tag == openCodeErrorTagMessageNotFound {
-				return errs.NewErrfCode(ErrCodeAgentChatImageNotFound, "Agent Chat Image %s not found", messageId)
+				return errs.NewErrfCode(notFoundCode, notFoundMessage, messageId)
 			}
 			return openCodeNotFoundFailure(payload, sessionId)
 		},
@@ -111,23 +110,6 @@ func fetchOpenCodeMessage(endpoint openCodeEndpoint, sessionId, messageId string
 		return openCodeMessage{}, err
 	}
 	return response.Data, nil
-}
-
-func parseAgentChatImageIndex(raw string) (int, error) {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return 0, codedErr(ErrCodeValidationFailed, "Image index must be a non-negative integer")
-	}
-	for _, r := range value {
-		if r < '0' || r > '9' {
-			return 0, codedErr(ErrCodeValidationFailed, "Image index must be a non-negative integer")
-		}
-	}
-	index, err := strconv.Atoi(value)
-	if err != nil {
-		return 0, codedErr(ErrCodeValidationFailed, "Image index must be a non-negative integer")
-	}
-	return index, nil
 }
 
 func parseAgentChatImageQueued(raw string) (bool, error) {
