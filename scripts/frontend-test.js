@@ -15103,7 +15103,16 @@ test('narrow mobile layout disables double-tap zoom with touch-action manipulati
       'touch-action manipulation must keep pan and pinch zoom for ' + selector
     );
   });
-  assert.equal(/touch-action/.test(desktopCss(index)), false, 'desktop must keep default touch behavior');
+  const desktopTouchRules = parseCssRules(desktopCss(index)).filter((rule) => /touch-action/.test(rule.body));
+  desktopTouchRules.forEach((rule) => {
+    rule.selectors.forEach((selector) => {
+      assert.equal(
+        selector,
+        'main.agents-split #agents-split-handle',
+        'desktop touch-action is allowed only on the split drag handle: ' + selector
+      );
+    });
+  });
   assert.match(index, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
   assert.equal((index.match(/<meta\b[^>]*name="viewport"[^>]*>/g) || []).length, 1);
   assert.equal(/maximum-scale|user-scalable/.test(index), false, 'mobile zoom must not disable pinch zoom');
@@ -28772,6 +28781,254 @@ test('agentChatPresentation selects the table, desktop split and narrow dialog m
   assert.equal(logic.agentChatPresentation('   ', '   ', false), logic.AGENT_CHAT_MODE_TABLE);
 });
 
+test('agentSplit width logic parses stored widths, clamps to both panes and steps with keyboard keys', () => {
+  assert.equal(logic.AGENT_SPLIT_WIDTH_KEY, 'ticketbox.agents-split-width');
+  assert.equal(logic.AGENT_SPLIT_DEFAULT_WIDTH_PX, 352);
+  assert.equal(logic.AGENT_SPLIT_MIN_LEFT_PX, 256);
+  assert.equal(logic.AGENT_SPLIT_MIN_RIGHT_PX, 320);
+  assert.equal(logic.AGENT_SPLIT_HANDLE_GAP_PX, 12);
+  assert.equal(logic.AGENT_SPLIT_KEYBOARD_STEP_PX, 16);
+  assert.equal(logic.AGENT_SPLIT_KEY_LEFT, 'ArrowLeft');
+  assert.equal(logic.AGENT_SPLIT_KEY_RIGHT, 'ArrowRight');
+  assert.equal(logic.agentSplitStoredWidth('480'), 480);
+  assert.equal(logic.agentSplitStoredWidth(' 400 '), 400);
+  assert.equal(logic.agentSplitStoredWidth(420), 420);
+  ['', '   ', 'abc', '0', '-5', 'Infinity', 'NaN', NaN, null, undefined].forEach((raw) => {
+    assert.equal(logic.agentSplitStoredWidth(raw), 352, 'stored width ' + String(raw));
+  });
+  assert.deepEqual(logic.agentSplitWidthBounds(1200), { min: 256, max: 868 });
+  assert.deepEqual(logic.agentSplitWidthBounds(700), { min: 256, max: 368 });
+  assert.deepEqual(logic.agentSplitWidthBounds(500), { min: 256, max: 256 });
+  assert.deepEqual(logic.agentSplitWidthBounds(0), { min: 256, max: 256 });
+  assert.equal(logic.agentSplitClampWidth(352, 1200), 352);
+  assert.equal(logic.agentSplitClampWidth(100, 1200), 256);
+  assert.equal(logic.agentSplitClampWidth(1000, 1200), 868);
+  assert.equal(logic.agentSplitClampWidth(480, 600), 268);
+  assert.equal(logic.agentSplitClampWidth(400, 700), 368);
+  assert.equal(logic.agentSplitClampWidth('bad', 1200), 352);
+  assert.equal(logic.agentSplitKeyboardWidth(352, 'ArrowLeft', 1200), 336);
+  assert.equal(logic.agentSplitKeyboardWidth(352, 'ArrowRight', 1200), 368);
+  assert.equal(logic.agentSplitKeyboardWidth(256, 'ArrowLeft', 1200), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(868, 'ArrowRight', 1200), 868);
+  assert.equal(logic.agentSplitKeyboardWidth(352, 'Enter', 1200), 352);
+  assert.equal(logic.agentSplitKeyboardWidth(352, 'Tab', 1200), 352);
+});
+
+function makeAgentSplitHandleHarness(indexSource, options) {
+  const config = options || {};
+  const attrs = {};
+  const properties = {};
+  const listeners = {};
+  let capturedPointer = null;
+  let releasedPointer = null;
+  let focused = false;
+  const split = {
+    clientWidth: config.containerWidth === undefined ? 1200 : config.containerWidth,
+    style: {
+      setProperty(name, value) {
+        properties[name] = value;
+      }
+    }
+  };
+  const handle = {
+    setAttribute(name, value) {
+      attrs[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null;
+    },
+    addEventListener(type, handler) {
+      listeners[type] = listeners[type] || [];
+      listeners[type].push(handler);
+    },
+    focus() {
+      focused = true;
+    },
+    setPointerCapture(id) {
+      capturedPointer = id;
+    },
+    hasPointerCapture(id) {
+      return capturedPointer === id && releasedPointer !== id;
+    },
+    releasePointerCapture(id) {
+      releasedPointer = id;
+    }
+  };
+  const elements = { 'agents-split': split, 'agents-split-handle': handle };
+  const storage = Object.assign({}, config.storage || {});
+  const source = [
+    'var agentSplitPreferredWidth = null;',
+    'var agentSplitDrag = null;',
+    extractEmbeddedFunction(indexSource, 'function agentSplitReadPreferredWidth() {'),
+    extractEmbeddedFunction(indexSource, 'function agentSplitContainerWidth() {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentSplitWidth(preferred) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentSplitResize() {'),
+    extractEmbeddedFunction(indexSource, 'function setAgentSplitPreferredWidth(width, persist) {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentSplitWidth() {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentSplitHandleKeydown(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentSplitHandlePointerDown(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentSplitHandlePointerMove(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentSplitHandlePointerEnd(event) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentSplitHandleDoubleClick(event) {'),
+    extractEmbeddedFunction(indexSource, 'function initAgentSplitHandle() {')
+  ].join('\n\n');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      return elements[id] || null;
+    },
+    storageGet(key) {
+      return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null;
+    },
+    storageSet(key, value) {
+      storage[key] = value;
+    },
+    storageRemove(key) {
+      delete storage[key];
+    },
+    console: { warn() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-split-handle' });
+  function fire(type, event) {
+    const evt = event || {};
+    if (!evt.preventDefault) {
+      evt.preventDefault = function () {
+        evt.defaultPrevented = true;
+      };
+    }
+    (listeners[type] || []).forEach((handler) => handler(evt));
+    return evt;
+  }
+  return {
+    sandbox,
+    split,
+    handle,
+    storage,
+    fire,
+    properties,
+    attrs,
+    capturedPointer() {
+      return capturedPointer;
+    },
+    releasedPointer() {
+      return releasedPointer;
+    },
+    focused() {
+      return focused;
+    }
+  };
+}
+
+test('desktop Agent Chat split handle applies stored width and clamps it across pointer, keyboard, reset and window resize', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /initAgentSplitHandle\(\);/);
+  assert.match(index, /window\.addEventListener\('resize', onAgentSplitResize\);/);
+
+  const stored = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '500' }
+  });
+  stored.sandbox.initAgentSplitHandle();
+  assert.equal(stored.properties['--agents-split-left-width'], '500px');
+  assert.equal(stored.attrs['aria-valuemin'], '256');
+  assert.equal(stored.attrs['aria-valuemax'], '868');
+  assert.equal(stored.attrs['aria-valuenow'], '500');
+
+  const down = stored.fire('pointerdown', { button: 0, pointerId: 7, clientX: 500 });
+  assert.equal(down.defaultPrevented, undefined);
+  assert.equal(stored.focused(), true);
+  assert.equal(stored.capturedPointer(), 7);
+  stored.fire('pointermove', { pointerId: 7, clientX: 560 });
+  assert.equal(stored.properties['--agents-split-left-width'], '560px');
+  assert.equal(stored.storage['ticketbox.agents-split-width'], '500');
+  stored.fire('pointerup', { pointerId: 7, clientX: 560 });
+  assert.equal(stored.storage['ticketbox.agents-split-width'], '560');
+  assert.equal(stored.releasedPointer(), 7);
+
+  stored.fire('pointerdown', { button: 0, pointerId: 8, clientX: 560 });
+  stored.fire('pointermove', { pointerId: 8, clientX: 9000 });
+  assert.equal(stored.properties['--agents-split-left-width'], '868px');
+  assert.equal(stored.attrs['aria-valuenow'], '868');
+  stored.fire('pointerup', { pointerId: 8, clientX: 9000 });
+  assert.equal(stored.storage['ticketbox.agents-split-width'], '868');
+
+  const keyboard = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '400' }
+  });
+  keyboard.sandbox.initAgentSplitHandle();
+  const right = keyboard.fire('keydown', { key: 'ArrowRight' });
+  assert.equal(right.defaultPrevented, true);
+  assert.equal(keyboard.properties['--agents-split-left-width'], '416px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '416');
+  keyboard.fire('keydown', { key: 'ArrowLeft' });
+  assert.equal(keyboard.properties['--agents-split-left-width'], '400px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '400');
+  for (let i = 0; i < 20; i++) {
+    keyboard.fire('keydown', { key: 'ArrowLeft' });
+  }
+  assert.equal(keyboard.properties['--agents-split-left-width'], '256px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '256');
+  for (let i = 0; i < 60; i++) {
+    keyboard.fire('keydown', { key: 'ArrowRight' });
+  }
+  assert.equal(keyboard.properties['--agents-split-left-width'], '868px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '868');
+  const ignored = keyboard.fire('keydown', { key: 'Enter' });
+  assert.equal(ignored.defaultPrevented, undefined);
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '868');
+
+  const doubleClick = keyboard.fire('dblclick', {});
+  assert.equal(doubleClick.defaultPrevented, true);
+  assert.equal(keyboard.properties['--agents-split-left-width'], '352px');
+  assert.equal(keyboard.attrs['aria-valuenow'], '352');
+  assert.equal(Object.prototype.hasOwnProperty.call(keyboard.storage, 'ticketbox.agents-split-width'), false);
+
+  const resized = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '600' }
+  });
+  resized.sandbox.initAgentSplitHandle();
+  assert.equal(resized.properties['--agents-split-left-width'], '600px');
+  resized.split.clientWidth = 700;
+  resized.sandbox.applyAgentSplitWidth();
+  assert.equal(resized.properties['--agents-split-left-width'], '368px');
+  assert.equal(resized.attrs['aria-valuemax'], '368');
+  assert.equal(resized.storage['ticketbox.agents-split-width'], '600');
+  resized.fire('pointerdown', { button: 0, pointerId: 9, clientX: 368 });
+  resized.fire('pointermove', { pointerId: 9, clientX: 368 });
+  resized.fire('pointerup', { pointerId: 9, clientX: 368 });
+  assert.equal(resized.properties['--agents-split-left-width'], '368px');
+  assert.equal(resized.storage['ticketbox.agents-split-width'], '600');
+  resized.fire('keydown', { key: 'ArrowRight' });
+  assert.equal(resized.properties['--agents-split-left-width'], '368px');
+  assert.equal(resized.storage['ticketbox.agents-split-width'], '600');
+  resized.fire('keydown', { key: 'ArrowLeft' });
+  assert.equal(resized.properties['--agents-split-left-width'], '352px');
+  assert.equal(resized.storage['ticketbox.agents-split-width'], '352');
+  resized.split.clientWidth = 1200;
+  resized.sandbox.applyAgentSplitWidth();
+  assert.equal(resized.properties['--agents-split-left-width'], '352px');
+  assert.equal(resized.storage['ticketbox.agents-split-width'], '352');
+
+  const fallback = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': 'not-a-number' }
+  });
+  fallback.sandbox.initAgentSplitHandle();
+  assert.equal(fallback.properties['--agents-split-left-width'], '352px');
+  assert.equal(fallback.attrs['aria-valuenow'], '352');
+
+  const hidden = makeAgentSplitHandleHarness(index, {
+    containerWidth: 0,
+    storage: { 'ticketbox.agents-split-width': '500' }
+  });
+  hidden.sandbox.initAgentSplitHandle();
+  assert.equal(hidden.properties['--agents-split-left-width'], undefined);
+  assert.equal(hidden.attrs['aria-valuenow'], undefined);
+  hidden.split.clientWidth = 1200;
+  hidden.sandbox.onAgentSplitResize();
+  assert.equal(hidden.properties['--agents-split-left-width'], '500px');
+  assert.equal(hidden.attrs['aria-valuenow'], '500');
+});
+
 test('agentChatSelectionStep replaces the selection with a draft and ignores unknown actions', () => {
   const empty = { sessionId: '', draftHome: '' };
   assert.deepEqual(logic.agentChatSelectionState(' ses_a ', ' draft '), { sessionId: 'ses_a', draftHome: '' });
@@ -28828,8 +29085,11 @@ test('desktop Agents split view markup and CSS contract fills height, scrolls li
   assert.match(agentsView, /<div id="agents-split" class="agents-split">/);
   assert.match(agentsView, /<div id="agents-list-panel" class="agents-list-panel">/);
   assert.match(agentsView, /<div id="agents-list-panel" class="agents-list-panel">[\s\S]*?<div class="filters agents-filters">[\s\S]*?<div class="table-wrap">\s*<table id="agent-chats-table">[\s\S]*?<footer class="pager">/);
-  assert.match(agentsView, /<div id="agent-chat-panel" class="agent-chat-panel" role="region" aria-label="Agent Chat" hidden><\/div>/);
-  assert.equal(/#agents-split|#agents-list-panel|#agent-chat-panel/.test(narrowCss(index)), false, 'desktop split geometry must stay outside narrow rules');
+  assert.match(
+    agentsView,
+    /<div id="agents-split-handle" class="agents-split-handle" role="separator" aria-orientation="vertical" aria-label="Resize Agent Chat Split" tabindex="0"><\/div>\s*<div id="agent-chat-panel" class="agent-chat-panel" role="region" aria-label="Agent Chat" hidden><\/div>/
+  );
+  assert.equal(/#agents-split|#agents-list-panel|#agent-chat-panel|#agents-split-handle/.test(narrowCss(index)), false, 'desktop split geometry must stay outside narrow rules');
 
   const splitRules = parseCssRules(desktopSplitCss(index));
   const cardRules = agentsCardRules(index);
@@ -28870,8 +29130,20 @@ test('desktop Agents split view markup and CSS contract fills height, scrolls li
   requireRule('view min height', view, /min-height:\s*0/);
   const split = byId('agents-split');
   requireRule('split grid', split, /display:\s*grid/);
-  requireRule('split columns', split, /grid-template-columns:\s*22rem\s+minmax\(0,\s*1fr\)/);
+  requireRule('split columns', split, /grid-template-columns:\s*var\(--agents-split-left-width,\s*22rem\)\s+12px\s+minmax\(0,\s*1fr\)/);
+  requireRule('split gap', split, /gap:\s*0/);
   requireRule('split min height', split, /min-height:\s*0/);
+  const handle = byId('agents-split-handle');
+  requireRule('handle flex', handle, /display:\s*flex/);
+  requireRule('handle centered', handle, /align-items:\s*center/);
+  requireRule('handle justify', handle, /justify-content:\s*center/);
+  requireRule('handle cursor', handle, /cursor:\s*col-resize/);
+  requireRule('handle touch action', handle, /touch-action:\s*none/);
+  requireRule('handle user select', handle, /user-select:\s*none/);
+  assert.match(index, /\n\s*#agents-split-handle\s*\{[^}]*display:\s*none/);
+  assert.match(index, /#agents-split-handle::before\s*\{[^}]*content:\s*""/);
+  assert.match(index, /#agents-split-handle:hover::before,\s*\n?\s*#agents-split-handle:focus-visible::before\s*\{[^}]*background:\s*var\(--accent\)/);
+  assert.match(index, /#agents-split-handle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
   const left = byId('agents-list-panel');
   requireRule('left flex', left, /display:\s*flex/);
   requireRule('left direction', left, /flex-direction:\s*column/);

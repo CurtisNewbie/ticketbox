@@ -80,6 +80,14 @@
   var AGENT_CHAT_MODE_SPLIT = 'split';
   var AGENT_CHAT_MODE_DIALOG = 'dialog';
   var AGENT_CHAT_SELECTION_ACTION_DRAFT = 'draft';
+  var AGENT_SPLIT_WIDTH_KEY = 'ticketbox.agents-split-width';
+  var AGENT_SPLIT_DEFAULT_WIDTH_PX = 352;
+  var AGENT_SPLIT_MIN_LEFT_PX = 256;
+  var AGENT_SPLIT_MIN_RIGHT_PX = 320;
+  var AGENT_SPLIT_HANDLE_GAP_PX = 12;
+  var AGENT_SPLIT_KEYBOARD_STEP_PX = 16;
+  var AGENT_SPLIT_KEY_LEFT = 'ArrowLeft';
+  var AGENT_SPLIT_KEY_RIGHT = 'ArrowRight';
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
@@ -1724,6 +1732,50 @@
       return AGENT_CHAT_MODE_TABLE;
     }
     return narrow === true ? AGENT_CHAT_MODE_DIALOG : AGENT_CHAT_MODE_SPLIT;
+  }
+
+  function agentSplitStoredWidth(raw) {
+    var text = typeof raw === 'number' ? String(raw) : (typeof raw === 'string' ? raw.trim() : '');
+    if (text === '') {
+      return AGENT_SPLIT_DEFAULT_WIDTH_PX;
+    }
+    var value = Number(text);
+    if (!isFinite(value) || value <= 0) {
+      return AGENT_SPLIT_DEFAULT_WIDTH_PX;
+    }
+    return value;
+  }
+
+  function agentSplitWidthBounds(containerWidth) {
+    var total = Number(containerWidth);
+    var min = AGENT_SPLIT_MIN_LEFT_PX;
+    if (!isFinite(total) || total <= 0) {
+      return { min: min, max: min };
+    }
+    return {
+      min: min,
+      max: Math.max(min, total - AGENT_SPLIT_HANDLE_GAP_PX - AGENT_SPLIT_MIN_RIGHT_PX)
+    };
+  }
+
+  function agentSplitClampWidth(width, containerWidth) {
+    var bounds = agentSplitWidthBounds(containerWidth);
+    var value = typeof width === 'number' ? width : Number(width);
+    if (!isFinite(value) || value <= 0) {
+      value = AGENT_SPLIT_DEFAULT_WIDTH_PX;
+    }
+    return Math.min(bounds.max, Math.max(bounds.min, value));
+  }
+
+  function agentSplitKeyboardWidth(currentWidth, key, containerWidth) {
+    var current = agentSplitClampWidth(currentWidth, containerWidth);
+    if (key === AGENT_SPLIT_KEY_LEFT) {
+      return agentSplitClampWidth(current - AGENT_SPLIT_KEYBOARD_STEP_PX, containerWidth);
+    }
+    if (key === AGENT_SPLIT_KEY_RIGHT) {
+      return agentSplitClampWidth(current + AGENT_SPLIT_KEYBOARD_STEP_PX, containerWidth);
+    }
+    return current;
   }
 
   function agentChatSelectionState(selectedSessionId, draftHome) {
@@ -6843,6 +6895,18 @@
     TRIGGER_EVENT: TRIGGER_EVENT,
     TRIGGER_OPEN: TRIGGER_OPEN,
     THEME_KEY: THEME_KEY,
+    AGENT_SPLIT_WIDTH_KEY: AGENT_SPLIT_WIDTH_KEY,
+    AGENT_SPLIT_DEFAULT_WIDTH_PX: AGENT_SPLIT_DEFAULT_WIDTH_PX,
+    AGENT_SPLIT_MIN_LEFT_PX: AGENT_SPLIT_MIN_LEFT_PX,
+    AGENT_SPLIT_MIN_RIGHT_PX: AGENT_SPLIT_MIN_RIGHT_PX,
+    AGENT_SPLIT_HANDLE_GAP_PX: AGENT_SPLIT_HANDLE_GAP_PX,
+    AGENT_SPLIT_KEYBOARD_STEP_PX: AGENT_SPLIT_KEYBOARD_STEP_PX,
+    AGENT_SPLIT_KEY_LEFT: AGENT_SPLIT_KEY_LEFT,
+    AGENT_SPLIT_KEY_RIGHT: AGENT_SPLIT_KEY_RIGHT,
+    agentSplitStoredWidth: agentSplitStoredWidth,
+    agentSplitWidthBounds: agentSplitWidthBounds,
+    agentSplitClampWidth: agentSplitClampWidth,
+    agentSplitKeyboardWidth: agentSplitKeyboardWidth,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
     SPAWN_DEFAULT_AGENT: SPAWN_DEFAULT_AGENT,
