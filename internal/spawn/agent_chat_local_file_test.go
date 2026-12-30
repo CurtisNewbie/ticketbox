@@ -165,44 +165,64 @@ func TestAgentChatMessagesExtractsWorkspaceMarkdownLocalFileLinks(t *testing.T) 
 	}
 }
 
-func TestAgentChatMessagesDropsMarkdownLocalFilesForRemoteAccess(t *testing.T) {
+func TestAgentChatMessagesAlwaysExtractsMarkdownLocalFiles(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
 	oc := newFakeAgentChatOpenCode(t)
 	workspace := t.TempDir()
-	doc := filepath.Join(workspace, "guide.md")
-	if err := os.WriteFile(doc, []byte("# Guide"), 0o644); err != nil {
+	guide := "# Guide"
+	if err := os.WriteFile(filepath.Join(workspace, "guide.md"), []byte(guide), 0o644); err != nil {
 		t.Fatalf("write guide: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "notes.txt"), []byte("# Notes"), 0o644); err != nil {
+		t.Fatalf("write notes: %v", err)
 	}
 	shot := testAgentChatPNG("SHOT")
 	if err := os.WriteFile(filepath.Join(workspace, "shot.png"), shot, 0o644); err != nil {
 		t.Fatalf("write shot: %v", err)
 	}
-	text := "Read [Guide](guide.md) and ![shot](shot.png)"
+	text := "Read [Guide](guide.md), [Notes](notes.txt) and ![shot](shot.png)"
+	message := `{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":` + jsonQuote(text) + `}]}`
 	oc.set(func(f *fakeAgentChatOpenCode) {
 		f.sessionDir = workspace
-		f.pages[""] = `{"data":[{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":` + jsonQuote(text) + `}]}],"cursor":{"previous":"","next":""}}`
+		f.pages[""] = `{"data":[` + message + `],"cursor":{"previous":"","next":""}}`
+		f.messages["ses_chat"] = map[string]string{"msg_a": message}
 	})
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	writeServiceFile(t, home, oc.server.URL, oc.password)
 
-	got, err := GetAgentChatMessages(rail, db, "ses_chat", "", false)
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
 	if err != nil {
-		t.Fatalf("GetAgentChatMessages remote access: %v", err)
+		t.Fatalf("GetAgentChatMessages: %v", err)
 	}
 	if len(got.Messages) != 1 {
 		t.Fatalf("messages = %+v, want one", got.Messages)
 	}
-	if len(got.Messages[0].LocalFiles) != 0 {
-		t.Fatalf("localFiles = %+v, want empty for remote access", got.Messages[0].LocalFiles)
+	messageView := got.Messages[0]
+	if len(messageView.LocalFiles) != 1 {
+		t.Fatalf("localFiles = %+v, want accepted Guide only", messageView.LocalFiles)
 	}
-	if got.Messages[0].Text != "Read [Guide](guide.md) and " {
-		t.Fatalf("text = %q, want ordinary local link and removed response image link", got.Messages[0].Text)
+	file := messageView.LocalFiles[0]
+	if file.Filename != "guide.md" || file.Href != "guide.md" || file.ContentType != "text/markdown; charset=utf-8" || file.Size != int64(len(guide)) {
+		t.Fatalf("localFile = %+v, want guide.md metadata", file)
 	}
-	if len(got.Messages[0].Images) != 1 {
-		t.Fatalf("images = %+v, want response image unchanged", got.Messages[0].Images)
+	if !strings.Contains(messageView.Text, "[Guide](guide.md)") || !strings.Contains(messageView.Text, "[Notes](notes.txt)") {
+		t.Fatalf("text = %q, want links kept visible", messageView.Text)
+	}
+	if strings.Contains(messageView.Text, "shot.png") {
+		t.Fatalf("text = %q, accepted response image link must be removed", messageView.Text)
+	}
+	if len(messageView.Images) != 1 {
+		t.Fatalf("images = %+v, want response image unchanged", messageView.Images)
+	}
+	download, err := GetAgentChatFile(rail, db, AgentChatFileParam{SessionId: "ses_chat", MessageId: "msg_a", Index: "0"})
+	if err != nil {
+		t.Fatalf("GetAgentChatFile: %v", err)
+	}
+	if string(download.Data) != guide || download.Filename != "guide.md" {
+		t.Fatalf("download = %+v, want guide bytes", download)
 	}
 }
 

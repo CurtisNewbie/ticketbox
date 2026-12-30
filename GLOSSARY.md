@@ -201,7 +201,7 @@ links stay ordinary markdown.
 _Avoid_: Assistant image, tool image, Agent Chat Image
 
 **Agent Chat Local File Preview**:
-A viewing of a local markdown or HTML file linked from an **Agent Chat** assistant message, accepted only when the target is a regular file of at most 10 MiB with a markdown or HTML extension inside the opencode session workspace. The markdown link stays in the message text; locally, clicking it opens the shared full-screen preview overlay, which renders markdown with the sanitized renderer and HTML in a sandboxed opaque origin without network access. The ticket box stores no copy and re-reads the file on demand; previews are **Local access** only, and remote clients see ordinary markdown links.
+A viewing of a local markdown or HTML file linked from an **Agent Chat** assistant message, accepted only when the target is a regular file of at most 10 MiB with a markdown or HTML extension inside the opencode session workspace. The markdown link stays in the message text; clicking it opens the shared full-screen preview overlay, which renders markdown with the sanitized renderer and HTML in a sandboxed opaque origin without network access. The ticket box stores no copy and re-reads the file on demand; previews are available to **Local access** and **Remote access** with a **Remote Session**.
 _Avoid_: Local file attachment, workspace preview, linked prototype
 
 **Branch Diff**:

@@ -338,11 +338,7 @@ type openCodeQuestionToolMetadata struct {
 	Answers [][]string `json:"answers"`
 }
 
-func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string, localAccess ...bool) (AgentChatMessages, error) {
-	access := true
-	if len(localAccess) > 0 {
-		access = localAccess[0]
-	}
+func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string) (AgentChatMessages, error) {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
 		return AgentChatMessages{}, codedErr(ErrCodeValidationFailed, "Session id is required")
@@ -383,7 +379,7 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string,
 		}
 		next := page.Cursor.Next
 		workspace := newAgentChatWorkspace(endpoint, id)
-		messages, settledForms, err := mergeAgentChatCommandMessages(rail, endpoint, id, trimmedCursor, page, commands, workspace, access)
+		messages, settledForms, err := mergeAgentChatCommandMessages(rail, endpoint, id, trimmedCursor, page, commands, workspace)
 		if err != nil {
 			return AgentChatMessages{}, err
 		}
@@ -715,7 +711,7 @@ func openCodeMessageImages(rail miso.Rail, sessionId, messageId, cursor string, 
 	return openCodeDecodedImagesMetadata(sessionId, messageId, cursor, queued, decodeOpenCodeFileImages(rail, files))
 }
 
-func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string, workspace *agentChatWorkspace, localAccess bool) (AgentChatMessage, []AgentChatSettledForm, bool) {
+func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cursor string, workspace *agentChatWorkspace) (AgentChatMessage, []AgentChatSettledForm, bool) {
 	switch message.Type {
 	case openCodeMessageTypeUser:
 		text := openCodeUserMessageText(message.Text, message.Files)
@@ -727,7 +723,7 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			Images:    openCodeMessageImages(rail, sessionId, message.ID, cursor, false, message.Files),
 		}, nil, true
 	case openCodeMessageTypeAssistant:
-		content := extractOpenCodeAssistantContent(rail, message, workspace, openCodeAssistantContentOptions{includeLocalFiles: localAccess})
+		content := extractOpenCodeAssistantContent(rail, message, workspace, openCodeAssistantContentOptions{includeLocalFiles: true})
 		messageError := openCodeMessageErrorText(message.Error)
 		if messageError == openCodeErrorMessageStepInterrupted {
 			messageError = ""

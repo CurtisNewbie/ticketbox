@@ -52,7 +52,7 @@ type agentChatPageView struct {
 	oldest         agentChatPageOldest
 }
 
-func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId, cursor string, workspace *agentChatWorkspace, localAccess bool) agentChatPageView {
+func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId, cursor string, workspace *agentChatWorkspace) agentChatPageView {
 	entries := make([]agentChatPageEntry, 0, len(page.Data))
 	for i := len(page.Data) - 1; i >= 0; i-- {
 		raw := page.Data[i]
@@ -60,7 +60,7 @@ func buildAgentChatPageView(rail miso.Rail, page openCodeMessagePage, sessionId,
 			rawId:        strings.TrimSpace(raw.ID),
 			rawCreatedAt: raw.Time.Created,
 		}
-		if message, forms, ok := openCodeMessageView(rail, raw, sessionId, cursor, workspace, localAccess); ok {
+		if message, forms, ok := openCodeMessageView(rail, raw, sessionId, cursor, workspace); ok {
 			entry.visible = true
 			entry.message = message
 			entry.forms = forms
@@ -114,8 +114,8 @@ func agentChatCommandsNeedPreviousBoundary(commands []ticket.AgentChatCommandMes
 	return false
 }
 
-func mergeAgentChatCommandMessages(rail miso.Rail, endpoint openCodeEndpoint, sessionId, requestedCursor string, page openCodeMessagePage, commands []ticket.AgentChatCommandMessage, workspace *agentChatWorkspace, localAccess bool) ([]AgentChatMessage, []AgentChatSettledForm, error) {
-	view := buildAgentChatPageView(rail, page, sessionId, requestedCursor, workspace, localAccess)
+func mergeAgentChatCommandMessages(rail miso.Rail, endpoint openCodeEndpoint, sessionId, requestedCursor string, page openCodeMessagePage, commands []ticket.AgentChatCommandMessage, workspace *agentChatWorkspace) ([]AgentChatMessage, []AgentChatSettledForm, error) {
+	view := buildAgentChatPageView(rail, page, sessionId, requestedCursor, workspace)
 
 	sort.SliceStable(commands, func(i, j int) bool {
 		if !commands[i].CreatedAt.Time.Equal(commands[j].CreatedAt.Time) {

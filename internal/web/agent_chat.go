@@ -2,10 +2,8 @@ package web
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 
-	"github.com/CurtisNewbie/ticketbox/internal/remote"
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/CurtisNewbie/ticketbox/internal/worker"
@@ -240,9 +238,9 @@ func GetAgentChatEntry(inb *miso.Inbound, req GetAgentChatEntryReq) (GetAgentCha
 }
 
 // misoapi-http: GET /ticket/agent-chats/messages
-// misoapi-desc: Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], message files and image bytes are never returned, assistant messages in Local access extract accepted Agent Chat Local File Preview markdown links to regular markdown or HTML files inside the opencode session workspace into always-present localFiles[] {id, filename, contentType, size, relative url to GET /ticket/agent-chats/file, href} capped at 20 per message while keeping the accepted markdown links visible, remote requests carry empty localFiles[] and ordinary links, other messages carry empty localFiles[], includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
+// misoapi-desc: Get Agent Chat message history from the opencode session API, including always-present revert null or {messageId, files:[{file, additions, deletions}]} from the opencode session revert state with a non-null files array in returned order, maxImages (the per-message image cap), Images sent placeholders for empty-text user messages that carried Agent Chat Images, and ordered images[] preview metadata {id, filename, contentType, size, url} on user, queued and assistant messages with relative url to GET /ticket/agent-chats/image; assistant messages extract Agent Chat Response Images from workspace file links and tool-result file entries, remove accepted links from displayed text, compaction messages carry empty images[], message files and image bytes are never returned, assistant messages extract accepted Agent Chat Local File Preview markdown links to regular markdown or HTML files inside the opencode session workspace into always-present localFiles[] {id, filename, contentType, size, relative url to GET /ticket/agent-chats/file, href} capped at 20 per message for Local access and authenticated Remote Session requests while keeping the accepted markdown links visible, other messages carry empty localFiles[], includes non-null pendingPermissions from the opencode location-filtered permission request list filtered in opencode order to the root session and same-directory descendants, and includes non-null interrupted derived live from the root opencode session outcome (true only when the root outcome is interrupted); assistant messages carry error with the OpenCode failure message when a turn failed
 func GetAgentChatMessages(inb *miso.Inbound, req GetAgentChatMessagesReq) (spawn.AgentChatMessages, error) {
-	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor, remote.IsLoopbackRequest(inb.Request()))
+	return spawn.GetAgentChatMessages(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Cursor)
 }
 
 // misoapi-http: GET /ticket/agent-chats/diff
@@ -329,17 +327,12 @@ func DownloadAgentChatImage(inb *miso.Inbound) {
 }
 
 // misoapi-http: GET /ticket/agent-chats/file
-// misoapi-desc: Download one Agent Chat Local File Preview's current raw bytes from a regular markdown or HTML file inside the opencode session workspace with Content-Type text/markdown; charset=utf-8 or text/html; charset=utf-8, Content-Length, inline Content-Disposition filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses carry the sandbox Content-Security-Policy on every response including direct navigation; Local access only, rejecting non-loopback peers with 403 LOCAL_ONLY even with a Remote Session cookie and remote access disabled with 401; failures use the standard JSON envelope with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_CHAT_FILE_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND, AGENT_SESSION_LOCATION_NOT_FOUND or AGENT_CHAT_FAILED. Use the relative url returned in each assistant message's localFiles[] metadata.
+// misoapi-desc: Download one Agent Chat Local File Preview's current raw bytes from a regular markdown or HTML file inside the opencode session workspace with Content-Type text/markdown; charset=utf-8 or text/html; charset=utf-8, Content-Length, inline Content-Disposition filename, X-Content-Type-Options nosniff and Referrer-Policy no-referrer; HTML responses carry the sandbox Content-Security-Policy on every response including direct navigation; available to Local access and authenticated Remote Session requests, while non-loopback requests without a valid Remote Session or with Remote access disabled return 401 before the handler; failures use the standard JSON envelope with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_CHAT_FILE_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND, AGENT_SESSION_LOCATION_NOT_FOUND or AGENT_CHAT_FAILED. Use the relative url returned in each assistant message's localFiles[] metadata.
 // misoapi-query: sessionId: Agent Chat session id
 // misoapi-query: messageId: opencode assistant message id
 // misoapi-query: index: non-negative 0-based accepted local file index for that message
 // misoapi-raw
 func DownloadAgentChatFile(inb *miso.Inbound) {
-	if !remote.IsLoopbackRequest(inb.Request()) {
-		inb.Status(http.StatusForbidden)
-		inb.HandleResult(nil, errs.NewErrfCode(remote.ErrCodeLocalOnly, "Only local access can preview Agent Chat local files"))
-		return
-	}
 	indexRaw := inb.Query("index")
 	messageId := strings.TrimSpace(inb.Query("messageId"))
 	file, err := spawn.GetAgentChatFile(inb.Rail(), sqlite.GetDB(), spawn.AgentChatFileParam{

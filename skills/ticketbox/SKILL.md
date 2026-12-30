@@ -355,15 +355,14 @@ valid UTF-8. Rejected links stay ordinary markdown. Do not upload Ticket Artifac
 comments have no artifact attachments and there is no artifact upload endpoint; link workspace
 markdown or HTML files for previews instead.
 
-The markdown link stays visible in the message. For a Local access request, Ticketbox adds each
-accepted link to the assistant message's `localFiles` array as
-`{id, filename, contentType, size, url, href}` and binds the link to the shared full-screen preview
-overlay: markdown renders through the sanitized markdown renderer, and HTML renders in a sandboxed
-iframe in an opaque origin with inline scripts and styles allowed and all network access refused.
-Remote clients see the same message with an empty `localFiles` array and ordinary markdown links
-that do not open a preview. The preview endpoint re-reads the file on each request and serves it
-only to Local access; HTML previews also run in the sandbox, so they cannot call Ticketbox APIs or
-load external resources.
+The markdown link stays visible in the message. Ticketbox adds each accepted link to the assistant
+message's `localFiles` array as `{id, filename, contentType, size, url, href}` and binds the link to
+the shared full-screen preview overlay: markdown renders through the sanitized markdown renderer,
+and HTML renders in a sandboxed iframe in an opaque origin with inline scripts and styles allowed
+and all network access refused. Remote access requires a valid Remote Session. The preview endpoint
+re-reads the file on each request and serves it to Local access and authenticated Remote Session
+requests; HTML previews also run in the sandbox, so they cannot call Ticketbox APIs or load
+external resources.
 
 ## Failures
 

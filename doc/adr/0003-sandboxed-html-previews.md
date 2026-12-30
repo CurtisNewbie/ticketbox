@@ -2,10 +2,11 @@
 
 An Agent Chat Local File Preview may show an HTML file from the opencode session workspace. The file
 is arbitrary HTML with inline CSS and JavaScript written by an agent, served by the single HTTPS
-listener to Local access only and shown in the shared preview overlay. Rendering it as an ordinary
-same-origin page would let its scripts call Ticketbox APIs with loopback access, so the preview must
-never execute with Ticketbox's origin or credentials, whether embedded or opened directly. Remote
-clients do not preview local HTML files; they see ordinary markdown links.
+listener to Local access and authenticated Remote Session requests and shown in the shared preview
+overlay. Rendering it as an ordinary same-origin page would let its scripts call Ticketbox APIs
+with loopback access, so the preview must never execute with Ticketbox's origin or credentials,
+whether embedded or opened directly. Non-loopback requests without a valid Remote Session are
+rejected before the preview is served.
 
 The local HTML preview response therefore carries a `Content-Security-Policy` header with `sandbox
 allow-scripts` and a strict `default-src 'none'` policy that allows only inline scripts and styles
@@ -14,7 +15,8 @@ plus `data:`/`blob:` media. The preview iframe also sets `sandbox="allow-scripts
 same-origin API reads are unavailable, forms and top-level navigation are blocked, and external
 network requests are refused. The response also sends `X-Content-Type-Options: nosniff` and
 `Referrer-Policy: no-referrer`. Direct navigation to the preview URL is sandboxed by the response
-header, so it cannot bypass the iframe isolation, and the route stays Local access only.
+header, so it cannot bypass the iframe isolation, and the route serves only Local access and
+authenticated Remote Session requests.
 
 The rejected options are a separate preview origin or port (rejected because cookies are host-scoped
 rather than port-scoped, and it would add a listener and exposure for the same isolation), serving

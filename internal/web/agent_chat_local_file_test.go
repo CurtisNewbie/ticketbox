@@ -22,6 +22,19 @@ func webJSONQuote(s string) string {
 	return string(b)
 }
 
+func checkAgentChatLocalFileSecurityHeaders(t *testing.T, header http.Header, wantCSP string) {
+	t.Helper()
+	if got := header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := header.Get("Referrer-Policy"); got != "no-referrer" {
+		t.Fatalf("Referrer-Policy = %q, want no-referrer", got)
+	}
+	if got := header.Get("Content-Security-Policy"); got != wantCSP {
+		t.Fatalf("Content-Security-Policy = %q, want %q", got, wantCSP)
+	}
+}
+
 func TestAgentChatLocalFileMessagesAndEndpointServeMarkdown(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
@@ -104,15 +117,7 @@ func TestAgentChatLocalFileMessagesAndEndpointServeMarkdown(t *testing.T) {
 		if err != nil || mediaType != "inline" || params["filename"] != wantFilename {
 			t.Fatalf("Content-Disposition = %q, want inline filename %q", rec.Header().Get("Content-Disposition"), wantFilename)
 		}
-		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-			t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
-		}
-		if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
-			t.Fatalf("Referrer-Policy = %q, want no-referrer", got)
-		}
-		if got := rec.Header().Get("Content-Security-Policy"); got != "" {
-			t.Fatalf("markdown Content-Security-Policy = %q, want none", got)
-		}
+		checkAgentChatLocalFileSecurityHeaders(t, rec.Header(), "")
 	}
 	checkDownload(t, file.Url, guide, "guide.md")
 
@@ -141,7 +146,7 @@ func TestAgentChatLocalFileMessagesAndEndpointServeMarkdown(t *testing.T) {
 	}
 }
 
-func TestAgentChatLocalFileMessagesForRemoteAccessKeepLinksOrdinary(t *testing.T) {
+func TestAgentChatLocalFileMessagesAndEndpointForAuthenticatedRemoteSession(t *testing.T) {
 	now := resetRemoteTest(t, "0.0.0.0", 17788, remoteTestBaseUrl)
 	engine := newRouter()
 	oc := newWebFakeOpenCode(t)
@@ -149,10 +154,14 @@ func TestAgentChatLocalFileMessagesForRemoteAccessKeepLinksOrdinary(t *testing.T
 	seedWebAgentChat(t, "ses_remote_local_file")
 	workspace := t.TempDir()
 	guide := "# Guide"
+	page := "<!doctype html><html><body>remote</body></html>"
 	if err := os.WriteFile(filepath.Join(workspace, "guide.md"), []byte(guide), 0o644); err != nil {
 		t.Fatalf("write guide: %v", err)
 	}
-	text := "Read [Guide](guide.md)."
+	if err := os.WriteFile(filepath.Join(workspace, "page.html"), []byte(page), 0o644); err != nil {
+		t.Fatalf("write page: %v", err)
+	}
+	text := "Read [Guide](guide.md) and open [Page](page.html)."
 	message := `{"id":"msg_a","time":{"created":1000},"type":"assistant","content":[{"type":"text","text":` + webJSONQuote(text) + `}]}`
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_remote_local_file", Directory: workspace}}
@@ -161,9 +170,24 @@ func TestAgentChatLocalFileMessagesForRemoteAccessKeepLinksOrdinary(t *testing.T
 			"": `{"data":[` + message + `],"cursor":{"previous":"","next":""}}`,
 		}
 	})
-	cookie := createRemoteSessionAt(t, engine, now, remoteTestNow, "192.168.1.50:5555", "Phone")
+	const remoteAddr = "192.168.1.50:5555"
+	messagesPath := "/ticket/agent-chats/messages?sessionId=ses_remote_local_file"
+	filePath := "/ticket/agent-chats/file?sessionId=ses_remote_local_file&messageId=msg_a&index=0"
+	htmlPath := "/ticket/agent-chats/file?sessionId=ses_remote_local_file&messageId=msg_a&index=1"
 
-	rec := serveRemote(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_remote_local_file", "192.168.1.50:5555", "", map[string]string{"Cookie": cookie})
+	unauthorized := serveRemote(t, engine, http.MethodGet, filePath, remoteAddr, "", nil)
+	if unauthorized.Code != http.StatusUnauthorized || unauthorized.Body.Len() != 0 {
+		t.Fatalf("remote file endpoint without session = %d body %q, want 401 empty", unauthorized.Code, unauthorized.Body.String())
+	}
+	unauthorizedMessages := serveRemote(t, engine, http.MethodGet, messagesPath, remoteAddr, "", nil)
+	if unauthorizedMessages.Code != http.StatusUnauthorized || unauthorizedMessages.Body.Len() != 0 {
+		t.Fatalf("remote messages without session = %d body %q, want 401 empty", unauthorizedMessages.Code, unauthorizedMessages.Body.String())
+	}
+
+	cookie := createRemoteSessionAt(t, engine, now, remoteTestNow, remoteAddr, "Phone")
+	cookieHeader := map[string]string{"Cookie": cookie}
+
+	rec := serveRemote(t, engine, http.MethodGet, messagesPath, remoteAddr, "", cookieHeader)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("remote messages status = %d body %q, want 200", rec.Code, rec.Body.String())
 	}
@@ -171,32 +195,60 @@ func TestAgentChatLocalFileMessagesForRemoteAccessKeepLinksOrdinary(t *testing.T
 	if remoteMessages.Error || len(remoteMessages.Data.Messages) != 1 {
 		t.Fatalf("remote messages = %+v", remoteMessages)
 	}
-	if len(remoteMessages.Data.Messages[0].LocalFiles) != 0 {
-		t.Fatalf("remote localFiles = %+v, want empty", remoteMessages.Data.Messages[0].LocalFiles)
+	messageView := remoteMessages.Data.Messages[0]
+	if messageView.Text != text {
+		t.Fatalf("remote text = %q, want accepted links visible %q", messageView.Text, text)
 	}
-	if remoteMessages.Data.Messages[0].Text != text {
-		t.Fatalf("remote text = %q, want ordinary link %q", remoteMessages.Data.Messages[0].Text, text)
+	if len(messageView.LocalFiles) != 2 {
+		t.Fatalf("remote localFiles = %+v, want guide.md and page.html", messageView.LocalFiles)
+	}
+	if messageView.LocalFiles[0].Href != "guide.md" || messageView.LocalFiles[0].Filename != "guide.md" ||
+		messageView.LocalFiles[0].ContentType != "text/markdown; charset=utf-8" {
+		t.Fatalf("remote markdown localFile = %+v", messageView.LocalFiles[0])
+	}
+	if messageView.LocalFiles[1].Href != "page.html" || messageView.LocalFiles[1].Filename != "page.html" ||
+		messageView.LocalFiles[1].ContentType != "text/html; charset=utf-8" {
+		t.Fatalf("remote HTML localFile = %+v", messageView.LocalFiles[1])
 	}
 
-	filePath := "/ticket/agent-chats/file?sessionId=ses_remote_local_file&messageId=msg_a&index=0"
-	rec = serveRemote(t, engine, http.MethodGet, filePath, "192.168.1.50:5555", "", map[string]string{"Cookie": cookie})
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("remote file endpoint status = %d body %q, want 403", rec.Code, rec.Body.String())
+	guideRec := serveRemote(t, engine, http.MethodGet, filePath, remoteAddr, "", cookieHeader)
+	if guideRec.Code != http.StatusOK || guideRec.Body.String() != guide {
+		t.Fatalf("remote markdown endpoint = %d body %q, want 200 %q", guideRec.Code, guideRec.Body.String(), guide)
 	}
-	forbidden := decodeRemoteResp[any](t, rec)
-	if !forbidden.Error || forbidden.ErrorCode != remote.ErrCodeLocalOnly {
-		t.Fatalf("remote file endpoint = %+v, want %s", forbidden, remote.ErrCodeLocalOnly)
+	if got := guideRec.Header().Get("Content-Type"); got != "text/markdown; charset=utf-8" {
+		t.Fatalf("remote markdown Content-Type = %q, want markdown", got)
 	}
+	checkAgentChatLocalFileSecurityHeaders(t, guideRec.Header(), "")
+
+	htmlRec := serveRemote(t, engine, http.MethodGet, htmlPath, remoteAddr, "", cookieHeader)
+	if htmlRec.Code != http.StatusOK || htmlRec.Body.String() != page {
+		t.Fatalf("remote HTML endpoint = %d body %q, want 200 %q", htmlRec.Code, htmlRec.Body.String(), page)
+	}
+	if got := htmlRec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("remote HTML Content-Type = %q, want html", got)
+	}
+	expectedCSP := "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+	checkAgentChatLocalFileSecurityHeaders(t, htmlRec.Header(), expectedCSP)
 
 	localRec := serve(t, engine, http.MethodGet, filePath, "")
 	if localRec.Code != http.StatusOK || localRec.Body.String() != guide {
 		t.Fatalf("local file endpoint = %d body %q, want 200 %q", localRec.Code, localRec.Body.String(), guide)
 	}
+	localMessages := decodeResp[agentChatMessagesData](t, serve(t, engine, http.MethodGet, messagesPath, ""))
+	if localMessages.Error || len(localMessages.Data.Messages) != 1 || len(localMessages.Data.Messages[0].LocalFiles) != 2 {
+		t.Fatalf("local messages = %+v, want localFiles metadata", localMessages)
+	}
+
+	*now = remoteTestNow + remote.SessionTTLMillis
+	expired := serveRemote(t, engine, http.MethodGet, filePath, remoteAddr, "", cookieHeader)
+	if expired.Code != http.StatusUnauthorized || expired.Body.Len() != 0 {
+		t.Fatalf("expired Remote Session file endpoint = %d body %q, want 401 empty", expired.Code, expired.Body.String())
+	}
 
 	if err := remote.SetRemoteEnabled(miso.EmptyRail(), testDB, false); err != nil {
 		t.Fatalf("disable remote access: %v", err)
 	}
-	disabled := serveRemote(t, engine, http.MethodGet, "/ticket/agent-chats/file?sessionId=ses_remote_local_file&messageId=msg_a&index=0", "192.168.1.50:5555", "", nil)
+	disabled := serveRemote(t, engine, http.MethodGet, filePath, remoteAddr, "", cookieHeader)
 	if disabled.Code != http.StatusUnauthorized || disabled.Body.Len() != 0 {
 		t.Fatalf("remote disabled file endpoint = %d body %q, want 401 empty", disabled.Code, disabled.Body.String())
 	}
@@ -350,16 +402,8 @@ func TestAgentChatLocalFileEndpointServesHTMLWithSandboxCSP(t *testing.T) {
 	if err != nil || mediaType != "inline" || params["filename"] != "page.html" {
 		t.Fatalf("Content-Disposition = %q, want inline filename page.html", rec.Header().Get("Content-Disposition"))
 	}
-	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
-	}
-	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
-		t.Fatalf("Referrer-Policy = %q, want no-referrer", got)
-	}
 	expectedCSP := "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
-	if got := rec.Header().Get("Content-Security-Policy"); got != expectedCSP {
-		t.Fatalf("Content-Security-Policy = %q, want %q", got, expectedCSP)
-	}
+	checkAgentChatLocalFileSecurityHeaders(t, rec.Header(), expectedCSP)
 	if strings.Contains(rec.Header().Get("Content-Security-Policy"), "allow-same-origin") {
 		t.Fatalf("HTML preview CSP must not allow same origin")
 	}

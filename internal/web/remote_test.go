@@ -812,6 +812,10 @@ func TestRemoteSessionCanUseFullAppAndLinkEndpointsAreLocalOnly(t *testing.T) {
 	for _, req := range []struct{ method, path string }{
 		{http.MethodGet, "/remote/link/qr"},
 		{http.MethodPost, "/remote/link"},
+		{http.MethodPost, "/remote/enabled"},
+		{http.MethodGet, "/remote/sessions"},
+		{http.MethodPost, "/remote/sessions/revoke"},
+		{http.MethodPost, "/remote/sessions/revoke-all"},
 	} {
 		rec := serveRemote(t, engine, req.method, req.path, "192.168.1.50:5555", "{}", map[string]string{"Cookie": cookie})
 		if rec.Code != http.StatusForbidden {
