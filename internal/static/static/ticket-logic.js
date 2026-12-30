@@ -6262,6 +6262,43 @@
     return '';
   }
 
+  function homeFilterVisible(tab, options) {
+    if (tab !== TAB_TICKETS && tab !== TAB_DELETED && tab !== TAB_AGENTS) {
+      return false;
+    }
+    if (!Array.isArray(options)) {
+      return false;
+    }
+    var count = 0;
+    for (var i = 0; i < options.length; i++) {
+      if (options[i] && typeof options[i].value === 'string' && options[i].value !== '') {
+        count++;
+      }
+    }
+    return count >= 2;
+  }
+
+  function homeFilterButtonState(selected) {
+    var home = typeof selected === 'string' ? selected.trim() : '';
+    return {
+      active: home !== '',
+      home: home,
+      label: home === '' ? 'Filter by home' : 'Home: ' + home
+    };
+  }
+
+  function homeFilterMenuItems(options, selected) {
+    var list = Array.isArray(options) && options.length > 0
+      ? options
+      : [{ value: '', label: 'All homes' }];
+    var current = reconcileHomeFilter(selected, list);
+    return list.map(function (option) {
+      var value = option && typeof option.value === 'string' ? option.value : '';
+      var label = option && typeof option.label === 'string' ? option.label : value;
+      return { value: value, label: label, selected: value === current };
+    });
+  }
+
   function homeAutocompleteKeyAction(key, activeIndex, count) {
     if (key === 'Escape') {
       return 'close';
@@ -7469,6 +7506,9 @@
     homeAutocompleteSuggestions: homeAutocompleteSuggestions,
     homeFilterOptions: homeFilterOptions,
     reconcileHomeFilter: reconcileHomeFilter,
+    homeFilterVisible: homeFilterVisible,
+    homeFilterButtonState: homeFilterButtonState,
+    homeFilterMenuItems: homeFilterMenuItems,
     homeAutocompleteKeyAction: homeAutocompleteKeyAction,
     homeAutocompleteIndex: homeAutocompleteIndex,
     homeAutocompleteSelected: homeAutocompleteSelected,

@@ -185,7 +185,7 @@
   .tabs button { flex: 0 0 auto; padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--text-muted); font-weight: 500; white-space: nowrap; }
   .tabs button:hover { color: var(--text); }
   .tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
-  #refresh, #theme-toggle, #agents-discover, #remote-sign-out {
+  #refresh, #theme-toggle, #home-filter-toggle, #agents-discover, #remote-sign-out {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -199,13 +199,61 @@
     cursor: pointer;
     transition: background-color .12s ease, color .12s ease;
   }
-  #refresh:hover, #theme-toggle:hover, #agents-discover:hover, #remote-sign-out:hover { background: var(--surface-alt); color: var(--text); }
-  #refresh:active, #theme-toggle:active, #agents-discover:active, #remote-sign-out:active { background: var(--act-press); color: var(--text); }
-  #refresh:focus-visible, #theme-toggle:focus-visible, #agents-discover:focus-visible, #remote-sign-out:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg { width: 16px; height: 16px; }
+  #refresh:hover, #theme-toggle:hover, #home-filter-toggle:hover, #agents-discover:hover, #remote-sign-out:hover { background: var(--surface-alt); color: var(--text); }
+  #refresh:active, #theme-toggle:active, #home-filter-toggle:active, #agents-discover:active, #remote-sign-out:active { background: var(--act-press); color: var(--text); }
+  #refresh:focus-visible, #theme-toggle:focus-visible, #home-filter-toggle:focus-visible, #agents-discover:focus-visible, #remote-sign-out:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #refresh svg, #theme-toggle svg, #home-filter-toggle svg, #agents-discover svg, #remote-sign-out svg { width: 16px; height: 16px; }
   #theme-toggle .theme-icon { display: none; }
   :root[data-theme-icon="sun"] #theme-toggle .theme-icon-sun { display: block; }
   :root[data-theme-icon="moon"] #theme-toggle .theme-icon-moon { display: block; }
+  .home-menu-wrap { position: relative; display: inline-flex; }
+  #home-filter-toggle.is-active {
+    width: auto;
+    max-width: 11rem;
+    gap: 5px;
+    padding: 0 7px 0 8px;
+    background: var(--accent-bg);
+    color: var(--accent-text);
+  }
+  #home-filter-toggle.is-active:hover { background: var(--accent-bg-soft); color: var(--accent-text); }
+  #home-filter-toggle .chev { width: 12px; height: 12px; flex: none; opacity: .8; }
+  .home-btn-label { min-width: 0; max-width: 6.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+  html.narrow-list-mode #home-filter-toggle.is-active { max-width: 7.5rem; padding: 0 5px 0 6px; gap: 4px; }
+  html.narrow-list-mode .home-btn-label { max-width: 4rem; }
+  .home-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    width: 14rem;
+    max-width: calc(100vw - 16px);
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 8px 24px var(--shadow);
+  }
+  .home-menu-head { padding: 6px 8px 4px; color: var(--text-muted); font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+  .home-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    text-align: left;
+  }
+  .home-menu-item:hover { background: var(--surface-alt); }
+  .home-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .home-menu-item.is-selected { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+  .home-menu-item.is-selected:hover { background: var(--accent-bg-soft); }
+  .home-menu-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-menu-check { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; color: var(--accent); }
+  .home-menu-check svg { width: 14px; height: 14px; }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .bulk-spawn-label, .bulk-label-short { display: none; }
@@ -1109,7 +1157,6 @@
       overflow-x: auto;
       overflow-wrap: normal;
     }
-    #agents-view .agents-filters { display: none; }
     .agents-list-panel > .pager { display: none; }
     #workers-view.worker-focused #workers-list-panel { display: none; }
     .worker-session-time { flex-basis: 100%; text-align: left; }
@@ -1156,9 +1203,6 @@
       min-height: 0;
       overflow: hidden;
     }
-    main.agents-split #agents-list-panel .agents-filters { flex: 0 0 auto; order: 1; margin-top: 4px; margin-left: 4px; }
-    main.agents-split #agents-list-panel .agents-filters select { height: 32px; }
-    main.agents-split #agents-list-panel .agents-filters #agents-filter-reset { width: 32px; height: 32px; padding: 0; }
     main.agents-split #agents-list-panel .error { flex: 0 0 auto; order: 2; }
     main.agents-split #agents-list-panel .pager { flex: 0 0 auto; order: 3; margin-bottom: 12px; }
     main.agents-split #agents-list-panel .table-wrap {
@@ -1268,9 +1312,6 @@
     main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table .agent-chat-session-button { flex: 1 1 auto; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
     main.agents-split #agents-split.agents-split-dense .agent-chats-section-table .agent-chat-worker-badge,
     main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table .agent-chat-worker-badge { display: none; }
-    main.agents-split #agents-split.agents-split-dense #agents-list-panel .agents-filters { margin: 2px 4px 6px; }
-    main.agents-split #agents-split.agents-split-dense #agents-list-panel .agents-filters select { height: 26px; font-size: 12px; }
-    main.agents-split #agents-split.agents-split-dense #agents-list-panel .agents-filters #agents-filter-reset { width: 26px; height: 26px; }
     main.agents-split #agents-split.agents-split-dense .agent-split-section-badge { padding: 0 6px; font-size: 11px; line-height: 16px; }
     main.agents-split #agents-split.agents-split-dense .agent-split-section-count { font-size: 11px; }
     main.agents-split #agents-split.agents-split-dense .agent-chats-section-table tbody { gap: 4px; }
@@ -1281,7 +1322,6 @@
     main.agents-split #agents-split.agents-split-dense .agent-chats-section-table td.agent-chat-status-cell .agent-attached { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); color: transparent; font-size: 0; overflow: hidden; white-space: nowrap; }
     main.agents-split #agents-split.agents-split-dense .agent-chats-section-table .agent-chat-session-title { gap: 6px; }
     main.agents-split #agents-split.agents-split-dense .agent-chats-section-table .agent-chat-session-button { font-size: 12.5px; }
-    main.agents-split #agents-split.agents-split-minimal #agents-list-panel .agents-filters { display: none; }
     main.agents-split #agents-split.agents-split-minimal .agents-split-sections { padding: 2px 2px 10px; }
     main.agents-split #agents-split.agents-split-minimal .agent-split-section-head { margin-bottom: 2px; }
     main.agents-split #agents-split.agents-split-minimal .agent-split-section-badge { padding: 0; border-color: transparent; background: transparent; color: var(--text-muted); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
@@ -2743,7 +2783,6 @@
     main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
-    html.narrow-list-mode #tickets-view .filters select#filter-home { flex: 1 1 8.5rem; min-width: 8.5rem; }
     html.narrow-list-mode #tickets-view .filters button { padding: 6px 10px; }
     html.narrow-list-mode #tickets-view .filters #new-ticket { margin-left: auto; }
     html.narrow-list-mode #tickets-view .pager { justify-content: space-between; }
@@ -2909,6 +2948,17 @@
       <button id="tab-deleted" type="button" role="tab" aria-selected="false">Deleted</button>
     </div>
     <div class="main-actions">
+      <div id="home-filter-wrap" class="home-menu-wrap" hidden>
+        <button id="home-filter-toggle" class="home-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="home-filter-menu" aria-label="Filter by home" title="Filter by home">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"></path></svg>
+          <span id="home-filter-name" class="home-btn-label" hidden></span>
+          <svg id="home-filter-chevron" class="chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" hidden><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <div id="home-filter-menu" class="home-menu" role="menu" aria-label="Filter by home" hidden>
+          <div class="home-menu-head">Filter by home</div>
+          <div id="home-filter-menu-items"></div>
+        </div>
+      </div>
       <button id="refresh" type="button" aria-label="Refresh" title="Refresh">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
       </button>
@@ -2938,7 +2988,6 @@
   <div id="agent-summary" class="agent-summary" role="status" aria-live="polite" aria-label="Agent summary" hidden></div>
   <div class="filters">
     <input id="filter-q" type="search" placeholder="Search title, home, description" aria-label="Search tickets" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
-    <select id="filter-home" aria-label="Home"></select>
     <div id="status-filter" class="status-filter">
       <button id="status-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="status-menu">
         <span id="status-summary">All statuses</span>
@@ -3016,12 +3065,6 @@
   <section id="agents-view" hidden>
     <div id="agents-split" class="agents-split">
       <div id="agents-list-panel" class="agents-list-panel">
-        <div class="filters agents-filters">
-          <select id="agents-filter-home" aria-label="Home"></select>
-          <button id="agents-filter-reset" class="copy-icon-button" type="button" aria-label="Reset Home filter" title="Reset Home filter" hidden>
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        </div>
         <p id="agents-error" class="error" hidden></p>
         <div class="table-wrap">
           <table id="agent-chats-table">
@@ -3667,6 +3710,8 @@
   var homeKeywordTimer = null;
   var homeListSeq = 0;
   var homeFilterSeq = 0;
+  var homeFilter = '';
+  var homeFilterOptionsList = [{ value: '', label: 'All homes' }];
   var homeOptionPending = false;
   var homeOptionMenuTrigger = null;
   var editingHomeOption = null;
@@ -5762,6 +5807,9 @@
     }
     closeAgentRowMenu();
     closeHomeOptionMenu();
+    if (typeof closeHomeFilterMenu === 'function') {
+      closeHomeFilterMenu(false);
+    }
     if (typeof stopTicketBoard === 'function') {
       stopTicketBoard();
     }
@@ -6192,22 +6240,12 @@
     byId('agents-next').disabled = pager.nextDisabled || agentChatPagePending;
   }
 
-  function renderAgentHomeReset() {
-    byId('agents-filter-reset').hidden = byId('agents-filter-home').value === '';
-  }
-
   function applyAgentHomeFilter() {
-    renderAgentHomeReset();
     agentPage.page = 1;
     if (typeof resetAgentSplitPages === 'function') {
       resetAgentSplitPages();
     }
     return refreshAgentChats(false);
-  }
-
-  function resetAgentHomeFilter() {
-    byId('agents-filter-home').value = '';
-    return applyAgentHomeFilter();
   }
 
   var agentRowLongPressTimer = null;
@@ -6490,7 +6528,7 @@
     }
     var target = typeof page === 'number' && page > 0 ? page : agentPage.page;
     var size = agentPage.size > 0 ? agentPage.size : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
-    var home = byId('agents-filter-home').value;
+    var home = homeFilter;
     var seq = ++agentChatsSeq;
     var fetchPage = function (url) {
       return requestData(url).then(function (raw) {
@@ -6805,7 +6843,7 @@
   }
 
   async function loadAgentSplitChats(quiet) {
-    var home = byId('agents-filter-home').value;
+    var home = homeFilter;
     var attachedPage = agentSplitPages.attached.page;
     var detachedPage = agentSplitPages.detached.page;
     var attachedSize = agentSplitPages.attached.size > 0
@@ -6864,7 +6902,7 @@
     }
     var target = typeof page === 'number' && page > 0 ? page : section.page;
     var size = section.size > 0 ? section.size : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
-    var home = byId('agents-filter-home').value;
+    var home = homeFilter;
     var attached = definition.attached;
     var seq = ++agentSplitSeq[key];
     var fetchPage = function (url) {
@@ -11036,7 +11074,7 @@
       size || state.size,
       byId('filter-q').value,
       selectedStatuses(),
-      byId('filter-home').value
+      homeFilter
     );
   }
 
@@ -11048,7 +11086,7 @@
     return TicketboxTicketLogic.ticketBoardFilterKey(
       byId('filter-q').value,
       selectedStatuses(),
-      byId('filter-home').value
+      homeFilter
     );
   }
 
@@ -11075,7 +11113,7 @@
       page,
       size,
       byId('filter-q').value,
-      byId('filter-home').value
+      homeFilter
     );
   }
 
@@ -11799,6 +11837,9 @@
     byId('tab-remote').setAttribute('aria-selected', String(remote));
     byId('refresh').hidden = !TicketboxTicketLogic.headerRefreshVisible(state.tab);
     byId('agents-discover').hidden = !agents;
+    if (typeof renderHomeFilterControl === 'function') {
+      renderHomeFilterControl();
+    }
     byId('tickets-view').hidden = homes || agents || workers || remote || diff;
     byId('homes-view').hidden = !homes;
     byId('agents-view').hidden = !agents;
@@ -12215,9 +12256,9 @@
   }
 
   function resetHomeFilter() {
-    var select = byId('filter-home');
-    var hadFilter = select.value !== '';
-    select.value = '';
+    var hadFilter = homeFilter !== '';
+    homeFilter = '';
+    renderHomeFilterControl();
     renderHomeFilterPlaceholder();
     renderReset();
     return hadFilter;
@@ -12412,7 +12453,7 @@
     return TicketboxTicketLogic.ticketFiltersActive(
       byId('filter-q').value,
       selectedStatuses(),
-      byId('filter-home').value
+      homeFilter
     );
   }
 
@@ -12421,24 +12462,117 @@
   }
 
   function renderHomeFilterPlaceholder() {
-    byId('filter-q').placeholder = TicketboxTicketLogic.ticketSearchPlaceholder(byId('filter-home').value);
+    byId('filter-q').placeholder = TicketboxTicketLogic.ticketSearchPlaceholder(homeFilter);
+  }
+
+  var HOME_MENU_CHECK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  function renderHomeFilterMenu() {
+    var host = byId('home-filter-menu-items');
+    host.textContent = '';
+    TicketboxTicketLogic.homeFilterMenuItems(homeFilterOptionsList, homeFilter).forEach(function (item) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'home-menu-item' + (item.selected ? ' is-selected' : '');
+      button.setAttribute('role', 'menuitemradio');
+      button.setAttribute('aria-checked', item.selected ? 'true' : 'false');
+      button.setAttribute('data-home', item.value);
+      var name = document.createElement('span');
+      name.className = 'home-menu-name';
+      name.textContent = item.label;
+      button.appendChild(name);
+      var check = document.createElement('span');
+      check.className = 'home-menu-check';
+      check.setAttribute('aria-hidden', 'true');
+      if (item.selected) {
+        check.innerHTML = HOME_MENU_CHECK_SVG;
+      }
+      button.appendChild(check);
+      button.addEventListener('click', function () {
+        chooseHomeFilter(item.value);
+      });
+      host.appendChild(button);
+    });
+  }
+
+  function setHomeFilterMenu(open) {
+    byId('home-filter-menu').hidden = !open;
+    byId('home-filter-toggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) {
+      return;
+    }
+    var items = byId('home-filter-menu-items').children;
+    var target = null;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].className && items[i].className.split(/\s+/).indexOf('is-selected') !== -1) {
+        target = items[i];
+        break;
+      }
+    }
+    if (!target && items.length > 0) {
+      target = items[0];
+    }
+    if (target && typeof target.focus === 'function') {
+      target.focus();
+    }
+  }
+
+  function closeHomeFilterMenu(returnFocus) {
+    if (byId('home-filter-menu').hidden) {
+      return;
+    }
+    setHomeFilterMenu(false);
+    if (returnFocus) {
+      byId('home-filter-toggle').focus();
+    }
+  }
+
+  function renderHomeFilterControl() {
+    var visible = TicketboxTicketLogic.homeFilterVisible(state.tab, homeFilterOptionsList);
+    byId('home-filter-wrap').hidden = !visible;
+    var button = byId('home-filter-toggle');
+    var buttonState = TicketboxTicketLogic.homeFilterButtonState(homeFilter);
+    button.classList.toggle('is-active', buttonState.active);
+    button.setAttribute('aria-label', buttonState.label);
+    button.title = buttonState.label;
+    var name = byId('home-filter-name');
+    name.textContent = buttonState.home;
+    name.hidden = !buttonState.active;
+    byId('home-filter-chevron').hidden = !buttonState.active;
+    if (!visible) {
+      setHomeFilterMenu(false);
+    }
+    renderHomeFilterMenu();
   }
 
   function renderHomeFilterOptions(raw) {
-    var options = TicketboxTicketLogic.homeFilterOptions(raw);
-    ['filter-home', 'agents-filter-home'].forEach(function (id) {
-      var select = byId(id);
-      var current = select.value;
-      select.textContent = '';
-      options.forEach(function (option) {
-        var element = document.createElement('option');
-        element.value = option.value;
-        element.textContent = option.label;
-        select.appendChild(element);
-      });
-      select.value = current;
-    });
-    return options;
+    homeFilterOptionsList = TicketboxTicketLogic.homeFilterOptions(raw);
+    renderHomeFilterControl();
+    return homeFilterOptionsList;
+  }
+
+  function applyHomeFilterChange() {
+    renderHomeFilterControl();
+    renderHomeFilterPlaceholder();
+    renderReset();
+    if (state.tab === TicketboxTicketLogic.TAB_AGENTS) {
+      return applyAgentHomeFilter();
+    }
+    if (state.tab === TicketboxTicketLogic.TAB_TICKETS || state.tab === TicketboxTicketLogic.TAB_DELETED) {
+      clearSpawnSelectionOnFilterChange();
+      return refresh(1);
+    }
+    return Promise.resolve();
+  }
+
+  function chooseHomeFilter(value) {
+    setHomeFilterMenu(false);
+    var next = TicketboxTicketLogic.reconcileHomeFilter(value, homeFilterOptionsList);
+    if (next === homeFilter) {
+      return Promise.resolve();
+    }
+    homeFilter = next;
+    return applyHomeFilterChange();
   }
 
   async function loadHomeFilterOptions() {
@@ -12453,25 +12587,19 @@
     if (seq !== homeFilterSeq) {
       return;
     }
-    var select = byId('filter-home');
-    var previous = select.value;
-    var agentSelect = byId('agents-filter-home');
-    var agentPrevious = agentSelect.value;
-    var options = renderHomeFilterOptions(data);
-    var next = TicketboxTicketLogic.reconcileHomeFilter(previous, options);
-    select.value = next;
+    var previous = homeFilter;
+    homeFilterOptionsList = TicketboxTicketLogic.homeFilterOptions(data);
+    homeFilter = TicketboxTicketLogic.reconcileHomeFilter(previous, homeFilterOptionsList);
+    renderHomeFilterControl();
     renderHomeFilterPlaceholder();
-    if (next !== previous) {
-      clearSpawnSelectionOnFilterChange();
-      renderReset();
-      await refresh(1);
-    }
-    var agentNext = TicketboxTicketLogic.reconcileHomeFilter(agentPrevious, options);
-    agentSelect.value = agentNext;
-    renderAgentHomeReset();
-    if (agentNext !== agentPrevious && state.tab === TicketboxTicketLogic.TAB_AGENTS) {
-      agentPage.page = 1;
-      await refreshAgentChats(false);
+    renderReset();
+    if (homeFilter !== previous) {
+      if (state.tab === TicketboxTicketLogic.TAB_AGENTS) {
+        await applyAgentHomeFilter();
+      } else if (state.tab === TicketboxTicketLogic.TAB_TICKETS || state.tab === TicketboxTicketLogic.TAB_DELETED) {
+        clearSpawnSelectionOnFilterChange();
+        await refresh(1);
+      }
     }
   }
 
@@ -12479,7 +12607,8 @@
     var cleared = TicketboxTicketLogic.resetTicketFilters();
     appliedKeyword = '';
     byId('filter-q').value = cleared.keyword;
-    byId('filter-home').value = cleared.home;
+    homeFilter = cleared.home;
+    renderHomeFilterControl();
     renderHomeFilterPlaceholder();
     var boxes = document.querySelectorAll('#status-menu input');
     Array.prototype.forEach.call(boxes, function (box) {
@@ -17116,8 +17245,6 @@
     byId('worker-panel-stop').addEventListener('click', function () {
       runWorkerAction(selectedWorkerId, TicketboxTicketLogic.WORKER_ACTION_STOP);
     });
-    byId('agents-filter-home').addEventListener('change', applyAgentHomeFilter);
-    byId('agents-filter-reset').addEventListener('click', resetAgentHomeFilter);
     byId('agents-prev').addEventListener('click', function () {
       if (agentChatPagePending) {
         return;
@@ -17193,6 +17320,15 @@
     byId('status-toggle').addEventListener('click', function () {
       setStatusMenu(byId('status-menu').hidden);
     });
+    byId('home-filter-toggle').addEventListener('click', function () {
+      setHomeFilterMenu(byId('home-filter-menu').hidden);
+    });
+    document.addEventListener('click', function (event) {
+      if (byId('home-filter-menu').hidden || byId('home-filter-wrap').contains(event.target)) {
+        return;
+      }
+      setHomeFilterMenu(false);
+    });
     byId('status-menu').addEventListener('change', function () {
       renderStatusSummary();
       renderReset();
@@ -17250,6 +17386,14 @@
       event.stopPropagation();
       setStatusMenu(false);
       byId('status-toggle').focus();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || byId('home-filter-menu').hidden) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      closeHomeFilterMenu(true);
     });
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape' || byId('agent-row-menu').hidden) {
@@ -17401,12 +17545,6 @@
         }
         refresh(1);
       }, 300);
-    });
-    byId('filter-home').addEventListener('change', function () {
-      renderHomeFilterPlaceholder();
-      renderReset();
-      clearSpawnSelectionOnFilterChange();
-      refresh(1);
     });
     byId('cancel').addEventListener('click', closeDialog);
     byId('create-unsaved-edit-open').addEventListener('click', openNewEditPicker);
@@ -17771,7 +17909,6 @@
     }, EDIT_SYNC_TICK_MS);
     renderReset();
     renderHomeFilterOptions(null);
-    renderAgentHomeReset();
     renderHomeFilterPlaceholder();
     loadHomeFilterOptions();
     document.addEventListener('visibilitychange', function () {
