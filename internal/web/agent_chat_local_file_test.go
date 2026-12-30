@@ -356,8 +356,9 @@ func TestAgentChatLocalFileEndpointServesHTMLWithSandboxCSP(t *testing.T) {
 	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
 		t.Fatalf("Referrer-Policy = %q, want no-referrer", got)
 	}
-	if got := rec.Header().Get("Content-Security-Policy"); got != ticket.ArtifactContentSecurityPolicy {
-		t.Fatalf("Content-Security-Policy = %q, want %q", got, ticket.ArtifactContentSecurityPolicy)
+	expectedCSP := "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+	if got := rec.Header().Get("Content-Security-Policy"); got != expectedCSP {
+		t.Fatalf("Content-Security-Policy = %q, want %q", got, expectedCSP)
 	}
 	if strings.Contains(rec.Header().Get("Content-Security-Policy"), "allow-same-origin") {
 		t.Fatalf("HTML preview CSP must not allow same origin")

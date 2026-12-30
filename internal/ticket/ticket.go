@@ -160,7 +160,6 @@ type Entry struct {
 	Restorable         bool             `json:"restorable"`
 	NextStatuses       []string         `json:"nextStatuses"`
 	Images             []TicketImage    `json:"images"`
-	Artifacts          []TicketArtifact `json:"artifacts"`
 	UnreadCommentCount int              `json:"unreadCommentCount"`
 	AgentAttachment    *AgentAttachment `json:"agentAttachment"`
 	AgentChatSessionId string           `json:"agentChatSessionId"`
@@ -168,14 +167,13 @@ type Entry struct {
 }
 
 type Comment struct {
-	Id          string           `json:"id"`
-	Content     string           `json:"content"`
-	Time        atom.Time        `json:"time"`
-	Source      string           `json:"source"`
-	SourceLabel string           `json:"sourceLabel"`
-	EditedAt    *atom.Time       `json:"editedAt,omitempty"`
-	Images      []TicketImage    `json:"images"`
-	Artifacts   []TicketArtifact `json:"artifacts"`
+	Id          string        `json:"id"`
+	Content     string        `json:"content"`
+	Time        atom.Time     `json:"time"`
+	Source      string        `json:"source"`
+	SourceLabel string        `json:"sourceLabel"`
+	EditedAt    *atom.Time    `json:"editedAt,omitempty"`
+	Images      []TicketImage `json:"images"`
 }
 
 type storedComment struct {
@@ -213,9 +211,6 @@ func AutoMigrate(db *gorm.DB) error {
 	}
 	if err := db.AutoMigrate(&ticketImageRow{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate ticket_image table")
-	}
-	if err := db.AutoMigrate(&ticketArtifactRow{}); err != nil {
-		return errs.Wrapf(err, "failed to migrate ticket_artifact table")
 	}
 	if err := db.AutoMigrate(&AgentSpawn{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_spawn table")
@@ -335,7 +330,6 @@ type CreateParam struct {
 	Description string
 	Status      string
 	ImageIds    []string
-	ArtifactIds []string
 	FollowUpOf  string
 }
 
@@ -357,7 +351,7 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 	if err := validateNewTicket(t); err != nil {
 		return Entry{}, err
 	}
-	if len(p.ImageIds) > 0 || len(p.ArtifactIds) > 0 {
+	if len(p.ImageIds) > 0 {
 		unlockImages := LockImageLifecycle()
 		defer unlockImages()
 	}
@@ -365,7 +359,6 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 	defer unlock()
 
 	images := make([]TicketImage, 0, len(p.ImageIds))
-	artifacts := make([]TicketArtifact, 0, len(p.ArtifactIds))
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := validatePreviousTicket(rail, tx, t.FollowUpOf); err != nil {
 			return err
@@ -377,13 +370,6 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 		if err != nil {
 			return err
 		}
-		if err := validateArtifactIds(p.ArtifactIds); err != nil {
-			return err
-		}
-		loadedArtifacts, err := validateAndLoadArtifacts(rail, tx, p.ArtifactIds, "")
-		if err != nil {
-			return err
-		}
 		if _, err := dbquery.NewQuery(rail, tx).Table(TableTicket).Create(&t); err != nil {
 			return errs.Wrapf(err, "failed to create ticket")
 		}
@@ -392,18 +378,13 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 			return err
 		}
 		images = attached
-		attachedArtifacts, err := attachTicketArtifacts(rail, tx, t.RecordId, p.ArtifactIds, loadedArtifacts, now)
-		if err != nil {
-			return err
-		}
-		artifacts = attachedArtifacts
 		return nil
 	})
 	if err != nil {
 		return Entry{}, err
 	}
 	notifyTicketChanged()
-	return toEntry(t, images, artifacts), nil
+	return toEntry(t, images), nil
 }
 
 func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, remark string) (Entry, error) {
@@ -476,10 +457,6 @@ func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, rem
 	if err != nil {
 		return Entry{}, err
 	}
-	artifacts, err := loadTicketArtifacts(rail, db, t.RecordId)
-	if err != nil {
-		return Entry{}, err
-	}
 	change := agentAttachmentChange{
 		ticketId:            t.RecordId,
 		storedSession:       storedSession,
@@ -495,7 +472,7 @@ func Transition(rail miso.Rail, db *gorm.DB, recordId string, target string, rem
 	t.Status = target
 	t.AgentChatSessionId = newLinkSession
 	t.UpdatedAt = now
-	return toEntry(t, images, artifacts), nil
+	return toEntry(t, images), nil
 }
 
 type agentAttachmentChange struct {
@@ -592,7 +569,6 @@ type UpdateParam struct {
 	Description string
 	Prioritized *bool
 	ImageIds    []string
-	ArtifactIds []string
 }
 
 func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
@@ -602,7 +578,7 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	if err := validateFields(title, home); err != nil {
 		return Entry{}, err
 	}
-	if p.ImageIds != nil || p.ArtifactIds != nil {
+	if p.ImageIds != nil {
 		unlockImages := LockImageLifecycle()
 		defer unlockImages()
 	}
@@ -621,30 +597,14 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 			return Entry{}, err
 		}
 	}
-	if p.ArtifactIds != nil {
-		if err := validateArtifactIds(p.ArtifactIds); err != nil {
-			return Entry{}, err
-		}
-	}
 	now := atom.Now()
 	var images []TicketImage
-	var artifacts []TicketArtifact
-	var removedArtifacts []string
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var ids []string
 		var loaded map[string]ticketImageMetaRow
 		if p.ImageIds != nil {
 			ids = p.ImageIds
 			loaded, err = validateAndLoadImages(rail, tx, ids, p.RecordId)
-			if err != nil {
-				return err
-			}
-		}
-		var artifactIds []string
-		var loadedArtifacts map[string]ticketArtifactMetaRow
-		if p.ArtifactIds != nil {
-			artifactIds = p.ArtifactIds
-			loadedArtifacts, err = validateAndLoadArtifacts(rail, tx, artifactIds, p.RecordId)
 			if err != nil {
 				return err
 			}
@@ -667,23 +627,12 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 				return err
 			}
 		}
-		if p.ArtifactIds != nil {
-			removedArtifacts, err = applyTicketArtifacts(rail, tx, p.RecordId, artifactIds, loadedArtifacts, now)
-			if err != nil {
-				return err
-			}
-		}
 		images, err = loadTicketImages(rail, tx, p.RecordId)
-		if err != nil {
-			return err
-		}
-		artifacts, err = loadTicketArtifacts(rail, tx, p.RecordId)
 		return err
 	})
 	if err != nil {
 		return Entry{}, err
 	}
-	RemoveArtifactFiles(rail, removedArtifacts)
 	notifyTicketChanged()
 	t.Title, t.Home, t.Description = title, home, description
 	if p.Prioritized != nil {
@@ -695,7 +644,7 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	}
 	t.AgentChatSessionId = linkSession
 	t.UpdatedAt = now
-	return toEntry(t, images, artifacts), nil
+	return toEntry(t, images), nil
 }
 
 // EnsureEditable reports TICKET_READ_ONLY unless the ticket accepts field edits: draft or
@@ -763,11 +712,7 @@ func Get(rail miso.Rail, db *gorm.DB, recordId string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	artifacts, err := loadTicketArtifacts(rail, db, id)
-	if err != nil {
-		return Entry{}, err
-	}
-	return toEntry(t, images, artifacts), nil
+	return toEntry(t, images), nil
 }
 
 // Delete flags a ticket from any status, leaving its row and status untouched. Flagging an already
@@ -799,11 +744,7 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 		if err != nil {
 			return Entry{}, err
 		}
-		artifacts, err := loadTicketArtifacts(rail, db, recordId)
-		if err != nil {
-			return Entry{}, err
-		}
-		return toEntry(t, images, artifacts), nil
+		return toEntry(t, images), nil
 	}
 	now := atom.Now()
 	storedSession, err := storedAgentSessionId(rail, db, t.AgentSpawnId)
@@ -834,10 +775,6 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 	if err != nil {
 		return Entry{}, err
 	}
-	artifacts, err := loadTicketArtifacts(rail, db, t.RecordId)
-	if err != nil {
-		return Entry{}, err
-	}
 	change := agentAttachmentChange{
 		ticketId:            t.RecordId,
 		storedSession:       storedSession,
@@ -853,7 +790,7 @@ func setDeleted(rail miso.Rail, db *gorm.DB, recordId string, deleted bool) (Ent
 	t.Deleted = deleted
 	t.AgentChatSessionId = newLinkSession
 	t.UpdatedAt = now
-	return toEntry(t, images, artifacts), nil
+	return toEntry(t, images), nil
 }
 
 type ListParam struct {
@@ -970,12 +907,8 @@ func list(rail miso.Rail, db *gorm.DB, p ListParam, deleted bool) (ListResult, e
 	if err != nil {
 		return ListResult{}, err
 	}
-	artifactsByTicket, err := loadArtifactsForTickets(rail, db, ticketIds)
-	if err != nil {
-		return ListResult{}, err
-	}
 	for _, t := range tickets {
-		entries = append(entries, toEntry(t, imagesByTicket[t.RecordId], artifactsByTicket[t.RecordId]))
+		entries = append(entries, toEntry(t, imagesByTicket[t.RecordId]))
 	}
 	return ListResult{Page: p.Page, Size: p.Size, Total: total, Tickets: entries}, nil
 }
@@ -1084,11 +1017,10 @@ func validationErr(msg string, args ...any) error {
 }
 
 type AppendCommentParam struct {
-	RecordId    string
-	Content     string
-	Source      string
-	ImageIds    []string
-	ArtifactIds []string
+	RecordId string
+	Content  string
+	Source   string
+	ImageIds []string
 }
 
 func AppendComment(rail miso.Rail, db *gorm.DB, recordId string, content string) (Comment, error) {
@@ -1104,7 +1036,7 @@ func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) 
 		return Comment{}, validationErr("Ticket id is required")
 	}
 	content := strings.TrimSpace(p.Content)
-	if content == "" && len(p.ImageIds) == 0 && len(p.ArtifactIds) == 0 {
+	if content == "" && len(p.ImageIds) == 0 {
 		return Comment{}, validationErr("Content is required")
 	}
 	source := strings.TrimSpace(p.Source)
@@ -1114,7 +1046,7 @@ func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) 
 	if source != CommentSourceAgent && source != CommentSourceUser {
 		return Comment{}, validationErr("Unknown comment source %q", source)
 	}
-	if len(p.ImageIds) > 0 || len(p.ArtifactIds) > 0 {
+	if len(p.ImageIds) > 0 {
 		unlockImages := LockImageLifecycle()
 		defer unlockImages()
 	}
@@ -1141,13 +1073,6 @@ func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) 
 		if err != nil {
 			return err
 		}
-		if err := validateCommentArtifactIds(p.ArtifactIds); err != nil {
-			return err
-		}
-		loadedArtifacts, err := validateAndLoadCommentArtifacts(rail, tx, p.ArtifactIds, "")
-		if err != nil {
-			return err
-		}
 		now := atom.Now()
 		comment = Comment{
 			Id:          idutil.New(),
@@ -1156,7 +1081,6 @@ func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) 
 			Source:      source,
 			SourceLabel: commentSourceLabel(source),
 			Images:      make([]TicketImage, 0),
-			Artifacts:   make([]TicketArtifact, 0),
 		}
 		if len(p.ImageIds) > 0 {
 			attached, err := applyCommentImages(rail, tx, comment.Id, p.ImageIds, loaded, now)
@@ -1164,13 +1088,6 @@ func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) 
 				return err
 			}
 			comment.Images = attached
-		}
-		if len(p.ArtifactIds) > 0 {
-			attached, err := applyCommentArtifacts(rail, tx, comment.Id, p.ArtifactIds, loadedArtifacts, now)
-			if err != nil {
-				return err
-			}
-			comment.Artifacts = attached
 		}
 		comments = slices.Insert(comments, 0, comment)
 		encoded, err := encodeComments(comments)
@@ -1199,11 +1116,10 @@ func AppendCommentWithImages(rail miso.Rail, db *gorm.DB, p AppendCommentParam) 
 }
 
 type UpdateCommentParam struct {
-	RecordId    string
-	CommentId   string
-	Content     string
-	ImageIds    []string
-	ArtifactIds []string
+	RecordId  string
+	CommentId string
+	Content   string
+	ImageIds  []string
 }
 
 func commentNotFoundErr(id string) error {
@@ -1229,7 +1145,7 @@ func UpdateComment(rail miso.Rail, db *gorm.DB, p UpdateCommentParam) (Comment, 
 		return Comment{}, validationErr("Comment id is required")
 	}
 	content := strings.TrimSpace(p.Content)
-	if p.ImageIds != nil || p.ArtifactIds != nil {
+	if p.ImageIds != nil {
 		unlockImages := LockImageLifecycle()
 		defer unlockImages()
 	}
@@ -1273,35 +1189,11 @@ func UpdateComment(rail miso.Rail, db *gorm.DB, p UpdateCommentParam) (Comment, 
 				images = make([]TicketImage, 0)
 			}
 		}
-		var artifacts []TicketArtifact
-		var loadedArtifacts map[string]ticketArtifactMetaRow
-		if p.ArtifactIds != nil {
-			if err := validateCommentArtifactIds(p.ArtifactIds); err != nil {
-				return err
-			}
-			loadedArtifacts, err = validateAndLoadCommentArtifacts(rail, tx, p.ArtifactIds, commentId)
-			if err != nil {
-				return err
-			}
-		} else {
-			existing, err := loadArtifactsForComments(rail, tx, []string{commentId})
-			if err != nil {
-				return err
-			}
-			artifacts = existing[commentId]
-			if artifacts == nil {
-				artifacts = make([]TicketArtifact, 0)
-			}
-		}
 		imageCount := len(images)
 		if p.ImageIds != nil {
 			imageCount = len(p.ImageIds)
 		}
-		artifactCount := len(artifacts)
-		if p.ArtifactIds != nil {
-			artifactCount = len(p.ArtifactIds)
-		}
-		if content == "" && imageCount == 0 && artifactCount == 0 {
+		if content == "" && imageCount == 0 {
 			return validationErr("Content is required")
 		}
 		now := atom.Now()
@@ -1312,18 +1204,10 @@ func UpdateComment(rail miso.Rail, db *gorm.DB, p UpdateCommentParam) (Comment, 
 			}
 			images = applied
 		}
-		if p.ArtifactIds != nil {
-			applied, err := applyCommentArtifacts(rail, tx, commentId, p.ArtifactIds, loadedArtifacts, now)
-			if err != nil {
-				return err
-			}
-			artifacts = applied
-		}
 		comment := comments[idx]
 		comment.Content = content
 		comment.EditedAt = &now
 		comment.Images = images
-		comment.Artifacts = artifacts
 		comments[idx] = comment
 		encoded, err := encodeComments(comments)
 		if err != nil {
@@ -1373,7 +1257,6 @@ func DeleteComment(rail miso.Rail, db *gorm.DB, p DeleteCommentParam) (DeleteCom
 	defer unlock()
 
 	var result DeleteCommentResult
-	var removedArtifacts []string
 	err := db.Transaction(func(tx *gorm.DB) error {
 		t, err := loadTicket(rail, tx, recordId)
 		if err != nil {
@@ -1415,10 +1298,6 @@ func DeleteComment(rail miso.Rail, db *gorm.DB, p DeleteCommentParam) (DeleteCom
 		if err := deleteCommentImages(rail, tx, commentId); err != nil {
 			return err
 		}
-		removedArtifacts, err = deleteCommentArtifacts(rail, tx, commentId)
-		if err != nil {
-			return err
-		}
 		encoded, err := encodeComments(comments)
 		if err != nil {
 			return errs.Wrapf(err, "failed to encode comments of ticket %s", recordId)
@@ -1443,7 +1322,6 @@ func DeleteComment(rail miso.Rail, db *gorm.DB, p DeleteCommentParam) (DeleteCom
 	if err != nil {
 		return DeleteCommentResult{}, err
 	}
-	RemoveArtifactFiles(rail, removedArtifacts)
 	notifyTicketChanged()
 	return result, nil
 }
@@ -1504,7 +1382,6 @@ func ListComments(rail miso.Rail, db *gorm.DB, recordId string) ([]Comment, erro
 	commentIds := make([]string, 0, len(comments))
 	for i := range comments {
 		comments[i].Images = make([]TicketImage, 0)
-		comments[i].Artifacts = make([]TicketArtifact, 0)
 		if comments[i].Id != "" {
 			commentIds = append(commentIds, comments[i].Id)
 		}
@@ -1513,16 +1390,9 @@ func ListComments(rail miso.Rail, db *gorm.DB, recordId string) ([]Comment, erro
 	if err != nil {
 		return nil, err
 	}
-	artifactsByComment, err := loadArtifactsForComments(rail, db, commentIds)
-	if err != nil {
-		return nil, err
-	}
 	for i := range comments {
 		if images, ok := imagesByComment[comments[i].Id]; ok {
 			comments[i].Images = images
-		}
-		if artifacts, ok := artifactsByComment[comments[i].Id]; ok {
-			comments[i].Artifacts = artifacts
 		}
 	}
 	return comments, nil
@@ -1563,7 +1433,7 @@ func decodeComments(raw string) ([]Comment, error) {
 	return comments, nil
 }
 
-func toEntry(t Ticket, images []TicketImage, artifacts []TicketArtifact) Entry {
+func toEntry(t Ticket, images []TicketImage) Entry {
 	spec, _ := statusSpecOf(t.Status)
 	next := make([]string, 0, len(spec.next))
 	if !t.Deleted {
@@ -1571,9 +1441,6 @@ func toEntry(t Ticket, images []TicketImage, artifacts []TicketArtifact) Entry {
 	}
 	if images == nil {
 		images = make([]TicketImage, 0)
-	}
-	if artifacts == nil {
-		artifacts = make([]TicketArtifact, 0)
 	}
 	return Entry{
 		RecordId:           t.RecordId,
@@ -1592,7 +1459,6 @@ func toEntry(t Ticket, images []TicketImage, artifacts []TicketArtifact) Entry {
 		Restorable:         t.Deleted,
 		NextStatuses:       next,
 		Images:             images,
-		Artifacts:          artifacts,
 		UnreadCommentCount: unreadCommentCountOf(t),
 		AgentAttachment:    t.AgentAttachment,
 		AgentChatSessionId: t.AgentChatSessionId,

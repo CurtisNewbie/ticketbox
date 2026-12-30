@@ -435,8 +435,7 @@ func Sweep(rail miso.Rail, db *gorm.DB, nowMillis int64) error {
 	cutoff := nowMillis - RetentionMillis
 	unlock := ticket.LockImageLifecycle()
 	defer unlock()
-	var removedArtifacts []string
-	err := db.Transaction(func(tx *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		if err := dbquery.NewQuery(rail, tx).
 			Table(TableNewTicketEdit).
 			Where("edited_at < ?", cutoff).
@@ -460,17 +459,8 @@ func Sweep(rail miso.Rail, db *gorm.DB, nowMillis int64) error {
 		if err != nil {
 			return err
 		}
-		if err := ticket.DeleteUnboundImagesBefore(rail, tx, cutoff, referenced); err != nil {
-			return err
-		}
-		removedArtifacts, err = ticket.DeleteUnboundArtifactsBeforeTx(rail, tx, cutoff)
-		return err
+		return ticket.DeleteUnboundImagesBefore(rail, tx, cutoff, referenced)
 	})
-	if err != nil {
-		return err
-	}
-	ticket.RemoveArtifactFiles(rail, removedArtifacts)
-	return nil
 }
 
 func loadTicket(rail miso.Rail, db *gorm.DB, recordId string) (ticket.Ticket, error) {

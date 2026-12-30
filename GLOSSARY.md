@@ -201,8 +201,8 @@ links stay ordinary markdown.
 _Avoid_: Assistant image, tool image, Agent Chat Image
 
 **Agent Chat Local File Preview**:
-A viewing of a local markdown or HTML file linked from an **Agent Chat** assistant message, accepted only when the target is a regular file inside the opencode session workspace. The markdown link stays in the message text and opens a full-screen preview overlay on click; the ticket box stores no copy, and previews are **Local access** only.
-_Avoid_: Local file attachment, workspace preview, linked prototype, chat artifact
+A viewing of a local markdown or HTML file linked from an **Agent Chat** assistant message, accepted only when the target is a regular file of at most 10 MiB with a markdown or HTML extension inside the opencode session workspace. The markdown link stays in the message text; locally, clicking it opens the shared full-screen preview overlay, which renders markdown with the sanitized renderer and HTML in a sandboxed opaque origin without network access. The ticket box stores no copy and re-reads the file on demand; previews are **Local access** only, and remote clients see ordinary markdown links.
+_Avoid_: Local file attachment, workspace preview, linked prototype
 
 **Branch Diff**:
 A mode of the Diff page that compares two locally selected branches of a repository associated
@@ -288,19 +288,6 @@ A centered overlay opened from an image thumbnail, showing the selected image an
 thumbnail row has several images, a counter and Previous/Next navigation through that row in order.
 Navigation stops at the row's first and last image and never crosses into another row or message.
 _Avoid_: Lightbox, image modal, fullscreen viewer
-
-**Ticket Artifact**:
-A self-contained HTML prototype or raster image (PNG, JPEG, GIF or WebP) attached to a
-**Ticket**'s description, a **Comment**, or an **Agent Chat**, stored in the ticket box and returned
-with its owner's metadata. Artifacts are immutable. Binding to a ticket or comment is explicit;
-uploading inside an **Agent Chat** attaches the artifact to that chat.
-_Avoid_: Prototype, HTML attachment, artifact file
-
-**Artifact Preview**:
-A viewing of a **Ticket Artifact** inside a ticket or comment card, or a full-screen overlay opened
-from it or from an **Agent Chat** artifact list: an HTML artifact renders sandboxed without ticket
-box access, and an image artifact displays as an image.
-_Avoid_: Artifact viewer, prototype frame, iframe preview
 
 **Local access**:
 A request to the single HTTPS listener of the Ticket box server whose TCP peer is loopback. It needs no

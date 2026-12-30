@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -24,13 +25,15 @@ const (
 
 	AgentChatLocalFilePath = "/ticket/agent-chats/file"
 
-	maxAgentChatLocalFiles            = 20
-	agentChatLocalMarkdownContentType = "text/markdown; charset=utf-8"
-	agentChatLocalHTMLContentType     = "text/html; charset=utf-8"
-	agentChatLocalMarkdownExtension   = ".md"
-	agentChatLocalMarkdownLongExt     = ".markdown"
-	agentChatLocalHTMLExtension       = ".html"
-	agentChatLocalHTMLShortExt        = ".htm"
+	maxAgentChatLocalFiles             = 20
+	maxAgentChatLocalFileSize          = 10 * 1024 * 1024
+	maxAgentChatLocalFileFilenameRunes = 255
+	agentChatLocalMarkdownContentType  = "text/markdown; charset=utf-8"
+	AgentChatLocalHTMLContentType      = "text/html; charset=utf-8"
+	agentChatLocalMarkdownExtension    = ".md"
+	agentChatLocalMarkdownLongExt      = ".markdown"
+	agentChatLocalHTMLExtension        = ".html"
+	agentChatLocalHTMLShortExt         = ".htm"
 )
 
 type AgentChatLocalFile struct {
@@ -209,7 +212,7 @@ func loadOpenCodeLocalFile(rail miso.Rail, root, destination string, keepData bo
 		}
 		return openCodeLocalFile{}, false
 	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > ticket.MaxArtifactSize {
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxAgentChatLocalFileSize {
 		return openCodeLocalFile{}, false
 	}
 	extension := strings.ToLower(filepath.Ext(path))
@@ -220,7 +223,7 @@ func loadOpenCodeLocalFile(rail miso.Rail, root, destination string, keepData bo
 		contentType = agentChatLocalMarkdownContentType
 		fallback = "file.md"
 	case agentChatLocalHTMLExtension, agentChatLocalHTMLShortExt:
-		contentType = agentChatLocalHTMLContentType
+		contentType = AgentChatLocalHTMLContentType
 		fallback = "file.html"
 	default:
 		return openCodeLocalFile{}, false
@@ -236,7 +239,7 @@ func loadOpenCodeLocalFile(rail miso.Rail, root, destination string, keepData bo
 		rail.Warnf("Failed to stat opened Agent Chat Local File %s: %v", destination, err)
 		return openCodeLocalFile{}, false
 	}
-	if !openedInfo.Mode().IsRegular() || openedInfo.Size() <= 0 || openedInfo.Size() > ticket.MaxArtifactSize {
+	if !openedInfo.Mode().IsRegular() || openedInfo.Size() <= 0 || openedInfo.Size() > maxAgentChatLocalFileSize {
 		return openCodeLocalFile{}, false
 	}
 	data, size, ok := readOpenCodeLocalFile(rail, file, contentType, keepData)
@@ -244,7 +247,7 @@ func loadOpenCodeLocalFile(rail miso.Rail, root, destination string, keepData bo
 		return openCodeLocalFile{}, false
 	}
 	return openCodeLocalFile{
-		filename:    ticket.SanitizeFilename(filepath.Base(path), fallback),
+		filename:    sanitizeAgentChatLocalFilename(filepath.Base(path), fallback),
 		contentType: contentType,
 		href:        destination,
 		size:        size,
@@ -255,25 +258,25 @@ func loadOpenCodeLocalFile(rail miso.Rail, root, destination string, keepData bo
 func readOpenCodeLocalFile(rail miso.Rail, file *os.File, contentType string, keepData bool) ([]byte, int64, bool) {
 	markdown := contentType == agentChatLocalMarkdownContentType
 	if keepData {
-		data, err := io.ReadAll(io.LimitReader(file, ticket.MaxArtifactSize+1))
+		data, err := io.ReadAll(io.LimitReader(file, maxAgentChatLocalFileSize+1))
 		if err != nil {
 			rail.Warnf("Failed to read Agent Chat Local File: %v", err)
 			return nil, 0, false
 		}
-		if len(data) == 0 || len(data) > ticket.MaxArtifactSize {
+		if len(data) == 0 || len(data) > maxAgentChatLocalFileSize {
 			return nil, 0, false
 		}
 		if markdown {
 			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 				return nil, 0, false
 			}
-		} else if http.DetectContentType(data) != agentChatLocalHTMLContentType {
+		} else if http.DetectContentType(data) != AgentChatLocalHTMLContentType {
 			return nil, 0, false
 		}
 		return data, int64(len(data)), true
 	}
 	if markdown {
-		reader := bufio.NewReader(io.LimitReader(file, ticket.MaxArtifactSize+1))
+		reader := bufio.NewReader(io.LimitReader(file, maxAgentChatLocalFileSize+1))
 		var total int64
 		for {
 			r, size, err := reader.ReadRune()
@@ -288,7 +291,7 @@ func readOpenCodeLocalFile(rail miso.Rail, file *os.File, contentType string, ke
 				return nil, 0, false
 			}
 			total += int64(size)
-			if total > ticket.MaxArtifactSize {
+			if total > maxAgentChatLocalFileSize {
 				return nil, 0, false
 			}
 		}
@@ -303,17 +306,39 @@ func readOpenCodeLocalFile(rail miso.Rail, file *os.File, contentType string, ke
 		rail.Warnf("Failed to read Agent Chat Local File: %v", err)
 		return nil, 0, false
 	}
-	if n == 0 || http.DetectContentType(header[:n]) != agentChatLocalHTMLContentType {
+	if n == 0 || http.DetectContentType(header[:n]) != AgentChatLocalHTMLContentType {
 		return nil, 0, false
 	}
-	rest, err := io.Copy(io.Discard, io.LimitReader(file, ticket.MaxArtifactSize-int64(n)+1))
+	rest, err := io.Copy(io.Discard, io.LimitReader(file, maxAgentChatLocalFileSize-int64(n)+1))
 	total := int64(n) + rest
 	if err != nil {
 		rail.Warnf("Failed to read Agent Chat Local File: %v", err)
 		return nil, 0, false
 	}
-	if total > ticket.MaxArtifactSize {
+	if total > maxAgentChatLocalFileSize {
 		return nil, 0, false
 	}
 	return nil, total, true
+}
+
+func sanitizeAgentChatLocalFilename(name, fallback string) string {
+	name = strings.ReplaceAll(name, `\`, "/")
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	var b strings.Builder
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	name = strings.TrimSpace(b.String())
+	if name == "" || name == "." || name == ".." {
+		name = fallback
+	}
+	if utf8.RuneCountInString(name) > maxAgentChatLocalFileFilenameRunes {
+		name = string([]rune(name)[:maxAgentChatLocalFileFilenameRunes])
+	}
+	return name
 }

@@ -2103,17 +2103,6 @@
     };
   }
 
-  var AGENT_CHAT_PROTOTYPE_REMOVE_LABEL = 'Remove Prototype';
-
-  function agentChatPrototypeRemoveConfirm(filename) {
-    var name = typeof filename === 'string' && filename.trim() !== '' ? filename.trim() : 'Ticket Artifact';
-    return {
-      title: AGENT_CHAT_PROTOTYPE_REMOVE_LABEL,
-      okLabel: 'Remove',
-      message: 'Remove prototype "' + name + '" from this Agent Chat? It is deleted if no Ticket or Comment uses it.'
-    };
-  }
-
   function agentChatStatusKey(view) {
     return JSON.stringify([
       view && view.status ? view.status : null,
@@ -2982,7 +2971,6 @@
       sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
       interrupted: payload.interrupted === true,
       maxImages: commentMaxImages(payload),
-      artifacts: ticketArtifacts(payload.artifacts),
       messages: messages,
       queuedMessages: queuedMessages,
       nextCursor: nextCursor !== '' ? nextCursor : null,
@@ -5671,8 +5659,7 @@
         content: comment.content == null ? '' : String(comment.content),
         source: source,
         badge: sourceLabel !== '' ? sourceLabel : source,
-        images: ticketImages(comment.images),
-        artifacts: ticketArtifacts(comment.artifacts)
+        images: ticketImages(comment.images)
       };
       if (typeof comment.editedAt === 'number' && isFinite(comment.editedAt)) {
         item.edited = true;
@@ -6213,68 +6200,6 @@
       }
     });
     return result;
-  }
-
-  function artifactUrl(id) {
-    return '/ticket/artifact?id=' + id;
-  }
-
-  function normalizeTicketArtifact(artifact) {
-    if (!artifact || typeof artifact !== 'object') {
-      return null;
-    }
-    if (typeof artifact.id !== 'string' || artifact.id === '') {
-      return null;
-    }
-    var normalized = {
-      id: artifact.id,
-      filename: typeof artifact.filename === 'string' ? artifact.filename : '',
-      contentType: typeof artifact.contentType === 'string' ? artifact.contentType : '',
-      size: typeof artifact.size === 'number' && isFinite(artifact.size) ? artifact.size : 0,
-      url: typeof artifact.url === 'string' && artifact.url !== '' ? artifact.url : artifactUrl(artifact.id)
-    };
-    if (typeof artifact.createdAt === 'number' && isFinite(artifact.createdAt) && artifact.createdAt > 0) {
-      normalized.createdAt = Math.floor(artifact.createdAt);
-    }
-    return normalized;
-  }
-
-  function ticketArtifacts(artifacts) {
-    if (!Array.isArray(artifacts)) {
-      return [];
-    }
-    var result = [];
-    artifacts.forEach(function (artifact) {
-      var normalized = normalizeTicketArtifact(artifact);
-      if (normalized) {
-        result.push(normalized);
-      }
-    });
-    return result;
-  }
-
-  function agentChatPrototypesButtonView(artifacts) {
-    var count = ticketArtifacts(artifacts).length;
-    if (count === 0) {
-      return { visible: false, count: 0, label: '' };
-    }
-    return { visible: true, count: count, label: 'Prototypes (' + count + ')' };
-  }
-
-  function agentChatArtifactRows(artifacts) {
-    return ticketArtifacts(artifacts).map(function (artifact) {
-      var filename = artifact.filename !== '' ? artifact.filename : 'Ticket Artifact';
-      var time = typeof artifact.createdAt === 'number' && isFinite(artifact.createdAt) && artifact.createdAt > 0
-        ? formatTime(artifact.createdAt)
-        : '';
-      return {
-        id: artifact.id,
-        filename: filename,
-        tooltip: filename,
-        time: time,
-        artifact: artifact
-      };
-    });
   }
 
   function addStagedImage(images, image) {
@@ -7030,8 +6955,6 @@
     agentChatHeaderSubagentBadge: agentChatHeaderSubagentBadge,
     agentChatHeaderWorker: agentChatHeaderWorker,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
-    AGENT_CHAT_PROTOTYPE_REMOVE_LABEL: AGENT_CHAT_PROTOTYPE_REMOVE_LABEL,
-    agentChatPrototypeRemoveConfirm: agentChatPrototypeRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatTerminalButtonState: agentChatTerminalButtonState,
     AGENT_CHAT_TERMINAL_ACTION_FOCUS: AGENT_CHAT_TERMINAL_ACTION_FOCUS,
@@ -7256,10 +7179,6 @@
     removeImagePlaceholder: removeImagePlaceholder,
     ticketImages: ticketImages,
     agentChatLocalFiles: agentChatLocalFiles,
-    normalizeTicketArtifact: normalizeTicketArtifact,
-    ticketArtifacts: ticketArtifacts,
-    agentChatPrototypesButtonView: agentChatPrototypesButtonView,
-    agentChatArtifactRows: agentChatArtifactRows,
     unsavedEditImages: unsavedEditImages,
     unsavedEditImageData: unsavedEditImageData,
     addStagedImage: addStagedImage,

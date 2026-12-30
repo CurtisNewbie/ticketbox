@@ -46,7 +46,7 @@ func TestAgentChatMessagesExtractsWorkspaceMarkdownLocalFileLinks(t *testing.T) 
 	write(filepath.Join(docs, "bad.md"), "# Bad\n\xff")
 	write(filepath.Join(docs, "nul.md"), "# Nul\x00")
 	write(filepath.Join(docs, "empty.md"), "")
-	write(filepath.Join(docs, "big.md"), strings.Repeat("x", ticket.MaxArtifactSize+1))
+	write(filepath.Join(docs, "big.md"), strings.Repeat("x", maxAgentChatLocalFileSize+1))
 	write(filepath.Join(docs, "notes.txt"), "# Notes")
 	if err := os.Mkdir(filepath.Join(workspace, "folder"), 0o755); err != nil {
 		t.Fatalf("mkdir folder: %v", err)
@@ -354,7 +354,7 @@ func TestAgentChatMessagesExtractsWorkspaceHTMLLocalFileLinksAndRejectsNonHTML(t
 	if err := os.WriteFile(filepath.Join(workspace, "empty.html"), nil, 0o644); err != nil {
 		t.Fatalf("write empty.html: %v", err)
 	}
-	big := strings.Repeat("x", ticket.MaxArtifactSize+1)
+	big := strings.Repeat("x", maxAgentChatLocalFileSize+1)
 	if err := os.WriteFile(filepath.Join(workspace, "big.html"), []byte(html+big), 0o644); err != nil {
 		t.Fatalf("write big.html: %v", err)
 	}

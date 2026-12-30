@@ -51,7 +51,7 @@ func init() {
 			if err := worker.AutoMigrate(sqlite.GetDB()); err != nil {
 				return err
 			}
-			return ticket.EnsureArtifactDir()
+			return ticket.CleanupLegacyArtifacts(rail, sqlite.GetDB())
 		},
 		Condition: func(rail miso.Rail) (bool, error) {
 			return miso.GetPropStr(sqlite.PropSqliteFile) != "", nil

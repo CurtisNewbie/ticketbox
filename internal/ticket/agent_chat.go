@@ -647,12 +647,12 @@ func buildAgentChatEntry(row AgentChat, attachment *agentChatAttachment) AgentCh
 		SessionName:        sessionName,
 		StoredSessionTitle: strings.TrimSpace(row.SessionTitle),
 		Agent:              row.Agent,
-		Home:              home,
-		HomeAttached:      AgentChatHomeAttached(row),
-		Unread:            row.Unread,
-		AttachedTicketIds: ticketIds,
-		AttachedTickets:   make([]AgentChatAttachedTicket, 0),
-		CreatedAt:         row.CreatedAt,
+		Home:               home,
+		HomeAttached:       AgentChatHomeAttached(row),
+		Unread:             row.Unread,
+		AttachedTicketIds:  ticketIds,
+		AttachedTickets:    make([]AgentChatAttachedTicket, 0),
+		CreatedAt:          row.CreatedAt,
 	}
 }
 
@@ -886,8 +886,6 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 		unlock()
 		return RemoveAgentChatResult{}, errs.NewErrfCode(ErrCodeAgentChatAttached, "Agent Chat %s is still attached to tickets", id)
 	}
-	var removedArtifacts []string
-	unlockImages := LockImageLifecycle()
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := dbquery.NewQuery(rail, tx).Table(TableAgentChat).Eq("session_id", id).DeleteAny(); err != nil {
 			return errs.Wrapf(err, "failed to remove Agent Chat %s", id)
@@ -895,23 +893,12 @@ func RemoveAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (RemoveAgent
 		if err := deleteAgentChatCommandMessages(rail, tx, id); err != nil {
 			return err
 		}
-		if err := deleteAgentChatRepositories(rail, tx, id); err != nil {
-			return err
-		}
-		removed, err := RemoveAgentChatArtifactsBeforeTx(rail, tx, id)
-		if err != nil {
-			return err
-		}
-		removedArtifacts = removed
-		return nil
+		return deleteAgentChatRepositories(rail, tx, id)
 	})
 	if err != nil {
-		unlockImages()
 		unlock()
 		return RemoveAgentChatResult{}, err
 	}
-	RemoveArtifactFiles(rail, removedArtifacts)
-	unlockImages()
 	unlock()
 	NotifyAgentChatsChanged([]string{id})
 	return RemoveAgentChatResult{SessionId: id}, nil

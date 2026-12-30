@@ -233,7 +233,6 @@ type AgentChatMessages struct {
 	SessionId          string                       `json:"sessionId"`
 	Interrupted        bool                         `json:"interrupted"`
 	MaxImages          int                          `json:"maxImages"`
-	Artifacts          []ticket.TicketArtifact      `json:"artifacts"`
 	Messages           []AgentChatMessage           `json:"messages"`
 	QueuedMessages     []AgentChatMessage           `json:"queuedMessages"`
 	NextCursor         *string                      `json:"nextCursor"`
@@ -361,10 +360,6 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string,
 		return AgentChatMessages{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
 	trimmedCursor := strings.TrimSpace(cursor)
-	artifacts, err := ticket.ListChatArtifacts(rail, db, id)
-	if err != nil {
-		return AgentChatMessages{}, err
-	}
 	return withAgentChatLocationRecovery(rail, db, endpoint, id, func() (AgentChatMessages, error) {
 		var inboxItems []openCodeInboxItem
 		if trimmedCursor == "" {
@@ -414,7 +409,6 @@ func GetAgentChatMessages(rail miso.Rail, db *gorm.DB, sessionId, cursor string,
 			SessionId:          id,
 			Interrupted:        tree.rootOutcome == sessionOutcomeInterrupted,
 			MaxImages:          ticket.MaxTicketImages,
-			Artifacts:          artifacts,
 			Messages:           messages,
 			QueuedMessages:     queuedMessages,
 			NextCursor:         nextCursor,

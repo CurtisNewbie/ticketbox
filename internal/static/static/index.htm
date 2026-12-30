@@ -471,54 +471,6 @@
   }
   #agent-chat-dialog { width: min(64rem, 94vw); }
   #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
-  #agent-chat-prototypes-dialog { width: min(34rem, 92vw); }
-  #agent-chat-prototypes-list { max-height: min(60vh, 32rem); overflow-y: auto; }
-  .agent-chat-prototype-row {
-    position: relative;
-    display: flex;
-    align-items: center;
-    width: 100%;
-    min-height: 44px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
-  }
-  .agent-chat-prototype-open {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 44px;
-    padding: 8px 24px 8px 10px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text);
-    text-align: left;
-  }
-  .agent-chat-prototype-open:hover { background: var(--surface-alt); }
-  #agent-chat-prototypes-dialog .agent-chat-prototype-remove {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    flex: none;
-    width: 20px;
-    height: 20px;
-    min-width: 0;
-    min-height: 0;
-    padding: 2px;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--danger);
-  }
-  #agent-chat-prototypes-dialog .agent-chat-prototype-remove:hover {
-    color: var(--danger-text);
-    background: transparent;
-    border-color: transparent;
-  }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
   #agent-chat-status { margin-left: auto; flex-shrink: 0; }
   .agent-chat-subagent-badge {
@@ -679,35 +631,6 @@
     color: var(--text-muted);
     font-size: 12px;
     white-space: nowrap;
-  }
-  .agent-chat-prototypes-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 16px;
-    height: 16px;
-    margin-left: 2px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--danger);
-    color: var(--on-solid);
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 1;
-    animation: agent-chat-prototypes-count-shake 2.2s ease-in-out infinite;
-  }
-  @keyframes agent-chat-prototypes-count-shake {
-    0%, 68%, 100% { transform: rotate(0deg); }
-    72% { transform: rotate(-14deg); }
-    76% { transform: rotate(11deg); }
-    80% { transform: rotate(-9deg); }
-    84% { transform: rotate(7deg); }
-    88% { transform: rotate(-5deg); }
-    92% { transform: rotate(3deg); }
-    96% { transform: rotate(-1deg); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .agent-chat-prototypes-count { animation: none; }
   }
   .agent-chat-error-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent-chat-error-row .error { margin: 0; }
@@ -1724,42 +1647,7 @@
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
-  .artifact-cards { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .artifact-card {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
-  }
-  .artifact-card-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--border-inner);
-  }
-  .artifact-card-filename {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .artifact-card-preview {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    background: #fff;
-  }
-  .artifact-card-preview iframe { display: block; width: 100%; height: 100%; border: 0; }
-  .artifact-card-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .artifact-preview-overlay {
+  .file-preview-overlay {
     position: fixed;
     inset: 0;
     z-index: 100;
@@ -1771,7 +1659,7 @@
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
   }
-  .artifact-preview-card {
+  .file-preview-card {
     display: flex;
     flex-direction: column;
     width: 96vw;
@@ -1786,8 +1674,8 @@
     color: var(--text);
     box-shadow: 0 12px 40px var(--shadow-lg);
   }
-  .artifact-preview-card .dialog-header { flex: 0 0 auto; min-width: 0; }
-  .artifact-preview-card .dialog-header h2 {
+  .file-preview-card .dialog-header { flex: 0 0 auto; min-width: 0; }
+  .file-preview-card .dialog-header h2 {
     flex: 1 1 auto;
     min-width: 0;
     max-width: 100%;
@@ -1795,10 +1683,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .artifact-preview-body { flex: 1 1 auto; min-height: 0; padding: 0; display: flex; }
-  .artifact-preview-image { display: block; flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; }
-  .artifact-preview-iframe { display: block; flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; }
-  .artifact-preview-markdown { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 16px; background: var(--surface); color: var(--text); }
+  .file-preview-body { flex: 1 1 auto; min-height: 0; padding: 0; display: flex; }
+  .file-preview-iframe { display: block; flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; }
+  .file-preview-markdown { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding: 16px; background: var(--surface); color: var(--text); }
   .detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
   .detail dt { color: var(--text-muted); font-weight: 500; }
   .detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -2680,20 +2567,6 @@
       width: 20px;
       height: 20px;
     }
-    #agent-chat-prototypes-dialog .agent-chat-prototype-open {
-      padding-right: 40px;
-    }
-    #agent-chat-prototypes-dialog .agent-chat-prototype-remove {
-      top: 0;
-      right: 0;
-      width: 44px;
-      height: 44px;
-      min-width: 44px;
-      min-height: 44px;
-      padding: 6px;
-      align-items: flex-start;
-      justify-content: flex-end;
-    }
     #view-dialog .dialog-footer {
       padding: 12px calc(8px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
     }
@@ -2712,12 +2585,12 @@
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
     .image-preview-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
     .image-preview-body { touch-action: pan-y; }
-    .artifact-preview-overlay {
+    .file-preview-overlay {
       padding: 0;
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
     }
-    .artifact-preview-card {
+    .file-preview-card {
       width: 100vw;
       max-width: none;
       height: 100vh;
@@ -2725,16 +2598,13 @@
       max-height: none;
       border-radius: 0;
     }
-    .artifact-preview-card .dialog-header {
+    .file-preview-card .dialog-header {
       padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 12px calc(16px + env(safe-area-inset-left, 0px));
     }
-    #artifact-preview-close {
+    #file-preview-close {
       min-width: 44px;
       min-height: 44px;
     }
-    .artifact-card-preview { cursor: zoom-in; }
-    .artifact-card-preview iframe { pointer-events: none; }
-    .artifact-card-preview img { pointer-events: none; }
     main { padding: 12px; }
     html.narrow-list-mode #tickets-view .filters { gap: 8px; }
     html.narrow-list-mode #tickets-view .filters input[type="search"] { flex: 1 1 100%; min-width: 0; }
@@ -3305,7 +3175,6 @@
           <textarea id="v-description" rows="1" readonly autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
         </label>
         <div id="v-images" class="image-thumbnails" hidden></div>
-        <div id="v-artifacts" class="artifact-cards" hidden></div>
       </div>
       <div id="v-agent-attachment" class="agent-attachment" hidden>
         <dl class="detail">
@@ -3430,10 +3299,6 @@
       <button id="agent-chat-stop" class="copy-icon-button danger" type="button" aria-label="Stop (Esc)" title="Stop (Esc)" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
       </button>
-      <button id="agent-chat-prototypes" class="copy-icon-button" type="button" aria-label="Prototypes" title="Prototypes" hidden>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="14" rx="2"></rect><path d="M8 21h8"></path><path d="M12 18v3"></path></svg>
-        <span id="agent-chat-prototypes-count" class="agent-chat-prototypes-count" aria-hidden="true" hidden></span>
-      </button>
       <button id="agent-chat-diff" class="copy-icon-button" type="button" aria-label="Diff" title="Diff" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><path d="M11 18H8a2 2 0 0 1-2-2V9"></path></svg>
       </button>
@@ -3441,18 +3306,6 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
     </div>
-  </footer>
-</dialog>
-
-<dialog id="agent-chat-prototypes-dialog">
-  <header class="dialog-header"><h2>Prototypes</h2></header>
-  <div class="dialog-body">
-    <p id="agent-chat-prototypes-error" class="error" role="alert" hidden></p>
-    <div id="agent-chat-prototypes-list" class="picker-list" role="list" aria-label="Prototypes"></div>
-    <p id="agent-chat-prototypes-empty" class="picker-empty" hidden>No prototypes.</p>
-  </div>
-  <footer class="dialog-footer">
-    <button id="agent-chat-prototypes-close" type="button">Close</button>
   </footer>
 </dialog>
 
@@ -3544,16 +3397,15 @@
   </div>
 </div>
 
-<div id="artifact-preview-overlay" class="artifact-preview-overlay" hidden>
-  <div class="artifact-preview-card">
+<div id="file-preview-overlay" class="file-preview-overlay" hidden>
+  <div class="file-preview-card">
     <header class="dialog-header">
-      <h2 id="artifact-preview-title">Artifact Preview</h2>
-      <button id="artifact-preview-close" type="button">Close</button>
+      <h2 id="file-preview-title">File Preview</h2>
+      <button id="file-preview-close" type="button">Close</button>
     </header>
-    <div id="artifact-preview-body" class="artifact-preview-body">
-      <img id="artifact-preview-image" class="artifact-preview-image" alt="" hidden>
-      <iframe id="artifact-preview-frame" class="artifact-preview-iframe" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Ticket Artifact" hidden></iframe>
-      <div id="artifact-preview-markdown" class="artifact-preview-markdown agent-chat-markdown" hidden></div>
+    <div id="file-preview-body" class="file-preview-body">
+      <iframe id="file-preview-frame" class="file-preview-iframe" sandbox="allow-scripts" referrerpolicy="no-referrer" title="File Preview" hidden></iframe>
+      <div id="file-preview-markdown" class="file-preview-markdown agent-chat-markdown" hidden></div>
     </div>
   </div>
 </div>
@@ -3757,8 +3609,6 @@
   var agentChatPagePending = false;
   var agentChatRemovePending = false;
   var agentChatClosePending = false;
-  var agentChatPrototypeRemovePending = false;
-  var agentChatPrototypesError = '';
   var agentChatTerminalPending = false;
   var agentChatReadPending = {};
   var agentChatReadAgain = {};
@@ -3810,7 +3660,6 @@
 
   function newAgentChatState() {
     return {
-      artifacts: [],
       messages: [],
       interrupted: false,
       revert: null,
@@ -4335,8 +4184,8 @@
   var IMAGE_PREVIEW_SWIPE_MIN_PX = 40;
   var imagePreviewState = null;
   var imagePreviewTouchStart = null;
-  var artifactPreviewState = null;
-  var artifactPreviewFetchSeq = 0;
+  var filePreviewState = null;
+  var filePreviewFetchSeq = 0;
   var TICKET_DIFF_OP_EQ = TicketboxTicketLogic.OP_EQ;
   var TICKET_DIFF_OP_DEL = TicketboxTicketLogic.OP_DEL;
   var TICKET_DIFF_OP_INS = TicketboxTicketLogic.OP_INS;
@@ -7686,7 +7535,7 @@
           if (typeof event.preventDefault === 'function') {
             event.preventDefault();
           }
-          openArtifactPreview(target, link);
+          openFilePreview(target, link);
         });
       })(anchor, file);
     }
@@ -9325,22 +9174,6 @@
     if (diffButton) {
       diffButton.hidden = !TicketboxTicketLogic.agentChatDiffButtonVisible(openedAgentChatSessionId);
     }
-    var prototypesButton = byId('agent-chat-prototypes');
-    if (prototypesButton) {
-      var prototypesView = TicketboxTicketLogic.agentChatPrototypesButtonView(agentChatState.artifacts);
-      prototypesButton.hidden = !prototypesView.visible;
-      prototypesButton.setAttribute('aria-label', prototypesView.visible ? prototypesView.label : 'Prototypes');
-      prototypesButton.title = prototypesView.visible ? prototypesView.label : 'Prototypes';
-      var prototypesCount = byId('agent-chat-prototypes-count');
-      if (prototypesCount) {
-        prototypesCount.textContent = prototypesView.visible ? String(prototypesView.count) : '';
-        prototypesCount.hidden = !prototypesView.visible;
-      }
-    }
-    var prototypesDialog = byId('agent-chat-prototypes-dialog');
-    if (prototypesDialog && prototypesDialog.open) {
-      renderAgentChatPrototypes();
-    }
     syncAgentChatTerminalButton();
     renderAgentChatImages();
     renderAgentChatCompletions();
@@ -9756,7 +9589,6 @@
     var seq = ++agentChatSeq;
     agentChatState.loadingOlder = false;
     if (reset) {
-      agentChatState.artifacts = [];
       agentChatState.messages = [];
       agentChatState.interrupted = false;
       agentChatState.revert = null;
@@ -9780,7 +9612,6 @@
         return;
       }
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
-      agentChatState.artifacts = page.artifacts;
       agentChatState.messages = page.messages;
       agentChatState.interrupted = page.interrupted;
       agentChatState.revert = page.revert;
@@ -9861,7 +9692,6 @@
       var container = byId('agent-chat-messages');
       var anchor = captureAgentChatScrollAnchor(container);
       var page = TicketboxTicketLogic.agentChatMessagesData(data);
-      agentChatState.artifacts = page.artifacts;
       agentChatState.messages = TicketboxTicketLogic.agentChatMergeMessages(agentChatState.messages, page.messages);
       agentChatState.interrupted = page.interrupted;
       agentChatState.revert = page.revert;
@@ -9889,120 +9719,6 @@
     }
   }
 
-  function renderAgentChatPrototypes() {
-    var list = byId('agent-chat-prototypes-list');
-    if (!list) {
-      return;
-    }
-    var rows = TicketboxTicketLogic.agentChatArtifactRows(agentChatState.artifacts);
-    list.textContent = '';
-    rows.forEach(function (row) {
-      var wrapper = document.createElement('div');
-      wrapper.className = 'agent-chat-prototype-row';
-      wrapper.setAttribute('role', 'listitem');
-      wrapper.setAttribute('data-artifact-id', row.id);
-
-      var preview = document.createElement('button');
-      preview.type = 'button';
-      preview.className = 'agent-chat-prototype-open';
-      preview.setAttribute('data-artifact-id', row.id);
-      var filename = document.createElement('span');
-      filename.className = 'picker-row-title';
-      filename.textContent = row.filename;
-      filename.title = row.tooltip;
-      var time = document.createElement('span');
-      time.className = 'picker-row-time';
-      time.textContent = row.time;
-      preview.appendChild(filename);
-      preview.appendChild(time);
-      preview.addEventListener('click', function () {
-        openArtifactPreview(row.artifact, preview);
-      });
-      wrapper.appendChild(preview);
-
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'copy-icon-button agent-chat-prototype-remove';
-      var removeLabel = TicketboxTicketLogic.AGENT_CHAT_PROTOTYPE_REMOVE_LABEL;
-      remove.setAttribute('aria-label', removeLabel);
-      remove.title = removeLabel;
-      remove.setAttribute('data-artifact-id', row.id);
-      remove.disabled = agentChatPrototypeRemovePending;
-      remove.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-      remove.addEventListener('click', function () {
-        removeAgentChatPrototype(row.id);
-      });
-      wrapper.appendChild(remove);
-      list.appendChild(wrapper);
-    });
-    var empty = byId('agent-chat-prototypes-empty');
-    if (empty) {
-      empty.hidden = rows.length > 0;
-    }
-    showError('agent-chat-prototypes-error', agentChatPrototypesError);
-  }
-
-  function openAgentChatPrototypes() {
-    agentChatPrototypesError = '';
-    renderAgentChatPrototypes();
-    showDialog(byId('agent-chat-prototypes-dialog'));
-  }
-
-  function closeAgentChatPrototypes() {
-    closeDialogElement(byId('agent-chat-prototypes-dialog'));
-  }
-
-  async function removeAgentChatPrototype(artifactId) {
-    if (agentChatPrototypeRemovePending) {
-      return;
-    }
-    var id = typeof artifactId === 'string' ? artifactId.trim() : '';
-    if (id === '') {
-      return;
-    }
-    var artifact = null;
-    var artifacts = Array.isArray(agentChatState.artifacts) ? agentChatState.artifacts : [];
-    for (var i = 0; i < artifacts.length; i++) {
-      if (artifacts[i] && artifacts[i].id === id) {
-        artifact = artifacts[i];
-        break;
-      }
-    }
-    if (!artifact) {
-      return;
-    }
-    var confirm = TicketboxTicketLogic.agentChatPrototypeRemoveConfirm(artifact.filename);
-    var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
-    if (!ok || agentChatPrototypeRemovePending) {
-      return;
-    }
-    var sessionId = openedAgentChatSessionId;
-    if (sessionId === '') {
-      return;
-    }
-    agentChatPrototypeRemovePending = true;
-    agentChatPrototypesError = '';
-    renderAgentChatPrototypes();
-    var failure = '';
-    try {
-      await postJson('/ticket/agent-chats/artifacts/remove', { sessionId: sessionId, artifactId: id });
-      if (artifactPreviewState && artifactPreviewState.artifact && artifactPreviewState.artifact.id === id) {
-        closeArtifactPreview(false);
-      }
-      await loadAgentChat(sessionId, false);
-    } catch (err) {
-      if (openedAgentChatSessionId === sessionId) {
-        failure = err && err.message ? err.message : 'Remove failed';
-      }
-    } finally {
-      agentChatPrototypeRemovePending = false;
-      if (openedAgentChatSessionId === sessionId) {
-        agentChatPrototypesError = failure;
-        updateAgentChatControls();
-      }
-    }
-  }
-
   function closeAgentChat() {
     clearAgentChatCommands();
     resetAgentChatCompletions(false);
@@ -10011,10 +9727,6 @@
     resetAgentChatContextUsage();
     agentChatDraftHome = '';
     agentChatState.exitClosePending = false;
-    var prototypesDialog = byId('agent-chat-prototypes-dialog');
-    if (prototypesDialog && prototypesDialog.open) {
-      closeDialogElement(prototypesDialog);
-    }
     closeDialogElement(byId('agent-chat-dialog'));
   }
 
@@ -14895,19 +14607,6 @@
           });
           entry.appendChild(images);
         }
-        if (item.artifacts.length > 0) {
-          var artifacts = document.createElement('div');
-          artifacts.className = 'comment-artifacts artifact-cards';
-          item.artifacts.forEach(function (artifact) {
-            var card = artifactCardNode(artifact);
-            if (card) {
-              artifacts.appendChild(card);
-            }
-          });
-          if (artifacts.children.length > 0) {
-            entry.appendChild(artifacts);
-          }
-        }
       }
       list.appendChild(entry);
       if (editing) {
@@ -15205,7 +14904,6 @@
     byId('v-done-remark').textContent = ticket.doneRemark || '';
     setDetailRow('v-done-remark', !!ticket.doneRemark);
     renderViewImages(ticket.images);
-    renderViewArtifacts(ticket.artifacts);
     renderViewAgentAttachment(ticket.agentAttachment);
     syncAgentChatButton(ticket);
   }
@@ -15840,115 +15538,46 @@
     }
   }
 
-  function artifactIframeNode(artifact) {
-    var frame = document.createElement('iframe');
-    frame.className = 'artifact-card-frame';
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.setAttribute('referrerpolicy', 'no-referrer');
-    frame.src = artifact.url;
-    frame.title = artifact.filename || 'Ticket Artifact';
-    return frame;
+  function filePreviewIsMarkdown(file) {
+    return !!file && typeof file.contentType === 'string' &&
+      file.contentType.indexOf(TicketboxTicketLogic.AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX) === 0;
   }
 
-  function artifactIsImage(artifact) {
-    return !!artifact && typeof artifact.contentType === 'string' && artifact.contentType.indexOf('image/') === 0;
-  }
-
-  function artifactIsMarkdown(artifact) {
-    return !!artifact && typeof artifact.contentType === 'string' &&
-      artifact.contentType.indexOf(TicketboxTicketLogic.AGENT_CHAT_LOCAL_MARKDOWN_CONTENT_TYPE_PREFIX) === 0;
-  }
-
-  function artifactImageNode(artifact) {
-    var img = document.createElement('img');
-    img.alt = artifact.filename || 'Ticket Artifact';
-    img.src = artifact.url;
-    return img;
-  }
-
-  function artifactCardNode(artifact) {
-    var normalized = TicketboxTicketLogic.normalizeTicketArtifact(artifact);
-    if (!normalized) {
-      return null;
-    }
-    var card = document.createElement('div');
-    card.className = 'artifact-card';
-    card.setAttribute('data-artifact-id', normalized.id);
-    var header = document.createElement('div');
-    header.className = 'artifact-card-header';
-    var filename = document.createElement('span');
-    filename.className = 'artifact-card-filename';
-    filename.textContent = normalized.filename || 'Ticket Artifact';
-    filename.title = normalized.filename || 'Ticket Artifact';
-    var expand = document.createElement('button');
-    expand.type = 'button';
-    expand.className = 'copy-icon-button artifact-card-expand';
-    expand.setAttribute('aria-label', 'Expand Artifact Preview');
-    expand.title = 'Expand Artifact Preview';
-    expand.textContent = '\u26f6';
-    expand.addEventListener('click', function () {
-      openArtifactPreview(normalized, expand);
-    });
-    header.appendChild(filename);
-    header.appendChild(expand);
-    var preview = document.createElement('div');
-    preview.className = 'artifact-card-preview';
-    preview.appendChild(artifactIsImage(normalized) ? artifactImageNode(normalized) : artifactIframeNode(normalized));
-    preview.addEventListener('click', function () {
-      openArtifactPreview(normalized, expand);
-    });
-    card.appendChild(header);
-    card.appendChild(preview);
-    return card;
-  }
-
-  function renderViewArtifacts(artifacts) {
-    var container = byId('v-artifacts');
-    if (!container) {
+  function openFilePreview(file, trigger) {
+    if (!file || typeof file !== 'object' || typeof file.url !== 'string' || file.url === '') {
       return;
     }
-    var list = TicketboxTicketLogic.ticketArtifacts(artifacts);
-    container.textContent = '';
-    list.forEach(function (artifact) {
-      var card = artifactCardNode(artifact);
-      if (card) {
-        container.appendChild(card);
-      }
-    });
-    container.hidden = list.length === 0;
-  }
-
-  function openArtifactPreview(artifact, trigger) {
-    var normalized = TicketboxTicketLogic.normalizeTicketArtifact(artifact);
-    if (!normalized) {
-      return;
+    var normalized = {
+      filename: typeof file.filename === 'string' ? file.filename : '',
+      contentType: typeof file.contentType === 'string' ? file.contentType : '',
+      url: file.url
+    };
+    if (filePreviewState) {
+      closeFilePreview(false);
     }
-    if (artifactPreviewState) {
-      closeArtifactPreview(false);
-    }
-    var overlay = byId('artifact-preview-overlay');
+    var overlay = byId('file-preview-overlay');
     if (!overlay) {
       return;
     }
     var host = topmostOpenDialog() || document.body;
-    artifactPreviewState = {
-      artifact: normalized,
+    filePreviewState = {
+      file: normalized,
       host: host,
       trigger: trigger || document.activeElement || null,
       inertSiblings: []
     };
     host.appendChild(overlay);
-    artifactPreviewState.inertSiblings = setImagePreviewInert(host, overlay);
+    filePreviewState.inertSiblings = setImagePreviewInert(host, overlay);
     overlay.hidden = false;
-    renderArtifactPreview();
-    var close = byId('artifact-preview-close');
+    renderFilePreview();
+    var close = byId('file-preview-close');
     if (close && typeof close.focus === 'function') {
       close.focus();
     }
   }
 
-  function resetArtifactPreviewFrame() {
-    var frame = byId('artifact-preview-frame');
+  function resetFilePreviewFrame() {
+    var frame = byId('file-preview-frame');
     if (frame) {
       frame.removeAttribute('src');
       frame.title = '';
@@ -15956,33 +15585,24 @@
     }
   }
 
-  function resetArtifactPreviewImage() {
-    var image = byId('artifact-preview-image');
-    if (image) {
-      image.removeAttribute('src');
-      image.alt = '';
-      image.hidden = true;
-    }
-  }
-
-  function resetArtifactPreviewMarkdown() {
-    artifactPreviewFetchSeq++;
-    var markdown = byId('artifact-preview-markdown');
+  function resetFilePreviewMarkdown() {
+    filePreviewFetchSeq++;
+    var markdown = byId('file-preview-markdown');
     if (markdown) {
       markdown.textContent = '';
       markdown.hidden = true;
     }
   }
 
-  async function loadArtifactPreviewMarkdown(state) {
-    var markdown = byId('artifact-preview-markdown');
+  async function loadFilePreviewMarkdown(state) {
+    var markdown = byId('file-preview-markdown');
     if (!markdown || !state) {
       return;
     }
-    var seq = ++artifactPreviewFetchSeq;
+    var seq = ++filePreviewFetchSeq;
     state.fetchSeq = seq;
     try {
-      var response = await fetch(state.artifact.url, { credentials: 'same-origin' });
+      var response = await fetch(state.file.url, { credentials: 'same-origin' });
       if (!response || !response.ok) {
         throw new Error('HTTP ' + (response ? response.status : 0));
       }
@@ -15993,13 +15613,13 @@
         throw new Error('Preview request failed');
       }
       var text = await response.text();
-      if (artifactPreviewState !== state || state.fetchSeq !== seq) {
+      if (filePreviewState !== state || state.fetchSeq !== seq) {
         return;
       }
       markdown.innerHTML = TicketboxTicketLogic.markdownHtml(text, window.marked, window.DOMPurify);
       markdown.hidden = false;
     } catch (err) {
-      if (artifactPreviewState !== state || state.fetchSeq !== seq) {
+      if (filePreviewState !== state || state.fetchSeq !== seq) {
         return;
       }
       markdown.textContent = 'Failed to load preview.';
@@ -16007,98 +15627,87 @@
     }
   }
 
-  function renderArtifactPreview() {
-    var state = artifactPreviewState;
+  function renderFilePreview() {
+    var state = filePreviewState;
     if (!state) {
       return;
     }
-    var title = byId('artifact-preview-title');
+    var title = byId('file-preview-title');
     if (title) {
-      title.textContent = state.artifact.filename || 'Artifact Preview';
+      title.textContent = state.file.filename || 'File Preview';
     }
-    var frame = byId('artifact-preview-frame');
-    var image = byId('artifact-preview-image');
-    var markdown = byId('artifact-preview-markdown');
-    resetArtifactPreviewFrame();
-    resetArtifactPreviewImage();
-    resetArtifactPreviewMarkdown();
-    if (artifactIsImage(state.artifact)) {
-      if (image) {
-        image.src = state.artifact.url;
-        image.alt = state.artifact.filename || 'Ticket Artifact';
-        image.hidden = false;
-      }
-      return;
-    }
-    if (artifactIsMarkdown(state.artifact)) {
+    var frame = byId('file-preview-frame');
+    var markdown = byId('file-preview-markdown');
+    resetFilePreviewFrame();
+    resetFilePreviewMarkdown();
+    if (filePreviewIsMarkdown(state.file)) {
       if (markdown) {
         markdown.hidden = false;
       }
-      loadArtifactPreviewMarkdown(state);
+      loadFilePreviewMarkdown(state);
       return;
     }
     if (frame) {
-      frame.src = state.artifact.url;
-      frame.title = state.artifact.filename || 'Ticket Artifact';
+      frame.src = state.file.url;
+      frame.title = state.file.filename || 'File Preview';
       frame.hidden = false;
     }
   }
 
-  function closeArtifactPreview(restoreFocus) {
-    var state = artifactPreviewState;
+  function closeFilePreview(restoreFocus) {
+    var state = filePreviewState;
     if (!state) {
       return;
     }
-    artifactPreviewState = null;
+    filePreviewState = null;
     restoreImagePreviewInert(state.inertSiblings);
-    var overlay = byId('artifact-preview-overlay');
+    var overlay = byId('file-preview-overlay');
     if (overlay) {
       overlay.hidden = true;
       if (document.body && overlay.parentNode && overlay.parentNode !== document.body) {
         document.body.appendChild(overlay);
       }
     }
-    resetArtifactPreviewFrame();
-    resetArtifactPreviewImage();
-    resetArtifactPreviewMarkdown();
+    resetFilePreviewFrame();
+    resetFilePreviewMarkdown();
     if (restoreFocus !== false && state.trigger && typeof state.trigger.focus === 'function') {
       state.trigger.focus();
     }
   }
 
-  function closeArtifactPreviewForHost(host) {
-    if (artifactPreviewState && artifactPreviewState.host === host) {
-      closeArtifactPreview(false);
+  function closeFilePreviewForHost(host) {
+    if (filePreviewState && filePreviewState.host === host) {
+      closeFilePreview(false);
     }
   }
 
-  function bindArtifactPreviewControls() {
+  function bindFilePreviewControls() {
     window.addEventListener('keydown', function (event) {
-      handleArtifactPreviewKey(event);
+      handleFilePreviewKey(event);
     });
-    var close = byId('artifact-preview-close');
+    var close = byId('file-preview-close');
     if (close) {
       close.addEventListener('click', function () {
-        closeArtifactPreview();
+        closeFilePreview();
       });
     }
-    var overlay = byId('artifact-preview-overlay');
+    var overlay = byId('file-preview-overlay');
     if (overlay) {
       overlay.addEventListener('click', function (event) {
         if (event.target === overlay) {
-          closeArtifactPreview();
+          closeFilePreview();
         }
       });
     }
     Array.prototype.forEach.call(document.querySelectorAll('dialog'), function (dialog) {
       dialog.addEventListener('close', function () {
-        closeArtifactPreviewForHost(dialog);
+        closeFilePreviewForHost(dialog);
       });
     });
   }
 
-  function handleArtifactPreviewKey(event) {
-    if (!artifactPreviewState) {
+  function handleFilePreviewKey(event) {
+    if (!filePreviewState) {
       return false;
     }
     if (event.key === 'Escape') {
@@ -16106,7 +15715,7 @@
       if (event.stopPropagation) {
         event.stopPropagation();
       }
-      closeArtifactPreview();
+      closeFilePreview();
       return true;
     }
     return false;
@@ -16806,7 +16415,7 @@
     window.addEventListener('scroll', closeAgentRowMenu, true);
     window.addEventListener('scroll', closeHomeOptionMenu, true);
     bindImagePreviewControls();
-    bindArtifactPreviewControls();
+    bindFilePreviewControls();
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
       var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(
@@ -16942,7 +16551,6 @@
     bindBackdropClose('create-dialog', closeDialog);
     bindBackdropClose('view-dialog', closeView);
     bindBackdropClose('agent-chat-dialog', closeAgentChat);
-    bindBackdropClose('agent-chat-prototypes-dialog', closeAgentChatPrototypes);
     bindBackdropClose('discover-dialog', closeDiscoverDialog);
     bindBackdropClose('edit-dialog', closeEdit);
     bindBackdropClose('home-option-dialog', closeHomeOptionDialog, function () {
@@ -17189,8 +16797,6 @@
       }
     });
     byId('agent-chat-stop').addEventListener('click', abortAgentChat);
-    byId('agent-chat-prototypes').addEventListener('click', openAgentChatPrototypes);
-    byId('agent-chat-prototypes-close').addEventListener('click', closeAgentChatPrototypes);
     byId('agent-chat-diff').addEventListener('click', function () { openAgentChatDiff(openedAgentChatSessionId); });
     byId('agent-chat-attach').addEventListener('click', function () { runAgentChatTerminalAction(openedAgentChatSessionId); });
     byId('diff-back').addEventListener('click', function () { backFromAgentChatDiff(); });

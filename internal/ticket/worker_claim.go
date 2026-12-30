@@ -99,7 +99,7 @@ func ClaimForWorker(rail miso.Rail, db *gorm.DB, p WorkerClaimParam) (Entry, boo
 			afterLinkSession:    remarkSession,
 		}
 		after.AgentChatSessionId = remarkSession
-		entry = toEntry(after, nil, nil)
+		entry = toEntry(after, nil)
 		claimed = true
 		return nil
 	})
