@@ -91,6 +91,75 @@ func TestAgentChatAttachEndpointSpawnsWindowAndEntryBecomesRunning(t *testing.T)
 	}
 }
 
+func TestAgentChatAttachEndpointFocusesLiveRecordedWindow(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
+	sessionId := "ses_web_attach_live_recorded"
+	if err := ticket.CreateHomeAgentChat(miso.EmptyRail(), testDB, ticket.CreateHomeAgentChatParam{
+		SessionId: sessionId, Agent: "opencode", Home: "Ticketbox",
+		TmuxSession: "dev", TmuxWindowId: "@7", TmuxWindowName: "Valid-live",
+	}); err != nil {
+		t.Fatalf("create live home Agent Chat: %v", err)
+	}
+	launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "Valid-live"}}
+
+	resp := decodeResp[attachAgentChatTmuxData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/tmux/attach",
+		fmt.Sprintf(`{"sessionId":%q}`, sessionId)))
+	if resp.Error || resp.Data.SessionId != sessionId {
+		t.Fatalf("attach = %+v, want success sessionId %s", resp, sessionId)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@7"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+	}
+	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+		t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+	}
+	row, found, err := ticket.FindAgentChatRow(miso.EmptyRail(), testDB, sessionId)
+	if err != nil || !found || row.TmuxSession != "dev" || row.TmuxWindowId != "@7" || row.TmuxWindowName != "Valid-live" {
+		t.Fatalf("row = %+v found=%v err=%v, want unchanged dev/@7/Valid-live", row, found, err)
+	}
+}
+
+func TestAgentChatAttachEndpointBindsAndFocusesLiveProcessWindow(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
+	sessionId := "ses_web_attach_live_process"
+	seedWebHomeAgentChat(t, sessionId, "Ticketbox")
+	launcher.processes = []spawn.AgentProcess{{
+		Pid: 91, Tty: "ttys091",
+		Args: "/fake/bin/opencode --session " + sessionId,
+	}}
+	launcher.agentWindows = []spawn.AgentWindow{{
+		Session: "dev", WindowId: "@proc", WindowName: "Ticketbox-proc",
+		Panes: []spawn.AgentPane{{Pid: 91, Tty: "ttys091"}},
+	}}
+
+	resp := decodeResp[attachAgentChatTmuxData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/tmux/attach",
+		fmt.Sprintf(`{"sessionId":%q}`, sessionId)))
+	if resp.Error || resp.Data.SessionId != sessionId {
+		t.Fatalf("attach = %+v, want success sessionId %s", resp, sessionId)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@proc"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+	}
+	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+		t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+	}
+	row, found, err := ticket.FindAgentChatRow(miso.EmptyRail(), testDB, sessionId)
+	if err != nil || !found || row.Home != "Ticketbox" || row.TmuxSession != "dev" ||
+		row.TmuxWindowId != "@proc" || row.TmuxWindowName != "Ticketbox-proc" {
+		t.Fatalf("row = %+v found=%v err=%v, want Ticketbox dev/@proc/Ticketbox-proc", row, found, err)
+	}
+}
+
 func TestAgentChatAttachEndpointFailureCodesPropagate(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
@@ -99,13 +168,6 @@ func TestAgentChatAttachEndpointFailureCodesPropagate(t *testing.T) {
 	createSpawnHomeOption(t, engine, "Valid", t.TempDir(), "")
 	createLegacyHomeOption(t, "EmptyPath", "   ", "")
 	createLegacyHomeOption(t, "Relative", "relative/path", "")
-	seedLiveSession := "ses_web_attach_live"
-	if err := ticket.CreateHomeAgentChat(miso.EmptyRail(), testDB, ticket.CreateHomeAgentChatParam{
-		SessionId: seedLiveSession, Agent: "opencode", Home: "Valid",
-		TmuxSession: "dev", TmuxWindowId: "@7", TmuxWindowName: "Valid-live",
-	}); err != nil {
-		t.Fatalf("create live home Agent Chat: %v", err)
-	}
 
 	cases := []struct {
 		name    string
@@ -116,9 +178,6 @@ func TestAgentChatAttachEndpointFailureCodesPropagate(t *testing.T) {
 	}{
 		{"blank session id", `{"sessionId":"   "}`, nil, spawn.ErrCodeValidationFailed, 0},
 		{"unknown chat", `{"sessionId":"ses_missing"}`, nil, ticket.ErrCodeAgentChatNotFound, 0},
-		{"live window", fmt.Sprintf(`{"sessionId":%q}`, seedLiveSession), func() {
-			launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "Valid-live"}}
-		}, spawn.ErrCodeAgentAlreadyRunning, 0},
 		{"missing home option", `{"sessionId":"ses_web_attach_missing_home"}`, nil, spawn.ErrCodeHomeNotFound, 0},
 		{"blank path", `{"sessionId":"ses_web_attach_blank_path"}`, nil, spawn.ErrCodePathMissing, 0},
 		{"relative path", `{"sessionId":"ses_web_attach_relative"}`, nil, spawn.ErrCodePathInvalid, 0},

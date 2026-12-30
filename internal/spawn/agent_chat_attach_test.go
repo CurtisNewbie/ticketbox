@@ -39,7 +39,7 @@ func agentSpawnRows(t *testing.T, db *gorm.DB) []ticket.AgentSpawn {
 }
 
 func TestAttachAgentChatTmuxLaunchesHomeChatInNewestSessionWithExistingSessionId(t *testing.T) {
-	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	rail, db, launcher, terminal := newAgentSpawnFixture(t)
 	oc := newFakeNewChatOpenCode(t)
 	installNewChatOpenCode(t, oc)
 	workDir := t.TempDir()
@@ -59,7 +59,7 @@ func TestAttachAgentChatTmuxLaunchesHomeChatInNewestSessionWithExistingSessionId
 	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
 	defer unsubscribe()
 
-	res, err := AttachAgentChatTmux(rail, db, "  "+sessionId+"  ", launcher, NewChecker())
+	res, err := AttachAgentChatTmux(rail, db, "  "+sessionId+"  ", launcher, terminal, NewChecker())
 	if err != nil {
 		t.Fatalf("AttachAgentChatTmux: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestAttachAgentChatTmuxLaunchesHomeChatInNewestSessionWithExistingSessionId
 }
 
 func TestAttachAgentChatTmuxTicketLinkedChatUsesAttachedTicketHomeAndRepointsSpawnTargets(t *testing.T) {
-	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	rail, db, launcher, terminal := newAgentSpawnFixture(t)
 	workDir := t.TempDir()
 	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{
 		Name: "Ticketbox", AbsolutePath: workDir,
@@ -156,7 +156,7 @@ func TestAttachAgentChatTmuxTicketLinkedChatUsesAttachedTicketHomeAndRepointsSpa
 	defer unsubscribe()
 	checker := NewChecker()
 
-	attached, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, checker)
+	attached, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, terminal, checker)
 	if err != nil {
 		t.Fatalf("AttachAgentChatTmux: %v", err)
 	}
@@ -217,11 +217,14 @@ func TestAttachAgentChatTmuxTicketLinkedChatUsesAttachedTicketHomeAndRepointsSpa
 	if entry == nil || !entry.Running || !entry.CanCloseTmux {
 		t.Fatalf("entry = %+v, want running and closable after attach", entry)
 	}
-	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeAgentAlreadyRunning {
-		t.Fatalf("second attach error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentAlreadyRunning)
+	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, terminal, NewChecker()); err != nil {
+		t.Fatalf("second attach: %v", err)
 	}
 	if len(launcher.windows) != 1 || len(launcher.killCalls) != 0 {
 		t.Fatalf("windows/kills = %d/%v, want one window and no kills", len(launcher.windows), launcher.killCalls)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@9"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
 	}
 	select {
 	case ids := <-changes:
@@ -267,7 +270,7 @@ func TestAttachAgentChatTmuxResolvesFirstAttachedTicketHomeInEntryOrder(t *testi
 		t.Fatalf("create second home option: %v", err)
 	}
 
-	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); err != nil {
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); err != nil {
 		t.Fatalf("AttachAgentChatTmux: %v", err)
 	}
 	if len(launcher.windows) != 1 {
@@ -280,9 +283,9 @@ func TestAttachAgentChatTmuxResolvesFirstAttachedTicketHomeInEntryOrder(t *testi
 	}
 }
 
-func TestAttachAgentChatTmuxRejectsChatWithLiveResolvedTmuxWindow(t *testing.T) {
+func TestAttachAgentChatTmuxFocusesLiveResolvedTmuxWindow(t *testing.T) {
 	t.Run("home target live", func(t *testing.T) {
-		rail, db, launcher, _ := newAgentSpawnFixture(t)
+		rail, db, launcher, terminal := newAgentSpawnFixture(t)
 		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
 			t.Fatalf("create home option: %v", err)
 		}
@@ -295,8 +298,11 @@ func TestAttachAgentChatTmuxRejectsChatWithLiveResolvedTmuxWindow(t *testing.T) 
 		}
 		launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-live"}}
 
-		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeAgentAlreadyRunning {
-			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentAlreadyRunning)
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+			t.Fatalf("AttachAgentChatTmux: %v", err)
+		}
+		if want := []string{launcher.tmuxPath, "dev", "@7"}; !slices.Equal(terminal.calls, want) {
+			t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
 		}
 		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
 			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
@@ -308,7 +314,7 @@ func TestAttachAgentChatTmuxRejectsChatWithLiveResolvedTmuxWindow(t *testing.T) 
 	})
 
 	t.Run("spawn target live", func(t *testing.T) {
-		rail, db, launcher, _ := newAgentSpawnFixture(t)
+		rail, db, launcher, terminal := newAgentSpawnFixture(t)
 		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
 			t.Fatalf("create home option: %v", err)
 		}
@@ -320,8 +326,11 @@ func TestAttachAgentChatTmuxRejectsChatWithLiveResolvedTmuxWindow(t *testing.T) 
 		launcher.windows = nil
 		launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
 
-		if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeAgentAlreadyRunning {
-			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentAlreadyRunning)
+		if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, terminal, NewChecker()); err != nil {
+			t.Fatalf("AttachAgentChatTmux: %v", err)
+		}
+		if want := []string{launcher.tmuxPath, "dev", "@7"}; !slices.Equal(terminal.calls, want) {
+			t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
 		}
 		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
 			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
@@ -343,7 +352,7 @@ func TestAttachAgentChatTmuxRejectsChatWithLiveResolvedTmuxWindow(t *testing.T) 
 		launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-dead", Dead: true}}
 		launcher.newWindowID = "@8"
 
-		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); err != nil {
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); err != nil {
 			t.Fatalf("AttachAgentChatTmux: %v", err)
 		}
 		if len(launcher.windows) != 1 {
@@ -356,8 +365,8 @@ func TestAttachAgentChatTmuxRejectsChatWithLiveResolvedTmuxWindow(t *testing.T) 
 	})
 }
 
-func TestAttachAgentChatTmuxRejectsLiveOpencodeProcessWindowWithoutRecordedTarget(t *testing.T) {
-	rail, db, launcher, _ := newAgentSpawnFixture(t)
+func TestAttachAgentChatTmuxBindsAndFocusesLiveOpencodeProcessWindowWithoutRecordedTarget(t *testing.T) {
+	rail, db, launcher, terminal := newAgentSpawnFixture(t)
 	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
 		t.Fatalf("create home option: %v", err)
 	}
@@ -371,17 +380,39 @@ func TestAttachAgentChatTmuxRejectsLiveOpencodeProcessWindowWithoutRecordedTarge
 		Session: "dev", WindowId: "@proc", WindowName: "ticketbox-proc",
 		Panes: []AgentPane{{Pid: 77, Tty: "ttys077"}},
 	}}
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+	checker := NewChecker()
 
-	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeAgentAlreadyRunning {
-		t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentAlreadyRunning)
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, checker); err != nil {
+		t.Fatalf("AttachAgentChatTmux: %v", err)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@proc"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
 	}
 	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
 		t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
 	}
+	row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+	if err != nil || !found || row.Home != "ticketbox" || row.TmuxSession != "dev" ||
+		row.TmuxWindowId != "@proc" || row.TmuxWindowName != "ticketbox-proc" {
+		t.Fatalf("row = %+v found=%v err=%v, want home ticketbox target dev/@proc/ticketbox-proc", row, found, err)
+	}
+	if !checker.homeChatRunning(sessionId) {
+		t.Fatal("checker home running = false, want true after attach bind")
+	}
+	entry, err := GetAgentChatEntry(rail, db, checker, sessionId)
+	if err != nil {
+		t.Fatalf("GetAgentChatEntry: %v", err)
+	}
+	if !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireAgentChatChange(t, changes, sessionId)
 }
 
-func TestAttachAgentChatTmuxTicketLinkedChatRefreshesRunningAndRejectsSecondAttach(t *testing.T) {
-	rail, db, launcher, _ := newAgentSpawnFixture(t)
+func TestAttachAgentChatTmuxTicketLinkedChatRefreshesRunningAndSecondAttachFocuses(t *testing.T) {
+	rail, db, launcher, terminal := newAgentSpawnFixture(t)
 	workDir := t.TempDir()
 	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", workDir); err != nil {
 		t.Fatalf("create home option: %v", err)
@@ -409,7 +440,7 @@ func TestAttachAgentChatTmuxTicketLinkedChatRefreshesRunningAndRejectsSecondAtta
 	}
 	checker := NewChecker()
 
-	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, checker); err != nil {
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, checker); err != nil {
 		t.Fatalf("AttachAgentChatTmux: %v", err)
 	}
 	if len(launcher.windows) != 1 {
@@ -424,11 +455,14 @@ func TestAttachAgentChatTmuxTicketLinkedChatRefreshesRunningAndRejectsSecondAtta
 		t.Fatalf("entry = %+v, want attached running and closable", entry)
 	}
 
-	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeAgentAlreadyRunning {
-		t.Fatalf("second attach error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentAlreadyRunning)
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+		t.Fatalf("second attach: %v", err)
 	}
 	if len(launcher.windows) != 1 || len(launcher.killCalls) != 0 {
 		t.Fatalf("windows/kills = %+v/%v, want only the first window", launcher.windows, launcher.killCalls)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@new"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
 	}
 }
 
@@ -444,7 +478,7 @@ func TestAttachAgentChatTmuxDoesNotCreateRowForSessionWithAttachmentOnly(t *test
 	}
 	launcher.windows = nil
 
-	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, NewChecker()); spawnErrorCode(err) != ticket.ErrCodeAgentChatNotFound {
+	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, nil, NewChecker()); spawnErrorCode(err) != ticket.ErrCodeAgentChatNotFound {
 		t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ticket.ErrCodeAgentChatNotFound)
 	}
 	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
@@ -465,7 +499,7 @@ func TestAttachAgentChatTmuxValidationHomeAndToolFailuresCreateNoWindowOrTarget(
 
 	t.Run("blank session id", func(t *testing.T) {
 		rail, db, launcher, _ := newAgentSpawnFixture(t)
-		if _, err := AttachAgentChatTmux(rail, db, "   ", launcher, NewChecker()); spawnErrorCode(err) != ErrCodeValidationFailed {
+		if _, err := AttachAgentChatTmux(rail, db, "   ", launcher, nil, NewChecker()); spawnErrorCode(err) != ErrCodeValidationFailed {
 			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeValidationFailed)
 		}
 		if len(launcher.windows) != 0 {
@@ -475,7 +509,7 @@ func TestAttachAgentChatTmuxValidationHomeAndToolFailuresCreateNoWindowOrTarget(
 
 	t.Run("unknown chat", func(t *testing.T) {
 		rail, db, launcher, _ := newAgentSpawnFixture(t)
-		if _, err := AttachAgentChatTmux(rail, db, "ses_missing", launcher, NewChecker()); spawnErrorCode(err) != ticket.ErrCodeAgentChatNotFound {
+		if _, err := AttachAgentChatTmux(rail, db, "ses_missing", launcher, nil, NewChecker()); spawnErrorCode(err) != ticket.ErrCodeAgentChatNotFound {
 			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ticket.ErrCodeAgentChatNotFound)
 		}
 	})
@@ -519,7 +553,7 @@ func TestAttachAgentChatTmuxValidationHomeAndToolFailuresCreateNoWindowOrTarget(
 			} else {
 				seedDetachedHomeAgentChat(t, rail, db, sessionId, c.home)
 			}
-			if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); spawnErrorCode(err) != c.code {
+			if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); spawnErrorCode(err) != c.code {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), c.code)
 			}
 			if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
@@ -582,7 +616,7 @@ func TestAttachAgentChatTmuxValidationHomeAndToolFailuresCreateNoWindowOrTarget(
 			launcher.opencodePath = "/fake/bin/opencode"
 			launcher.sessions = []Session{{Name: "dev", Activity: 1}}
 			used := c.prepare(launcher)
-			if _, err := AttachAgentChatTmux(rail, db, sessionId, used, NewChecker()); spawnErrorCode(err) != c.code {
+			if _, err := AttachAgentChatTmux(rail, db, sessionId, used, nil, NewChecker()); spawnErrorCode(err) != c.code {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), c.code)
 			}
 			if len(launcher.windows) != c.windows {
@@ -625,7 +659,7 @@ func TestAttachAgentChatTmuxKillsCreatedWindowWhenTargetWriteFails(t *testing.T)
 				_ = db.Exec("DROP TRIGGER IF EXISTS " + triggerName).Error
 			})
 
-			if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeFailed {
+			if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); spawnErrorCode(err) != ErrCodeFailed {
 				t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeFailed)
 			}
 			if len(launcher.windows) != 1 {
@@ -655,7 +689,7 @@ func TestAttachAgentChatTmuxToleratesProcessListFailure(t *testing.T) {
 	launcher.listProcessesErr = errors.New("ps failed")
 	launcher.newWindowID = "@8"
 
-	res, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker())
+	res, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker())
 	if err != nil {
 		t.Fatalf("AttachAgentChatTmux: %v", err)
 	}
@@ -680,10 +714,10 @@ func TestAttachAgentChatTmuxRejectsNilLauncher(t *testing.T) {
 	sessionId := "ses_attach_nil_launcher"
 	seedDetachedHomeAgentChat(t, rail, db, sessionId, "ticketbox")
 
-	if _, err := AttachAgentChatTmux(rail, db, sessionId, nil, NewChecker()); spawnErrorCode(err) != ErrCodeTmuxUnavailable {
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, nil, nil, NewChecker()); spawnErrorCode(err) != ErrCodeTmuxUnavailable {
 		t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeTmuxUnavailable)
 	}
-	if _, err := AttachAgentChatTmux(rail, db, "   ", nil, NewChecker()); spawnErrorCode(err) != ErrCodeValidationFailed {
+	if _, err := AttachAgentChatTmux(rail, db, "   ", nil, nil, NewChecker()); spawnErrorCode(err) != ErrCodeValidationFailed {
 		t.Fatalf("blank error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeValidationFailed)
 	}
 }
@@ -722,7 +756,7 @@ func TestAttachAgentChatTmuxKillsCreatedWindowWhenAgentSpawnTargetWriteFails(t *
 		_ = db.Exec("DROP TRIGGER IF EXISTS " + triggerName).Error
 	})
 
-	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, NewChecker()); spawnErrorCode(err) != ErrCodeFailed {
+	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, nil, NewChecker()); spawnErrorCode(err) != ErrCodeFailed {
 		t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeFailed)
 	}
 	if len(launcher.windows) != 1 {
@@ -770,7 +804,7 @@ func TestAttachAgentChatTmuxUsesChatHomeBeforeAttachedTicketHome(t *testing.T) {
 		t.Fatalf("followed: %v", err)
 	}
 
-	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, NewChecker()); err != nil {
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); err != nil {
 		t.Fatalf("AttachAgentChatTmux: %v", err)
 	}
 	if len(launcher.windows) != 1 {
@@ -779,5 +813,262 @@ func TestAttachAgentChatTmuxUsesChatHomeBeforeAttachedTicketHome(t *testing.T) {
 	w := launcher.windows[0]
 	if w.WorkDir != chatDir || !strings.HasPrefix(w.WindowName, "chat-home-") {
 		t.Fatalf("window = %+v, want chat home workdir %q and chat-home window prefix", w, chatDir)
+	}
+}
+
+func TestAttachAgentChatTmuxFocusFailureKeepsBoundTargetAndRetryFocuses(t *testing.T) {
+	t.Run("open terminal failure on live recorded target", func(t *testing.T) {
+		rail, db, launcher, terminal := newAgentSpawnFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		sessionId := "ses_focus_open_fail"
+		if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
+			SessionId: sessionId, Agent: AgentOpencode, Home: "ticketbox",
+			TmuxSession: "dev", TmuxWindowId: "@7", TmuxWindowName: "ticketbox-live",
+		}); err != nil {
+			t.Fatalf("create home Agent Chat: %v", err)
+		}
+		launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-live"}}
+		terminal.openErr = errors.New("open failed")
+
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); spawnErrorCode(err) != ErrCodeAgentShowFailed {
+			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentShowFailed)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+		if err != nil || !found || row.TmuxWindowId != "@7" || row.TmuxWindowName != "ticketbox-live" {
+			t.Fatalf("row after failure = %+v found=%v err=%v, want kept @7 target", row, found, err)
+		}
+
+		terminal.openErr = nil
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+			t.Fatalf("retry attach: %v", err)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills after retry = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		want := []string{launcher.tmuxPath, "dev", "@7", launcher.tmuxPath, "dev", "@7"}
+		if !slices.Equal(terminal.calls, want) {
+			t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+		}
+	})
+
+	t.Run("activate client failure on live recorded target", func(t *testing.T) {
+		rail, db, launcher, terminal := newAgentSpawnFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		sessionId := "ses_focus_activate_fail"
+		if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
+			SessionId: sessionId, Agent: AgentOpencode, Home: "ticketbox",
+			TmuxSession: "dev", TmuxWindowId: "@7", TmuxWindowName: "ticketbox-live",
+		}); err != nil {
+			t.Fatalf("create home Agent Chat: %v", err)
+		}
+		launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-live"}}
+		launcher.clients = []string{"ttys001"}
+		terminal.activateErr = errors.New("activate failed")
+
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); spawnErrorCode(err) != ErrCodeAgentShowFailed {
+			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentShowFailed)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+		if err != nil || !found || row.TmuxWindowId != "@7" {
+			t.Fatalf("row after failure = %+v found=%v err=%v, want kept @7 target", row, found, err)
+		}
+
+		terminal.activateErr = nil
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+			t.Fatalf("retry attach: %v", err)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills after retry = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		if want := []string{"ttys001", "ttys001"}; !slices.Equal(terminal.activateCalls, want) {
+			t.Fatalf("activate calls = %q, want %q", terminal.activateCalls, want)
+		}
+	})
+
+	t.Run("process window bind focus failure keeps bound target", func(t *testing.T) {
+		rail, db, launcher, terminal := newAgentSpawnFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		sessionId := "ses_focus_process_fail"
+		seedDetachedHomeAgentChat(t, rail, db, sessionId, "ticketbox")
+		launcher.processes = []AgentProcess{{
+			Pid: 78, Tty: "ttys078",
+			Args: "/fake/bin/opencode --session " + sessionId,
+		}}
+		launcher.agentWindows = []AgentWindow{{
+			Session: "dev", WindowId: "@proc", WindowName: "ticketbox-proc",
+			Panes: []AgentPane{{Pid: 78, Tty: "ttys078"}},
+		}}
+		terminal.openErr = errors.New("open failed")
+
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); spawnErrorCode(err) != ErrCodeAgentShowFailed {
+			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentShowFailed)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+		if err != nil || !found || row.Home != "ticketbox" || row.TmuxSession != "dev" ||
+			row.TmuxWindowId != "@proc" || row.TmuxWindowName != "ticketbox-proc" {
+			t.Fatalf("row after failure = %+v found=%v err=%v, want bound dev/@proc/ticketbox-proc", row, found, err)
+		}
+
+		terminal.openErr = nil
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+			t.Fatalf("retry attach: %v", err)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills after retry = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		want := []string{launcher.tmuxPath, "dev", "@proc", launcher.tmuxPath, "dev", "@proc"}
+		if !slices.Equal(terminal.calls, want) {
+			t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+		}
+	})
+}
+
+func TestAttachAgentChatTmuxRejectsNilTerminalForLiveWindow(t *testing.T) {
+	t.Run("live recorded target", func(t *testing.T) {
+		rail, db, launcher, _ := newAgentSpawnFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		sessionId := "ses_nil_terminal_recorded"
+		if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
+			SessionId: sessionId, Agent: AgentOpencode, Home: "ticketbox",
+			TmuxSession: "dev", TmuxWindowId: "@7", TmuxWindowName: "ticketbox-live",
+		}); err != nil {
+			t.Fatalf("create home Agent Chat: %v", err)
+		}
+		launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-live"}}
+
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); spawnErrorCode(err) != ErrCodeAgentShowFailed {
+			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentShowFailed)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+		if err != nil || !found || row.TmuxWindowId != "@7" {
+			t.Fatalf("row = %+v found=%v err=%v, want unchanged @7 target", row, found, err)
+		}
+	})
+
+	t.Run("live process window", func(t *testing.T) {
+		rail, db, launcher, terminal := newAgentSpawnFixture(t)
+		if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+		sessionId := "ses_nil_terminal_process"
+		seedDetachedHomeAgentChat(t, rail, db, sessionId, "ticketbox")
+		launcher.processes = []AgentProcess{{
+			Pid: 79, Tty: "ttys079",
+			Args: "/fake/bin/opencode --session " + sessionId,
+		}}
+		launcher.agentWindows = []AgentWindow{{
+			Session: "dev", WindowId: "@proc", WindowName: "ticketbox-proc",
+			Panes: []AgentPane{{Pid: 79, Tty: "ttys079"}},
+		}}
+
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, nil, NewChecker()); spawnErrorCode(err) != ErrCodeAgentShowFailed {
+			t.Fatalf("error = %v (code %q), want %q", err, spawnErrorCode(err), ErrCodeAgentShowFailed)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+		row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+		if err != nil || !found || row.Home != "ticketbox" || row.TmuxSession != "dev" ||
+			row.TmuxWindowId != "@proc" || row.TmuxWindowName != "ticketbox-proc" {
+			t.Fatalf("row = %+v found=%v err=%v, want bound dev/@proc/ticketbox-proc with home ticketbox", row, found, err)
+		}
+
+		if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+			t.Fatalf("retry attach: %v", err)
+		}
+		if want := []string{launcher.tmuxPath, "dev", "@proc"}; !slices.Equal(terminal.calls, want) {
+			t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+		}
+		if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+			t.Fatalf("windows/kills after retry = %+v/%v, want none", launcher.windows, launcher.killCalls)
+		}
+	})
+}
+
+func TestAttachAgentChatTmuxBindsSpawnTargetWhenProcessWindowFound(t *testing.T) {
+	rail, db, launcher, terminal := newAgentSpawnFixture(t)
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	tk := createSpawnFixtureTicket(t, rail, db, "Process spawn bind")
+	res := spawnFixture(t, rail, db, launcher, tk.RecordId)
+	if _, err := ticket.ObserveAgentChatSession(rail, db, res.SessionId); err != nil {
+		t.Fatalf("ObserveAgentChatSession: %v", err)
+	}
+	launcher.windows = nil
+	launcher.processes = []AgentProcess{{
+		Pid: 88, Tty: "ttys088",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@proc", WindowName: "ticketbox-proc",
+		Panes: []AgentPane{{Pid: 88, Tty: "ttys088"}},
+	}}
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if _, err := AttachAgentChatTmux(rail, db, res.SessionId, launcher, terminal, NewChecker()); err != nil {
+		t.Fatalf("AttachAgentChatTmux: %v", err)
+	}
+	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+		t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@proc"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+	}
+	spawns := agentSpawnRows(t, db)
+	if len(spawns) != 1 || spawns[0].TmuxSession != "dev" || spawns[0].TmuxWindowId != "@proc" || spawns[0].TmuxWindowName != "ticketbox-proc" {
+		t.Fatalf("Agent Spawn rows = %+v, want one dev/@proc/ticketbox-proc target", spawns)
+	}
+	requireAgentChatChange(t, changes, res.SessionId)
+}
+
+func TestAttachAgentChatTmuxFocusesLiveRecordedTargetWhenProcessListingFails(t *testing.T) {
+	rail, db, launcher, terminal := newAgentSpawnFixture(t)
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	sessionId := "ses_process_list_fallback"
+	if err := ticket.CreateHomeAgentChat(rail, db, ticket.CreateHomeAgentChatParam{
+		SessionId: sessionId, Agent: AgentOpencode, Home: "ticketbox",
+		TmuxSession: "dev", TmuxWindowId: "@7", TmuxWindowName: "ticketbox-live",
+	}); err != nil {
+		t.Fatalf("create home Agent Chat: %v", err)
+	}
+	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-live"}}
+	launcher.listProcessesErr = errors.New("ps failed")
+
+	if _, err := AttachAgentChatTmux(rail, db, sessionId, launcher, terminal, NewChecker()); err != nil {
+		t.Fatalf("AttachAgentChatTmux: %v", err)
+	}
+	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+		t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
+	}
+	if want := []string{launcher.tmuxPath, "dev", "@7"}; !slices.Equal(terminal.calls, want) {
+		t.Fatalf("terminal calls = %q, want %q", terminal.calls, want)
+	}
+	row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+	if err != nil || !found || row.TmuxSession != "dev" || row.TmuxWindowId != "@7" || row.TmuxWindowName != "ticketbox-live" {
+		t.Fatalf("row = %+v found=%v err=%v, want unchanged dev/@7/ticketbox-live", row, found, err)
 	}
 }

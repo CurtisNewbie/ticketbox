@@ -433,9 +433,9 @@ func CloseAgentChatTmux(inb *miso.Inbound, req CloseAgentChatTmuxReq) (spawn.Clo
 }
 
 // misoapi-http: POST /ticket/agent-chats/tmux/attach
-// misoapi-desc: Attach a Not Running Agent Chat to a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
+// misoapi-desc: Attach an Agent Chat, binding and focusing an existing live tmux window (opencode process window or recorded live target) or creating a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
 func AttachAgentChatTmux(inb *miso.Inbound, req AttachAgentChatTmuxReq) (spawn.AttachAgentChatTmuxResult, error) {
-	return spawn.AttachAgentChatTmux(inb.Rail(), sqlite.GetDB(), req.SessionId, spawnLauncher, spawnChecker)
+	return spawn.AttachAgentChatTmux(inb.Rail(), sqlite.GetDB(), req.SessionId, spawnLauncher, spawnTerminal, spawnChecker)
 }
 
 // misoapi-http: POST /ticket/agent-chats/show

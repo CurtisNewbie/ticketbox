@@ -295,9 +295,21 @@ func (c *Checker) applyHomeChatLiveness(rail miso.Rail, db *gorm.DB, homeChats [
 			next[chat.SessionId] = previous[chat.SessionId]
 			continue
 		}
-		running := homeChatLive(chat, liveness)
-		next[chat.SessionId] = running
-		if running {
+		result := homeChatLiveness(chat, liveness)
+		next[chat.SessionId] = result.running
+		if result.rebound {
+			if err := ticket.SetHomeAgentChatTarget(rail, db, ticket.SetHomeAgentChatTargetParam{
+				SessionId:      chat.SessionId,
+				Home:           chat.Home,
+				TmuxSession:    result.window.Session,
+				TmuxWindowId:   result.window.WindowId,
+				TmuxWindowName: result.window.WindowName,
+			}); err != nil {
+				return err
+			}
+			continue
+		}
+		if result.running {
 			continue
 		}
 		if err := ticket.ClearHomeAgentChatTarget(rail, db, chat.SessionId); err != nil {
@@ -310,26 +322,33 @@ func (c *Checker) applyHomeChatLiveness(rail miso.Rail, db *gorm.DB, homeChats [
 	return nil
 }
 
-func homeChatLive(chat ticket.AgentChat, liveness homeChatLivenessSnapshot) bool {
+type homeChatLivenessResult struct {
+	running bool
+	window  AgentWindow
+	rebound bool
+}
+
+func homeChatLiveness(chat ticket.AgentChat, liveness homeChatLivenessSnapshot) homeChatLivenessResult {
 	snapshot := liveness.tmux
-	if !snapshot.live[windowKey(chat.TmuxSession, chat.TmuxWindowId)] {
-		return false
-	}
+	recordedLive := snapshot.live[windowKey(chat.TmuxSession, chat.TmuxWindowId)]
 	if liveness.processErr != nil || len(liveness.processes) == 0 {
-		return true
+		return homeChatLivenessResult{running: recordedLive}
 	}
 	if !snapshot.hasPanes {
-		return true
+		return homeChatLivenessResult{running: recordedLive}
 	}
 	process, found := findOpencodeProcess(liveness.processes, chat.SessionId)
 	if !found {
-		return false
+		return homeChatLivenessResult{}
 	}
 	window, matched := findAgentWindowForProcess(snapshot.liveWindows, process)
 	if !matched {
-		return false
+		return homeChatLivenessResult{}
 	}
-	return window.Session == chat.TmuxSession && window.WindowId == chat.TmuxWindowId
+	if window.Session == chat.TmuxSession && window.WindowId == chat.TmuxWindowId {
+		return homeChatLivenessResult{running: true, window: window}
+	}
+	return homeChatLivenessResult{running: true, window: window, rebound: true}
 }
 
 func liveAgentWindows(windows []AgentWindow) []AgentWindow {

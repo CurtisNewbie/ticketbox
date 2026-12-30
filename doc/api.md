@@ -2790,7 +2790,7 @@
 
 ## POST /ticket/agent-chats/tmux/attach
 
-- Description: Attach a Not Running Agent Chat to a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
+- Description: Attach an Agent Chat, binding and focusing an existing live tmux window (opencode process window or recorded live target) or creating a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
 - JSON Request:
     - "sessionId": (string) 
 - JSON Response:
@@ -2816,7 +2816,7 @@
   	SessionId string `json:"sessionId"`
   }
 
-  // Attach a Not Running Agent Chat to a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
+  // Attach an Agent Chat, binding and focusing an existing live tmux window (opencode process window or recorded live target) or creating a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
   func AttachAgentChatTmux(rail miso.Rail, req AttachAgentChatTmuxReq) (AttachAgentChatTmuxResult, error) {
   	var res miso.GnResp[AttachAgentChatTmuxResult]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/tmux/attach", "ticketbox").
