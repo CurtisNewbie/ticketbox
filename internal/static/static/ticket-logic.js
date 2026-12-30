@@ -206,6 +206,7 @@
   var COMMENT_SOURCE_USER = 'user';
   var DESCRIPTION_WRAP_WIDTH = 80;
   var DEFAULT_LIST_PAGE_SIZE = 10;
+  var TICKET_BOARD_STATUS_ORDER = ['ready', 'followed', 'draft', 'done', 'closed'];
   var HOME_AUTOCOMPLETE_PAGE_SIZE = 10;
   var SPAWN_DEFAULT_AGENT = 'opencode';
   var IMAGE_PLACEHOLDER_PREFIX = '[image';
@@ -5279,6 +5280,111 @@
     return endpoint + '?' + params.toString();
   }
 
+  function ticketBoardColumns(statuses, selected) {
+    var metadata = Array.isArray(statuses) ? statuses : [];
+    var labels = Object.create(null);
+    var extras = [];
+    var hasMetadata = false;
+    metadata.forEach(function (status) {
+      if (!status || typeof status.value !== 'string' || status.value === '') {
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(labels, status.value)) {
+        return;
+      }
+      var label = typeof status.label === 'string' ? status.label.trim() : '';
+      labels[status.value] = label !== '' ? label : status.value;
+      hasMetadata = true;
+      if (TICKET_BOARD_STATUS_ORDER.indexOf(status.value) === -1) {
+        extras.push(status.value);
+      }
+    });
+    var order = hasMetadata
+      ? TICKET_BOARD_STATUS_ORDER.filter(function (status) {
+          return Object.prototype.hasOwnProperty.call(labels, status);
+        }).concat(extras)
+      : TICKET_BOARD_STATUS_ORDER;
+    var picked = Array.isArray(selected) ? selected.filter(function (value) {
+      return typeof value === 'string' && value !== '';
+    }) : [];
+    var columns = [];
+    order.forEach(function (status) {
+      if (picked.length > 0 && picked.indexOf(status) === -1) {
+        return;
+      }
+      columns.push({
+        status: status,
+        label: Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : status
+      });
+    });
+    return columns;
+  }
+
+  function ticketBoardColumnUrl(status, page, size, keyword, home) {
+    var value = typeof status === 'string' ? status.trim() : '';
+    return ticketListUrl(
+      TAB_TICKETS,
+      page,
+      positiveInteger(size) ? size : DEFAULT_LIST_PAGE_SIZE,
+      keyword,
+      value !== '' ? [value] : [],
+      home
+    );
+  }
+
+  function ticketBoardPager(total, page, size) {
+    var count = nonNegativeCount(total);
+    var pageSize = positiveInteger(size) ? size : DEFAULT_LIST_PAGE_SIZE;
+    var pages = Math.max(1, Math.ceil(count / pageSize));
+    var requested = typeof page === 'number' && isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
+    var current = Math.min(requested, pages);
+    return {
+      page: current,
+      pages: pages,
+      total: count,
+      clamped: current !== requested,
+      prevDisabled: current <= 1,
+      nextDisabled: current >= pages,
+      pageInfo: 'Page ' + current + ' of ' + pages
+    };
+  }
+
+  function ticketBoardResetPages(columns) {
+    var pages = {};
+    (Array.isArray(columns) ? columns : []).forEach(function (column) {
+      var status = column && typeof column === 'object' ? column.status : column;
+      if (typeof status === 'string' && status !== '') {
+        pages[status] = 1;
+      }
+    });
+    return pages;
+  }
+
+  function ticketBoardFilterKey(keyword, statuses, home) {
+    var q = typeof keyword === 'string' ? keyword.trim() : '';
+    var selectedHome = typeof home === 'string' ? home.trim() : '';
+    var picked = Array.isArray(statuses) ? statuses.filter(function (value) {
+      return typeof value === 'string' && value !== '';
+    }).slice().sort() : [];
+    return JSON.stringify([q, selectedHome, picked]);
+  }
+
+  function ticketBoardResponseApplies(request, active) {
+    if (!request || !active || active.active !== true) {
+      return false;
+    }
+    if (request.generation !== active.generation) {
+      return false;
+    }
+    if (!Array.isArray(active.statuses) || active.statuses.indexOf(request.status) === -1) {
+      return false;
+    }
+    if (!active.tokens || active.tokens[request.status] === undefined || request.token !== active.tokens[request.status]) {
+      return false;
+    }
+    return true;
+  }
+
   function ticketFiltersActive(keyword, statuses, home) {
     var q = typeof keyword === 'string' ? keyword.trim() : '';
     var picked = Array.isArray(statuses) ? statuses : [];
@@ -7025,6 +7131,13 @@
     titleTooltip: titleTooltip,
     ticketTableRow: ticketTableRow,
     ticketListUrl: ticketListUrl,
+    TICKET_BOARD_STATUS_ORDER: TICKET_BOARD_STATUS_ORDER,
+    ticketBoardColumns: ticketBoardColumns,
+    ticketBoardColumnUrl: ticketBoardColumnUrl,
+    ticketBoardPager: ticketBoardPager,
+    ticketBoardResetPages: ticketBoardResetPages,
+    ticketBoardFilterKey: ticketBoardFilterKey,
+    ticketBoardResponseApplies: ticketBoardResponseApplies,
     ticketFiltersActive: ticketFiltersActive,
     resetTicketFilters: resetTicketFilters,
     ticketSearchPlaceholder: ticketSearchPlaceholder,

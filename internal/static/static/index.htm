@@ -2325,6 +2325,138 @@
     gap: 16px;
     min-width: 0;
   }
+  .ticket-board {
+    display: grid;
+    gap: 12px;
+    align-items: stretch;
+    min-width: 0;
+  }
+  .ticket-board-column {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .ticket-board-column-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--surface-muted);
+    border-bottom: 1px solid var(--border-inner);
+  }
+  .ticket-board-column-count {
+    min-width: 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .ticket-board-card-list {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 200px;
+    height: calc(100vh - 330px);
+    padding: 8px;
+    overflow-y: auto;
+    background: var(--surface-muted);
+  }
+  .ticket-board-empty {
+    margin: 0;
+    padding: 24px 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+    text-align: center;
+  }
+  .ticket-board-column-pager {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 8px;
+    border-top: 1px solid var(--border-inner);
+    background: var(--surface);
+  }
+  .ticket-board-column-pager button { flex: none; padding: 3px 8px; font-size: 12px; line-height: 18px; }
+  .ticket-board-page-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 11px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ticket-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .ticket-card:hover { border-color: var(--border); }
+  .ticket-card.selected { background: var(--accent-bg-soft); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .ticket-card-top { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+  .ticket-card-title-line { flex: 1 1 auto; display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+  .ticket-card-check {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    cursor: pointer;
+  }
+  .ticket-card-check input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+  .ticket-card-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.38;
+    text-align: left;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .ticket-card-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ticket-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+  .ticket-card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; min-width: 0; }
+  .ticket-card-home {
+    min-width: 0;
+    max-width: 100%;
+    padding: 1px 6px;
+    overflow: hidden;
+    border: 1px solid var(--border-soft);
+    border-radius: 4px;
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 11px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ticket-card-edit { flex: none; margin-left: auto; padding: 2px 8px; font-size: 12px; line-height: 18px; }
   .narrow-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .narrow-empty {
     margin: 0;
@@ -2833,9 +2965,10 @@
     </table>
   </div>
 
+  <div id="ticket-board" class="ticket-board" hidden></div>
   <div id="narrow-ticket-list" class="narrow-list" hidden></div>
 
-  <footer class="pager">
+  <footer id="ticket-pager" class="pager">
     <button id="prev" type="button" disabled>Previous</button>
     <span id="page-info"></span>
     <button id="next" type="button" disabled>Next</button>
@@ -3543,6 +3676,11 @@
   var deleteCommentPending = false;
   var viewCopyFeedbackTimer = null;
   var listSeq = 0;
+  var boardSeq = 0;
+  var boardTokens = Object.create(null);
+  var boardFilterKey = '';
+  var boardFocusKey = '';
+  var boardState = Object.create(null);
   var ticketEvents = null;
   var ticketEventsOpened = false;
   var remoteAuth = TicketboxTicketLogic.remoteAuthInitial();
@@ -5422,6 +5560,9 @@
     }
     closeAgentRowMenu();
     closeHomeOptionMenu();
+    if (typeof stopTicketBoard === 'function') {
+      stopTicketBoard();
+    }
     var options = arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object'
       ? arguments[1]
       : null;
@@ -5472,6 +5613,15 @@
       window.clearTimeout(homeKeywordTimer);
       homeKeywordTimer = null;
       await startAgentChatDiffLoads();
+      return;
+    }
+    if (typeof ticketBoardActive === 'function' && ticketBoardActive()) {
+      boardFilterKey = '';
+      try {
+        await loadTicketBoard(true, false);
+      } catch (err) {
+        showError('page-error', err.message);
+      }
       return;
     }
     window.clearTimeout(homeKeywordTimer);
@@ -10474,6 +10624,456 @@
     );
   }
 
+  function ticketBoardActive() {
+    return !narrowMedia.matches && state.tab === TicketboxTicketLogic.TAB_TICKETS;
+  }
+
+  function currentBoardFilterKey() {
+    return TicketboxTicketLogic.ticketBoardFilterKey(
+      byId('filter-q').value,
+      selectedStatuses(),
+      byId('filter-home').value
+    );
+  }
+
+  function boardVisibleColumns() {
+    return TicketboxTicketLogic.ticketBoardColumns(state.statuses, selectedStatuses());
+  }
+
+  function boardColumnState(status) {
+    if (!boardState[status]) {
+      boardState[status] = { page: 1, total: 0, tickets: [], pending: false };
+    }
+    return boardState[status];
+  }
+
+  function resetBoardColumnPages(columns) {
+    var pages = TicketboxTicketLogic.ticketBoardResetPages(columns);
+    columns.forEach(function (column) {
+      if (Object.prototype.hasOwnProperty.call(pages, column.status)) {
+        boardColumnState(column.status).page = pages[column.status];
+      }
+    });
+  }
+
+  function boardColumnUrl(status, page) {
+    return TicketboxTicketLogic.ticketBoardColumnUrl(
+      status,
+      page,
+      state.size,
+      byId('filter-q').value,
+      byId('filter-home').value
+    );
+  }
+
+  function nextBoardColumnToken(status) {
+    boardTokens[status] = (boardTokens[status] || 0) + 1;
+    return boardTokens[status];
+  }
+
+  function loadBoardColumnData(status, page, generation, token) {
+    return requestData(boardColumnUrl(status, page)).then(function (data) {
+      return { data: data, generation: generation, token: token };
+    });
+  }
+
+  async function fetchBoardColumnPage(status, page, generation, token) {
+    var current = page;
+    while (true) {
+      var result = await loadBoardColumnData(status, current, generation, token);
+      var data = result.data;
+      var total = typeof data.total === 'number' && data.total >= 0 ? data.total : 0;
+      var size = data.size || state.size;
+      var pager = TicketboxTicketLogic.ticketBoardPager(total, current, size);
+      if (!pager.clamped) {
+        return { status: status, data: data, page: pager.page, generation: generation, token: token };
+      }
+      current = pager.page;
+    }
+  }
+
+  async function loadTicketBoard(resetPages, quiet) {
+    if (!ticketBoardActive()) {
+      return;
+    }
+    var generation = ++boardSeq;
+    loadAgentSummary();
+    var columns = boardVisibleColumns();
+    var requestedStatuses = columns.map(function (column) { return column.status; });
+    if (resetPages) {
+      resetBoardColumnPages(columns);
+    }
+    boardFilterKey = currentBoardFilterKey();
+    var resultsPromise = Promise.all(columns.map(function (column) {
+      var columnState = boardColumnState(column.status);
+      var requestedPage = columnState.page;
+      columnState.pending = true;
+      var token = nextBoardColumnToken(column.status);
+      return fetchBoardColumnPage(column.status, requestedPage, generation, token).catch(function (err) {
+        return { status: column.status, error: err, generation: generation, token: token };
+      });
+    }));
+    renderTicketBoard();
+    var results = await resultsPromise;
+    await applyTicketBoardResults(results, quiet, true);
+    if (!ticketBoardActive() || generation !== boardSeq) {
+      return;
+    }
+    if (boardVisibleColumns().some(function (column) {
+      return requestedStatuses.indexOf(column.status) === -1;
+    })) {
+      await loadTicketBoard(false, quiet);
+    }
+  }
+
+  async function applyTicketBoardResults(results, quiet, updateMetadata) {
+    var firstError = null;
+    var metadataData = null;
+    var appliedAny = false;
+    var active = {
+      active: ticketBoardActive(),
+      generation: boardSeq,
+      statuses: boardVisibleColumns().map(function (column) { return column.status; }),
+      tokens: boardTokens
+    };
+    results.forEach(function (result) {
+      if (result.error) {
+        console.warn('Failed to load board column ' + result.status, result.error);
+      }
+      if (!TicketboxTicketLogic.ticketBoardResponseApplies(
+        { generation: result.generation, status: result.status, token: result.token },
+        active
+      )) {
+        return;
+      }
+      appliedAny = true;
+      var columnState = boardColumnState(result.status);
+      columnState.pending = false;
+      if (result.error) {
+        if (!firstError) {
+          firstError = result.error;
+        }
+        return;
+      }
+      if (updateMetadata) {
+        metadataData = result.data;
+      }
+      var total = typeof result.data.total === 'number' && result.data.total >= 0 ? result.data.total : 0;
+      var size = result.data.size || state.size;
+      var returnedPage = typeof result.data.page === 'number' && isFinite(result.data.page) && result.data.page > 0
+        ? result.data.page
+        : result.page || columnState.page;
+      var pager = TicketboxTicketLogic.ticketBoardPager(total, returnedPage, size);
+      columnState.page = pager.page;
+      columnState.total = total;
+      columnState.tickets = Array.isArray(result.data.tickets) ? result.data.tickets : [];
+    });
+    if (!appliedAny) {
+      return;
+    }
+    if (updateMetadata && metadataData) {
+      state.size = metadataData.size || state.size;
+      state.statuses = Array.isArray(metadataData.statuses) ? metadataData.statuses : state.statuses;
+      state.statusesLoaded = state.statuses.length > 0;
+      state.maxTitleLen = metadataData.maxTitleLen || state.maxTitleLen;
+      state.maxHomeLen = metadataData.maxHomeLen || state.maxHomeLen;
+      renderStatusFilters();
+      applyLimits();
+      byId('new-ticket').disabled = !state.statusesLoaded;
+    }
+    renderTicketBoard();
+    if (firstError) {
+      if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
+        showError('page-error', firstError.message || 'Request failed');
+      }
+      return;
+    }
+    if (updateMetadata) {
+      showError('page-error', '');
+    }
+  }
+
+  function refreshTicketBoard(quiet) {
+    var resetPages = currentBoardFilterKey() !== boardFilterKey;
+    return loadTicketBoard(resetPages, quiet);
+  }
+
+  function stopTicketBoard() {
+    boardSeq++;
+    boardFocusKey = '';
+    if (state.tab === TicketboxTicketLogic.TAB_TICKETS) {
+      listSeq++;
+    }
+  }
+
+  async function handleTicketBoardModeChange() {
+    if (state.tab !== TicketboxTicketLogic.TAB_TICKETS) {
+      return;
+    }
+    boardFocusKey = '';
+    if (ticketBoardActive()) {
+      listSeq++;
+      boardFilterKey = '';
+      try {
+        await loadTicketBoard(true, false);
+      } catch (err) {
+        showError('page-error', err.message);
+      }
+      return;
+    }
+    boardSeq++;
+    refresh(1);
+  }
+
+  function renderTicketBoardIfActive() {
+    if (ticketBoardActive()) {
+      renderTicketBoard();
+    }
+  }
+
+  function boardScrollPositions(root) {
+    var positions = Object.create(null);
+    Array.prototype.forEach.call(root.querySelectorAll('.ticket-board-column'), function (section) {
+      var list = section.querySelector('.ticket-board-card-list');
+      var status = section.getAttribute('data-status');
+      if (status && list) {
+        positions[status] = list.scrollTop;
+      }
+    });
+    return positions;
+  }
+
+  function restoreBoardScrollPositions(root, positions) {
+    Array.prototype.forEach.call(root.querySelectorAll('.ticket-board-column'), function (section) {
+      var list = section.querySelector('.ticket-board-card-list');
+      var status = section.getAttribute('data-status');
+      if (status && list && Object.prototype.hasOwnProperty.call(positions, status)) {
+        list.scrollTop = positions[status];
+      }
+    });
+  }
+
+  function restoreBoardFocus(root, key) {
+    if (key === '') {
+      return true;
+    }
+    var target = null;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-focus-key]'), function (element) {
+      if (target === null && element.getAttribute('data-focus-key') === key) {
+        target = element;
+      }
+    });
+    if (!target) {
+      return true;
+    }
+    if (target.disabled) {
+      return false;
+    }
+    target.focus();
+    return true;
+  }
+
+  function renderTicketBoard() {
+    var root = byId('ticket-board');
+    var scrollPositions = boardScrollPositions(root);
+    var active = document.activeElement;
+    if (active && typeof active.getAttribute === 'function' && root.contains(active)) {
+      boardFocusKey = active.getAttribute('data-focus-key') || '';
+    } else if (active && active !== document.body) {
+      boardFocusKey = '';
+    }
+    root.textContent = '';
+    var columns = boardVisibleColumns();
+    root.style.gridTemplateColumns = 'repeat(' + Math.max(TicketboxTicketLogic.TICKET_BOARD_STATUS_ORDER.length, columns.length) + ', minmax(0, 1fr))';
+    var tickets = [];
+    columns.forEach(function (column) {
+      tickets = tickets.concat(boardColumnState(column.status).tickets || []);
+    });
+    spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, tickets);
+    columns.forEach(function (column) {
+      root.appendChild(ticketBoardColumnNode(column));
+    });
+    restoreBoardScrollPositions(root, scrollPositions);
+    if (restoreBoardFocus(root, boardFocusKey)) {
+      boardFocusKey = '';
+    }
+    renderBulkSpawnBar();
+    syncOpenViewAgentAttachment(tickets);
+  }
+
+  function ticketBoardColumnNode(column) {
+    var columnState = boardColumnState(column.status);
+    var section = document.createElement('section');
+    section.className = 'ticket-board-column';
+    section.setAttribute('data-status', column.status);
+    section.setAttribute('aria-label', column.label);
+    var header = document.createElement('header');
+    header.className = 'ticket-board-column-head';
+    header.appendChild(statusPill(column.status, column.label));
+    var count = document.createElement('span');
+    count.className = 'ticket-board-column-count';
+    count.textContent = String(columnState.total);
+    count.title = columnState.total + (columnState.total === 1 ? ' ticket' : ' tickets');
+    header.appendChild(count);
+    section.appendChild(header);
+    var list = document.createElement('div');
+    list.className = 'ticket-board-card-list';
+    if (columnState.tickets.length === 0) {
+      var empty = document.createElement('p');
+      empty.className = 'ticket-board-empty';
+      empty.textContent = 'No tickets';
+      list.appendChild(empty);
+    } else {
+      columnState.tickets.forEach(function (ticket) {
+        list.appendChild(ticketBoardCard(ticket, columnState.tickets));
+      });
+    }
+    section.appendChild(list);
+    section.appendChild(ticketBoardPagerNode(column.status, columnState));
+    return section;
+  }
+
+  function ticketBoardPagerNode(status, columnState) {
+    var pager = TicketboxTicketLogic.ticketBoardPager(columnState.total, columnState.page, state.size);
+    var footer = document.createElement('footer');
+    footer.className = 'ticket-board-column-pager';
+    var prev = document.createElement('button');
+    prev.type = 'button';
+    prev.textContent = 'Prev';
+    prev.disabled = pager.prevDisabled || columnState.pending;
+    prev.setAttribute('data-focus-key', 'board-prev:' + status);
+    prev.addEventListener('click', function () {
+      changeBoardPage(status, -1);
+    });
+    var info = document.createElement('span');
+    info.className = 'ticket-board-page-info';
+    info.textContent = pager.pageInfo;
+    info.title = pager.pageInfo + ' \u00b7 ' + pager.total + (pager.total === 1 ? ' ticket' : ' tickets');
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.textContent = 'Next';
+    next.disabled = pager.nextDisabled || columnState.pending;
+    next.setAttribute('data-focus-key', 'board-next:' + status);
+    next.addEventListener('click', function () {
+      changeBoardPage(status, 1);
+    });
+    footer.appendChild(prev);
+    footer.appendChild(info);
+    footer.appendChild(next);
+    return footer;
+  }
+
+  function changeBoardPage(status, delta) {
+    if (!ticketBoardActive()) {
+      return;
+    }
+    var columnState = boardColumnState(status);
+    if (columnState.pending) {
+      return;
+    }
+    var pager = TicketboxTicketLogic.ticketBoardPager(columnState.total, columnState.page, state.size);
+    var target = pager.page + delta;
+    if (target < 1 || target > pager.pages) {
+      return;
+    }
+    loadBoardColumnPage(status, target);
+  }
+
+  async function loadBoardColumnPage(status, page) {
+    var columnState = boardColumnState(status);
+    if (columnState.pending) {
+      return;
+    }
+    var generation = boardSeq;
+    var token = nextBoardColumnToken(status);
+    columnState.pending = true;
+    loadAgentSummary();
+    renderTicketBoard();
+    var result;
+    try {
+      result = await fetchBoardColumnPage(status, page, generation, token);
+    } catch (err) {
+      result = { status: status, error: err, generation: generation, token: token };
+    }
+    await applyTicketBoardResults([result], false, false);
+  }
+
+  function ticketBoardCard(ticket, tickets) {
+    var article = document.createElement('article');
+    article.className = 'ticket-card';
+    var selection = TicketboxTicketLogic.spawnRowSelection(ticket, spawnSelection);
+    if (selection.checked) {
+      article.classList.add('selected');
+    }
+    article.addEventListener('click', function (event) {
+      if (event.target && event.target.closest && event.target.closest('button, input, label')) {
+        return;
+      }
+      openView(ticket);
+    });
+    var top = document.createElement('div');
+    top.className = 'ticket-card-top';
+    if (selection.visible) {
+      var check = document.createElement('label');
+      check.className = 'ticket-card-check';
+      check.addEventListener('click', function (event) {
+        event.stopPropagation();
+      });
+      var checkbox = spawnCheckbox(ticket, tickets, selection, renderTicketBoard);
+      checkbox.setAttribute('data-focus-key', 'board-check:' + ticket.id);
+      check.appendChild(checkbox);
+      top.appendChild(check);
+    }
+    var titleLine = document.createElement('div');
+    titleLine.className = 'ticket-card-title-line';
+    var title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'ticket-card-title';
+    title.textContent = ticket.title || '';
+    title.title = TicketboxTicketLogic.titleTooltip(ticket.title, ticket.id);
+    title.setAttribute('data-focus-key', 'board-title:' + ticket.id);
+    title.addEventListener('click', function (event) {
+      event.stopPropagation();
+      openView(ticket);
+    });
+    titleLine.appendChild(title);
+    var prioritizedMarker = prioritizedMarkerNode(TicketboxTicketLogic.prioritizedMarkerView(ticket));
+    if (prioritizedMarker) {
+      titleLine.appendChild(prioritizedMarker);
+    }
+    var badgeView = TicketboxTicketLogic.unreadBadgeView(ticket.unreadCommentCount);
+    if (badgeView.visible) {
+      titleLine.appendChild(unreadBadgeNode(badgeView));
+    }
+    top.appendChild(titleLine);
+    article.appendChild(top);
+    var meta = document.createElement('div');
+    meta.className = 'ticket-card-meta';
+    var home = document.createElement('span');
+    home.className = 'ticket-card-home';
+    home.textContent = ticket.home || '';
+    home.title = home.textContent;
+    meta.appendChild(home);
+    var agent = narrowAgentIndicator(ticket, false);
+    if (agent) {
+      meta.appendChild(agent);
+    }
+    article.appendChild(meta);
+    var foot = document.createElement('div');
+    foot.className = 'ticket-card-foot';
+    foot.appendChild(narrowTime('Updated', ticket.updatedAt));
+    TicketboxTicketLogic.rowActions(ticket, false).forEach(function (action) {
+      var button = actionButtonNode(ticket, action, true);
+      if (button) {
+        button.className = 'ticket-card-edit';
+        button.setAttribute('data-focus-key', 'board-edit:' + ticket.id);
+        foot.appendChild(button);
+      }
+    });
+    article.appendChild(foot);
+    return article;
+  }
+
   async function loadList(page) {
     var seq = ++listSeq;
     loadAgentSummary();
@@ -10493,6 +11093,16 @@
   }
 
   async function refresh(page, quiet) {
+    if (typeof ticketBoardActive === 'function' && ticketBoardActive()) {
+      try {
+        await refreshTicketBoard(quiet);
+      } catch (err) {
+        if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
+          showError('page-error', err.message || 'Request failed');
+        }
+      }
+      return;
+    }
     try {
       await loadList(page);
     } catch (err) {
@@ -10586,6 +11196,9 @@
     byId('ticket-table').classList.toggle('deleted', deleted);
     renderCreateAction();
     applyNarrowLayout();
+    if (typeof renderTicketBoardIfActive === 'function') {
+      renderTicketBoardIfActive();
+    }
     if (typeof renderAgentsSplitLayout === 'function') {
       renderAgentsSplitLayout();
     }
@@ -10640,6 +11253,7 @@
       tbody.appendChild(row);
       renderBulkSpawnBar();
       renderNarrowIfActive(tickets);
+      renderTicketBoardIfActive();
       return;
     }
     tickets.forEach(function (ticket) {
@@ -10658,6 +11272,7 @@
     });
     renderBulkSpawnBar();
     renderNarrowIfActive(tickets);
+    renderTicketBoardIfActive();
   }
 
   function narrowModeActive() {
@@ -10679,9 +11294,12 @@
 
   function applyNarrowLayout() {
     var narrow = narrowModeActive();
+    var board = typeof ticketBoardActive === 'function' && ticketBoardActive();
     document.documentElement.classList.toggle('narrow-list-mode', narrow);
-    byId('ticket-table-wrap').hidden = narrow;
+    byId('ticket-table-wrap').hidden = narrow || board;
     byId('narrow-ticket-list').hidden = !narrow;
+    byId('ticket-board').hidden = !board;
+    byId('ticket-pager').hidden = board;
     updateTabFade();
     return narrow;
   }
@@ -10695,6 +11313,9 @@
   function onNarrowMediaChange() {
     if (applyNarrowLayout()) {
       renderNarrowList(currentTickets);
+    }
+    if (typeof handleTicketBoardModeChange === 'function') {
+      handleTicketBoardModeChange();
     }
     if (state.tab === TicketboxTicketLogic.TAB_DIFF) {
       renderAgentChatDiffContent();
@@ -10928,7 +11549,7 @@
     return cell;
   }
 
-  function spawnCheckbox(ticket, tickets, selection) {
+  function spawnCheckbox(ticket, tickets, selection, onToggle) {
     var box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = selection.checked;
@@ -10944,7 +11565,11 @@
         spawnSelection = TicketboxTicketLogic.spawnSelectionRemove(spawnSelection, ticket.id);
       }
       showError('bulk-spawn-error', '');
-      renderTable(tickets);
+      if (typeof onToggle === 'function') {
+        onToggle();
+      } else {
+        renderTable(tickets);
+      }
     });
     return box;
   }
@@ -11161,7 +11786,7 @@
     select.value = next;
     renderHomeFilterPlaceholder();
     if (next !== previous) {
-      clearSpawnSelection();
+      clearSpawnSelectionOnFilterChange();
       renderReset();
       await refresh(state.page);
     }
@@ -11186,7 +11811,7 @@
     });
     renderStatusSummary();
     renderReset();
-    clearSpawnSelection();
+    clearSpawnSelectionOnFilterChange();
     refresh(1);
   }
 
@@ -14668,12 +15293,24 @@
     closeView();
   }
 
+  function clearSpawnSelectionOnFilterChange() {
+    if (ticketBoardActive()) {
+      showError('bulk-spawn-error', '');
+      return;
+    }
+    clearSpawnSelection();
+  }
+
   function clearSpawnSelection() {
     showError('bulk-spawn-error', '');
     if (spawnSelection.length === 0) {
       return;
     }
     spawnSelection = [];
+    if (ticketBoardActive()) {
+      renderTicketBoard();
+      return;
+    }
     renderTable(currentTickets);
   }
 
@@ -14726,7 +15363,7 @@
     syncAgentShowButton(openedViewTicket ? openedViewTicket.agentAttachment : null);
     syncViewFollowUpButton(openedViewTicket);
     Array.prototype.forEach.call(
-      document.querySelectorAll('#tickets .row-actions button, #narrow-ticket-list .narrow-action'),
+      document.querySelectorAll('#tickets .row-actions button, #narrow-ticket-list .narrow-action, #ticket-board .ticket-card-edit'),
       function (button) {
         button.disabled = pending;
       }
@@ -15928,7 +16565,7 @@
     byId('status-menu').addEventListener('change', function () {
       renderStatusSummary();
       renderReset();
-      clearSpawnSelection();
+      clearSpawnSelectionOnFilterChange();
       refresh(1);
     });
     document.addEventListener('click', function (event) {
@@ -16116,7 +16753,7 @@
         var keyword = byId('filter-q').value;
         if (keyword !== appliedKeyword) {
           appliedKeyword = keyword;
-          clearSpawnSelection();
+          clearSpawnSelectionOnFilterChange();
         }
         refresh(1);
       }, 300);
@@ -16124,7 +16761,7 @@
     byId('filter-home').addEventListener('change', function () {
       renderHomeFilterPlaceholder();
       renderReset();
-      clearSpawnSelection();
+      clearSpawnSelectionOnFilterChange();
       refresh(1);
     });
     byId('prev').addEventListener('click', function () {

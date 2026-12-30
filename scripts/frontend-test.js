@@ -2360,30 +2360,31 @@ test('frontend hides Spawn controls and excludes attached Tickets from bulk spaw
   assert.equal(/pruneSpawnSelection/.test(index), false);
 });
 
-test('embedded bulk spawn keeps selection across pages and clears it on filter or tab changes', () => {
+test('embedded bulk spawn keeps selection across pages and clears it on filter or tab changes outside the desktop board', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /var appliedKeyword = '';/);
   assert.match(index, /async function switchTab\(tab\) \{[\s\S]*?spawnSelection = \[\];\s*showError\('bulk-spawn-error', ''\);[\s\S]*?state\.tab = tab;/);
+  assert.match(index, /function clearSpawnSelectionOnFilterChange\(\) \{\s*if \(ticketBoardActive\(\)\) \{\s*showError\('bulk-spawn-error', ''\);\s*return;\s*\}\s*clearSpawnSelection\(\);\s*\}/);
   const keywordHandler = index.match(/byId\('filter-q'\)\.addEventListener\('input'[\s\S]*?\n    \}\);/);
   assert.ok(keywordHandler, 'missing search input handler');
   assert.match(
     keywordHandler[0],
-    /var keyword = byId\('filter-q'\)\.value;\s*if \(keyword !== appliedKeyword\) \{\s*appliedKeyword = keyword;\s*clearSpawnSelection\(\);\s*\}\s*refresh\(1\);/
+    /var keyword = byId\('filter-q'\)\.value;\s*if \(keyword !== appliedKeyword\) \{\s*appliedKeyword = keyword;\s*clearSpawnSelectionOnFilterChange\(\);\s*\}\s*refresh\(1\);/
   );
   const homeHandler = index.match(/byId\('filter-home'\)\.addEventListener\('change'[\s\S]*?\n    \}\);/);
   assert.ok(homeHandler, 'missing home filter handler');
-  assert.match(homeHandler[0], /clearSpawnSelection\(\);\s*refresh\(1\);/);
+  assert.match(homeHandler[0], /clearSpawnSelectionOnFilterChange\(\);\s*refresh\(1\);/);
   const statusHandler = index.match(/byId\('status-menu'\)\.addEventListener\('change'[\s\S]*?\n    \}\);/);
   assert.ok(statusHandler, 'missing status filter handler');
-  assert.match(statusHandler[0], /clearSpawnSelection\(\);\s*refresh\(1\);/);
-  assert.match(index, /function resetFilters\(\) \{[\s\S]*?appliedKeyword = '';[\s\S]*?clearSpawnSelection\(\);\s*refresh\(1\);\s*\}/);
-  assert.match(index, /if \(next !== previous\) \{\s*clearSpawnSelection\(\);\s*renderReset\(\);\s*await refresh\(state\.page\);\s*\}/);
+  assert.match(statusHandler[0], /clearSpawnSelectionOnFilterChange\(\);\s*refresh\(1\);/);
+  assert.match(index, /function resetFilters\(\) \{[\s\S]*?appliedKeyword = '';[\s\S]*?clearSpawnSelectionOnFilterChange\(\);\s*refresh\(1\);\s*\}/);
+  assert.match(index, /if \(next !== previous\) \{\s*clearSpawnSelectionOnFilterChange\(\);\s*renderReset\(\);\s*await refresh\(state\.page\);\s*\}/);
   const spawnView = index.match(/async function spawnTicket\(\) \{[\s\S]*?\n  \}/);
   assert.ok(spawnView, 'missing View spawn handler');
   assert.equal(spawnView[0].includes('clearSpawnSelection'), false);
   assert.match(
     index,
-    /function clearSpawnSelection\(\) \{[\s\S]*?showError\('bulk-spawn-error', ''\);[\s\S]*?if \(spawnSelection\.length === 0\) \{\s*return;\s*\}[\s\S]*?spawnSelection = \[\];[\s\S]*?renderTable\(currentTickets\);\s*\}/
+    /function clearSpawnSelection\(\) \{[\s\S]*?showError\('bulk-spawn-error', ''\);[\s\S]*?if \(spawnSelection\.length === 0\) \{\s*return;\s*\}[\s\S]*?spawnSelection = \[\];[\s\S]*?if \(ticketBoardActive\(\)\) \{\s*renderTicketBoard\(\);\s*return;\s*\}\s*renderTable\(currentTickets\);\s*\}/
   );
   assert.match(index, /byId\('prev'\)\.addEventListener\('click', function \(\) \{\s*if \(state\.page > 1\) refresh\(state\.page - 1\);\s*\}\);/);
   assert.match(index, /byId\('next'\)\.addEventListener\('click', function \(\) \{ refresh\(state\.page \+ 1\); \}\);/);
@@ -2399,6 +2400,45 @@ test('embedded bulk spawn keeps selection across pages and clears it on filter o
   assert.ok(renderListBody, 'missing renderList handler');
   assert.match(renderListBody[0], /spawnSelection = TicketboxTicketLogic\.reconcileSpawnSelection\(spawnSelection, tickets\);/);
   assert.equal(renderListBody[0].includes('spawnSelection = []'), false);
+});
+
+test('embedded Tickets board keeps spawn selection across filters and re-renders the board from card checkboxes', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function clearSpawnSelectionOnFilterChange\(\) \{\s*if \(ticketBoardActive\(\)\) \{\s*showError\('bulk-spawn-error', ''\);\s*return;\s*\}\s*clearSpawnSelection\(\);\s*\}/);
+  assert.equal(/if \(keyword !== appliedKeyword\) \{\s*appliedKeyword = keyword;\s*clearSpawnSelection\(\)/.test(index), false);
+  const card = extractEmbeddedFunction(index, 'function ticketBoardCard(ticket, tickets) {');
+  assert.match(card, /var checkbox = spawnCheckbox\(ticket, tickets, selection, renderTicketBoard\);\s*checkbox\.setAttribute\('data-focus-key', 'board-check:' \+ ticket\.id\);\s*check\.appendChild\(checkbox\);/);
+  const checkbox = extractEmbeddedFunction(index, 'function spawnCheckbox(ticket, tickets, selection, onToggle) {');
+  assert.match(checkbox, /if \(typeof onToggle === 'function'\) \{\s*onToggle\(\);\s*\} else \{\s*renderTable\(tickets\);\s*\}/);
+  assert.match(
+    index,
+    /function clearSpawnSelection\(\) \{[\s\S]*?if \(ticketBoardActive\(\)\) \{\s*renderTicketBoard\(\);\s*return;\s*\}\s*renderTable\(currentTickets\);\s*\}/
+  );
+  assert.match(index, /function renderTicketBoard\(\) \{[\s\S]*?spawnSelection = TicketboxTicketLogic\.reconcileSpawnSelection\(spawnSelection, tickets\);/);
+});
+
+test('embedded Tickets board clears stale bulk spawn error on board filter changes', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const helper = extractEmbeddedFunction(index, 'function clearSpawnSelectionOnFilterChange() {');
+  const calls = [];
+  const sandbox = {
+    ticketBoardActive() { calls.push('active'); return true; },
+    showError(id, message) { calls.push(['showError', id, message]); },
+    clearSpawnSelection() { calls.push('clear'); }
+  };
+  vm.runInNewContext(helper, sandbox);
+  sandbox.clearSpawnSelectionOnFilterChange();
+  assert.deepEqual(calls, ['active', ['showError', 'bulk-spawn-error', '']]);
+  const inactive = {
+    cleared: false,
+    ticketBoardActive() { return false; },
+    showError() {},
+    clearSpawnSelection() { inactive.cleared = true; }
+  };
+  vm.runInNewContext(helper, inactive);
+  inactive.clearSpawnSelectionOnFilterChange();
+  assert.equal(inactive.cleared, true);
+  assert.match(index, /function clearSpawnSelectionOnFilterChange\(\) \{\s*if \(ticketBoardActive\(\)\) \{\s*showError\('bulk-spawn-error', ''\);\s*return;\s*\}\s*clearSpawnSelection\(\);\s*\}/);
 });
 
 test('embedded bulk bar has no Agent select and Spawn Batch comes before Spawn Each', () => {
@@ -35570,6 +35610,649 @@ test('embedded Agent Chat jump pill and previous-user navigation ignore reverted
   prev.sandbox.renderAgentChatMessages();
   const userNodes = prev.container.querySelectorAll('.agent-chat-message.user');
   assert.deepEqual(userNodes.map((node) => node.getAttribute('data-message-id')), ['u1']);
+});
+
+test('ticketBoardColumns orders the five statuses Ready, Followed, Draft, Done, Closed and appends extra server statuses in metadata order', () => {
+  const statuses = [
+    { value: 'draft', label: 'Draft' },
+    { value: 'ready', label: 'Ready' },
+    { value: 'followed', label: 'Followed' },
+    { value: 'done', label: 'Done' },
+    { value: 'closed', label: 'Closed' },
+    { value: 'blocked', label: 'Blocked' },
+    { value: 'archived', label: 'Archived' }
+  ];
+  assert.deepEqual(logic.ticketBoardColumns(statuses, []).map((column) => column.status), [
+    'ready', 'followed', 'draft', 'done', 'closed', 'blocked', 'archived'
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns(statuses, []), [
+    { status: 'ready', label: 'Ready' },
+    { status: 'followed', label: 'Followed' },
+    { status: 'draft', label: 'Draft' },
+    { status: 'done', label: 'Done' },
+    { status: 'closed', label: 'Closed' },
+    { status: 'blocked', label: 'Blocked' },
+    { status: 'archived', label: 'Archived' }
+  ]);
+});
+
+test('ticketBoardColumns shows only metadata columns when metadata is present and hides non-matching columns when selected', () => {
+  const statuses = [
+    { value: 'draft', label: 'Draft' },
+    { value: 'ready', label: 'Ready' },
+    { value: 'blocked', label: 'Blocked' }
+  ];
+  assert.deepEqual(logic.ticketBoardColumns(statuses, []).map((column) => column.status), [
+    'ready', 'draft', 'blocked'
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns(statuses, ['closed', 'ready']), [
+    { status: 'ready', label: 'Ready' }
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns(statuses, ['blocked']), [
+    { status: 'blocked', label: 'Blocked' }
+  ]);
+  assert.equal(logic.ticketBoardColumns(statuses, null)[0].status, 'ready');
+});
+
+test('ticketBoardColumns orders only server metadata statuses present and appends extra metadata statuses after known ones', () => {
+  const statuses = [
+    { value: 'draft', label: 'Draft' },
+    { value: 'blocked', label: 'Blocked' },
+    { value: 'ready', label: 'Ready' },
+    { value: 'archived', label: 'Archived' },
+    { value: 'followed', label: 'Followed' }
+  ];
+  assert.deepEqual(logic.ticketBoardColumns(statuses, []), [
+    { status: 'ready', label: 'Ready' },
+    { status: 'followed', label: 'Followed' },
+    { status: 'draft', label: 'Draft' },
+    { status: 'blocked', label: 'Blocked' },
+    { status: 'archived', label: 'Archived' }
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns([{ value: 'ready', label: 'Ready' }], []), [
+    { status: 'ready', label: 'Ready' }
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns(statuses, ['closed', 'ready', 'blocked']), [
+    { status: 'ready', label: 'Ready' },
+    { status: 'blocked', label: 'Blocked' }
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns(statuses, ['closed']), []);
+});
+
+test('ticketBoardColumns falls back to the five raw status shells when metadata is missing or invalid and uses raw labels for blanks', () => {
+  assert.deepEqual(logic.ticketBoardColumns(null, []).map((column) => column.label), [
+    'ready', 'followed', 'draft', 'done', 'closed'
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns([], []).map((column) => column.label), [
+    'ready', 'followed', 'draft', 'done', 'closed'
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns([{ value: '' }, { label: 'Blank' }, null], []).map((column) => column.label), [
+    'ready', 'followed', 'draft', 'done', 'closed'
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns(null, ['closed', 'ready']), [
+    { status: 'ready', label: 'ready' },
+    { status: 'closed', label: 'closed' }
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns([{ value: 'ready', label: '  ' }], []), [
+    { status: 'ready', label: 'ready' }
+  ]);
+  assert.deepEqual(logic.ticketBoardColumns([{ value: 'blocked', label: '' }], []), [
+    { status: 'blocked', label: 'blocked' }
+  ]);
+});
+
+test('ticketBoardColumnUrl builds independent per-column /ticket/list queries with status, page, fixed size, q and home', () => {
+  assert.equal(
+    logic.ticketBoardColumnUrl('ready', 1, logic.DEFAULT_LIST_PAGE_SIZE, '', ''),
+    '/ticket/list?page=1&size=10&status=ready'
+  );
+  assert.equal(
+    logic.ticketBoardColumnUrl('draft', 2, logic.DEFAULT_LIST_PAGE_SIZE, '  bug  ', 'portal'),
+    '/ticket/list?page=2&size=10&q=bug&home=portal&status=draft'
+  );
+  assert.equal(
+    logic.ticketBoardColumnUrl('followed', 3, 10, '100%_\\', ''),
+    '/ticket/list?page=3&size=10&q=100%25_%5C&status=followed'
+  );
+  assert.equal(
+    logic.ticketBoardColumnUrl('done', 1, 0, '', '   '),
+    '/ticket/list?page=1&size=10&status=done'
+  );
+});
+
+test('ticketBoardPager bounds Prev and Next from total and clamps a page past the shrunk last page', () => {
+  assert.deepEqual(logic.ticketBoardPager(0, 1, 10), {
+    page: 1,
+    pages: 1,
+    total: 0,
+    clamped: false,
+    prevDisabled: true,
+    nextDisabled: true,
+    pageInfo: 'Page 1 of 1'
+  });
+  assert.deepEqual(logic.ticketBoardPager(10, 1, 10), {
+    page: 1,
+    pages: 1,
+    total: 10,
+    clamped: false,
+    prevDisabled: true,
+    nextDisabled: true,
+    pageInfo: 'Page 1 of 1'
+  });
+  assert.deepEqual(logic.ticketBoardPager(11, 1, 10), {
+    page: 1,
+    pages: 2,
+    total: 11,
+    clamped: false,
+    prevDisabled: true,
+    nextDisabled: false,
+    pageInfo: 'Page 1 of 2'
+  });
+  assert.deepEqual(logic.ticketBoardPager(25, 2, 10), {
+    page: 2,
+    pages: 3,
+    total: 25,
+    clamped: false,
+    prevDisabled: false,
+    nextDisabled: false,
+    pageInfo: 'Page 2 of 3'
+  });
+  assert.deepEqual(logic.ticketBoardPager(15, 3, 10), {
+    page: 2,
+    pages: 2,
+    total: 15,
+    clamped: true,
+    prevDisabled: false,
+    nextDisabled: true,
+    pageInfo: 'Page 2 of 2'
+  });
+  assert.equal(logic.ticketBoardPager(5, 1).pages, 1);
+});
+
+test('ticketBoardResetPages returns page 1 for every supplied column status only', () => {
+  assert.deepEqual(logic.ticketBoardResetPages([
+    { status: 'ready' },
+    { status: 'draft' },
+    { status: 'closed' }
+  ]), { ready: 1, draft: 1, closed: 1 });
+  assert.deepEqual(logic.ticketBoardResetPages(['ready', 'done']), { ready: 1, done: 1 });
+  assert.deepEqual(logic.ticketBoardResetPages(null), {});
+});
+
+test('ticketBoardFilterKey changes with trimmed keyword, home and selected status set independent of selection order', () => {
+  assert.equal(logic.ticketBoardFilterKey('', [], ''), logic.ticketBoardFilterKey('   ', [], '   '));
+  assert.equal(
+    logic.ticketBoardFilterKey('bug', ['ready', 'draft'], 'ticketbox'),
+    logic.ticketBoardFilterKey('  bug  ', ['draft', 'ready'], ' ticketbox ')
+  );
+  assert.notEqual(logic.ticketBoardFilterKey('bug', ['ready'], ''), logic.ticketBoardFilterKey('fix', ['ready'], ''));
+  assert.notEqual(logic.ticketBoardFilterKey('', ['ready'], ''), logic.ticketBoardFilterKey('', ['draft'], ''));
+  assert.notEqual(logic.ticketBoardFilterKey('', [], 'ticketbox'), logic.ticketBoardFilterKey('', [], ''));
+});
+
+test('ticketBoardResponseApplies rejects stale generations, inactive modes, hidden columns and superseded column tokens', () => {
+  const tokens = { ready: 7, draft: 2 };
+  const active = { active: true, generation: 4, statuses: ['ready', 'draft'], tokens };
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'ready', token: 7 }, active), true);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'draft', token: 2 }, active), true);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 3, status: 'ready', token: 7 }, active), false);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'ready', token: 6 }, active), false);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'closed', token: 1 }, active), false);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'ready', token: 7 }, { active: false, generation: 4, statuses: ['ready'], tokens }), false);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'ready', token: 7 }, { active: true, generation: 4, statuses: ['ready'] }), false);
+  assert.equal(logic.ticketBoardResponseApplies(null, active), false);
+  assert.equal(logic.ticketBoardResponseApplies({ generation: 4, status: 'ready', token: 7 }, null), false);
+});
+
+test('embedded Tickets board markup and layout switch render the board only on the desktop Tickets tab and keep narrow and Deleted paths', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /<div id="ticket-table-wrap" class="table-wrap">[\s\S]*?<\/div>\s*<div id="ticket-board" class="ticket-board" hidden><\/div>\s*<div id="narrow-ticket-list" class="narrow-list" hidden><\/div>\s*<footer id="ticket-pager" class="pager">/);
+  assert.match(index, /function ticketBoardActive\(\) \{\s*return !narrowMedia\.matches && state\.tab === TicketboxTicketLogic\.TAB_TICKETS;\s*\}/);
+  assert.match(extractEmbeddedFunction(index, 'function narrowModeActive() {'), /return narrowMedia\.matches &&\s*\(state\.tab === TicketboxTicketLogic\.TAB_TICKETS \|\| state\.tab === TicketboxTicketLogic\.TAB_DELETED\);/);
+  assert.match(
+    index,
+    /function applyNarrowLayout\(\) \{[\s\S]*?var narrow = narrowModeActive\(\);[\s\S]*?var board = typeof ticketBoardActive === 'function' && ticketBoardActive\(\);[\s\S]*?classList\.toggle\('narrow-list-mode', narrow\);[\s\S]*?byId\('ticket-table-wrap'\)\.hidden = narrow \|\| board;[\s\S]*?byId\('narrow-ticket-list'\)\.hidden = !narrow;[\s\S]*?byId\('ticket-board'\)\.hidden = !board;[\s\S]*?byId\('ticket-pager'\)\.hidden = board;[\s\S]*?return narrow;/
+  );
+  assert.match(index, /function renderTab\(\) \{[\s\S]*?applyNarrowLayout\(\);[\s\S]*?renderTicketBoardIfActive\(\);[\s\S]*?renderAgentSummary\(\);[\s\S]*?\}/);
+  assert.match(index, /async function switchTab\(tab\) \{[\s\S]*?stopTicketBoard\(\);[\s\S]*?state\.tab = tab;[\s\S]*?renderTab\(\);[\s\S]*?if \(tab === TicketboxTicketLogic\.TAB_AGENTS\) \{\s*return loadAgentsTab\(options\);/);
+  assert.match(index, /async function switchTab\(tab\) \{[\s\S]*?if \(typeof ticketBoardActive === 'function' && ticketBoardActive\(\)\) \{[\s\S]*?await loadTicketBoard\(true, false\);[\s\S]*?return;\s*\}[\s\S]*?await loadList\(1\);/);
+  assert.match(index, /function onNarrowMediaChange\(\) \{[\s\S]*?if \(applyNarrowLayout\(\)\) \{\s*renderNarrowList\(currentTickets\);\s*\}[\s\S]*?if \(typeof handleTicketBoardModeChange === 'function'\) \{\s*handleTicketBoardModeChange\(\);\s*\}/);
+  assert.match(index, /async function handleTicketBoardModeChange\(\) \{[\s\S]*?if \(state\.tab !== TicketboxTicketLogic\.TAB_TICKETS\) \{\s*return;\s*\}[\s\S]*?if \(ticketBoardActive\(\)\) \{[\s\S]*?listSeq\+\+;[\s\S]*?try \{\s*await loadTicketBoard\(true, false\);\s*\} catch \(err\) \{\s*showError\('page-error', err\.message\);\s*\}[\s\S]*?return;\s*\}[\s\S]*?boardSeq\+\+;[\s\S]*?refresh\(1\);[\s\S]*?\}/);
+});
+
+test('embedded Tickets board renders neutral columns with pill, server count, scrolling card list and per-column pager', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function boardVisibleColumns\(\) \{\s*return TicketboxTicketLogic\.ticketBoardColumns\(state\.statuses, selectedStatuses\(\)\);\s*\}/);
+  assert.match(index, /function renderTicketBoard\(\) \{[\s\S]*?var root = byId\('ticket-board'\);[\s\S]*?var columns = boardVisibleColumns\(\);/);
+  assert.match(index, /function ticketBoardColumnNode\(column\) \{[\s\S]*?section\.className = 'ticket-board-column';[\s\S]*?section\.setAttribute\('data-status', column\.status\);[\s\S]*?header\.className = 'ticket-board-column-head';[\s\S]*?statusPill\(column\.status, column\.label\)[\s\S]*?count\.className = 'ticket-board-column-count';[\s\S]*?list\.className = 'ticket-board-card-list';/);
+  const columnFunction = index.match(/function ticketBoardColumnNode\(column\) \{[\s\S]*?\n  \}/);
+  assert.ok(columnFunction, 'missing ticketBoardColumnNode');
+  const renderBoard = extractEmbeddedFunction(index, 'function renderTicketBoard() {');
+  assert.match(renderBoard, /root\.appendChild\(ticketBoardColumnNode\(column\)\);/);
+  assert.equal(renderBoard.includes('visibleStatuses'), false);
+  assert.equal(/status-tone-/.test(columnFunction[0]), false, 'status color must only live in the header pill, not the column element');
+  const pagerFunction = index.match(/function ticketBoardPagerNode\(status, columnState\) \{[\s\S]*?\n  \}/);
+  assert.ok(pagerFunction, 'missing ticketBoardPagerNode');
+  assert.match(pagerFunction[0], /TicketboxTicketLogic\.ticketBoardPager\(columnState\.total, columnState\.page, state\.size\)/);
+  assert.match(pagerFunction[0], /prev\.textContent = 'Prev';/);
+  assert.match(pagerFunction[0], /prev\.disabled = pager\.prevDisabled \|\| columnState\.pending;/);
+  assert.match(pagerFunction[0], /prev\.setAttribute\('data-focus-key', 'board-prev:' \+ status\);/);
+  assert.match(pagerFunction[0], /info\.textContent = pager\.pageInfo;/);
+  assert.match(pagerFunction[0], /next\.textContent = 'Next';/);
+  assert.match(pagerFunction[0], /next\.disabled = pager\.nextDisabled \|\| columnState\.pending;/);
+  assert.match(pagerFunction[0], /next\.setAttribute\('data-focus-key', 'board-next:' \+ status\);/);
+  assert.match(pagerFunction[0], /changeBoardPage\(status, -1\)/);
+  assert.match(pagerFunction[0], /changeBoardPage\(status, 1\)/);
+  assert.match(index, /function renderTicketBoard\(\) \{[\s\S]*?if \(columnState\.tickets\.length === 0\) \{[\s\S]*?empty\.className = 'ticket-board-empty';[\s\S]*?empty\.textContent = 'No tickets';[\s\S]*?\}/);
+});
+
+test('embedded Tickets board cards carry checkbox, title markers, home chip, updated time, Edit action and click-to-view', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const card = extractEmbeddedFunction(index, 'function ticketBoardCard(ticket, tickets) {');
+  assert.match(card, /article\.className = 'ticket-card';/);
+  assert.match(card, /var selection = TicketboxTicketLogic\.spawnRowSelection\(ticket, spawnSelection\);/);
+  assert.match(card, /if \(selection\.visible\) \{[\s\S]*?check\.className = 'ticket-card-check';[\s\S]*?check\.addEventListener\('click', function \(event\) \{\s*event\.stopPropagation\(\);\s*\}\);[\s\S]*?var checkbox = spawnCheckbox\(ticket, tickets, selection, renderTicketBoard\);\s*checkbox\.setAttribute\('data-focus-key', 'board-check:' \+ ticket\.id\);\s*check\.appendChild\(checkbox\);/);
+  assert.match(card, /var title = document\.createElement\('button'\);\s*title\.type = 'button';\s*title\.className = 'ticket-card-title';\s*title\.textContent = ticket\.title \|\| '';\s*title\.title = TicketboxTicketLogic\.titleTooltip\(ticket\.title, ticket\.id\);\s*title\.setAttribute\('data-focus-key', 'board-title:' \+ ticket\.id\);\s*title\.addEventListener\('click', function \(event\) \{\s*event\.stopPropagation\(\);\s*openView\(ticket\);\s*\}\);/);
+  assert.match(card, /var prioritizedMarker = prioritizedMarkerNode\(TicketboxTicketLogic\.prioritizedMarkerView\(ticket\)\);[\s\S]*?titleLine\.appendChild\(prioritizedMarker\);/);
+  assert.match(card, /var badgeView = TicketboxTicketLogic\.unreadBadgeView\(ticket\.unreadCommentCount\);[\s\S]*?titleLine\.appendChild\(unreadBadgeNode\(badgeView\)\);/);
+  assert.match(card, /var home = document\.createElement\('span'\);[\s\S]*?home\.className = 'ticket-card-home';[\s\S]*?home\.textContent = ticket\.home \|\| '';/);
+  assert.match(card, /var agent = narrowAgentIndicator\(ticket, false\);\s*if \(agent\) \{\s*meta\.appendChild\(agent\);\s*\}/);
+  assert.match(card, /foot\.appendChild\(narrowTime\('Updated', ticket\.updatedAt\)\);/);
+  assert.match(card, /TicketboxTicketLogic\.rowActions\(ticket, false\)\.forEach\(function \(action\) \{[\s\S]*?var button = actionButtonNode\(ticket, action, true\);[\s\S]*?button\.className = 'ticket-card-edit';[\s\S]*?button\.setAttribute\('data-focus-key', 'board-edit:' \+ ticket\.id\);[\s\S]*?foot\.appendChild\(button\);/);
+  assert.match(card, /article\.addEventListener\('click', function \(event\) \{\s*if \(event\.target && event\.target\.closest && event\.target\.closest\('button, input, label'\)\) \{\s*return;\s*\}\s*openView\(ticket\);\s*\}\);/);
+});
+
+test('embedded Tickets board loads independent column pages, resets pages on filter changes, clamps shrinking pages and discards stale responses', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var boardSeq = 0;/);
+  assert.match(index, /var boardTokens = Object\.create\(null\);/);
+  assert.match(index, /var boardFilterKey = '';/);
+  assert.match(index, /var boardState = Object\.create\(null\);/);
+  const loadStart = index.indexOf('async function loadTicketBoard(');
+  const loadEnd = index.indexOf('\n  }\n', loadStart);
+  assert.ok(loadStart !== -1 && loadEnd !== -1, 'missing loadTicketBoard');
+  const load = index.slice(loadStart, loadEnd);
+  assert.match(load, /var generation = \+\+boardSeq;/);
+  assert.match(load, /var columns = boardVisibleColumns\(\);/);
+  assert.match(load, /if \(resetPages\) \{\s*resetBoardColumnPages\(columns\);\s*\}/);
+  assert.match(load, /boardFilterKey = currentBoardFilterKey\(\);/);
+  assert.match(index, /function nextBoardColumnToken\(status\) \{\s*boardTokens\[status\] = \(boardTokens\[status\] \|\| 0\) \+ 1;\s*return boardTokens\[status\];\s*\}/);
+  assert.match(index, /function boardColumnUrl\(status, page\) \{[\s\S]*?TicketboxTicketLogic\.ticketBoardColumnUrl\([\s\S]*?status,[\s\S]*?page,[\s\S]*?state\.size,[\s\S]*?byId\('filter-q'\)\.value,[\s\S]*?byId\('filter-home'\)\.value/);
+  assert.match(load, /var token = nextBoardColumnToken\(column\.status\);/);
+  assert.match(load, /fetchBoardColumnPage\(column\.status, requestedPage, generation, token\)/);
+  assert.equal(load.includes('loadBoardColumnData'), false);
+  assert.equal(load.includes('if (pager.clamped)'), false);
+  assert.match(load, /Promise\.all/);
+  assert.match(index, /function applyTicketBoardResults\(results, quiet, updateMetadata\) \{[\s\S]*?TicketboxTicketLogic\.ticketBoardResponseApplies\(/);
+  assert.match(index, /function applyTicketBoardResults\(results, quiet, updateMetadata\) \{[\s\S]*?tokens: boardTokens/);
+  assert.match(index, /ticketBoardResponseApplies\([\s\S]*?\{ generation: result\.generation, status: result\.status, token: result\.token \}/);
+  assert.match(load, /renderTicketBoard\(\);/);
+  const pageLoad = extractEmbeddedFunction(index, 'async function loadBoardColumnPage(status, page) {');
+  assert.equal(pageLoad.includes('++boardSeq'), false, 'per-column page load must not advance the board generation');
+  assert.match(pageLoad, /var generation = boardSeq;/);
+  assert.match(pageLoad, /var token = nextBoardColumnToken\(status\);/);
+  assert.match(pageLoad, /result = await fetchBoardColumnPage\(status, page, generation, token\);/);
+  assert.equal(pageLoad.includes('loadBoardColumnData'), false);
+  assert.equal(pageLoad.includes('if (pager.clamped'), false);
+  assert.match(index, /function applyTicketBoardResults\(results, quiet, updateMetadata\) \{[\s\S]*?TicketboxTicketLogic\.refreshErrorVisible\(quiet\)/);
+  assert.match(
+    index,
+    /async function refresh\(page, quiet\) \{[\s\S]*?if \(typeof ticketBoardActive === 'function' && ticketBoardActive\(\)\) \{\s*try \{\s*await refreshTicketBoard\(quiet\);\s*\} catch \(err\) \{\s*if \(TicketboxTicketLogic\.refreshErrorVisible\(quiet\)\) \{\s*showError\('page-error', err\.message \|\| 'Request failed'\);\s*\}\s*\}\s*return;\s*\}[\s\S]*?await loadList\(page\);/
+  );
+  assert.match(index, /function refreshTicketBoard\(quiet\) \{[\s\S]*?var resetPages = currentBoardFilterKey\(\) !== boardFilterKey;[\s\S]*?return loadTicketBoard\(resetPages, quiet\);/);
+  assert.match(index, /function clearSpawnSelection\(\) \{[\s\S]*?renderTable\(currentTickets\);\s*\}/);
+  const renderTableBody = extractEmbeddedFunction(index, 'function renderTable(tickets) {');
+  assert.match(renderTableBody, /renderTicketBoardIfActive\(\);/);
+  assert.equal(renderTableBody.includes("typeof ticketBoardActive === 'function' && ticketBoardActive()"), false, 'renderTable must reuse renderTicketBoardIfActive');
+  assert.match(index, /function setViewActionPending\(pending\) \{[\s\S]*?#tickets \.row-actions button, #narrow-ticket-list \.narrow-action, #ticket-board \.ticket-card-edit/);
+});
+
+test('embedded Tickets board column loader refetches until a shrinking total is in range', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pageLoader = extractEmbeddedFunction(index, 'async function fetchBoardColumnPage(status, page, generation, token) {');
+  const responses = [
+    { total: 15, size: 10, tickets: [{ id: 'would-be-page-2' }] },
+    { total: 5, size: 10, tickets: [{ id: 'would-be-page-1' }] },
+    { total: 5, size: 10, tickets: [{ id: 'page-1' }] }
+  ];
+  const requests = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    state: { size: 10 },
+    loadBoardColumnData(status, page, generation, token) {
+      requests.push({ status, page, generation, token });
+      const data = responses.shift();
+      return Promise.resolve({ data, generation, token });
+    }
+  };
+  vm.runInNewContext(pageLoader, sandbox);
+  const result = await sandbox.fetchBoardColumnPage('ready', 3, 7, 4);
+  assert.deepEqual(requests.map((request) => request.page), [3, 2, 1]);
+  assert.deepEqual(requests.map((request) => request.status), ['ready', 'ready', 'ready']);
+  assert.deepEqual(requests.map((request) => request.generation), [7, 7, 7]);
+  assert.deepEqual(requests.map((request) => request.token), [4, 4, 4]);
+  assert.equal(result.status, 'ready');
+  assert.equal(result.page, 1);
+  assert.equal(result.generation, 7);
+  assert.equal(result.token, 4);
+  assert.equal(result.data.total, 5);
+  assert.equal(result.data.tickets[0].id, 'page-1');
+  assert.match(pageLoader, /while \(true\) \{[\s\S]*?TicketboxTicketLogic\.ticketBoardPager\(total, current, size\)[\s\S]*?if \(!pager\.clamped\) \{\s*return /);
+  assert.equal(pageLoader.includes('pager.clamped &&'), false);
+});
+
+test('embedded Tickets board follows up when a full load discovers new visible status columns', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const load = extractEmbeddedFunction(index, 'async function loadTicketBoard(resetPages, quiet) {');
+  assert.match(load, /var requestedStatuses = columns\.map\(function \(column\) \{ return column\.status; \}\);/);
+  assert.match(load, /await applyTicketBoardResults\(results, quiet, true\);\s*if \(!ticketBoardActive\(\) \|\| generation !== boardSeq\) \{\s*return;\s*\}\s*if \(boardVisibleColumns\(\)\.some\(function \(column\) \{\s*return requestedStatuses\.indexOf\(column\.status\) === -1;\s*\}\)\) \{\s*await loadTicketBoard\(false, quiet\);\s*\}/);
+  function makeLoaderSandbox(onApply) {
+    const sandbox = {
+      active: true,
+      visible: logic.ticketBoardColumns([], []),
+      loads: [],
+      fetches: [],
+      resets: [],
+      ticketBoardActive() { return sandbox.active; },
+      loadAgentSummary() {},
+      boardVisibleColumns() { return sandbox.visible; },
+      resetBoardColumnPages(columns) { sandbox.resets.push(Array.from(columns, (column) => column.status)); },
+      currentBoardFilterKey() { return 'filters'; },
+      boardColumnState(status) { return { status, page: 1, total: 0, tickets: [], pending: false }; },
+      nextBoardColumnToken() { return 1; },
+      fetchBoardColumnPage(status, page, generation, token) {
+        sandbox.fetches.push(status);
+        return Promise.resolve({ status, data: { total: 0, tickets: [] }, page, generation, token });
+      },
+      renderTicketBoard() {},
+      applyTicketBoardResults(results, quiet, updateMetadata) {
+        sandbox.loads.push(Array.from(results, (result) => result.status));
+        if (onApply) onApply(sandbox, sandbox.loads.length);
+        return Promise.resolve();
+      }
+    };
+    vm.runInNewContext('var boardSeq = 0;\nvar boardFilterKey = "";\n' + load, sandbox);
+    return sandbox;
+  }
+  const discovered = makeLoaderSandbox((sandbox, loadCount) => {
+    if (loadCount === 1) {
+      sandbox.visible = logic.ticketBoardColumns([
+        { value: 'ready', label: 'Ready' },
+        { value: 'blocked', label: 'Blocked' }
+      ], []);
+    }
+  });
+  await discovered.loadTicketBoard(true, false);
+  assert.deepEqual(discovered.loads, [
+    ['ready', 'followed', 'draft', 'done', 'closed'],
+    ['ready', 'blocked']
+  ]);
+  assert.deepEqual(discovered.fetches, [
+    'ready', 'followed', 'draft', 'done', 'closed',
+    'ready', 'blocked'
+  ]);
+  assert.deepEqual(discovered.resets, [['ready', 'followed', 'draft', 'done', 'closed']]);
+  assert.equal(discovered.boardSeq, 2);
+  const superseded = makeLoaderSandbox((sandbox, loadCount) => {
+    if (loadCount === 1) {
+      sandbox.visible = logic.ticketBoardColumns([
+        { value: 'ready', label: 'Ready' },
+        { value: 'blocked', label: 'Blocked' }
+      ], []);
+      sandbox.boardSeq += 1;
+    }
+  });
+  await superseded.loadTicketBoard(true, false);
+  assert.deepEqual(superseded.loads, [['ready', 'followed', 'draft', 'done', 'closed']]);
+  assert.deepEqual(superseded.fetches, ['ready', 'followed', 'draft', 'done', 'closed']);
+  assert.equal(superseded.boardSeq, 2);
+});
+
+test('embedded Tickets board guards per-column paging with a per-column pending state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /boardState\[status\] = \{ page: 1, total: 0, tickets: \[\], pending: false \};/);
+  const change = extractEmbeddedFunction(index, 'function changeBoardPage(status, delta) {');
+  assert.match(change, /var columnState = boardColumnState\(status\);\s*if \(columnState\.pending\) \{\s*return;\s*\}/);
+  assert.match(change, /loadBoardColumnPage\(status, target\);/);
+  const load = extractEmbeddedFunction(index, 'async function loadTicketBoard(resetPages, quiet) {');
+  assert.match(load, /columnState\.pending = true;/);
+  assert.match(load, /columnState\.pending = true;[\s\S]*?renderTicketBoard\(\);/);
+  const pageLoad = extractEmbeddedFunction(index, 'async function loadBoardColumnPage(status, page) {');
+  assert.match(pageLoad, /var columnState = boardColumnState\(status\);\s*if \(columnState\.pending\) \{\s*return;\s*\}/);
+  assert.match(pageLoad, /var token = nextBoardColumnToken\(status\);\s*columnState\.pending = true;/);
+  assert.match(pageLoad, /columnState\.pending = true;[\s\S]*?renderTicketBoard\(\);/);
+  const catchBlock = pageLoad.match(/catch \(err\) \{[\s\S]*?\n    \}/);
+  assert.ok(catchBlock, 'missing page load catch block');
+  assert.match(catchBlock[0], /result = \{ status: status, error: err, generation: generation, token: token \};/);
+  assert.equal(catchBlock[0].includes('showError'), false, 'page load errors must flow through the board result rule');
+  assert.match(pageLoad, /await applyTicketBoardResults\(\[result\], false, false\);/);
+  assert.match(
+    index,
+    /function applyTicketBoardResults\(results, quiet, updateMetadata\) \{[\s\S]*?if \(!TicketboxTicketLogic\.ticketBoardResponseApplies\([\s\S]*?return;\s*\}[\s\S]*?var columnState = boardColumnState\(result\.status\);\s*columnState\.pending = false;/
+  );
+});
+
+test('embedded Tickets board applies metadata and status filters only on full board loads', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const load = extractEmbeddedFunction(index, 'async function loadTicketBoard(resetPages, quiet) {');
+  assert.match(load, /await applyTicketBoardResults\(results, quiet, true\);/);
+  const pageLoad = extractEmbeddedFunction(index, 'async function loadBoardColumnPage(status, page) {');
+  assert.match(pageLoad, /await applyTicketBoardResults\(\[result\], false, false\);/);
+  const apply = extractEmbeddedFunction(index, 'function applyTicketBoardResults(results, quiet, updateMetadata) {');
+  assert.match(apply, /if \(updateMetadata\) \{\s*metadataData = result\.data;\s*\}/);
+  assert.match(apply, /if \(updateMetadata && metadataData\) \{[\s\S]*?renderStatusFilters\(\);\s*applyLimits\(\);/);
+});
+
+test('embedded Tickets board logs each failed column error and keeps the first page error', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const apply = extractEmbeddedFunction(index, 'function applyTicketBoardResults(results, quiet, updateMetadata) {');
+  assert.match(apply, /results\.forEach\(function \(result\) \{\s*if \(result\.error\) \{\s*console\.warn\('Failed to load board column ' \+ result\.status, result\.error\);\s*\}/);
+  assert.match(apply, /if \(result\.error\) \{\s*if \(!firstError\) \{\s*firstError = result\.error;\s*\}\s*return;\s*\}/);
+  assert.match(apply, /if \(firstError\) \{\s*if \(TicketboxTicketLogic\.refreshErrorVisible\(quiet\)\) \{\s*showError\('page-error', firstError\.message \|\| 'Request failed'\);\s*\}\s*return;\s*\}\s*if \(updateMetadata\) \{\s*showError\('page-error', ''\);\s*\}/);
+});
+
+test('embedded Tickets board clears the page error only on a successful full board load', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const apply = extractEmbeddedFunction(index, 'function applyTicketBoardResults(results, quiet, updateMetadata) {');
+  const errors = [];
+  const sandbox = {
+    console: { warn() {} },
+    TicketboxTicketLogic: logic,
+    boardSeq: 1,
+    boardTokens: { ready: 1 },
+    active: true,
+    states: {},
+    state: { size: 10, statuses: [{ value: 'ready', label: 'Ready' }], statusesLoaded: true, maxTitleLen: 0, maxHomeLen: 0 },
+    ticketBoardActive() { return sandbox.active; },
+    boardVisibleColumns() { return [{ status: 'ready' }]; },
+    boardColumnState(status) {
+      if (!sandbox.states[status]) sandbox.states[status] = { page: 1, total: 0, tickets: [], pending: false };
+      return sandbox.states[status];
+    },
+    renderTicketBoard() {},
+    renderStatusFilters() {},
+    applyLimits() {},
+    byId() { return { disabled: false }; },
+    showError(id, message) { errors.push([id, message]); }
+  };
+  vm.runInNewContext(apply, sandbox);
+  const success = { status: 'ready', data: { page: 1, total: 5, size: 10, tickets: [] }, page: 1, generation: 1, token: 1 };
+  const failure = { status: 'ready', error: new Error('boom'), generation: 1, token: 1 };
+  const columnFailure = { status: 'ready', error: new Error('column failed'), generation: 1, token: 1 };
+  await sandbox.applyTicketBoardResults([failure], false, true);
+  assert.deepEqual(errors, [['page-error', 'boom']]);
+  errors.length = 0;
+  await sandbox.applyTicketBoardResults([success], false, false);
+  assert.deepEqual(errors, [], 'a successful single-column page must not clear another load error');
+  await sandbox.applyTicketBoardResults([columnFailure], false, false);
+  assert.deepEqual(errors, [['page-error', 'column failed']]);
+  errors.length = 0;
+  await sandbox.applyTicketBoardResults([success], false, true);
+  assert.deepEqual(errors, [['page-error', '']]);
+  errors.length = 0;
+  await sandbox.applyTicketBoardResults([{ status: 'ready', error: new Error('quiet boom'), generation: 1, token: 1 }], true, true);
+  assert.deepEqual(errors, []);
+});
+
+test('embedded Tickets board stores the effective returned response page in column state', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const apply = extractEmbeddedFunction(index, 'function applyTicketBoardResults(results, quiet, updateMetadata) {');
+  const sandbox = {
+    console: { warn() {} },
+    TicketboxTicketLogic: logic,
+    boardSeq: 1,
+    boardTokens: { ready: 1 },
+    active: true,
+    states: {},
+    errors: [],
+    state: { size: 10, statuses: [], statusesLoaded: false, maxTitleLen: 0, maxHomeLen: 0 },
+    ticketBoardActive() { return sandbox.active; },
+    boardVisibleColumns() { return [{ status: 'ready' }]; },
+    boardColumnState(status) {
+      if (!sandbox.states[status]) sandbox.states[status] = { page: 1, total: 0, tickets: [], pending: false };
+      return sandbox.states[status];
+    },
+    renderTicketBoard() {},
+    renderStatusFilters() {},
+    applyLimits() {},
+    byId() { return { disabled: false }; },
+    showError(id, message) { sandbox.errors.push([id, message]); }
+  };
+  vm.runInNewContext(apply, sandbox);
+  function result(data, resultPage) {
+    return { status: 'ready', data, page: resultPage, generation: 1, token: 1 };
+  }
+  await sandbox.applyTicketBoardResults([result({ page: 2, total: 25, size: 10, tickets: [{ id: 'from-server' }] }, 1)], false, false);
+  assert.equal(sandbox.states.ready.page, 2);
+  assert.equal(sandbox.states.ready.total, 25);
+  assert.deepEqual(Array.from(sandbox.states.ready.tickets, (ticket) => ticket.id), ['from-server']);
+  await sandbox.applyTicketBoardResults([result({ page: 9, total: 15, size: 10, tickets: [] }, 9)], false, false);
+  assert.equal(sandbox.states.ready.page, 2);
+  await sandbox.applyTicketBoardResults([result({ total: 25, size: 10, tickets: [] }, 3)], false, false);
+  assert.equal(sandbox.states.ready.page, 3);
+  await sandbox.applyTicketBoardResults([result({ page: 0, total: 35, size: 10, tickets: [] }, 4)], false, false);
+  assert.equal(sandbox.states.ready.page, 4);
+  assert.match(
+    apply,
+    /var returnedPage = typeof result\.data\.page === 'number' && isFinite\(result\.data\.page\) && result\.data\.page > 0\s*\? result\.data\.page\s*: result\.page \|\| columnState\.page;\s*var pager = TicketboxTicketLogic\.ticketBoardPager\(total, returnedPage, size\);/
+  );
+});
+
+test('embedded Tickets board catches mode-change load errors and applies results with hoisted active state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const modeChange = extractEmbeddedFunction(index, 'async function handleTicketBoardModeChange() {');
+  assert.match(modeChange, /if \(ticketBoardActive\(\)\) \{[\s\S]*?try \{\s*await loadTicketBoard\(true, false\);\s*\} catch \(err\) \{\s*showError\('page-error', err\.message\);\s*\}[\s\S]*?return;\s*\}/);
+  const apply = extractEmbeddedFunction(index, 'function applyTicketBoardResults(results, quiet, updateMetadata) {');
+  assert.match(apply, /var active = \{\s*active: ticketBoardActive\(\),\s*generation: boardSeq,\s*statuses: boardVisibleColumns\(\)\.map\(function \(column\) \{ return column\.status; \}\),\s*tokens: boardTokens\s*\};\s*results\.forEach\(function \(result\) \{/);
+  assert.equal(apply.includes('generation !== boardSeq'), false);
+  assert.equal(apply.includes('!ticketBoardActive()'), false);
+});
+
+test('embedded Tickets board preserves column scroll and focused control across renders', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const capture = extractEmbeddedFunction(index, 'function boardScrollPositions(root) {');
+  const restore = extractEmbeddedFunction(index, 'function restoreBoardScrollPositions(root, positions) {');
+  const restoreFocus = extractEmbeddedFunction(index, 'function restoreBoardFocus(root, key) {');
+  const sandbox = {};
+  vm.runInNewContext([capture, restore, restoreFocus].join('\n'), sandbox);
+  function section(status, list) {
+    return {
+      getAttribute(name) { return name === 'data-status' ? status : null; },
+      querySelector(selector) { return selector === '.ticket-board-card-list' ? list : null; }
+    };
+  }
+  function rootWith(sections, controls) {
+    return {
+      querySelectorAll(selector) {
+        if (selector === '.ticket-board-column') return sections;
+        if (selector === '[data-focus-key]') return controls;
+        return [];
+      }
+    };
+  }
+  const positions = sandbox.boardScrollPositions(rootWith([
+    section('ready', { scrollTop: 120 }),
+    section('done', { scrollTop: 40 })
+  ], []));
+  assert.deepEqual(Object.assign({}, positions), { ready: 120, done: 40 });
+  const nextReady = { scrollTop: 0 };
+  const nextDone = { scrollTop: 0 };
+  const nextDraft = { scrollTop: 6 };
+  sandbox.restoreBoardScrollPositions(rootWith([
+    section('ready', nextReady),
+    section('done', nextDone),
+    section('draft', nextDraft)
+  ], []), positions);
+  assert.equal(nextReady.scrollTop, 120);
+  assert.equal(nextDone.scrollTop, 40);
+  assert.equal(nextDraft.scrollTop, 6);
+  function control(key, disabled) {
+    return {
+      disabled,
+      focused: false,
+      getAttribute(name) { return name === 'data-focus-key' ? key : null; },
+      focus() { this.focused = true; }
+    };
+  }
+  const title = control('board-title:a', false);
+  assert.equal(sandbox.restoreBoardFocus(rootWith([], [control('board-edit:z', true), title]), 'board-title:a'), true);
+  assert.equal(title.focused, true);
+  const disabled = control('board-check:b', true);
+  assert.equal(sandbox.restoreBoardFocus(rootWith([], [disabled]), 'board-check:b'), false);
+  assert.equal(disabled.focused, false);
+  assert.equal(sandbox.restoreBoardFocus(rootWith([], [title]), 'board-title:missing'), true);
+  assert.equal(sandbox.restoreBoardFocus(rootWith([], [title]), ''), true);
+  assert.match(index, /var boardFocusKey = '';/);
+  const render = extractEmbeddedFunction(index, 'function renderTicketBoard() {');
+  assert.match(render, /var scrollPositions = boardScrollPositions\(root\);\s*var active = document\.activeElement;\s*if \(active && typeof active\.getAttribute === 'function' && root\.contains\(active\)\) \{\s*boardFocusKey = active\.getAttribute\('data-focus-key'\) \|\| '';\s*\} else if \(active && active !== document\.body\) \{\s*boardFocusKey = '';\s*\}\s*root\.textContent = '';/);
+  assert.match(render, /root\.appendChild\(ticketBoardColumnNode\(column\)\);\s*\}\);\s*restoreBoardScrollPositions\(root, scrollPositions\);\s*if \(restoreBoardFocus\(root, boardFocusKey\)\) \{\s*boardFocusKey = '';\s*\}/);
+  assert.match(index, /function stopTicketBoard\(\) \{[\s\S]*?boardFocusKey = '';/);
+  assert.match(index, /function handleTicketBoardModeChange\(\) \{[\s\S]*?boardFocusKey = '';/);
+});
+
+test('embedded Tickets board fits extra server status columns in one grid row using the shared status order length', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const render = extractEmbeddedFunction(index, 'function renderTicketBoard() {');
+  assert.match(render, /root\.style\.gridTemplateColumns = 'repeat\(' \+ Math\.max\(TicketboxTicketLogic\.TICKET_BOARD_STATUS_ORDER\.length, columns\.length\) \+ ', minmax\(0, 1fr\)\)';/);
+  assert.equal(render.includes('Math.max(5'), false);
+  const style = index.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const board = style.match(/\.ticket-board\s*\{([^}]*)\}/);
+  assert.ok(board, 'missing .ticket-board style');
+  assert.match(board[1], /display:\s*grid/);
+  assert.equal(/grid-template-columns/.test(board[1]), false, 'board grid columns must be set from renderTicketBoard, not duplicated in CSS');
+});
+
+test('embedded Tickets board column CSS uses neutral borders and surfaces, no colored top accent, and scrolls cards inside a fixed-height list', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const style = index.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const board = style.match(/\.ticket-board\s*\{([^}]*)\}/);
+  assert.ok(board, 'missing .ticket-board style');
+  assert.match(board[1], /display:\s*grid/);
+  assert.equal(/grid-template-columns/.test(board[1]), false, 'board grid columns must be set from renderTicketBoard, not duplicated in CSS');
+  const column = style.match(/\.ticket-board-column\s*\{([^}]*)\}/);
+  assert.ok(column, 'missing .ticket-board-column style');
+  assert.match(column[1], /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(column[1], /background:\s*var\(--surface\)/);
+  assert.equal(/border-top/.test(column[1]), false, 'board column must have no colored top accent border');
+  assert.equal(/status-/.test(column[1]), false, 'board column surface must stay neutral');
+  const columnStatusRules = [...style.matchAll(/\.ticket-board-column[^{},]*status-tone[^{}]*\{([^}]*)\}/g)];
+  assert.equal(columnStatusRules.length, 0, 'no status-tone rule may style the board column border or accent');
+  const list = style.match(/\.ticket-board-card-list\s*\{([^}]*)\}/);
+  assert.ok(list, 'missing .ticket-board-card-list style');
+  assert.match(list[1], /overflow-y:\s*auto/);
+  assert.match(list[1], /height:\s*calc\(100vh - 330px\)/);
+  const pager = style.match(/\.ticket-board-column-pager\s*\{([^}]*)\}/);
+  assert.ok(pager, 'missing .ticket-board-column-pager style');
+  assert.match(pager[1], /display:\s*flex/);
+  const cardTitle = style.match(/\.ticket-card-title\s*\{([^}]*)\}/);
+  assert.ok(cardTitle, 'missing .ticket-card-title style');
+  assert.match(cardTitle[1], /padding:\s*0/);
+  assert.match(cardTitle[1], /border:\s*none/);
+  assert.match(cardTitle[1], /background:\s*none/);
+  assert.match(cardTitle[1], /font:\s*inherit/);
+  const cardTitleFocus = style.match(/\.ticket-card-title:focus-visible\s*\{([^}]*)\}/);
+  assert.ok(cardTitleFocus, 'missing .ticket-card-title focus-visible style');
+  assert.match(cardTitleFocus[1], /outline:\s*2px solid var\(--accent\)/);
 });
 
 test('embedded Agent Chat command autocomplete lists local undo and redo commands', async () => {
