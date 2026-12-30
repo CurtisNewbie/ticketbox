@@ -35686,15 +35686,31 @@ test('embedded Tickets board fits extra server status columns in one grid row us
   assert.equal(/grid-template-columns/.test(board[1]), false, 'board grid columns must be set from renderTicketBoard, not duplicated in CSS');
 });
 
-test('embedded Tickets board column CSS uses neutral borders and surfaces, no colored top accent, and scrolls cards inside a fixed-height list', () => {
+test('embedded Tickets board column CSS uses neutral borders and surfaces, no colored top accent, and fills remaining viewport height with scrolling cards', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const style = index.match(/<style>([\s\S]*?)<\/style>/)[1];
   const board = style.match(/\.ticket-board\s*\{([^}]*)\}/);
   assert.ok(board, 'missing .ticket-board style');
   assert.match(board[1], /display:\s*grid/);
   assert.equal(/grid-template-columns/.test(board[1]), false, 'board grid columns must be set from renderTicketBoard, not duplicated in CSS');
+  const boardModeMain = style.match(/main#app-main:has\(#ticket-board:not\(\[hidden\]\)\)\s*\{([^}]*)\}/);
+  assert.ok(boardModeMain, 'missing board-mode main style');
+  assert.match(boardModeMain[1], /display:\s*flex/);
+  assert.match(boardModeMain[1], /flex-direction:\s*column/);
+  assert.match(boardModeMain[1], /min-height:\s*100dvh/);
+  const boardModeTickets = style.match(/main#app-main:has\(#ticket-board:not\(\[hidden\]\)\)\s*>\s*#tickets-view\s*\{([^}]*)\}/);
+  assert.ok(boardModeTickets, 'missing board-mode tickets view style');
+  assert.match(boardModeTickets[1], /display:\s*flex/);
+  assert.match(boardModeTickets[1], /flex:\s*1/);
+  assert.match(boardModeTickets[1], /min-height:\s*0/);
+  const boardModeBoard = style.match(/main#app-main:has\(#ticket-board:not\(\[hidden\]\)\)\s+#ticket-board\s*\{([^}]*)\}/);
+  assert.ok(boardModeBoard, 'missing board-mode board style');
+  assert.match(boardModeBoard[1], /flex:\s*1\s+1\s+0/);
+  assert.match(boardModeBoard[1], /min-height:\s*min-content/);
+  assert.match(boardModeBoard[1], /grid-template-rows:\s*minmax\(min-content,\s*1fr\)/);
   const column = style.match(/\.ticket-board-column\s*\{([^}]*)\}/);
   assert.ok(column, 'missing .ticket-board-column style');
+  assert.match(column[1], /min-height:\s*0/);
   assert.match(column[1], /border:\s*1px solid var\(--border-soft\)/);
   assert.match(column[1], /background:\s*var\(--surface\)/);
   assert.equal(/border-top/.test(column[1]), false, 'board column must have no colored top accent border');
@@ -35703,8 +35719,10 @@ test('embedded Tickets board column CSS uses neutral borders and surfaces, no co
   assert.equal(columnStatusRules.length, 0, 'no status-tone rule may style the board column border or accent');
   const list = style.match(/\.ticket-board-card-list\s*\{([^}]*)\}/);
   assert.ok(list, 'missing .ticket-board-card-list style');
+  assert.match(list[1], /flex:\s*1\s+1\s+0/);
   assert.match(list[1], /overflow-y:\s*auto/);
-  assert.match(list[1], /height:\s*calc\(100vh - 330px\)/);
+  assert.match(list[1], /min-height:\s*200px/);
+  assert.equal(/height:\s*calc\(/.test(list[1]), false, 'board card list must not use a fixed viewport-height calc');
   const pager = style.match(/\.ticket-board-column-pager\s*\{([^}]*)\}/);
   assert.ok(pager, 'missing .ticket-board-column-pager style');
   assert.match(pager[1], /display:\s*flex/);
