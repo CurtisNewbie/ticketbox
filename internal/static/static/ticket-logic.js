@@ -1065,32 +1065,70 @@
     };
   }
 
-  function agentChatAbortPayload(sessionId) {
-    return {
+  function agentChatAbortPayload(sessionId, restore) {
+    var payload = {
       sessionId: typeof sessionId === 'string' ? sessionId.trim() : ''
     };
+    if (restore === true) {
+      payload.restore = true;
+    }
+    return payload;
   }
 
   function agentChatAbortErrorMessage(err) {
     return agentChatErrorView(err, AGENT_CHAT_ABORT_ERROR_FALLBACK).message;
   }
 
-  function agentChatAbortOutcome(sessionId, result, err) {
+  function agentChatAbortRestoreAllowed(composerText, images, pendingUploads, queuedMessages, pendingSends) {
+    var text = typeof composerText === 'string' ? composerText.trim() : '';
+    if (text !== '') {
+      return false;
+    }
+    if (ticketImages(images).length > 0) {
+      return false;
+    }
+    if (imageUploadInFlight(pendingUploads)) {
+      return false;
+    }
+    if (Array.isArray(queuedMessages) && queuedMessages.length > 0) {
+      return false;
+    }
+    if (Array.isArray(pendingSends) && pendingSends.length > 0) {
+      return false;
+    }
+    return true;
+  }
+
+  function agentChatAbortOutcome(sessionId, result, err, maxImages) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (err) {
       return {
         ok: false,
         sessionId: id,
         interrupted: false,
+        restored: null,
         error: agentChatAbortErrorMessage(err)
       };
     }
     var data = result && typeof result === 'object' ? result : {};
     var responseId = typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
+    var restored = null;
+    if (isPlainObject(data.restored)) {
+      var restoredImages = ticketImages(data.restored.images);
+      var cap = commentMaxImages({ maxImages: maxImages });
+      if (cap > 0 && restoredImages.length > cap) {
+        restoredImages = restoredImages.slice(0, cap);
+      }
+      restored = {
+        text: typeof data.restored.text === 'string' ? data.restored.text : '',
+        images: restoredImages
+      };
+    }
     return {
       ok: true,
       sessionId: responseId !== '' ? responseId : id,
       interrupted: data.interrupted === true,
+      restored: restored,
       error: ''
     };
   }
@@ -3064,22 +3102,6 @@
     add(queuedMessages, true);
     add(pendingSends, false);
     return result;
-  }
-
-  function agentChatInterruptedMarker(messages, interrupted, status) {
-    var list = Array.isArray(messages) ? messages : [];
-    if (interrupted !== true || list.length === 0 ||
-      status === AGENT_CHAT_SESSION_STATUS_WORKING || status === AGENT_CHAT_SESSION_STATUS_WAITING) {
-      return { visible: false, index: -1 };
-    }
-    var index = list.length - 1;
-    for (var i = list.length - 1; i >= 0; i--) {
-      if (list[i] && list[i].role === AGENT_CHAT_ROLE_ASSISTANT) {
-        index = i;
-        break;
-      }
-    }
-    return { visible: true, index: index };
   }
 
   function agentChatCancelRestoreText(draft, cancelledText) {
@@ -5331,7 +5353,12 @@
     return 'close';
   }
 
-  function agentChatEscapeAction(isEscape, handled, presentation, topmostDialogId, chat, abortPending, unavailable) {
+  function agentChatEscapeArmed(armedAt, now) {
+    return typeof armedAt === 'number' && isFinite(armedAt) && armedAt > 0 &&
+      typeof now === 'number' && isFinite(now) && now - armedAt < 5000;
+  }
+
+  function agentChatEscapeAction(isEscape, handled, presentation, topmostDialogId, chat, abortPending, unavailable, armed) {
     if (!isEscape || handled) {
       return 'ignore';
     }
@@ -5349,7 +5376,7 @@
     var sessionId = chat && typeof chat === 'object' && typeof chat.sessionId === 'string' ? chat.sessionId.trim() : '';
     var working = agentChatIsWorking(chat);
     if (sessionId !== '' && working && abortPending !== true && unavailable !== true) {
-      return 'abort';
+      return armed === true ? 'abort' : 'arm';
     }
     return 'consume';
   }
@@ -6566,6 +6593,7 @@
     agentChatAttachState: agentChatAttachState,
     agentChatAbortState: agentChatAbortState,
     agentChatAbortPayload: agentChatAbortPayload,
+    agentChatAbortRestoreAllowed: agentChatAbortRestoreAllowed,
     agentChatAbortErrorMessage: agentChatAbortErrorMessage,
     agentChatAbortOutcome: agentChatAbortOutcome,
     agentRowMenu: agentRowMenu,
@@ -6611,7 +6639,6 @@
     agentChatPruneQueuedMessages: agentChatPruneQueuedMessages,
     agentChatPrunePendingSends: agentChatPrunePendingSends,
     agentChatQueuedDisplayMessages: agentChatQueuedDisplayMessages,
-    agentChatInterruptedMarker: agentChatInterruptedMarker,
     agentChatCancelRestoreText: agentChatCancelRestoreText,
     agentChatNewSendId: agentChatNewSendId,
     agentChatMergeSettledForms: agentChatMergeSettledForms,
@@ -6722,6 +6749,7 @@
     createDialogStack: createDialogStack,
     dialogBlocksCancel: dialogBlocksCancel,
     escapeKeyAction: escapeKeyAction,
+    agentChatEscapeArmed: agentChatEscapeArmed,
     agentChatEscapeAction: agentChatEscapeAction,
     formatTime: formatTime,
     formatShortTime: formatShortTime,

@@ -41,7 +41,7 @@ func TestAgentChatDirectActionsMarkFooterCacheStaleForNextEntryRefresh(t *testin
 		{
 			name: "abort",
 			action: func(rail miso.Rail, db *gorm.DB, sessionId string) error {
-				_, err := AbortAgentChat(rail, db, sessionId)
+				_, err := AbortAgentChat(rail, db, sessionId, false)
 				return err
 			},
 		},

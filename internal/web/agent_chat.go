@@ -103,11 +103,13 @@ type CancelAgentChatMessageReq struct {
 
 type AbortAgentChatReq struct {
 	SessionId string `json:"sessionId"`
+	Restore   bool   `json:"restore"`
 }
 
 type AbortAgentChatRes struct {
-	SessionId   string `json:"sessionId"`
-	Interrupted bool   `json:"interrupted"`
+	SessionId   string                   `json:"sessionId"`
+	Interrupted bool                     `json:"interrupted"`
+	Restored    *spawn.AgentChatRestored `json:"restored,omitempty"`
 }
 
 type ListAgentChatCommandsReq struct {
@@ -324,13 +326,13 @@ func CancelAgentChatMessage(inb *miso.Inbound, req CancelAgentChatMessageReq) (s
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages/abort
-// misoapi-desc: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+// misoapi-desc: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; optional restore true after an interrupt reports interrupted=true waits up to 30 seconds for the root session to stop, reads all raw root session messages, finds the last user message, and applies the TUI guard rejecting any shell, compaction or synthetic message and any tool part or non-empty text part after it, copies that prompt's raw text and image attachments into unbound Ticket Images at most maxImages omitting missing or undecodable images, stages an opencode revert with files=false and commits it immediately leaving workspace files untouched and no revert card, and returns optional restored {text, images} with non-null ordered images otherwise omits restored; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, maps any restore step failure while opencode is reachable to AGENT_CHAT_FAILED and unreachable or auth failure to AGENT_SERVICE_UNAVAILABLE, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
 func AbortAgentChat(inb *miso.Inbound, req AbortAgentChatReq) (AbortAgentChatRes, error) {
-	res, err := spawn.AbortAgentChat(inb.Rail(), sqlite.GetDB(), req.SessionId)
+	res, err := spawn.AbortAgentChat(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Restore)
 	if err != nil {
 		return AbortAgentChatRes{}, err
 	}
-	return AbortAgentChatRes{SessionId: res.SessionId, Interrupted: res.Interrupted}, nil
+	return AbortAgentChatRes{SessionId: res.SessionId, Interrupted: res.Interrupted, Restored: res.Restored}, nil
 }
 
 // misoapi-http: GET /ticket/agent-chats/commands

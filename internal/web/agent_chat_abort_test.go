@@ -3,6 +3,7 @@
 package web
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -16,11 +17,15 @@ import (
 type agentChatAbortData struct {
 	SessionId   string `json:"sessionId"`
 	Interrupted bool   `json:"interrupted"`
+	Restored    *struct {
+		Text   string               `json:"text"`
+		Images []agentChatImageData `json:"images"`
+	} `json:"restored"`
 }
 
-func postAgentChatAbort(t *testing.T, engine *gin.Engine, sessionId string) (agentChatAbortData, string) {
+func postAgentChatAbortRequest(t *testing.T, engine *gin.Engine, request map[string]any) (agentChatAbortData, string) {
 	t.Helper()
-	body, err := json.Marshal(map[string]string{"sessionId": sessionId})
+	body, err := json.Marshal(request)
 	if err != nil {
 		t.Fatalf("marshal abort request: %v", err)
 	}
@@ -30,6 +35,11 @@ func postAgentChatAbort(t *testing.T, engine *gin.Engine, sessionId string) (age
 		t.Fatalf("POST /ticket/agent-chats/messages/abort: %+v", resp)
 	}
 	return resp.Data, raw.Body.String()
+}
+
+func postAgentChatAbort(t *testing.T, engine *gin.Engine, sessionId string) (agentChatAbortData, string) {
+	t.Helper()
+	return postAgentChatAbortRequest(t, engine, map[string]any{"sessionId": sessionId})
 }
 
 func TestAgentChatAbortEndpointInterruptsActiveTreeAndReturnsInterrupted(t *testing.T) {
@@ -61,6 +71,9 @@ func TestAgentChatAbortEndpointInterruptsActiveTreeAndReturnsInterrupted(t *test
 	}
 	if !stringsContainsAll(raw, `"sessionId":"ses_abort"`, `"interrupted":true`) {
 		t.Fatalf("abort body = %s, want sessionId and interrupted true", raw)
+	}
+	if strings.Contains(raw, `"restored"`) {
+		t.Fatalf("abort body = %s, restored must be absent without restore request", raw)
 	}
 
 	oc.mu.Lock()
@@ -106,6 +119,9 @@ func TestAgentChatAbortEndpointIdleReturnsInterruptedFalseWithoutInterruptCall(t
 	}
 	if !stringsContainsAll(raw, `"sessionId":"ses_abort_idle"`, `"interrupted":false`) {
 		t.Fatalf("abort body = %s, want sessionId and interrupted false", raw)
+	}
+	if strings.Contains(raw, `"restored"`) {
+		t.Fatalf("abort body = %s, restored must be absent for idle tree", raw)
 	}
 	oc.mu.Lock()
 	interrupts := len(oc.interruptRequests)
@@ -224,4 +240,170 @@ func stringsContainsAll(value string, parts ...string) bool {
 		}
 	}
 	return true
+}
+
+func TestAgentChatAbortEndpointRestoresPromptAndImagesWhenRequested(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	const sessionId = "ses_abort_restore"
+	seedWebAgentChat(t, sessionId)
+	pngB64 := base64.StdEncoding.EncodeToString(testPNG())
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/work/root"}}
+		f.active = []string{sessionId}
+		f.interruptedBySession[sessionId] = true
+		f.messagePages[sessionId] = map[string]string{
+			"": `{"data":[
+				{"id":"msg_a","time":{"created":3000},"type":"assistant","content":[{"type":"text","text":"  "}],"error":{"type":"aborted","message":"Step interrupted"}},
+				{"id":"msg_u","time":{"created":2000},"type":"user","text":"restore prompt","files":[{"uri":"data:image/png;base64,` + pngB64 + `","name":"shot.png"}]}
+			],"cursor":{"previous":"","next":"older"}}`,
+			"older": `{"data":[
+				{"id":"msg_old","time":{"created":1000},"type":"user","text":"older prompt"}
+			],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+
+	data, raw := postAgentChatAbortRequest(t, engine, map[string]any{"sessionId": " " + sessionId + " ", "restore": true})
+	if data.SessionId != sessionId || !data.Interrupted {
+		t.Fatalf("abort result = %+v, want %s interrupted true", data, sessionId)
+	}
+	if data.Restored == nil || data.Restored.Text != "restore prompt" {
+		t.Fatalf("restored = %+v, want restore prompt", data.Restored)
+	}
+	if len(data.Restored.Images) != 1 {
+		t.Fatalf("restored images = %+v, want one image", data.Restored.Images)
+	}
+	image := data.Restored.Images[0]
+	if image.ID == "" || image.Filename != "shot.png" || image.ContentType != ticket.ImageTypePNG || image.Size == 0 || image.Url == "" {
+		t.Fatalf("restored image = %+v, want unbound PNG metadata", image)
+	}
+	if !stringsContainsAll(raw, `"restored":{`, `"text":"restore prompt"`, `"images":[`) || strings.Contains(raw, `"images":null`) {
+		t.Fatalf("abort body = %s, want restored with non-null images array", raw)
+	}
+
+	var storedIds []string
+	if err := testDB.Table(ticket.TableTicketImage).Pluck("record_id", &storedIds).Error; err != nil {
+		t.Fatalf("list Ticket Image rows: %v", err)
+	}
+	if len(storedIds) != 1 || storedIds[0] != image.ID {
+		t.Fatalf("stored Ticket Image ids = %v, want exactly %s", storedIds, image.ID)
+	}
+	var unbound int64
+	if err := testDB.Table(ticket.TableTicketImage).Where("ticket_record_id IS NULL AND comment_record_id IS NULL").Count(&unbound).Error; err != nil {
+		t.Fatalf("count unbound Ticket Images: %v", err)
+	}
+	if unbound != 1 {
+		t.Fatalf("unbound Ticket Images = %d, want 1", unbound)
+	}
+
+	oc.mu.Lock()
+	waits := append([]webFakeOpenCodeReadRequest(nil), oc.waitRequests...)
+	messages := append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
+	reverts := append([]webFakeOpenCodeRevertRequest(nil), oc.revertRequests...)
+	var revertAfterCommit any
+	if len(oc.sessions) > 0 {
+		revertAfterCommit = oc.sessions[0].Revert
+	}
+	oc.mu.Unlock()
+	if len(waits) != 1 || waits[0].Method != http.MethodPost || waits[0].Path != "/api/experimental/session/"+sessionId+"/wait" || !waits[0].AuthOK {
+		t.Fatalf("wait requests = %+v, want one authenticated POST wait", waits)
+	}
+	cursors := map[string]bool{}
+	for _, req := range messages {
+		cursors[req.Cursor] = true
+	}
+	if !cursors[""] || !cursors["older"] {
+		t.Fatalf("message cursors = %v, want paginated blank and older pages", cursors)
+	}
+	if len(reverts) != 2 || reverts[0].Action != "stage" || reverts[1].Action != "commit" {
+		t.Fatalf("revert requests = %+v, want stage then commit", reverts)
+	}
+	for _, req := range reverts {
+		if req.SessionId != sessionId || !req.AuthOK || req.Username != "opencode" || req.Password != oc.password {
+			t.Fatalf("revert request = %+v, want authenticated request for %s", req, sessionId)
+		}
+	}
+	var stagePayload map[string]any
+	if err := json.Unmarshal(reverts[0].Body, &stagePayload); err != nil {
+		t.Fatalf("decode stage payload %q: %v", string(reverts[0].Body), err)
+	}
+	if len(stagePayload) != 2 || stagePayload["messageID"] != "msg_u" || stagePayload["files"] != false {
+		t.Fatalf("stage payload = %#v, want messageID msg_u and files false", stagePayload)
+	}
+	if revertAfterCommit != nil {
+		t.Fatalf("session revert after commit = %+v, want nil", revertAfterCommit)
+	}
+}
+
+func TestAgentChatAbortEndpointMapsRestoreFailures(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	const sessionId = "ses_abort_restore_fail"
+	seedWebAgentChat(t, sessionId)
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/work/root"}}
+		f.active = []string{sessionId}
+		f.interruptedBySession[sessionId] = true
+		f.messagePages[sessionId] = map[string]string{
+			"": `{"data":[{"id":"msg_u","time":{"created":1000},"type":"user","text":"prompt"}],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+	cases := []struct {
+		name     string
+		setup    func(f *webFakeOpenCode)
+		wantCode string
+	}{
+		{name: "wait status error", setup: func(f *webFakeOpenCode) { f.waitStatus = http.StatusInternalServerError }, wantCode: spawn.ErrCodeAgentChatFailed},
+		{name: "wait unauthorized", setup: func(f *webFakeOpenCode) { f.waitStatus = http.StatusUnauthorized }, wantCode: spawn.ErrCodeAgentServiceUnavailable},
+		{name: "stage status error", setup: func(f *webFakeOpenCode) { f.revertStageStatus = http.StatusInternalServerError }, wantCode: spawn.ErrCodeAgentChatFailed},
+		{name: "commit status error", setup: func(f *webFakeOpenCode) { f.revertCommitStatus = http.StatusInternalServerError }, wantCode: spawn.ErrCodeAgentChatFailed},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			oc.set(func(f *webFakeOpenCode) {
+				f.waitStatus = 0
+				f.revertStageStatus = 0
+				f.revertCommitStatus = 0
+				f.revertRequests = nil
+				f.waitRequests = nil
+				c.setup(f)
+			})
+			body, err := json.Marshal(map[string]any{"sessionId": sessionId, "restore": true})
+			if err != nil {
+				t.Fatalf("marshal abort request: %v", err)
+			}
+			resp := decodeResp[agentChatAbortData](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/messages/abort", string(body)))
+			if !resp.Error || resp.ErrorCode != c.wantCode {
+				t.Fatalf("%s response = %+v, want error %s", c.name, resp, c.wantCode)
+			}
+		})
+	}
+}
+
+func TestAgentChatAbortEndpointReturnsNonNullEmptyRestoredImages(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	const sessionId = "ses_abort_restore_text"
+	seedWebAgentChat(t, sessionId)
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: sessionId, Directory: "/work/root"}}
+		f.active = []string{sessionId}
+		f.interruptedBySession[sessionId] = true
+		f.messagePages[sessionId] = map[string]string{
+			"": `{"data":[{"id":"msg_u","time":{"created":1000},"type":"user","text":"text only"}],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+	data, raw := postAgentChatAbortRequest(t, engine, map[string]any{"sessionId": sessionId, "restore": true})
+	if data.Restored == nil || data.Restored.Text != "text only" || len(data.Restored.Images) != 0 {
+		t.Fatalf("restored = %+v, want text only with no images", data.Restored)
+	}
+	if !strings.Contains(raw, `"images":[]`) || strings.Contains(raw, `"images":null`) {
+		t.Fatalf("abort body = %s, want non-null empty images array", raw)
+	}
 }

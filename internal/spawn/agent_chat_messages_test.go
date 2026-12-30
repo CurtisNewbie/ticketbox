@@ -2049,3 +2049,50 @@ func TestAgentChatMessagesMapsAssistantFailuresAndIgnoresIdleFailureMessages(t *
 		t.Fatalf("messages JSON = %s, must omit idle failure message", raw)
 	}
 }
+
+func TestAgentChatMessagesSuppressesStepInterruptedAssistantError(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_chat")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_aborted_only","time":{"created":3000},"type":"assistant","content":[],"finish":"error","error":{"type":"aborted","message":"Step interrupted"}},
+				{"id":"msg_aborted_text","time":{"created":2000},"type":"assistant","content":[{"type":"text","text":"Partial answer"}],"finish":"error","error":{"type":"aborted","message":"Step interrupted"}},
+				{"id":"msg_other_error","time":{"created":1000},"type":"assistant","content":[],"finish":"error","error":{"type":"provider.server","message":"Keep this failure"}}
+			],
+			"cursor": {"previous":"","next":""}
+		}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatMessages(rail, db, "ses_chat", "")
+	if err != nil {
+		t.Fatalf("GetAgentChatMessages: %v", err)
+	}
+	wantMessages := []AgentChatMessage{
+		{ID: "msg_other_error", Role: "assistant", Text: "", CreatedAt: 1000, Error: "Keep this failure"},
+		{ID: "msg_aborted_text", Role: "assistant", Text: "Partial answer", CreatedAt: 2000, Parts: []AgentChatPart{{Type: "text", Text: "Partial answer"}}},
+	}
+	if len(got.Messages) != len(wantMessages) {
+		t.Fatalf("messages = %+v, want %+v", got.Messages, wantMessages)
+	}
+	for i := range wantMessages {
+		if !reflect.DeepEqual(got.Messages[i], wantMessages[i]) {
+			t.Fatalf("messages[%d] = %+v, want %+v", i, got.Messages[i], wantMessages[i])
+		}
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	if strings.Contains(string(raw), "Step interrupted") {
+		t.Fatalf("snapshot JSON = %s, must not contain Step interrupted error", raw)
+	}
+	if !strings.Contains(string(raw), `"error":"Keep this failure"`) {
+		t.Fatalf("snapshot JSON = %s, want other assistant error retained", raw)
+	}
+}

@@ -189,6 +189,8 @@ type webFakeOpenCode struct {
 	contextUsageStatus       int
 	contextUsageBody         string
 	contextUsageRequests     []webFakeOpenCodeReadRequest
+	waitStatus               int
+	waitRequests             []webFakeOpenCodeReadRequest
 	diffStatus               int
 	diffBody                 string
 	diffRequests             []webFakeOpenCodeReadRequest
@@ -386,6 +388,21 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		strings.HasSuffix(r.URL.Path, "/context/usage")
 	contextUsageStatus := f.contextUsageStatus
 	contextUsageBody := f.contextUsageBody
+	waitPath := r.Method == http.MethodPost &&
+		strings.HasPrefix(r.URL.Path, "/api/experimental/session/") &&
+		strings.HasSuffix(r.URL.Path, "/wait")
+	waitStatus := f.waitStatus
+	if waitPath {
+		f.waitRequests = append(f.waitRequests, webFakeOpenCodeReadRequest{
+			Method:    r.Method,
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Directory: dir,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+		})
+	}
 	if contextUsagePath {
 		f.contextUsageRequests = append(f.contextUsageRequests, webFakeOpenCodeReadRequest{
 			Method:    r.Method,
@@ -676,6 +693,15 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	f.mu.Unlock()
+
+	if waitPath {
+		if waitStatus != 0 && waitStatus != http.StatusNoContent {
+			w.WriteHeader(waitStatus)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 
 	if interruptPath {
 		if interruptStatus != 0 && interruptStatus != http.StatusOK {

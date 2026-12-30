@@ -1915,9 +1915,10 @@
 
 ## POST /ticket/agent-chats/messages/abort
 
-- Description: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+- Description: Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; optional restore true after an interrupt reports interrupted=true waits up to 30 seconds for the root session to stop, reads all raw root session messages, finds the last user message, and applies the TUI guard rejecting any shell, compaction or synthetic message and any tool part or non-empty text part after it, copies that prompt's raw text and image attachments into unbound Ticket Images at most maxImages omitting missing or undecodable images, stages an opencode revert with files=false and commits it immediately leaving workspace files untouched and no revert card, and returns optional restored {text, images} with non-null ordered images otherwise omits restored; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, maps any restore step failure while opencode is reachable to AGENT_CHAT_FAILED and unreachable or auth failure to AGENT_SERVICE_UNAVAILABLE, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
 - JSON Request:
     - "sessionId": (string) 
+    - "restore": (bool) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -1925,25 +1926,48 @@
     - "data": (AbortAgentChatRes) response data
       - "sessionId": (string) 
       - "interrupted": (bool) 
+      - "restored": (*spawn.AgentChatRestored) 
+        - "text": (string) 
+        - "images": ([]ticket.TicketImage) 
+          - "id": (string) 
+          - "filename": (string) 
+          - "contentType": (string) 
+          - "size": (int64) 
+          - "url": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/agent-chats/messages/abort' \
     -H 'Content-Type: application/json' \
-    -d '{"sessionId":""}'
+    -d '{"restore":false,"sessionId":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
   ```go
   type AbortAgentChatReq struct {
   	SessionId string `json:"sessionId"`
+  	Restore bool `json:"restore"`
   }
 
   type AbortAgentChatRes struct {
   	SessionId string `json:"sessionId"`
   	Interrupted bool `json:"interrupted"`
+  	Restored *AgentChatRestored `json:"restored,omitempty"`
   }
 
-  // Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
+  type AgentChatRestored struct {
+  	Text string `json:"text"`
+  	Images []TicketImage `json:"images"`
+  }
+
+  type TicketImage struct {
+  	RecordId string `json:"id"`
+  	Filename string `json:"filename"`
+  	ContentType string `json:"contentType"`
+  	Size int64 `json:"size"`
+  	Url string `json:"url"`
+  }
+
+  // Interrupt the active opencode turn of an Agent Chat, calling opencode session interrupt with resume=true for the active root session first and then each active descendant in the chat session tree; optional restore true after an interrupt reports interrupted=true waits up to 30 seconds for the root session to stop, reads all raw root session messages, finds the last user message, and applies the TUI guard rejecting any shell, compaction or synthetic message and any tool part or non-empty text part after it, copies that prompt's raw text and image attachments into unbound Ticket Images at most maxImages omitting missing or undecodable images, stages an opencode revert with files=false and commits it immediately leaving workspace files untouched and no revert card, and returns optional restored {text, images} with non-null ordered images otherwise omits restored; validates the trimmed sessionId and known Agent Chat, returns {sessionId, interrupted} with success interrupted=false and no interrupt call when nothing in the tree is active, maps any restore step failure while opencode is reachable to AGENT_CHAT_FAILED and unreachable or auth failure to AGENT_SERVICE_UNAVAILABLE, stops on the first failure with VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE or AGENT_CHAT_FAILED, and never closes tmux, removes the chat or session, touches Queued Messages or calls the inbox
   func AbortAgentChat(rail miso.Rail, req AbortAgentChatReq) (AbortAgentChatRes, error) {
   	var res miso.GnResp[AbortAgentChatRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages/abort", "ticketbox").
@@ -1961,6 +1985,7 @@
   ```ts
   export interface AbortAgentChatReq {
     sessionId?: string;
+    restore?: boolean;
   }
 
   export interface Resp {
@@ -1973,6 +1998,20 @@
   export interface AbortAgentChatRes {
     sessionId?: string;
     interrupted?: boolean;
+    restored?: AgentChatRestored;
+  }
+
+  export interface AgentChatRestored {
+    text?: string;
+    images?: TicketImage[];
+  }
+
+  export interface TicketImage {
+    id?: string;
+    filename?: string;
+    contentType?: string;
+    size?: number;
+    url?: string;
   }
   ```
 

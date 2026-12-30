@@ -36,6 +36,7 @@ type agentChatMessagesData struct {
 		Text      string               `json:"text"`
 		CreatedAt int64                `json:"createdAt"`
 		Images    []agentChatImageData `json:"images"`
+		Error     string               `json:"error"`
 		Parts     json.RawMessage      `json:"parts"`
 	} `json:"messages"`
 	QueuedMessages []struct {
@@ -632,5 +633,40 @@ func assertWebAgentChatImageURL(t *testing.T, raw, sessionId, messageId string, 
 		}
 	} else if q.Has("queued") {
 		t.Fatalf("image url query = %v, want no queued param", q)
+	}
+}
+
+func TestAgentChatMessagesEndpointSuppressesStepInterruptedError(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_aborted")
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_aborted", Directory: "/dir-aborted"}}
+		f.messagePages["ses_web_aborted"] = map[string]string{
+			"": `{"data":[
+				{"id":"msg_aborted_only","time":{"created":2000},"type":"assistant","content":[],"error":{"type":"aborted","message":"Step interrupted"}},
+				{"id":"msg_aborted_text","time":{"created":1500},"type":"assistant","content":[{"type":"text","text":"Partial answer"}],"error":{"type":"aborted","message":"Step interrupted"}},
+				{"id":"msg_other","time":{"created":1000},"type":"assistant","content":[],"error":{"type":"provider.server","message":"Keep this failure"}}
+			],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+	raw := serve(t, engine, http.MethodGet, "/ticket/agent-chats/messages?sessionId=ses_web_aborted", "")
+	resp := decodeResp[agentChatMessagesData](t, raw)
+	if resp.Error {
+		t.Fatalf("GET /ticket/agent-chats/messages: %+v", resp)
+	}
+	if len(resp.Data.Messages) != 2 {
+		t.Fatalf("messages = %+v, want aborted-only message hidden, aborted text and other error kept", resp.Data.Messages)
+	}
+	if resp.Data.Messages[0].ID != "msg_other" || resp.Data.Messages[0].Error != "Keep this failure" {
+		t.Fatalf("messages[0] = %+v, want msg_other with its error", resp.Data.Messages[0])
+	}
+	if resp.Data.Messages[1].ID != "msg_aborted_text" || resp.Data.Messages[1].Text != "Partial answer" || resp.Data.Messages[1].Error != "" {
+		t.Fatalf("messages[1] = %+v, want msg_aborted_text without error", resp.Data.Messages[1])
+	}
+	if strings.Contains(raw.Body.String(), "Step interrupted") {
+		t.Fatalf("messages body = %s, must not contain Step interrupted error", raw.Body.String())
 	}
 }

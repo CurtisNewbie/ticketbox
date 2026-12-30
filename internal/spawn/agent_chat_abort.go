@@ -3,9 +3,12 @@ package spawn
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
@@ -13,12 +16,15 @@ import (
 	"gorm.io/gorm"
 )
 
+const agentChatRestoreWaitTimeout = 30 * time.Second
+
 type AgentChatAbortResult struct {
-	SessionId   string `json:"sessionId"`
-	Interrupted bool   `json:"interrupted"`
+	SessionId   string             `json:"sessionId"`
+	Interrupted bool               `json:"interrupted"`
+	Restored    *AgentChatRestored `json:"restored,omitempty"`
 }
 
-func AbortAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatAbortResult, error) {
+func AbortAgentChat(rail miso.Rail, db *gorm.DB, sessionId string, restore bool) (AgentChatAbortResult, error) {
 	id := strings.TrimSpace(sessionId)
 	if id == "" {
 		return AgentChatAbortResult{}, codedErr(ErrCodeValidationFailed, "Session id is required")
@@ -57,7 +63,121 @@ func AbortAgentChat(rail miso.Rail, db *gorm.DB, sessionId string) (AgentChatAbo
 			interrupted = true
 		}
 	}
-	return AgentChatAbortResult{SessionId: id, Interrupted: interrupted}, nil
+	var restored *AgentChatRestored
+	if restore && interrupted {
+		restored, err = restoreInterruptedAgentChat(rail, db, endpoint, id)
+		if err != nil {
+			return AgentChatAbortResult{}, err
+		}
+	}
+	return AgentChatAbortResult{SessionId: id, Interrupted: interrupted, Restored: restored}, nil
+}
+
+func restoreInterruptedAgentChat(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string) (*AgentChatRestored, error) {
+	if err := waitOpenCodeSessionIdle(endpoint, sessionId); err != nil {
+		return nil, err
+	}
+	messages, err := fetchAllOpenCodeMessages(endpoint, sessionId, ErrCodeAgentChatFailed)
+	if err != nil {
+		return nil, openCodeRestoreStepError(err)
+	}
+	targetIndex := -1
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Type == openCodeMessageTypeUser {
+			targetIndex = i
+			break
+		}
+	}
+	if targetIndex < 0 {
+		return nil, nil
+	}
+	if agentChatRestoreGuardFails(messages[targetIndex+1:]) {
+		return nil, nil
+	}
+	target := messages[targetIndex]
+	decoded := decodeOpenCodeFileImages(rail, target.Files)
+	if len(decoded) > ticket.MaxTicketImages {
+		decoded = decoded[:ticket.MaxTicketImages]
+	}
+	images := make([]ticket.TicketImage, 0, len(decoded))
+	if len(decoded) > 0 {
+		if err := uploadAgentChatUndoImages(rail, db, decoded, &images, nil); err != nil {
+			return nil, codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to restore Agent Chat Image")
+		}
+	}
+	if err := stageOpenCodeRestoreRevert(endpoint, sessionId, target.ID); err != nil {
+		return nil, err
+	}
+	if err := commitOpenCodeRestoreRevert(endpoint, sessionId); err != nil {
+		return nil, err
+	}
+	return &AgentChatRestored{Text: target.Text, Images: images}, nil
+}
+
+func agentChatRestoreGuardFails(messages []openCodeMessage) bool {
+	for _, message := range messages {
+		switch message.Type {
+		case openCodeMessageTypeCompaction, openCodeMessageTypeShell, openCodeMessageTypeSynthetic:
+			return true
+		}
+		if message.Type != openCodeMessageTypeAssistant {
+			continue
+		}
+		for _, part := range message.Content {
+			if part.Type == openCodeContentPartTypeTool {
+				return true
+			}
+			if part.Type == openCodeContentPartTypeText && strings.TrimSpace(part.Text) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func waitOpenCodeSessionIdle(endpoint openCodeEndpoint, sessionId string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), agentChatRestoreWaitTimeout)
+	defer cancel()
+	target := endpoint.baseURL + "/api/experimental/session/" + url.PathEscape(sessionId) + "/wait"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
+	if err != nil {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode session wait request")
+	}
+	req.SetBasicAuth("opencode", endpoint.password)
+	resp, err := openCodeHTTPClient.Do(req)
+	if err != nil {
+		return openCodeRestoreTransportError(err, "Failed to reach OpenCode service")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
+	}
+	if resp.StatusCode != http.StatusNoContent {
+		return codedErr(ErrCodeAgentChatFailed, "OpenCode session wait request returned status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func openCodeRestoreTransportError(err error, msg string) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, msg)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, msg)
+	}
+	return codedWrapErr(ErrCodeAgentServiceUnavailable, err, msg)
+}
+
+func openCodeRestoreStepError(err error) error {
+	var misoErr *errs.MisoErr
+	if errors.As(err, &misoErr) {
+		switch misoErr.Code() {
+		case ErrCodeAgentChatFailed, ErrCodeAgentServiceUnavailable:
+			return err
+		}
+	}
+	return codedWrapErr(ErrCodeAgentChatFailed, err, "Agent Chat restore failed")
 }
 
 func fetchOpenCodeActiveSessions(endpoint openCodeEndpoint) (map[string]bool, error) {

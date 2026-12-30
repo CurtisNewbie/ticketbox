@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	openCodeErrorTagCommandNotFound  = "CommandNotFoundError"
-	openCodeErrorTagLocationNotFound = "LocationNotFoundError"
-	openCodeErrorTagMessageNotFound  = "MessageNotFoundError"
+	openCodeErrorTagCommandNotFound     = "CommandNotFoundError"
+	openCodeErrorTagLocationNotFound    = "LocationNotFoundError"
+	openCodeErrorTagMessageNotFound     = "MessageNotFoundError"
+	openCodeErrorMessageStepInterrupted = "Step interrupted"
 )
 
 const (
@@ -64,6 +65,8 @@ const (
 	openCodeMessageTypeUser          = "user"
 	openCodeMessageTypeAssistant     = "assistant"
 	openCodeMessageTypeCompaction    = "compaction"
+	openCodeMessageTypeShell         = "shell"
+	openCodeMessageTypeSynthetic     = "synthetic"
 	openCodeCompactionStatusComplete = "completed"
 	openCodeCompactionTemplateOpen   = "<template>"
 	openCodeCompactionTemplateClose  = "</template>"
@@ -721,6 +724,9 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 	case openCodeMessageTypeAssistant:
 		content := extractOpenCodeAssistantContent(rail, message, workspace)
 		messageError := openCodeMessageErrorText(message.Error)
+		if messageError == openCodeErrorMessageStepInterrupted {
+			messageError = ""
+		}
 		if messageError == "" && len(content.textParts) == 0 && len(content.settledForms) == 0 && !content.hasToolPart && len(content.images) == 0 {
 			return AgentChatMessage{}, nil, false
 		}

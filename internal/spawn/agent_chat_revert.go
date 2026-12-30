@@ -35,7 +35,7 @@ type AgentChatRevert struct {
 }
 
 type AgentChatRestored struct {
-	Text   string              `json:"text"`
+	Text   string               `json:"text"`
 	Images []ticket.TicketImage `json:"images"`
 }
 
@@ -199,6 +199,70 @@ func stageOpenCodeRevert(endpoint openCodeEndpoint, sessionId, messageId string)
 		return openCodeRevertState{}, codedErr(ErrCodeAgentSendFailed, "OpenCode revert stage response has no message id")
 	}
 	return *decoded.Data, nil
+}
+
+func stageOpenCodeRestoreRevert(endpoint openCodeEndpoint, sessionId, messageId string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
+	defer cancel()
+	payload, err := json.Marshal(struct {
+		MessageID string `json:"messageID"`
+		Files     bool   `json:"files"`
+	}{MessageID: messageId, Files: false})
+	if err != nil {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode revert stage request")
+	}
+	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/revert/stage"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(string(payload)))
+	if err != nil {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode revert stage request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth("opencode", endpoint.password)
+	resp, err := openCodeHTTPClient.Do(req)
+	if err != nil {
+		return openCodeRestoreTransportError(err, "Failed to reach OpenCode service")
+	}
+	defer resp.Body.Close()
+	if err := openCodeRestoreRevertFailureStatus(resp, "stage", http.StatusOK); err != nil {
+		return err
+	}
+	var decoded struct {
+		Data *openCodeRevertState `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to decode OpenCode revert stage response")
+	}
+	if decoded.Data == nil || strings.TrimSpace(decoded.Data.MessageID) == "" {
+		return codedErr(ErrCodeAgentChatFailed, "OpenCode revert stage response has no message id")
+	}
+	return nil
+}
+
+func openCodeRestoreRevertFailureStatus(resp *http.Response, action string, expected int) error {
+	if resp.StatusCode == http.StatusUnauthorized {
+		return codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service rejected authentication")
+	}
+	if resp.StatusCode != expected {
+		return codedErr(ErrCodeAgentChatFailed, "OpenCode revert %s request returned status %d", action, resp.StatusCode)
+	}
+	return nil
+}
+
+func commitOpenCodeRestoreRevert(endpoint openCodeEndpoint, sessionId string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)
+	defer cancel()
+	target := endpoint.baseURL + "/api/session/" + url.PathEscape(sessionId) + "/revert/commit"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
+	if err != nil {
+		return codedWrapErr(ErrCodeAgentChatFailed, err, "Failed to build OpenCode revert commit request")
+	}
+	req.SetBasicAuth("opencode", endpoint.password)
+	resp, err := openCodeHTTPClient.Do(req)
+	if err != nil {
+		return openCodeRestoreTransportError(err, "Failed to reach OpenCode service")
+	}
+	defer resp.Body.Close()
+	return openCodeRestoreRevertFailureStatus(resp, "commit", http.StatusNoContent)
 }
 
 func clearOpenCodeRevert(endpoint openCodeEndpoint, sessionId string) error {
