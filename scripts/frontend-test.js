@@ -34736,3 +34736,248 @@ test('embedded Agent Chat command autocomplete lists local undo and redo command
   harness.sandbox.onAgentChatInput();
   assert.deepEqual(harness.list.children.map((node) => node.textContent), ['/redo']);
 });
+
+test('selectionCopyText reads DOM, input and textarea selections', () => {
+  assert.equal(
+    logic.selectionCopyText({ toString: () => 'hello\nworld' }, { tagName: 'DIV' }),
+    'hello\nworld'
+  );
+  assert.equal(
+    logic.selectionCopyText(
+      { toString: () => '' },
+      { tagName: 'TEXTAREA', value: 'abcdef', selectionStart: 1, selectionEnd: 4 }
+    ),
+    'bcd'
+  );
+  assert.equal(
+    logic.selectionCopyText(
+      { toString: () => 'outer' },
+      { tagName: 'INPUT', value: 'abcdef', selectionStart: 2, selectionEnd: 6 }
+    ),
+    'cdef'
+  );
+  assert.equal(
+    logic.selectionCopyText(
+      { toString: () => 'outer' },
+      { tagName: 'INPUT', value: 'abcdef', selectionStart: 3, selectionEnd: 3 }
+    ),
+    ''
+  );
+  assert.equal(
+    logic.selectionCopyText(
+      { toString: () => 'outer' },
+      { tagName: 'INPUT', type: 'checkbox' }
+    ),
+    'outer'
+  );
+  assert.equal(logic.selectionCopyText(null, { tagName: 'DIV' }), '');
+  assert.equal(logic.selectionCopyText({ toString: () => '' }, null), '');
+});
+
+// Seam: embedded copy-on-select mouseup handler executed in a VM with fake DOM, selection, clipboard and toast.
+
+function makeCopySelectionHarness(indexSource, options) {
+  const config = options || {};
+  const calls = { clipboard: [], exec: 0, timers: [] };
+  const toast = { textContent: '', hidden: true, parentNode: null };
+  const dialogNodes = [];
+  const dialogHost = config.dialogHost
+    ? {
+        appendChild(node) {
+          dialogNodes.push(node);
+          node.parentNode = dialogHost;
+        }
+      }
+    : null;
+  const tempArea = {
+    value: '',
+    style: {},
+    attributes: {},
+    selected: false,
+    setAttribute(name, value) { tempArea.attributes[name] = String(value); },
+    select() { tempArea.selected = true; }
+  };
+  const bodyChildren = [];
+  const selection = config.selection === undefined
+    ? {
+        text: '',
+        removed: 0,
+        toString() { return this.text; },
+        removeAllRanges() { this.removed += 1; }
+      }
+    : config.selection;
+  const activeElement = config.activeElement || { tagName: 'DIV' };
+  const document = {
+    activeElement,
+    createdTag: '',
+    body: {
+      appendChild(node) {
+        bodyChildren.push(node);
+        node.parentNode = document.body;
+      },
+      removeChild(node) {
+        const index = bodyChildren.indexOf(node);
+        if (index >= 0) bodyChildren.splice(index, 1);
+        if (node.parentNode === document.body) node.parentNode = null;
+      }
+    },
+    querySelectorAll(selector) { return selector === 'dialog[open]' && dialogHost ? [dialogHost] : []; },
+    createElement(tag) { document.createdTag = tag; return tempArea; },
+    execCommand(command) {
+      calls.exec += 1;
+      calls.execCommand = command;
+      return config.execResult !== false;
+    }
+  };
+  const window = {
+    getSelection() { return selection; },
+    setTimeout(fn, ms) {
+      const id = calls.timers.length + 1;
+      calls.timers.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimeout(id) {
+      const entry = calls.timers.find((timer) => timer.id === id);
+      if (entry) entry.cleared = true;
+    }
+  };
+  const navigator = config.clipboard === null
+    ? {}
+    : {
+        clipboard: {
+          writeText(text) {
+            calls.clipboard.push(text);
+            if (config.clipboardError) return Promise.reject(config.clipboardError);
+            return Promise.resolve();
+          }
+        }
+      };
+  const sandbox = {
+    document,
+    window,
+    navigator,
+    byId(id) { return id === 'copy-toast' ? toast : null; },
+    narrowMedia: { matches: config.narrow === true },
+    TicketboxTicketLogic: logic
+  };
+  const source = [
+    'var copyToastTimer = null;\nvar COPY_TOAST_MS = 1500;',
+    extractEmbeddedFunction(indexSource, 'function showCopyToast(message) {'),
+    extractEmbeddedFunction(indexSource, 'function copyTextFallback(text) {'),
+    extractEmbeddedFunction(indexSource, 'function writeSelectionClipboard(text) {'),
+    extractEmbeddedFunction(indexSource, 'function fallbackClipboardWrite(text) {'),
+    extractEmbeddedFunction(indexSource, 'function clearSelectionAfterCopy(activeElement, selection) {'),
+    extractEmbeddedFunction(indexSource, 'function copySelectionOnMouseUp(event) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {')
+  ].join('\n\n');
+  vm.runInNewContext(source, sandbox);
+  return { sandbox, calls, toast, selection, tempArea, bodyChildren, document, dialogHost, dialogNodes };
+}
+
+test('embedded wide-layout mouseup copies selected DOM text, shows toast and clears selection', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeCopySelectionHarness(index);
+  harness.selection.text = 'hello clipboard';
+  await harness.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(harness.calls.clipboard, ['hello clipboard']);
+  assert.equal(harness.selection.removed, 1);
+  assert.equal(harness.toast.textContent, 'Copied to clipboard');
+  assert.equal(harness.toast.hidden, false);
+  assert.equal(harness.calls.timers.length, 1);
+  assert.equal(harness.calls.timers[0].ms, 1500);
+  harness.calls.timers[0].fn();
+  assert.equal(harness.toast.hidden, true);
+});
+
+test('embedded copy-on-select is disabled in narrow layout and for empty selections or non-primary mouse buttons', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = makeCopySelectionHarness(index, { narrow: true });
+  narrow.selection.text = 'hello';
+  await narrow.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(narrow.calls.clipboard, []);
+  assert.equal(narrow.selection.removed, 0);
+  assert.equal(narrow.toast.hidden, true);
+
+  const empty = makeCopySelectionHarness(index);
+  await empty.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(empty.calls.clipboard, []);
+  assert.equal(empty.toast.hidden, true);
+
+  const secondary = makeCopySelectionHarness(index);
+  secondary.selection.text = 'hello';
+  await secondary.sandbox.copySelectionOnMouseUp({ button: 2 });
+  assert.deepEqual(secondary.calls.clipboard, []);
+  assert.equal(secondary.selection.removed, 0);
+});
+
+test('embedded copy-on-select copies input selection, collapses it and hosts toast in the open dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const input = {
+    tagName: 'TEXTAREA',
+    value: 'abcdef',
+    selectionStart: 1,
+    selectionEnd: 4,
+    range: null,
+    setSelectionRange(start, end) { input.range = [start, end]; }
+  };
+  const harness = makeCopySelectionHarness(index, { activeElement: input, dialogHost: true });
+  harness.selection.text = 'stale page selection';
+  await harness.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(harness.calls.clipboard, ['bcd']);
+  assert.deepEqual(input.range, [4, 4]);
+  assert.equal(harness.selection.removed, 1);
+  assert.equal(harness.toast.textContent, 'Copied to clipboard');
+  assert.equal(harness.toast.parentNode, harness.dialogHost);
+  assert.ok(harness.dialogNodes.includes(harness.toast));
+});
+
+test('embedded copy-on-select falls back to execCommand and reports failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+
+  const fallback = makeCopySelectionHarness(index, { clipboard: null, execResult: true });
+  fallback.selection.text = 'fallback text';
+  const previous = fallback.document.activeElement;
+  previous.focused = null;
+  previous.focus = function (options) { previous.focused = options; };
+  fallback.document.activeElement = previous;
+  await fallback.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(fallback.calls.clipboard, []);
+  assert.equal(fallback.document.createdTag, 'textarea');
+  assert.equal(fallback.calls.execCommand, 'copy');
+  assert.equal(fallback.tempArea.value, 'fallback text');
+  assert.equal(fallback.tempArea.attributes.readonly, '');
+  assert.equal(fallback.tempArea.selected, true);
+  assert.equal(fallback.bodyChildren.includes(fallback.tempArea), false);
+  assert.equal(fallback.toast.parentNode, fallback.document.body);
+  assert.equal(previous.focused.preventScroll, true);
+  assert.equal(fallback.toast.textContent, 'Copied to clipboard');
+
+  const rejected = makeCopySelectionHarness(index, {
+    clipboardError: new Error('denied'),
+    execResult: true
+  });
+  rejected.selection.text = 'retry text';
+  await rejected.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(rejected.calls.clipboard, ['retry text']);
+  assert.equal(rejected.calls.execCommand, 'copy');
+  assert.equal(rejected.toast.textContent, 'Copied to clipboard');
+
+  const failed = makeCopySelectionHarness(index, {
+    clipboardError: new Error('denied'),
+    execResult: false
+  });
+  failed.selection.text = 'lost text';
+  await failed.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.equal(failed.toast.textContent, 'Copy failed');
+  assert.equal(failed.toast.hidden, false);
+  assert.equal(failed.selection.removed, 1);
+});
+
+test('embedded page wires copy-to-select markup, styles and mouseup listener', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /<div id="copy-toast" class="copy-toast" role="status" aria-live="polite" hidden><\/div>/);
+  assert.match(index, /\.copy-toast\s*\{[^}]*position:\s*fixed[^}]*pointer-events:\s*none/);
+  assert.match(index, /document\.addEventListener\('mouseup', copySelectionOnMouseUp\);/);
+  const handler = extractEmbeddedFunction(index, 'function copySelectionOnMouseUp(event) {');
+  assert.match(handler, /if \(agentChatNarrow\(\)\) \{\s*return;\s*\}/);
+});

@@ -6182,6 +6182,21 @@
     return trimmedTitle !== '' || ticketImages(images).length > 0;
   }
 
+  function selectionCopyText(selection, activeElement) {
+    if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA') &&
+        typeof activeElement.selectionStart === 'number' && typeof activeElement.selectionEnd === 'number') {
+      var value = typeof activeElement.value === 'string' ? activeElement.value : '';
+      if (activeElement.selectionEnd <= activeElement.selectionStart) {
+        return '';
+      }
+      return value.slice(activeElement.selectionStart, activeElement.selectionEnd);
+    }
+    if (!selection || typeof selection.toString !== 'function') {
+      return '';
+    }
+    return selection.toString();
+  }
+
   function clipboardFiles(dt) {
     if (!dt) {
       return [];
@@ -7049,6 +7064,7 @@
     followUpCreateDialogState: followUpCreateDialogState,
     followUpViewLink: followUpViewLink,
     clipboardFiles: clipboardFiles,
+    selectionCopyText: selectionCopyText,
     ticketImagesEqual: ticketImagesEqual,
     imageChanges: imageChanges,
     imageFlow: imageFlow,

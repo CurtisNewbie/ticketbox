@@ -2720,6 +2720,21 @@
   @media (max-width: 48rem) and (hover: none) and (pointer: coarse) {
     input, select, textarea { font-size: 16px; }
   }
+  .copy-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 200;
+    padding: 8px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+    pointer-events: none;
+  }
 </style>
 <script src="marked.umd.js"></script>
 <script src="purify.min.js"></script>
@@ -3031,6 +3046,8 @@
     </section>
   </section>
 </main>
+
+<div id="copy-toast" class="copy-toast" role="status" aria-live="polite" hidden></div>
 
 <div id="remote-banner" class="remote-banner" role="alert" hidden>
   <span id="remote-banner-message" class="remote-banner-message"></span>
@@ -5294,6 +5311,98 @@
       remoteState.copyTimer = null;
       button.textContent = 'Copy';
     }, 1500);
+  }
+
+  var copyToastTimer = null;
+  var COPY_TOAST_MS = 1500;
+
+  function showCopyToast(message) {
+    var toast = byId('copy-toast');
+    var dialogs = document.querySelectorAll('dialog[open]');
+    var host = dialogs.length ? dialogs[dialogs.length - 1] : document.body;
+    if (toast.parentNode !== host) {
+      host.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.hidden = false;
+    window.clearTimeout(copyToastTimer);
+    copyToastTimer = window.setTimeout(function () {
+      copyToastTimer = null;
+      toast.hidden = true;
+    }, COPY_TOAST_MS);
+  }
+
+  function copyTextFallback(text) {
+    var previous = document.activeElement;
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch (err) {
+      copied = false;
+    }
+    document.body.removeChild(area);
+    if (previous && typeof previous.focus === 'function') {
+      previous.focus({ preventScroll: true });
+    }
+    return copied;
+  }
+
+  function writeSelectionClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        return navigator.clipboard.writeText(text).catch(function () {
+          return fallbackClipboardWrite(text);
+        });
+      } catch (err) {
+        return fallbackClipboardWrite(text);
+      }
+    }
+    return fallbackClipboardWrite(text);
+  }
+
+  function fallbackClipboardWrite(text) {
+    if (!copyTextFallback(text)) {
+      return Promise.reject(new Error('Copy failed'));
+    }
+    return Promise.resolve();
+  }
+
+  function clearSelectionAfterCopy(activeElement, selection) {
+    if (activeElement && typeof activeElement.setSelectionRange === 'function' &&
+        typeof activeElement.selectionEnd === 'number') {
+      activeElement.setSelectionRange(activeElement.selectionEnd, activeElement.selectionEnd);
+    }
+    if (selection && typeof selection.removeAllRanges === 'function') {
+      selection.removeAllRanges();
+    }
+  }
+
+  function copySelectionOnMouseUp(event) {
+    if (event && event.button !== 0) {
+      return;
+    }
+    if (agentChatNarrow()) {
+      return;
+    }
+    var activeElement = document.activeElement;
+    var selection = window.getSelection ? window.getSelection() : null;
+    var text = TicketboxTicketLogic.selectionCopyText(selection, activeElement);
+    if (text === '') {
+      return;
+    }
+    clearSelectionAfterCopy(activeElement, selection);
+    return writeSelectionClipboard(text).then(function () {
+      showCopyToast('Copied to clipboard');
+    }, function (err) {
+      showCopyToast(err && err.message ? err.message : 'Copy failed');
+    });
   }
 
   async function switchTab(tab) {
@@ -15921,6 +16030,7 @@
       }
       target.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    document.addEventListener('mouseup', copySelectionOnMouseUp);
     window.addEventListener('resize', autoGrowOpenFields);
     if (narrowMedia.addEventListener) {
       narrowMedia.addEventListener('change', onNarrowMediaChange);
