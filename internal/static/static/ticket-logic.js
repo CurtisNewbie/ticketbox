@@ -5629,11 +5629,6 @@
     return Math.floor(nonNegativeCount(loadedCount) / size) + 1;
   }
 
-  function ticketScrollPageCount(loadedCount, batchSize) {
-    var size = positiveInteger(batchSize) ? batchSize : DEFAULT_LIST_PAGE_SIZE;
-    return Math.max(1, Math.ceil(nonNegativeCount(loadedCount) / size));
-  }
-
   function ticketScrollComplete(loadedCount, total, empty) {
     return !!empty || nonNegativeCount(loadedCount) >= nonNegativeCount(total);
   }
@@ -7443,7 +7438,6 @@
     ticketBoardColumnUrl: ticketBoardColumnUrl,
     ticketListAppend: ticketListAppend,
     ticketScrollNextPage: ticketScrollNextPage,
-    ticketScrollPageCount: ticketScrollPageCount,
     ticketScrollComplete: ticketScrollComplete,
     ticketScrollCanLoad: ticketScrollCanLoad,
     ticketScrollClampExtent: ticketScrollClampExtent,

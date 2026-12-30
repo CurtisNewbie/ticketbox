@@ -2419,14 +2419,7 @@
     font-size: 12px;
     text-align: center;
   }
-  .ticket-list-loading-row td {
-    padding: 12px;
-    color: var(--text-muted);
-    font-size: 12px;
-    text-align: center;
-  }
   .ticket-list-sentinel { flex: none; height: 1px; }
-  .ticket-list-sentinel td { height: 1px; padding: 0; border: none; }
   .ticket-card {
     display: flex;
     flex-direction: column;
@@ -2994,6 +2987,12 @@
 
   <div id="ticket-board" class="ticket-board" hidden></div>
   <div id="narrow-ticket-list" class="narrow-list" hidden></div>
+
+  <footer id="ticket-pager" class="pager">
+    <button id="prev" type="button" disabled>Previous</button>
+    <span id="page-info"></span>
+    <button id="next" type="button" disabled>Next</button>
+  </footer>
   </section>
 
   <section id="homes-view" hidden>
@@ -3658,12 +3657,6 @@
     page: 1,
     size: TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE,
     total: 0,
-    tickets: [],
-    pending: false,
-    loadingMore: false,
-    blocked: false,
-    complete: false,
-    nextPage: 1,
     statusesLoaded: false,
     statuses: [],
     maxTitleLen: 0,
@@ -3704,6 +3697,7 @@
   var deleteCommentPending = false;
   var viewCopyFeedbackTimer = null;
   var listSeq = 0;
+  var ticketPagePending = false;
   var boardSeq = 0;
   var boardTokens = Object.create(null);
   var boardFilterKey = '';
@@ -11037,11 +11031,11 @@
     return Array.prototype.map.call(boxes, function (box) { return box.value; });
   }
 
-  function listUrl(page, size) {
+  function listUrl(page) {
     return TicketboxTicketLogic.ticketListUrl(
       state.tab,
       page,
-      size || state.size,
+      state.size,
       byId('filter-q').value,
       selectedStatuses(),
       homeFilter
@@ -11607,62 +11601,14 @@
     return article;
   }
 
-  function listTickets() {
-    return Array.isArray(state.tickets) ? state.tickets : [];
-  }
-
-  function ticketListCanLoadMore() {
-    if (state.tab !== TicketboxTicketLogic.TAB_TICKETS && state.tab !== TicketboxTicketLogic.TAB_DELETED) {
-      return false;
-    }
-    if (ticketBoardActive()) {
-      return false;
-    }
-    return TicketboxTicketLogic.ticketScrollCanLoad(
-      listTickets().length,
-      state.total,
-      state.pending,
-      state.blocked,
-      state.complete
-    );
-  }
-
-  function setLoadedListTickets(tickets, total, empty, nextPage) {
-    state.total = total;
-    var keep = TicketboxTicketLogic.ticketScrollClampExtent(tickets.length, total);
-    state.tickets = tickets.slice(0, keep);
-    state.page = TicketboxTicketLogic.ticketScrollPageCount(state.tickets.length, state.size);
-    state.complete = TicketboxTicketLogic.ticketScrollComplete(state.tickets.length, state.total, empty);
-    state.nextPage = nextPage > 0
-      ? nextPage
-      : TicketboxTicketLogic.ticketScrollNextPage(state.tickets.length, state.size);
-  }
-
   async function loadList(page) {
     var seq = ++listSeq;
     loadAgentSummary();
-    var resetting = !(page > 1);
-    state.pending = true;
-    state.loadingMore = false;
-    state.blocked = false;
-    if (resetting) {
-      state.complete = false;
-    }
-    var loadedCount = listTickets().length;
-    var plan = resetting
-      ? [{ page: 1, size: state.size }]
-      : TicketboxTicketLogic.ticketScrollReloadPlan(loadedCount, state.size, TicketboxTicketLogic.SCROLL_RELOAD_CHUNK_SIZE);
-    var fetched;
+    var data;
     try {
-      fetched = await fetchTicketPlan(plan, function (pageNumber, size) {
-        return listUrl(pageNumber, size);
-      }, resetting ? 0 : loadedCount);
+      data = await requestData(listUrl(page));
     } catch (err) {
       if (seq === listSeq) {
-        state.pending = false;
-        if (resetting) {
-          state.complete = true;
-        }
         throw err;
       }
       return;
@@ -11670,51 +11616,7 @@
     if (seq !== listSeq) {
       return;
     }
-    state.pending = false;
-    var rows = TicketboxTicketLogic.ticketListAppend([], fetched.tickets);
-    setLoadedListTickets(rows, fetched.total, fetched.empty);
-    renderList(fetched.data);
-  }
-
-  async function loadMoreList() {
-    if (!ticketListCanLoadMore()) {
-      return;
-    }
-    var seq = ++listSeq;
-    var page = state.nextPage > 0
-      ? state.nextPage
-      : TicketboxTicketLogic.ticketScrollNextPage(listTickets().length, state.size);
-    state.pending = true;
-    state.loadingMore = true;
-    renderTable(listTickets());
-    var data;
-    try {
-      data = await requestData(listUrl(page, state.size));
-    } catch (err) {
-      if (seq !== listSeq) {
-        return;
-      }
-      state.pending = false;
-      state.loadingMore = false;
-      state.blocked = true;
-      renderTable(listTickets());
-      showError('page-error', err && err.message ? err.message : 'Request failed');
-      return;
-    }
-    if (seq !== listSeq) {
-      return;
-    }
-    state.pending = false;
-    state.loadingMore = false;
-    state.blocked = false;
-    var rows = Array.isArray(data.tickets) ? data.tickets : [];
-    var total = typeof data.total === 'number' && data.total >= 0 ? data.total : state.total;
-    var merged = TicketboxTicketLogic.ticketListAppend(listTickets(), rows);
-    setLoadedListTickets(merged, total, rows.length === 0, page + 1);
-    spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, state.tickets);
-    renderTable(state.tickets);
-    showError('page-error', '');
-    syncOpenViewAgentAttachment(state.tickets);
+    renderList(data);
   }
 
   async function refresh(page, quiet) {
@@ -11738,6 +11640,9 @@
   }
 
   function renderList(data) {
+    state.page = data.page;
+    state.size = data.size;
+    state.total = data.total;
     state.statuses = data.statuses || [];
     state.statusesLoaded = state.statuses.length > 0;
     state.maxTitleLen = data.maxTitleLen || 0;
@@ -11747,10 +11652,11 @@
     showError('page-error', '');
     applyLimits();
     byId('new-ticket').disabled = !state.statusesLoaded;
-    var tickets = listTickets();
+    var tickets = data.tickets || [];
     spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, tickets);
     renderTable(tickets);
     syncOpenViewAgentAttachment(tickets);
+    renderPager();
   }
 
   function syncOpenViewAgentAttachment(tickets) {
@@ -11862,41 +11768,8 @@
     });
   }
 
-  function tableLoadingRow() {
-    var row = document.createElement('tr');
-    row.className = 'ticket-list-loading-row';
-    var cell = document.createElement('td');
-    cell.colSpan = TicketboxTicketLogic.TICKET_TABLE_COLUMNS.length;
-    cell.textContent = 'Loading\u2026';
-    row.appendChild(cell);
-    return row;
-  }
-
-  function tableSentinelRow() {
-    var row = document.createElement('tr');
-    row.className = 'ticket-list-sentinel';
-    row.setAttribute('aria-hidden', 'true');
-    var cell = document.createElement('td');
-    cell.colSpan = TicketboxTicketLogic.TICKET_TABLE_COLUMNS.length;
-    row.appendChild(cell);
-    return row;
-  }
-
-  function bindTableScrollPaging() {
-    var sentinel = byId('tickets').querySelector('.ticket-list-sentinel');
-    if (!sentinel) {
-      return;
-    }
-    bindScrollPaging(null, sentinel, function () {
-      loadMoreList();
-    }, function () {
-      retryBlockedScroll(null, sentinel, state, loadMoreList);
-    });
-  }
-
   function renderTable(tickets) {
     currentTickets = tickets;
-    clearScrollPaging();
     var deleted = state.tab === 'deleted';
     var tbody = byId('tickets');
     tbody.textContent = '';
@@ -11927,16 +11800,9 @@
       });
       tbody.appendChild(row);
     });
-    if (state.loadingMore) {
-      tbody.appendChild(tableLoadingRow());
-    }
-    tbody.appendChild(tableSentinelRow());
     renderBulkSpawnBar();
     renderNarrowIfActive(tickets);
     renderTicketBoardIfActive();
-    if (!ticketBoardActive() && !narrowModeActive()) {
-      bindTableScrollPaging();
-    }
   }
 
   function narrowModeActive() {
@@ -11963,6 +11829,7 @@
     byId('ticket-table-wrap').hidden = narrow || board;
     byId('narrow-ticket-list').hidden = !narrow;
     byId('ticket-board').hidden = !board;
+    byId('ticket-pager').hidden = board;
     updateTabFade();
     return narrow;
   }
@@ -11979,9 +11846,6 @@
     }
     if (typeof handleTicketBoardModeChange === 'function') {
       handleTicketBoardModeChange();
-    }
-    if (typeof handleNarrowListModeChange === 'function') {
-      handleNarrowListModeChange();
     }
     if (state.tab === TicketboxTicketLogic.TAB_DIFF) {
       renderAgentChatDiffContent();
@@ -12000,32 +11864,8 @@
     renderAgentChatContextUsage();
   }
 
-  async function handleNarrowListModeChange() {
-    if (state.tab !== TicketboxTicketLogic.TAB_DELETED) {
-      return;
-    }
-    try {
-      await loadList(1);
-    } catch (err) {
-      showError('page-error', err.message);
-    }
-  }
-
-  function bindNarrowScrollPaging(root) {
-    var sentinel = root.querySelector('.ticket-list-sentinel');
-    if (!sentinel) {
-      return;
-    }
-    bindScrollPaging(null, sentinel, function () {
-      loadMoreList();
-    }, function () {
-      retryBlockedScroll(null, sentinel, state, loadMoreList);
-    });
-  }
-
   function renderNarrowList(tickets) {
     var root = byId('narrow-ticket-list');
-    clearScrollPaging();
     var deleted = state.tab === TicketboxTicketLogic.TAB_DELETED;
     var list = Array.isArray(tickets) ? tickets : [];
     root.textContent = '';
@@ -12039,11 +11879,6 @@
     TicketboxTicketLogic.statusGroups(list, state.statuses).forEach(function (group) {
       root.appendChild(narrowGroup(group, list, deleted));
     });
-    if (state.loadingMore) {
-      root.appendChild(listLoadingNode());
-    }
-    root.appendChild(listSentinelNode());
-    bindNarrowScrollPaging(root);
   }
 
   function narrowGroup(group, allTickets, deleted) {
@@ -12372,6 +12207,29 @@
     cell.textContent = text;
     cell.title = text;
     return cell;
+  }
+
+  function renderPager() {
+    var size = state.size > 0 ? state.size : 1;
+    var pages = Math.max(1, Math.ceil(state.total / size));
+    byId('page-info').textContent =
+      'Page ' + state.page + ' of ' + pages + ' \u00b7 ' + state.total + (state.total === 1 ? ' ticket' : ' tickets');
+    byId('prev').disabled = state.page <= 1 || ticketPagePending;
+    byId('next').disabled = state.page >= pages || ticketPagePending;
+  }
+
+  async function changeTicketPage(page) {
+    if (ticketPagePending) {
+      return;
+    }
+    ticketPagePending = true;
+    renderPager();
+    try {
+      await refresh(page);
+    } finally {
+      ticketPagePending = false;
+      renderPager();
+    }
   }
 
   function renderStatusFilters() {
@@ -17515,6 +17373,18 @@
         }
         refresh(1);
       }, 300);
+    });
+    byId('prev').addEventListener('click', function () {
+      if (ticketPagePending) {
+        return;
+      }
+      if (state.page > 1) changeTicketPage(state.page - 1);
+    });
+    byId('next').addEventListener('click', function () {
+      if (ticketPagePending) {
+        return;
+      }
+      changeTicketPage(state.page + 1);
     });
     byId('cancel').addEventListener('click', closeDialog);
     byId('create-unsaved-edit-open').addEventListener('click', openNewEditPicker);
