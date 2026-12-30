@@ -116,6 +116,7 @@
   var AGENT_CHAT_SESSION_STATUS_ERROR = 'error';
   var AGENT_CHAT_SESSION_STATUS_EMPTY = '';
   var AGENT_CHAT_SEND_ERROR_FALLBACK = 'Failed to send message.';
+  var AGENT_CHAT_MODEL_SWITCH_ERROR_FALLBACK = 'Failed to switch model.';
   var AGENT_CHAT_ABORT_ERROR_FALLBACK = 'Failed to stop Agent Chat.';
   var AGENT_CHAT_STOP_LABEL = 'Stop (Esc)';
   var AGENT_CHAT_STOP_CLASS = 'copy-icon-button danger';
@@ -3680,6 +3681,163 @@
     return '/' + name + ' ';
   }
 
+  function agentChatModelPickerData(raw) {
+    if (!isPlainObject(raw) || !Array.isArray(raw.models)) {
+      return null;
+    }
+    var query = typeof raw.query === 'string' ? raw.query.trim() : '';
+    var current = null;
+    if (isPlainObject(raw.current)) {
+      var currentProviderId = typeof raw.current.providerId === 'string' ? raw.current.providerId.trim() : '';
+      var currentModelId = typeof raw.current.modelId === 'string' ? raw.current.modelId.trim() : '';
+      if (currentProviderId !== '' && currentModelId !== '') {
+        current = { providerId: currentProviderId, modelId: currentModelId };
+      }
+    }
+    var models = [];
+    raw.models.forEach(function (item) {
+      if (!isPlainObject(item)) {
+        return;
+      }
+      var providerId = typeof item.providerId === 'string' ? item.providerId.trim() : '';
+      var modelId = typeof item.modelId === 'string' ? item.modelId.trim() : '';
+      if (providerId === '' || modelId === '') {
+        return;
+      }
+      var providerName = typeof item.providerName === 'string' ? item.providerName.trim() : '';
+      var name = typeof item.name === 'string' ? item.name.trim() : '';
+      models.push({
+        providerId: providerId,
+        providerName: providerName !== '' ? providerName : providerId,
+        modelId: modelId,
+        name: name !== '' ? name : modelId
+      });
+    });
+    return { query: query, current: current, models: models };
+  }
+
+  function agentChatModelPickerFilter(models, query) {
+    if (!Array.isArray(models)) {
+      return [];
+    }
+    var needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (needle === '') {
+      return models.slice();
+    }
+    return models.filter(function (model) {
+      if (!isPlainObject(model)) {
+        return false;
+      }
+      return [model.name, model.modelId, model.providerName, model.providerId].some(function (value) {
+        return typeof value === 'string' && value.toLowerCase().indexOf(needle) !== -1;
+      });
+    });
+  }
+
+  function agentChatModelPickerGroups(models) {
+    if (!Array.isArray(models)) {
+      return [];
+    }
+    var groups = [];
+    var last = null;
+    models.forEach(function (model) {
+      if (!isPlainObject(model)) {
+        return;
+      }
+      var providerId = typeof model.providerId === 'string' ? model.providerId : '';
+      if (providerId === '') {
+        return;
+      }
+      if (!last || last.providerId !== providerId) {
+        var providerName = typeof model.providerName === 'string' && model.providerName.trim() !== ''
+          ? model.providerName
+          : providerId;
+        last = { providerId: providerId, providerName: providerName, models: [] };
+        groups.push(last);
+      }
+      last.models.push(model);
+    });
+    return groups;
+  }
+
+  function agentChatModelPickerCurrent(model, current) {
+    if (!isPlainObject(model) || !isPlainObject(current)) {
+      return false;
+    }
+    var providerId = typeof model.providerId === 'string' ? model.providerId : '';
+    var modelId = typeof model.modelId === 'string' ? model.modelId : '';
+    var currentProviderId = typeof current.providerId === 'string' ? current.providerId : '';
+    var currentModelId = typeof current.modelId === 'string' ? current.modelId : '';
+    return providerId !== '' && modelId !== '' &&
+      providerId === currentProviderId && modelId === currentModelId;
+  }
+
+  function agentChatModelPickerSelected(models, activeIndex) {
+    if (!Array.isArray(models) || activeIndex < 0 || activeIndex >= models.length) {
+      return null;
+    }
+    return isPlainObject(models[activeIndex]) ? models[activeIndex] : null;
+  }
+
+  function agentChatModelPickerKeyAction(event, pickerOpen, activeIndex, count) {
+    if (!event || typeof event !== 'object') {
+      return 'ignore';
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return 'ignore';
+    }
+    if (event.key === 'Escape') {
+      return pickerOpen ? 'cancel' : 'ignore';
+    }
+    if (!pickerOpen) {
+      return 'ignore';
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return 'none';
+    }
+    if (event.key === 'ArrowDown') {
+      return 'next';
+    }
+    if (event.key === 'ArrowUp') {
+      return 'prev';
+    }
+    if (event.key === 'Enter') {
+      if (event.shiftKey) {
+        return 'none';
+      }
+      if (activeIndex >= 0 && activeIndex < count) {
+        return 'select';
+      }
+      return 'none';
+    }
+    return 'none';
+  }
+
+  function agentChatModelPickerEscapeAction(event, picker, topmostDialogId) {
+    if (!event || typeof event !== 'object' || event.key !== 'Escape' || event.defaultPrevented) {
+      return 'ignore';
+    }
+    if (!isPlainObject(picker)) {
+      return 'ignore';
+    }
+    var topmostId = typeof topmostDialogId === 'string' ? topmostDialogId : '';
+    if (topmostId !== '' && topmostId !== 'agent-chat-dialog') {
+      return 'ignore';
+    }
+    return picker.pending === true ? 'consume' : 'cancel';
+  }
+
+  function agentChatModelSwitchPayload(sessionId, model) {
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var providerId = isPlainObject(model) && typeof model.providerId === 'string' ? model.providerId.trim() : '';
+    var modelId = isPlainObject(model) && typeof model.modelId === 'string' ? model.modelId.trim() : '';
+    return { sessionId: id, providerId: providerId, modelId: modelId };
+  }
+
+  function agentChatModelSwitchErrorMessage(err) {
+    return agentChatErrorView(err, AGENT_CHAT_MODEL_SWITCH_ERROR_FALLBACK).message;
+  }
+
   function agentChatCompletionText(text) {
     return typeof text === 'string' ? text : '';
   }
@@ -7111,6 +7269,15 @@
     agentChatCommandIndex: agentChatCommandIndex,
     agentChatCommandSelected: agentChatCommandSelected,
     agentChatCommandSelectionText: agentChatCommandSelectionText,
+    agentChatModelPickerData: agentChatModelPickerData,
+    agentChatModelPickerFilter: agentChatModelPickerFilter,
+    agentChatModelPickerGroups: agentChatModelPickerGroups,
+    agentChatModelPickerCurrent: agentChatModelPickerCurrent,
+    agentChatModelPickerSelected: agentChatModelPickerSelected,
+    agentChatModelPickerKeyAction: agentChatModelPickerKeyAction,
+    agentChatModelPickerEscapeAction: agentChatModelPickerEscapeAction,
+    agentChatModelSwitchPayload: agentChatModelSwitchPayload,
+    agentChatModelSwitchErrorMessage: agentChatModelSwitchErrorMessage,
     agentChatMessageCompletions: agentChatMessageCompletions,
     agentChatSuggestionAction: agentChatSuggestionAction,
     agentChatCompletionView: agentChatCompletionView,

@@ -41,9 +41,10 @@ func validateAgentChatMessage(text, messageId string, imageIds []string) (string
 }
 
 type AgentChatSendResult struct {
-	SessionId string             `json:"sessionId"`
-	MessageId string             `json:"messageId"`
-	Restored  *AgentChatRestored `json:"restored,omitempty"`
+	SessionId   string                `json:"sessionId"`
+	MessageId   string                `json:"messageId"`
+	Restored    *AgentChatRestored    `json:"restored,omitempty"`
+	ModelPicker *AgentChatModelPicker `json:"modelPicker,omitempty"`
 }
 
 type openCodePromptResponse struct {
@@ -116,6 +117,11 @@ func deliverAgentChatMessage(rail miso.Rail, db *gorm.DB, endpoint openCodeEndpo
 		}
 	}
 	return withAgentChatLocationRecovery(rail, db, endpoint, sessionId, func() (AgentChatSendResult, error) {
+		if len(message.images) == 0 {
+			if name, args, ok := parseAgentChatSlashCommand(message.content); ok && name == agentChatModelsCommand {
+				return loadAgentChatModelPicker(endpoint, sessionId, args)
+			}
+		}
 		if err := commitOpenCodeRevertIfActive(endpoint, sessionId); err != nil {
 			return AgentChatSendResult{}, err
 		}

@@ -929,6 +929,30 @@
   }
   .agent-chat-command-option { padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
   .agent-chat-command-option:hover, .agent-chat-command-option[aria-selected="true"] { background: var(--surface-alt); }
+  .agent-chat-model-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+    max-height: min(28rem, 50vh);
+    padding: 10px 12px;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface-alt);
+  }
+  .agent-chat-model-picker-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .agent-chat-model-picker-title { margin: 0; font-size: 14px; font-weight: 600; }
+  .agent-chat-model-cancel { flex: 0 0 auto; }
+  .agent-chat-model-search { width: 100%; box-sizing: border-box; }
+  .agent-chat-model-error { margin: 0; }
+  .agent-chat-model-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+  .agent-chat-model-provider { padding: 6px 8px 2px; color: var(--text-muted); font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
+  .agent-chat-model-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+  .agent-chat-model-row:hover, .agent-chat-model-row[aria-selected="true"] { background: var(--accent-bg); color: var(--accent-text); }
+  .agent-chat-model-name { min-width: 0; overflow-wrap: anywhere; }
+  .agent-chat-model-current { flex: 0 0 auto; color: var(--text-muted); font-size: 11px; font-weight: 600; }
+  .agent-chat-model-empty { margin: 0; padding: 6px 8px; color: var(--text-muted); font-size: 13px; }
   .agent-chat-permission-card,
   .agent-chat-form-card,
   .agent-chat-settled-form,
@@ -1017,6 +1041,8 @@
     #agent-chat-dialog .dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
     #agent-chat-dialog .agent-chat-transcript { flex: 1 1 auto; min-width: 0; min-height: 0; }
     #agent-chat-dialog .agent-chat-composer { flex: 0 0 auto; min-width: 0; }
+    #agent-chat-dialog .agent-chat-model-picker { flex: 0 0 auto; min-width: 0; min-height: 0; max-height: 50vh; }
+    #agent-chat-dialog .agent-chat-model-list { min-height: 0; }
     #agent-chat-dialog .agent-chat-jump { min-height: 44px; padding: 10px 16px; }
     #agent-chat-dialog .agent-chat-prev-user { min-height: 44px; min-width: 44px; padding: 10px; }
     .agent-chat-messages { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; overflow-x: hidden; overflow-x: clip; overflow-y: auto; }
@@ -1024,6 +1050,10 @@
     #agent-chat-dialog .agent-chat-message,
     #agent-chat-dialog .agent-chat-message-images,
     #agent-chat-dialog .agent-chat-role,
+    #agent-chat-dialog .agent-chat-model-picker,
+    #agent-chat-dialog .agent-chat-model-provider,
+    #agent-chat-dialog .agent-chat-model-row,
+    #agent-chat-dialog .agent-chat-model-name,
     #agent-chat-dialog .agent-chat-form-card,
     #agent-chat-dialog .agent-chat-permission-card,
     #agent-chat-dialog .agent-chat-settled-form,
@@ -1205,6 +1235,7 @@
       overflow-y: auto;
     }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-composer { flex: 0 0 auto; min-width: 0; }
+    main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-model-picker { flex: 0 0 auto; min-width: 0; min-height: 0; max-height: 50vh; }
     main.agents-split .agents-card-table tbody tr.agent-chat-row.selected {
       background: var(--accent-bg-soft);
       box-shadow: inset 3px 0 0 var(--accent);
@@ -3332,6 +3363,15 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
       </button>
     </div>
+    <section id="agent-chat-model-picker" class="agent-chat-model-picker" aria-label="Change model" hidden>
+      <div class="agent-chat-model-picker-header">
+        <h3 class="agent-chat-model-picker-title">Change model</h3>
+        <button id="agent-chat-model-cancel" class="agent-chat-model-cancel" type="button">Cancel</button>
+      </div>
+      <input id="agent-chat-model-search" class="agent-chat-model-search" type="search" placeholder="Search models" aria-label="Search models" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="agent-chat-model-list" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+      <p id="agent-chat-model-error" class="agent-chat-model-error error" hidden></p>
+      <div id="agent-chat-model-list" class="agent-chat-model-list" role="listbox" aria-label="Models"></div>
+    </section>
     <div id="agent-chat-composer" class="agent-chat-composer">
       <div id="agent-chat-suggestions" class="agent-chat-suggestions" role="group" aria-label="Suggested Replies" hidden></div>
       <div class="agent-chat-input-wrap">
@@ -3756,6 +3796,7 @@
       commands: [],
       commandSuggestions: [],
       commandActiveIndex: -1,
+      modelPicker: null,
       completionRefreshPending: false
     };
   }
@@ -9375,6 +9416,245 @@
     renderAgentChatCommandMenu();
   }
 
+  function clearAgentChatModelPicker() {
+    if (agentChatState) {
+      agentChatState.modelPicker = null;
+    }
+    var card = byId('agent-chat-model-picker');
+    if (card) {
+      card.hidden = true;
+    }
+    var list = byId('agent-chat-model-list');
+    if (list) {
+      list.textContent = '';
+    }
+    var search = byId('agent-chat-model-search');
+    if (search) {
+      search.value = '';
+      search.disabled = false;
+      search.setAttribute('aria-expanded', 'false');
+      search.removeAttribute('aria-activedescendant');
+    }
+    var cancel = byId('agent-chat-model-cancel');
+    if (cancel) {
+      cancel.disabled = false;
+    }
+    var error = byId('agent-chat-model-error');
+    if (error) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+  }
+
+  function renderAgentChatModelPicker() {
+    var picker = agentChatState && agentChatState.modelPicker ? agentChatState.modelPicker : null;
+    var card = byId('agent-chat-model-picker');
+    if (!picker || !card) {
+      return;
+    }
+    var pending = picker.pending === true;
+    var search = byId('agent-chat-model-search');
+    if (search) {
+      if (search.value !== picker.query) {
+        search.value = picker.query;
+      }
+      search.disabled = pending;
+      search.setAttribute('aria-expanded', 'true');
+    }
+    var cancel = byId('agent-chat-model-cancel');
+    if (cancel) {
+      cancel.disabled = pending;
+    }
+    var error = byId('agent-chat-model-error');
+    if (error) {
+      error.textContent = picker.error || '';
+      error.hidden = !picker.error;
+    }
+    var list = byId('agent-chat-model-list');
+    if (!list) {
+      return;
+    }
+    list.textContent = '';
+    var filtered = TicketboxTicketLogic.agentChatModelPickerFilter(picker.models, picker.query);
+    if (filtered.length === 0) {
+      picker.activeIndex = -1;
+    } else if (picker.activeIndex < 0 || picker.activeIndex >= filtered.length) {
+      picker.activeIndex = 0;
+    }
+    var rowNodes = [];
+    if (picker.models.length === 0) {
+      var empty = document.createElement('p');
+      empty.className = 'agent-chat-model-empty';
+      empty.textContent = 'No models available.';
+      list.appendChild(empty);
+    } else if (filtered.length === 0) {
+      var noMatch = document.createElement('p');
+      noMatch.className = 'agent-chat-model-empty';
+      noMatch.textContent = 'No matching models.';
+      list.appendChild(noMatch);
+    } else {
+      TicketboxTicketLogic.agentChatModelPickerGroups(filtered).forEach(function (group) {
+        var heading = document.createElement('div');
+        heading.className = 'agent-chat-model-provider';
+        heading.textContent = group.providerName;
+        list.appendChild(heading);
+        group.models.forEach(function (model) {
+          var index = rowNodes.length;
+          var row = document.createElement('div');
+          row.className = 'agent-chat-model-row';
+          row.id = 'agent-chat-model-option-' + index;
+          row.setAttribute('role', 'option');
+          row.setAttribute('aria-selected', String(index === picker.activeIndex));
+          row.setAttribute('aria-disabled', String(pending));
+          var isCurrent = TicketboxTicketLogic.agentChatModelPickerCurrent(model, picker.current);
+          if (isCurrent) {
+            row.setAttribute('aria-current', 'true');
+          }
+          var name = document.createElement('span');
+          name.className = 'agent-chat-model-name';
+          name.textContent = model.name;
+          row.appendChild(name);
+          if (isCurrent) {
+            var current = document.createElement('span');
+            current.className = 'agent-chat-model-current';
+            current.textContent = 'Current';
+            row.appendChild(current);
+          }
+          row.addEventListener('click', function () {
+            chooseAgentChatModel(index);
+          });
+          list.appendChild(row);
+          rowNodes.push(row);
+        });
+      });
+    }
+    if (search) {
+      if (picker.activeIndex >= 0 && rowNodes[picker.activeIndex]) {
+        search.setAttribute('aria-activedescendant', rowNodes[picker.activeIndex].id);
+        if (rowNodes[picker.activeIndex].scrollIntoView) {
+          rowNodes[picker.activeIndex].scrollIntoView({ block: 'nearest' });
+        }
+      } else {
+        search.removeAttribute('aria-activedescendant');
+      }
+    }
+  }
+
+  function openAgentChatModelPicker(state, data) {
+    if (!state || state !== agentChatState || !data) {
+      return;
+    }
+    var filtered = TicketboxTicketLogic.agentChatModelPickerFilter(data.models, data.query);
+    state.modelPicker = {
+      query: data.query,
+      current: data.current || null,
+      models: data.models,
+      activeIndex: filtered.length > 0 ? 0 : -1,
+      pending: false,
+      error: ''
+    };
+    var card = byId('agent-chat-model-picker');
+    if (card) {
+      card.hidden = false;
+    }
+    renderAgentChatModelPicker();
+    updateAgentChatControls();
+    var search = byId('agent-chat-model-search');
+    if (search && typeof search.focus === 'function') {
+      search.focus();
+    }
+  }
+
+  function closeAgentChatModelPicker() {
+    clearAgentChatModelPicker();
+    updateAgentChatControls();
+    var input = byId('agent-chat-input');
+    if (input && typeof input.focus === 'function') {
+      input.focus();
+    }
+  }
+
+  function cancelAgentChatModelPicker() {
+    var picker = agentChatState && agentChatState.modelPicker ? agentChatState.modelPicker : null;
+    if (!picker || picker.pending === true) {
+      return;
+    }
+    closeAgentChatModelPicker();
+  }
+
+  async function chooseAgentChatModel(index) {
+    var state = agentChatState;
+    var picker = state && state.modelPicker ? state.modelPicker : null;
+    var id = openedAgentChatSessionId;
+    if (!picker || picker.pending === true || id === '') {
+      return;
+    }
+    var filtered = TicketboxTicketLogic.agentChatModelPickerFilter(picker.models, picker.query);
+    var model = TicketboxTicketLogic.agentChatModelPickerSelected(filtered, index);
+    if (!model) {
+      return;
+    }
+    picker.pending = true;
+    picker.error = '';
+    renderAgentChatModelPicker();
+    try {
+      await postJson('/ticket/agent-chats/model', TicketboxTicketLogic.agentChatModelSwitchPayload(id, model));
+    } catch (err) {
+      if (state !== agentChatState || openedAgentChatSessionId !== id || state.modelPicker !== picker) {
+        return;
+      }
+      picker.pending = false;
+      picker.error = TicketboxTicketLogic.agentChatModelSwitchErrorMessage(err);
+      renderAgentChatModelPicker();
+      return;
+    }
+    if (state !== agentChatState || openedAgentChatSessionId !== id || state.modelPicker !== picker) {
+      return;
+    }
+    closeAgentChatModelPicker();
+  }
+
+  function onAgentChatModelSearchInput() {
+    var picker = agentChatState && agentChatState.modelPicker ? agentChatState.modelPicker : null;
+    if (!picker || picker.pending === true) {
+      return;
+    }
+    var search = byId('agent-chat-model-search');
+    picker.query = search ? search.value : '';
+    var filtered = TicketboxTicketLogic.agentChatModelPickerFilter(picker.models, picker.query);
+    picker.activeIndex = filtered.length > 0 ? 0 : -1;
+    renderAgentChatModelPicker();
+  }
+
+  function onAgentChatModelSearchKeydown(event) {
+    var picker = agentChatState && agentChatState.modelPicker ? agentChatState.modelPicker : null;
+    if (!picker || picker.pending === true) {
+      return;
+    }
+    var filtered = TicketboxTicketLogic.agentChatModelPickerFilter(picker.models, picker.query);
+    var action = TicketboxTicketLogic.agentChatModelPickerKeyAction(event, true, picker.activeIndex, filtered.length);
+    if (action === 'cancel') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelAgentChatModelPicker();
+      return;
+    }
+    if (action === 'next' || action === 'prev') {
+      event.preventDefault();
+      picker.activeIndex = TicketboxTicketLogic.agentChatCommandIndex(
+        picker.activeIndex,
+        action === 'next' ? 1 : -1,
+        filtered.length
+      );
+      renderAgentChatModelPicker();
+      return;
+    }
+    if (action === 'select') {
+      event.preventDefault();
+      chooseAgentChatModel(picker.activeIndex);
+    }
+  }
+
   function onAgentChatInput() {
     saveAgentChatDraft();
     renderAgentChatCommandMenu();
@@ -9407,7 +9687,7 @@
       agentChatState.pendingForms,
       agentChatState.pendingPermissions
     );
-    byId('agent-chat-composer').hidden = hasPendingInput;
+    byId('agent-chat-composer').hidden = hasPendingInput || agentChatState.modelPicker != null;
     byId('agent-chat-image-pick').hidden = hasPendingInput;
     var diffButton = byId('agent-chat-diff');
     if (diffButton) {
@@ -9439,6 +9719,8 @@
       return;
     }
     var typed = textarea.value;
+    var prompt = TicketboxTicketLogic.agentChatSendIsPrompt(typed, agentChatImages);
+    var existingChat = draft.home === '';
     var check = TicketboxTicketLogic.agentChatComposerCheck(
       typed,
       agentChatImages,
@@ -9504,6 +9786,12 @@
       resetAgentChatCompletions(true);
       agentChatState.followBottom = true;
       loadAgentChat(id, false);
+      var picker = !prompt && existingChat
+        ? TicketboxTicketLogic.agentChatModelPickerData(sent.result && sent.result.modelPicker)
+        : null;
+      if (picker) {
+        openAgentChatModelPicker(state, picker);
+      }
       dismissAgentChatKeyboard(textarea);
     } finally {
       if (state === agentChatState && openedAgentChatSessionId === id) {
@@ -9667,6 +9955,9 @@
     clearAgentChatEscapeArm(agentChatState);
     agentChatState = newAgentChatState();
     clearAgentChatCommands();
+    if (typeof clearAgentChatModelPicker === 'function') {
+      clearAgentChatModelPicker();
+    }
     agentChatImageFlow.reset(restoredImages);
     if (restoredImages.length > 0) {
       startAgentChatDraftValidation(draftKey, agentChatState, selection.sessionId, selection.draftHome);
@@ -9751,6 +10042,9 @@
     clearAgentChatEscapeArm(agentChatState);
     agentChatState = newAgentChatState();
     clearAgentChatCommands();
+    if (typeof clearAgentChatModelPicker === 'function') {
+      clearAgentChatModelPicker();
+    }
     agentChatImageFlow.reset(composerImages);
     if (composerImages.length > 0) {
       startAgentChatDraftValidation(draftKey, agentChatState, id, '');
@@ -9960,6 +10254,9 @@
 
   function closeAgentChat() {
     clearAgentChatCommands();
+    if (typeof clearAgentChatModelPicker === 'function') {
+      clearAgentChatModelPicker();
+    }
     resetAgentChatCompletions(false);
     clearAgentChatEscapeArm(agentChatState);
     agentChatImageFlow.reset([]);
@@ -16658,6 +16955,18 @@
     bindFilePreviewControls();
     window.addEventListener('keydown', function (event) {
       var topmost = topmostOpenDialog();
+      var pickerEscape = TicketboxTicketLogic.agentChatModelPickerEscapeAction(
+        event,
+        agentChatState.modelPicker,
+        topmost ? topmost.id : ''
+      );
+      if (pickerEscape !== 'ignore') {
+        event.preventDefault();
+        if (pickerEscape === 'cancel' && typeof cancelAgentChatModelPicker === 'function') {
+          cancelAgentChatModelPicker();
+        }
+        return;
+      }
       var commentAction = TicketboxTicketLogic.commentActionsEscapeAction(
         event.key === 'Escape',
         event.defaultPrevented,
@@ -16967,6 +17276,9 @@
       agentChatSeq++;
       clearAgentChatEscapeArm(agentChatState);
       agentChatState = newAgentChatState();
+      if (typeof clearAgentChatModelPicker === 'function') {
+        clearAgentChatModelPicker();
+      }
       agentChatImageFlow.reset([]);
       resetAgentChatContextUsage();
       byId('agent-chat-messages').textContent = '';
@@ -17067,6 +17379,10 @@
       }
       input.value = '';
     });
+    var agentChatModelSearch = byId('agent-chat-model-search');
+    agentChatModelSearch.addEventListener('input', onAgentChatModelSearchInput);
+    agentChatModelSearch.addEventListener('keydown', onAgentChatModelSearchKeydown);
+    byId('agent-chat-model-cancel').addEventListener('click', cancelAgentChatModelPicker);
     var agentChatInput = byId('agent-chat-input');
     agentChatInput.addEventListener('keydown', onAgentChatInputKeydown);
     agentChatInput.addEventListener('input', onAgentChatInput);

@@ -28,6 +28,7 @@ type webFakeOpenCodeSession struct {
 	Title     string
 	Outcome   string
 	Directory string
+	Model     any
 	Updated   int64
 	HasParent bool
 	Revert    any
@@ -136,6 +137,16 @@ type webFakeOpenCodePermissionReplyRequest struct {
 	Body      []byte
 }
 
+type webFakeOpenCodeModelSwitchRequest struct {
+	SessionId string
+	Path      string
+	RawQuery  string
+	Username  string
+	Password  string
+	AuthOK    bool
+	Body      []byte
+}
+
 type webFakeOpenCode struct {
 	mu                       sync.Mutex
 	server                   *httptest.Server
@@ -185,6 +196,15 @@ type webFakeOpenCode struct {
 	sessionBody              string
 	commandStatus            int
 	commandsByDir            map[string][]map[string]any
+	models                   []map[string]any
+	modelsStatus             int
+	modelsBody               string
+	providers                []map[string]any
+	providerStatus           int
+	providerBody             string
+	modelSwitchStatus        int
+	modelSwitchBody          string
+	modelSwitchRequests      []webFakeOpenCodeModelSwitchRequest
 	readRequests             []webFakeOpenCodeReadRequest
 	contextUsageStatus       int
 	contextUsageBody         string
@@ -219,6 +239,8 @@ func newWebFakeOpenCode(t *testing.T) *webFakeOpenCode {
 		messages:                 map[string]map[string]string{},
 		inboxBodies:              map[string]string{},
 		commandsByDir:            map[string][]map[string]any{},
+		models:                   []map[string]any{},
+		providers:                []map[string]any{},
 		interruptStatusBySession: map[string]int{},
 		interruptedBySession:     map[string]bool{},
 		revertFilesByMessage:     map[string][]map[string]any{},
@@ -261,6 +283,36 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/") {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	modelSwitchParts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+	if r.Method == http.MethodPost && len(modelSwitchParts) == 2 && modelSwitchParts[1] == "model" {
+		var switchBody []byte
+		if r.Body != nil {
+			switchBody, _ = io.ReadAll(r.Body)
+		}
+		modelSwitchStatus := f.modelSwitchStatus
+		modelSwitchBody := f.modelSwitchBody
+		f.modelSwitchRequests = append(f.modelSwitchRequests, webFakeOpenCodeModelSwitchRequest{
+			SessionId: modelSwitchParts[0],
+			Path:      r.URL.Path,
+			RawQuery:  r.URL.RawQuery,
+			Username:  username,
+			Password:  password,
+			AuthOK:    ok,
+			Body:      switchBody,
+		})
+		f.mu.Unlock()
+		if modelSwitchStatus == 0 {
+			modelSwitchStatus = http.StatusNoContent
+		}
+		if modelSwitchBody != "" {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		w.WriteHeader(modelSwitchStatus)
+		if modelSwitchBody != "" {
+			_, _ = w.Write([]byte(modelSwitchBody))
+		}
 		return
 	}
 	moveParts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
@@ -570,10 +622,24 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	promptPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/prompt")
 	commandPath := r.Method == http.MethodGet && r.URL.Path == "/api/command"
+	modelsPath := r.Method == http.MethodGet && r.URL.Path == "/api/model"
+	providerPath := r.Method == http.MethodGet && r.URL.Path == "/api/provider"
 	sessionGetPath := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") &&
 		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
 	commandStatus := f.commandStatus
 	commandBody := f.commandBody
+	modelsStatus := f.modelsStatus
+	modelsBody := f.modelsBody
+	modelItems := append([]map[string]any(nil), f.models...)
+	if modelItems == nil {
+		modelItems = []map[string]any{}
+	}
+	providerStatus := f.providerStatus
+	providerBody := f.providerBody
+	providerItems := append([]map[string]any(nil), f.providers...)
+	if providerItems == nil {
+		providerItems = []map[string]any{}
+	}
 	commandRequestPath := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/command")
 	if commandRequestPath {
 		var commandReqBody []byte
@@ -606,7 +672,7 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			AuthOK:    ok,
 		})
 	}
-	if sessionGetPath {
+	if sessionGetPath || modelsPath || providerPath {
 		f.readRequests = append(f.readRequests, webFakeOpenCodeReadRequest{
 			Method:    r.Method,
 			Path:      r.URL.Path,
@@ -742,6 +808,38 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": commandItems})
+		return
+	}
+	if modelsPath {
+		if modelsStatus != 0 && modelsStatus != http.StatusOK {
+			w.WriteHeader(modelsStatus)
+			if modelsBody != "" {
+				_, _ = w.Write([]byte(modelsBody))
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if modelsBody != "" {
+			_, _ = w.Write([]byte(modelsBody))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": modelItems})
+		return
+	}
+	if providerPath {
+		if providerStatus != 0 && providerStatus != http.StatusOK {
+			w.WriteHeader(providerStatus)
+			if providerBody != "" {
+				_, _ = w.Write([]byte(providerBody))
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if providerBody != "" {
+			_, _ = w.Write([]byte(providerBody))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": providerItems})
 		return
 	}
 	if sessionGetPath {
@@ -923,6 +1021,9 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				"location": map[string]any{"directory": s.Directory},
 				"time":     map[string]any{"updated": s.Updated},
 			}
+			if s.Model != nil {
+				item["model"] = s.Model
+			}
 			if s.Title != "" {
 				item["title"] = s.Title
 			}
@@ -974,6 +1075,9 @@ func (f *webFakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 					"id":       s.ID,
 					"outcome":  s.Outcome,
 					"location": map[string]any{"directory": s.Directory},
+				}
+				if s.Model != nil {
+					item["model"] = s.Model
 				}
 				if s.HasParent {
 					item["parentID"] = s.ParentID

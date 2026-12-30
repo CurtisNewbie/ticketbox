@@ -27,6 +27,7 @@ type openCodeSessionSummary struct {
 	Title    string               `json:"title"`
 	Outcome  string               `json:"outcome"`
 	Location openCodeLocation     `json:"location"`
+	Model    *openCodeModelRef    `json:"model"`
 	Revert   *openCodeRevertState `json:"revert"`
 }
 

@@ -8865,6 +8865,133 @@ test('agent chat command selection replaces the leading token with /name and dro
   assert.equal(logic.agentChatCommandSelectionText(42, ''), '');
 });
 
+test('agentChatModelPickerData normalizes query, current and models and rejects malformed payloads', () => {
+  assert.deepEqual(logic.agentChatModelPickerData({
+    query: '  gpt  ',
+    current: { providerId: ' openai ', modelId: ' gpt-5 ' },
+    models: [
+      { providerId: ' opencode ', providerName: ' OpenCode ', modelId: ' m1 ', name: ' Model One ' },
+      { providerId: 'openai', providerName: '   ', modelId: 'gpt-5', name: '' },
+      { providerId: 'openai', providerName: 'OpenAI', modelId: '   ', name: 'Missing Id' },
+      { providerId: '', providerName: 'No Provider', modelId: 'm2', name: 'No Provider' },
+      null,
+      'bad'
+    ]
+  }), {
+    query: 'gpt',
+    current: { providerId: 'openai', modelId: 'gpt-5' },
+    models: [
+      { providerId: 'opencode', providerName: 'OpenCode', modelId: 'm1', name: 'Model One' },
+      { providerId: 'openai', providerName: 'openai', modelId: 'gpt-5', name: 'gpt-5' }
+    ]
+  });
+  assert.deepEqual(logic.agentChatModelPickerData({ models: [], query: '' }), { query: '', current: null, models: [] });
+  assert.equal(logic.agentChatModelPickerData({ query: 42, current: { providerId: 'p', modelId: '  ' }, models: 'nope' }), null);
+  assert.equal(logic.agentChatModelPickerData(null), null);
+  assert.equal(logic.agentChatModelPickerData(undefined), null);
+  assert.equal(logic.agentChatModelPickerData('nope'), null);
+  assert.equal(logic.agentChatModelPickerData({}), null);
+});
+
+test('agentChatModelPickerFilter matches model name, model id, provider name and provider id case-insensitively in server order', () => {
+  const models = [
+    { providerId: 'opencode', providerName: 'OpenCode', modelId: 'alpha-1', name: 'Alpha' },
+    { providerId: 'openai', providerName: 'OpenAI', modelId: 'gpt-5', name: 'GPT-5' },
+    { providerId: 'anthropic', providerName: 'Anthropic', modelId: 'claude-x', name: 'Claude X' }
+  ];
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, ''), models);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, '  '), models);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, 'GPT'), [models[1]]);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, 'alpha-'), [models[0]]);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, 'ANTHROPIC'), [models[2]]);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, 'openai'), [models[1]]);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, 'o'), [models[0], models[1], models[2]]);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, 'zzz'), []);
+  assert.deepEqual(logic.agentChatModelPickerFilter(null, 'a'), []);
+  assert.deepEqual(logic.agentChatModelPickerFilter(models, null), models);
+});
+
+test('agentChatModelPickerGroups groups contiguous provider blocks in server order with a provider name fallback', () => {
+  const first = { providerId: 'opencode', providerName: 'OpenCode', modelId: 'alpha', name: 'Alpha' };
+  const second = { providerId: 'opencode', providerName: 'OpenCode', modelId: 'beta', name: 'Beta' };
+  const third = { providerId: 'openai', providerName: '   ', modelId: 'gpt-5', name: 'GPT-5' };
+  const fourth = { providerId: 'opencode', providerName: 'OpenCode', modelId: 'gamma', name: 'Gamma' };
+  assert.deepEqual(logic.agentChatModelPickerGroups([first, second, third, fourth]), [
+    { providerId: 'opencode', providerName: 'OpenCode', models: [first, second] },
+    { providerId: 'openai', providerName: 'openai', models: [third] },
+    { providerId: 'opencode', providerName: 'OpenCode', models: [fourth] }
+  ]);
+  assert.deepEqual(logic.agentChatModelPickerGroups(null), []);
+  assert.deepEqual(logic.agentChatModelPickerGroups([null, { providerId: '', modelId: 'x' }]), []);
+});
+
+test('agentChatModelPickerCurrent and agentChatModelPickerSelected match refs and bounds-check indices', () => {
+  const model = { providerId: 'p', providerName: 'P', modelId: 'm', name: 'M' };
+  assert.equal(logic.agentChatModelPickerCurrent(model, { providerId: 'p', modelId: 'm' }), true);
+  assert.equal(logic.agentChatModelPickerCurrent(model, { providerId: 'p', modelId: 'other' }), false);
+  assert.equal(logic.agentChatModelPickerCurrent(model, { providerId: 'other', modelId: 'm' }), false);
+  assert.equal(logic.agentChatModelPickerCurrent(model, null), false);
+  assert.equal(logic.agentChatModelPickerCurrent(null, { providerId: 'p', modelId: 'm' }), false);
+  assert.equal(logic.agentChatModelPickerSelected([model], 0), model);
+  assert.equal(logic.agentChatModelPickerSelected([model], 1), null);
+  assert.equal(logic.agentChatModelPickerSelected([model], -1), null);
+  assert.equal(logic.agentChatModelPickerSelected(null, 0), null);
+});
+
+test('agentChatModelPickerKeyAction maps Arrow keys, Enter, Escape and IME composition for an open picker', () => {
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowDown' }, true, 0, 2), 'next');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowUp' }, true, 0, 2), 'prev');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowDown' }, false, 0, 2), 'ignore');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowDown' }, true, -1, 0), 'next');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter' }, true, 0, 2), 'select');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter' }, true, 1, 2), 'select');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter' }, true, -1, 2), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter' }, true, 0, 0), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter' }, false, 0, 2), 'ignore');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter', shiftKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowDown', ctrlKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowDown', metaKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'ArrowDown', altKey: true }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Escape' }, true, -1, 2), 'cancel');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Escape' }, true, -1, 0), 'cancel');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Escape' }, false, -1, 0), 'ignore');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Enter', isComposing: true }, true, 0, 2), 'ignore');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'Escape', keyCode: 229 }, true, 0, 2), 'ignore');
+  assert.equal(logic.agentChatModelPickerKeyAction({ key: 'a' }, true, 0, 2), 'none');
+  assert.equal(logic.agentChatModelPickerKeyAction(null, true, 0, 2), 'ignore');
+});
+
+test('agentChatModelPickerEscapeAction cancels unless pending and yields to another topmost dialog', () => {
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Escape' }, { pending: false }, 'agent-chat-dialog'), 'cancel');
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Escape' }, { pending: false }, ''), 'cancel');
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Escape' }, { pending: true }, 'agent-chat-dialog'), 'consume');
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Escape' }, { pending: false }, 'view-dialog'), 'ignore');
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Escape' }, null, 'agent-chat-dialog'), 'ignore');
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Enter' }, { pending: false }, 'agent-chat-dialog'), 'ignore');
+  assert.equal(logic.agentChatModelPickerEscapeAction({ key: 'Escape', defaultPrevented: true }, { pending: false }, 'agent-chat-dialog'), 'ignore');
+  assert.equal(logic.agentChatModelPickerEscapeAction(null, { pending: false }, 'agent-chat-dialog'), 'ignore');
+});
+
+test('agentChatModelSwitchPayload trims session and model ids and agentChatModelSwitchErrorMessage maps errors', () => {
+  assert.deepEqual(logic.agentChatModelSwitchPayload(' ses_a ', {
+    providerId: ' opencode ',
+    modelId: ' gpt-5 '
+  }), { sessionId: 'ses_a', providerId: 'opencode', modelId: 'gpt-5' });
+  assert.deepEqual(logic.agentChatModelSwitchPayload('   ', { providerId: 'p', modelId: 'm' }), {
+    sessionId: '',
+    providerId: 'p',
+    modelId: 'm'
+  });
+  assert.deepEqual(logic.agentChatModelSwitchPayload(null, null), { sessionId: '', providerId: '', modelId: '' });
+  assert.equal(logic.agentChatModelSwitchErrorMessage({ message: 'OpenCode offline' }), 'OpenCode offline');
+  assert.equal(
+    logic.agentChatModelSwitchErrorMessage({ code: 'AGENT_SERVICE_UNAVAILABLE' }),
+    'OpenCode service is offline. Retry when the service is running.'
+  );
+  assert.equal(logic.agentChatModelSwitchErrorMessage(null), 'Failed to switch model.');
+  assert.equal(logic.agentChatModelSwitchErrorMessage({ message: '   ' }), 'Failed to switch model.');
+});
+
 test('agentChatComposerKeyAction sends on Enter, inserts newline on Shift+Enter and ignores IME composition', () => {
   assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter' }), 'send');
   assert.equal(logic.agentChatComposerKeyAction({ key: 'Enter', shiftKey: false }), 'send');
@@ -15230,6 +15357,10 @@ test('narrow Agent Chat question, settled form and compaction card text wraps an
     '#agent-chat-dialog .dialog-body > *',
     '#agent-chat-dialog .agent-chat-message',
     '#agent-chat-dialog .agent-chat-message-images',
+    '#agent-chat-dialog .agent-chat-model-picker',
+    '#agent-chat-dialog .agent-chat-model-provider',
+    '#agent-chat-dialog .agent-chat-model-row',
+    '#agent-chat-dialog .agent-chat-model-name',
     '#agent-chat-dialog .agent-chat-role',
     '#agent-chat-dialog .agent-chat-form-card',
     '#agent-chat-dialog .agent-chat-permission-card',
@@ -31912,12 +32043,67 @@ test('embedded Agent Chat permission card markup, CSS and state wiring contract'
   assert.match(index, /async function replyAgentChatPermission\(requestId, decision\) \{[\s\S]*?state\.permissionPending\[requestId\][\s\S]*?agentChatPermissionReplyPayload\([\s\S]*?postJson\('\/ticket\/agent-chats\/permissions\/reply'[\s\S]*?agentChatPermissionReplyOutcome\([\s\S]*?if \(outcome\.notFound\) \{[\s\S]*?loadAgentChat\(rootId, false\)[\s\S]*?state\.pendingPermissions = outcome\.pendingPermissions;[\s\S]*?renderAgentChatMessages\(\)[\s\S]*?updateAgentChatControls\(\);/);
   assert.match(index, /function renderAgentChatForms\(\) \{[\s\S]*?querySelectorAll\('\.agent-chat-permission-card'\)/);
   assert.match(index, /function renderAgentChatMessages\(\) \{[\s\S]*?agentChatHasPendingInput\([\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions[\s\S]*?renderAgentChatForms\((?:true)?\)[\s\S]*?renderAgentChatPermissions\((?:true)?\)/);
-  assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?agentChatHasPendingInput\([\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions[\s\S]*?byId\('agent-chat-composer'\)\.hidden = hasPendingInput;[\s\S]*?byId\('agent-chat-image-pick'\)\.hidden = hasPendingInput;/);
+  assert.match(index, /function updateAgentChatControls\(\) \{[\s\S]*?agentChatHasPendingInput\([\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions[\s\S]*?byId\('agent-chat-composer'\)\.hidden = hasPendingInput \|\| agentChatState\.modelPicker != null;[\s\S]*?byId\('agent-chat-image-pick'\)\.hidden = hasPendingInput;/);
   assert.match(index, /function loadAgentChat\(sessionId, reset\) \{[\s\S]*?agentChatState\.pendingPermissions = \[\][\s\S]*?agentChatState\.pendingPermissions = page\.pendingPermissions;[\s\S]*?querySelectorAll\('\.agent-chat-form-card'\)[\s\S]*?querySelectorAll\('\.agent-chat-permission-card'\)/);
   assert.match(index, /function loadOlderAgentChat\(\) \{[\s\S]*?agentChatState\.pendingPermissions = page\.pendingPermissions;/);
   assert.match(index, /function agentChatCompletionInput\(\) \{[\s\S]*?pendingPermissions: agentChatState\.pendingPermissions/);
   assert.match(index, /function agentChatComposerDisabled\(\) \{[\s\S]*?agentChatState\.pendingForms[\s\S]*?agentChatState\.pendingPermissions/);
   assert.match(index, /function sendAgentChatMessage\(\) \{[\s\S]*?state\.pendingForms[\s\S]*?state\.pendingPermissions/);
+});
+
+test('embedded Agent Chat Model Picker markup sits between transcript and composer with fixed copy and scrollable card CSS', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  const body = dialog[1];
+  const transcriptPos = body.indexOf('class="agent-chat-transcript"');
+  const pickerPos = body.indexOf('id="agent-chat-model-picker"');
+  const composerPos = body.indexOf('id="agent-chat-composer"');
+  assert.ok(transcriptPos !== -1 && pickerPos !== -1 && composerPos !== -1, 'missing transcript, picker or composer markup');
+  assert.ok(transcriptPos < pickerPos && pickerPos < composerPos, 'Model Picker must sit above the composer inside the body');
+  assert.match(body, /id="agent-chat-model-picker"[^>]*\bhidden\b/);
+  const picker = body.slice(pickerPos, composerPos);
+  assert.match(picker, />Change model</);
+  assert.match(picker, /id="agent-chat-model-search"[^>]*placeholder="Search models"/);
+  assert.match(picker, /id="agent-chat-model-cancel"[^>]*>Cancel</);
+  assert.match(picker, /id="agent-chat-model-error"[^>]*\bhidden\b/);
+  assert.match(picker, /id="agent-chat-model-list"[^>]*role="listbox"/);
+
+  const cardRule = index.match(/\n\s*\.agent-chat-model-picker\s*\{([^}]*)\}/);
+  assert.ok(cardRule, 'missing .agent-chat-model-picker CSS rule');
+  assert.match(cardRule[1], /display:\s*flex/);
+  assert.match(cardRule[1], /flex-direction:\s*column/);
+  assert.match(cardRule[1], /max-height:/);
+  const listRule = index.match(/\n\s*\.agent-chat-model-list\s*\{([^}]*)\}/);
+  assert.ok(listRule, 'missing .agent-chat-model-list CSS rule');
+  assert.match(listRule[1], /overflow-y:\s*auto/);
+  const activeRule = index.match(/\.agent-chat-model-row\[aria-selected="true"\][^{]*\{([^}]*)\}/);
+  assert.ok(activeRule, 'missing active model row highlight CSS');
+  assert.match(activeRule[1], /background:/);
+  const narrowStart = index.indexOf('@media (max-width: 48rem) {');
+  assert.ok(narrowStart !== -1, 'missing narrow breakpoint CSS');
+  assert.match(
+    index.slice(narrowStart, index.indexOf('@media (min-width: 48.0625rem) {', narrowStart)),
+    /#agent-chat-dialog \.agent-chat-model-picker\s*\{[^}]*max-height:/
+  );
+  assert.match(
+    index,
+    /var agentChatModelSearch = byId\('agent-chat-model-search'\);\s*agentChatModelSearch\.addEventListener\('input', onAgentChatModelSearchInput\);\s*agentChatModelSearch\.addEventListener\('keydown', onAgentChatModelSearchKeydown\);\s*byId\('agent-chat-model-cancel'\)\.addEventListener\('click', cancelAgentChatModelPicker\);/
+  );
+  const escapeStart = index.indexOf("window.addEventListener('keydown', function (event) {\n      var topmost = topmostOpenDialog();");
+  const escapeEnd = index.indexOf("document.addEventListener('keydown', function (event) {\n      if (!TicketboxTicketLogic.matchesCtrlJ(event))", escapeStart);
+  assert.ok(escapeStart !== -1 && escapeEnd !== -1, 'missing global Escape handler');
+  const escapeBody = index.slice(escapeStart, escapeEnd);
+  const pickerEscape = escapeBody.indexOf('agentChatModelPickerEscapeAction(');
+  assert.ok(pickerEscape !== -1, 'global Escape handler must check the Model Picker');
+  assert.ok(pickerEscape < escapeBody.indexOf('TicketboxTicketLogic.agentChatEscapeAction('), 'Model Picker Escape must run before Agent Chat abort arming');
+  assert.match(escapeBody.slice(pickerEscape), /cancelAgentChatModelPicker\(\)/);
+  const closeStart = index.indexOf("byId('agent-chat-dialog').addEventListener('close'");
+  const closeEnd = index.indexOf("byId('agent-chat-close')", closeStart);
+  assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
+  assert.match(index.slice(closeStart, closeEnd), /clearAgentChatModelPicker\(\);/);
+  assert.match(index, /function openAgentChat\(sessionId\) \{[\s\S]*?clearAgentChatModelPicker\(\);/);
+  assert.match(index, /function closeAgentChat\(\) \{[\s\S]*?clearAgentChatModelPicker\(\);/);
 });
 
 // Seam: Agent Chat local file preview shared overlay — absence of Ticket Artifact helpers and
@@ -36479,4 +36665,857 @@ test('embedded Agent Chat binds local file links only from assistant metadata an
   assert.equal((index.match(/agentChatBindLocalFileLinks\(/g) || []).length, 3, 'only assistant markdown containers bind local file links');
   assert.match(index, /textMarkdown\.innerHTML = TicketboxTicketLogic\.markdownHtml\(part\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(textMarkdown, message\.localFiles\);/);
   assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(container, message\.localFiles\);/);
+});
+
+// Seam: embedded Agent Chat Model Picker functions, markup and CSS executed in a VM with fake DOM and stubbed network calls.
+
+function makeAgentChatModelPickerHarness(indexSource, options) {
+  const config = options || {};
+  const wiringStart = indexSource.indexOf("    var agentChatModelSearch = byId('agent-chat-model-search');");
+  const wiringMarker = "    byId('agent-chat-model-cancel').addEventListener('click', cancelAgentChatModelPicker);";
+  const wiringEnd = wiringStart === -1 ? -1 : indexSource.indexOf(wiringMarker, wiringStart);
+  assert.ok(wiringStart !== -1 && wiringEnd !== -1, 'missing Model Picker input/cancel wiring');
+  const wiring = indexSource.slice(wiringStart, wiringEnd + wiringMarker.length);
+  const signatures = [
+    'function newAgentChatState() {',
+    'function agentChatComposerDisabled() {',
+    'function agentChatInputBlocked() {',
+    'function clearAgentChatModelPicker() {',
+    'function renderAgentChatModelPicker() {',
+    'function openAgentChatModelPicker(state, data) {',
+    'function closeAgentChatModelPicker() {',
+    'function cancelAgentChatModelPicker() {',
+    'async function chooseAgentChatModel(index) {',
+    'function onAgentChatModelSearchInput() {',
+    'function onAgentChatModelSearchKeydown(event) {',
+    'function updateAgentChatControls() {',
+    'async function sendAgentChatSingle(id, state, typed, images, draftHome) {',
+    'async function sendAgentChatMessage() {',
+    'async function loadAgentChat(sessionId, reset) {',
+    'function openAgentChat(sessionId) {',
+    'function closeAgentChat() {'
+  ];
+  const source = signatures.map((signature) => extractEmbeddedFunction(indexSource, signature)).concat([wiring]).join('\n\n');
+  const elements = {};
+  const documentRef = { activeElement: null, hidden: false };
+  const focusCalls = [];
+  const blurCalls = [];
+  const renderCalls = [];
+  const loads = [];
+  const sendErrors = [];
+  const posts = [];
+  const requests = [];
+  const warnings = [];
+  const draftSends = [];
+  const clearCommandsCalls = [];
+  const makeElement = (tagName, id) => {
+    let textContent = '';
+    const localListeners = {};
+    const element = {
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      id: id || '',
+      children: [],
+      attributes: {},
+      className: '',
+      title: '',
+      type: '',
+      value: '',
+      hidden: false,
+      disabled: false,
+      parentNode: null,
+      appendChild(child) {
+        if (child) {
+          child.parentNode = element;
+        }
+        element.children.push(child);
+        return child;
+      },
+      insertBefore(child, reference) {
+        const index = element.children.indexOf(reference);
+        if (child) {
+          child.parentNode = element;
+        }
+        if (index === -1) {
+          element.children.push(child);
+        } else {
+          element.children.splice(index, 0, child);
+        }
+        return child;
+      },
+      removeChild(child) {
+        const index = element.children.indexOf(child);
+        if (index !== -1) {
+          element.children.splice(index, 1);
+        }
+        if (child) {
+          child.parentNode = null;
+        }
+        return child;
+      },
+      querySelector() {
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      },
+      contains() {
+        return false;
+      },
+      getBoundingClientRect() {
+        return { top: 0, bottom: 300, height: 300 };
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      },
+      removeAttribute(name) {
+        delete element.attributes[name];
+      },
+      addEventListener(type, handler) {
+        if (!localListeners[type]) {
+          localListeners[type] = [];
+        }
+        localListeners[type].push(handler);
+      },
+      dispatchEvent(event) {
+        const evt = event || {};
+        if (!evt.type) {
+          evt.type = 'click';
+        }
+        (localListeners[evt.type] || []).forEach((handler) => handler(evt));
+        return true;
+      },
+      focus() {
+        documentRef.activeElement = element;
+        focusCalls.push(element.id);
+      },
+      blur() {
+        if (documentRef.activeElement === element) {
+          documentRef.activeElement = null;
+        }
+        blurCalls.push(element.id);
+      },
+      scrollIntoView() {}
+    };
+    Object.defineProperty(element, 'textContent', {
+      get() {
+        return textContent;
+      },
+      set(value) {
+        textContent = String(value);
+        element.children.forEach((child) => {
+          child.parentNode = null;
+        });
+        element.children = [];
+      }
+    });
+    return element;
+  };
+  const tagFor = (id) => {
+    if (id === 'agent-chat-input') return 'textarea';
+    if (id === 'agent-chat-model-search') return 'input';
+    if (id === 'agent-chat-model-cancel' || id === 'agent-chat-image-pick') return 'button';
+    return 'div';
+  };
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeElement(tagFor(id), id);
+    }
+    return elements[id];
+  };
+  const card = byId('agent-chat-model-picker');
+  card.hidden = true;
+  const search = byId('agent-chat-model-search');
+  const list = byId('agent-chat-model-list');
+  const error = byId('agent-chat-model-error');
+  error.hidden = true;
+  const cancel = byId('agent-chat-model-cancel');
+  const composer = byId('agent-chat-composer');
+  composer.hidden = false;
+  const input = byId('agent-chat-input');
+  const commandList = byId('agent-chat-command-list');
+  commandList.hidden = true;
+  const requestDataImpl = config.requestData || function () {
+    return Promise.resolve({ sessionId: 'ses_a', maxImages: 20, messages: [], queuedMessages: [], pendingForms: [], pendingPermissions: [], settledForms: [] });
+  };
+  const postJsonImpl = config.postJson || function () {
+    return Promise.resolve({ sessionId: 'ses_a', messageId: '' });
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: {
+      get activeElement() {
+        return documentRef.activeElement;
+      },
+      get hidden() {
+        return documentRef.hidden;
+      },
+      createElement(tagName) {
+        return makeElement(tagName);
+      },
+      querySelectorAll() {
+        return [];
+      }
+    },
+    window: {
+      setTimeout() {
+        return 0;
+      },
+      clearTimeout() {},
+      matchMedia() {
+        return { matches: false, addEventListener() {} };
+      },
+      localStorage: {
+        getItem() {
+          return null;
+        },
+        setItem() {},
+        removeItem() {}
+      }
+    },
+    navigator: { maxTouchPoints: 0 },
+    console: {
+      warn() {
+        warnings.push(Array.prototype.slice.call(arguments));
+      }
+    },
+    postJson(url, body) {
+      posts.push({ url: url, body: body });
+      return postJsonImpl(url, body, posts.length);
+    },
+    requestData(url, opts) {
+      requests.push(url);
+      return requestDataImpl(url, opts, requests.length);
+    },
+    renderAgentChatMessages() {
+      renderCalls.push(input.value);
+    },
+    renderAgentChatSendError(message) {
+      sendErrors.push(message || '');
+    },
+    renderAgentChatError() {},
+    renderAgentChatTitle() {},
+    renderAgentChatHome() {},
+    renderAgentChatStatus() {},
+    renderAgentChatSubagentBadge() {},
+    renderAgentChatWorkerBadge() {},
+    renderAgentChatImages() {},
+    renderAgentChatCompletions() {},
+    resetAgentChatCompletions() {},
+    renderWorkersSplitLayout() {},
+    renderAgentsSplitLayout() {
+      return logic.agentChatPresentation(sandbox.openedAgentChatSessionId, sandbox.agentChatDraftHome, false);
+    },
+    resetAgentChatContextUsage() {},
+    readAgentChatDraft() {
+      return null;
+    },
+    writeAgentChatDraft() {},
+    saveAgentChatDraft() {},
+    currentAgentChatDraft() {
+      var home = typeof sandbox.agentChatDraftHome === 'string' ? sandbox.agentChatDraftHome.trim() : '';
+      return { draft: home !== '', home: home };
+    },
+    agentChatEntryView() {
+      return null;
+    },
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    loadAgentChatCommands() {
+      return Promise.resolve();
+    },
+    refreshAgentChats() {
+      return Promise.resolve();
+    },
+    markAgentChatRead() {
+      return Promise.resolve();
+    },
+    showDialog() {},
+    closeDialogElement() {},
+    showAgentChatPanel() {},
+    clearAgentChatEscapeArm(state) {
+      if (state) {
+        state.escapeArmed = false;
+      }
+    },
+    syncAgentChatEscapeHint() {},
+    syncAgentChatTerminalButton() {},
+    agentChatKeepAtBottom() {},
+    syncAgentChatForms() {},
+    syncAgentChatScroll() {},
+    captureAgentChatScrollAnchor() {
+      return null;
+    },
+    renderAgentChats() {},
+    agentChatActiveTab() {
+      return logic.TAB_AGENTS;
+    },
+    currentAgentChatPresentation() {
+      return logic.agentChatPresentation(sandbox.openedAgentChatSessionId, sandbox.agentChatDraftHome, false);
+    },
+    agentChatSplitVisible() {
+      return false;
+    },
+    startAgentChatDraftValidation() {},
+    clearAgentChatCommands() {
+      clearCommandsCalls.push('clear');
+    },
+    clearAgentChatCommandMenu() {},
+    sendAgentChatDraftMessage(draftHome, typed, images, sendId) {
+      draftSends.push({ draftHome: draftHome, typed: typed, images: images, sendId: sendId });
+      return Promise.resolve();
+    },
+    dismissedKeyboard: [],
+    dismissAgentChatKeyboard(textarea) {
+      sandbox.dismissedKeyboard.push(textarea && textarea.id);
+    },
+    agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
+    agentChatImages: Array.isArray(config.images) ? config.images.slice() : [],
+    agentChatImageFlow: {
+      reset(images) {
+        sandbox.agentChatImages = Array.isArray(images) ? images.slice() : [];
+      }
+    },
+    agentChats: null,
+    agentChatsSeq: 0,
+    openedAgentChatSessionId: '',
+    openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
+    agentChatDraftHome: '',
+    agentChatEntrySeq: 0,
+    agentChatSeq: 0,
+    agentChatCommandsSeq: 0,
+    agentChatState: null
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-model-picker' });
+  sandbox.agentChatState = sandbox.newAgentChatState();
+  const keyEvent = (key, extra) => {
+    const event = {
+      type: 'keydown',
+      key: key,
+      isComposing: false,
+      keyCode: 0,
+      shiftKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      prevented: false,
+      stopped: false,
+      preventDefault() {
+        event.prevented = true;
+      },
+      stopPropagation() {
+        event.stopped = true;
+      }
+    };
+    Object.assign(event, extra || {});
+    return event;
+  };
+  return {
+    sandbox: sandbox,
+    elements: elements,
+    card: card,
+    search: search,
+    list: list,
+    error: error,
+    cancel: cancel,
+    composer: composer,
+    input: input,
+    posts: posts,
+    requests: requests,
+    renderCalls: renderCalls,
+    loads: loads,
+    sendErrors: sendErrors,
+    warnings: warnings,
+    draftSends: draftSends,
+    clearCommandsCalls: clearCommandsCalls,
+    focusCalls: focusCalls,
+    blurCalls: blurCalls,
+    makeElement: makeElement,
+    keyEvent: keyEvent,
+    async settle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+}
+
+function agentChatModelPickerListRows(harness) {
+  return harness.list.children.filter((node) => String(node.className).split(/\s+/).includes('agent-chat-model-row'));
+}
+
+function agentChatModelPickerListHeadings(harness) {
+  return harness.list.children.filter((node) => node.className === 'agent-chat-model-provider');
+}
+
+test('embedded Agent Chat /models send opens Model Picker with prefill, provider headings, rows, current marker and hidden focused composer', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pickerPayload = {
+    query: 'gpt',
+    current: { providerId: 'openai', modelId: 'gpt-5' },
+    models: [
+      { providerId: 'opencode', providerName: 'OpenCode', modelId: 'alpha', name: 'Alpha' },
+      { providerId: 'openai', providerName: 'OpenAI', modelId: 'gpt-5', name: 'GPT-5' },
+      { providerId: 'openai', providerName: 'OpenAI', modelId: 'o3', name: 'O3' }
+    ]
+  };
+  const harness = makeAgentChatModelPickerHarness(index, {
+    postJson(url) {
+      if (url === '/ticket/agent-chats/messages') {
+        return Promise.resolve({ sessionId: 'ses_a', messageId: '', modelPicker: pickerPayload });
+      }
+      return Promise.resolve({});
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = '/models gpt';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  assert.deepEqual(harness.posts[0].body, { sessionId: 'ses_a', text: '/models gpt', imageIds: [] });
+  assert.equal(harness.input.value, '');
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0, 'command send must not append a pending transcript message');
+  assert.equal(harness.card.hidden, false);
+  assert.equal(harness.composer.hidden, true);
+  assert.equal(harness.search.value, 'gpt');
+  assert.equal(harness.sandbox.document.activeElement, harness.search);
+  assert.equal(harness.error.hidden, true);
+  const headings = agentChatModelPickerListHeadings(harness);
+  assert.deepEqual(headings.map((node) => node.textContent), ['OpenAI']);
+  const rows = agentChatModelPickerListRows(harness);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].getAttribute('aria-selected'), 'true');
+  assert.equal(rows[0].getAttribute('aria-current'), 'true');
+  const rowTexts = rows[0].children.map((node) => node.textContent);
+  assert.deepEqual(rowTexts, ['GPT-5', 'Current']);
+});
+
+function agentChatModelPickerPayload(overrides) {
+  return Object.assign({
+    query: '',
+    current: { providerId: 'openai', modelId: 'gpt-5' },
+    models: [
+      { providerId: 'opencode', providerName: 'OpenCode', modelId: 'alpha', name: 'Alpha' },
+      { providerId: 'openai', providerName: 'OpenAI', modelId: 'gpt-5', name: 'GPT-5' },
+      { providerId: 'openai', providerName: 'OpenAI', modelId: 'o3', name: 'O3' },
+      { providerId: 'anthropic', providerName: 'Anthropic', modelId: 'claude', name: 'Claude' }
+    ]
+  }, overrides || {});
+}
+
+function openAgentChatModelPickerHarness(index, payload, options) {
+  const harness = makeAgentChatModelPickerHarness(index, options);
+  harness.sandbox.openAgentChat('ses_a');
+  harness.sandbox.agentChatState.historyAvailable = true;
+  harness.sandbox.openedAgentChatSessionId = 'ses_a';
+  harness.sandbox.openAgentChatModelPicker(harness.sandbox.agentChatState, logic.agentChatModelPickerData(payload));
+  return harness;
+}
+
+test('embedded Agent Chat Model Picker arrows wrap, typing refilters and resets active row, and Enter posts the active row', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const posts = [];
+  const harness = openAgentChatModelPickerHarness(index, agentChatModelPickerPayload(), {
+    postJson(url, body) {
+      posts.push({ url, body });
+      return Promise.resolve({ sessionId: 'ses_a', providerId: body.providerId, modelId: body.modelId });
+    }
+  });
+  const rows = () => agentChatModelPickerListRows(harness);
+  const activeRow = () => rows().find((row) => row.getAttribute('aria-selected') === 'true');
+  const rowNames = () => rows().map((row) => row.children[0].textContent);
+
+  assert.deepEqual(agentChatModelPickerListHeadings(harness).map((node) => node.textContent), ['OpenCode', 'OpenAI', 'Anthropic']);
+  assert.deepEqual(rowNames(), ['Alpha', 'GPT-5', 'O3', 'Claude']);
+  const currentRow = rows()[1];
+  assert.deepEqual(currentRow.children.map((node) => node.textContent), ['GPT-5', 'Current']);
+  assert.equal(activeRow(), rows()[0]);
+  assert.equal(harness.search.getAttribute('aria-activedescendant'), 'agent-chat-model-option-0');
+
+  const down = harness.keyEvent('ArrowDown');
+  harness.search.dispatchEvent(down);
+  assert.equal(down.prevented, true);
+  assert.equal(activeRow(), rows()[1]);
+  assert.equal(harness.search.getAttribute('aria-activedescendant'), 'agent-chat-model-option-1');
+
+  harness.search.dispatchEvent(harness.keyEvent('ArrowUp'));
+  assert.equal(activeRow(), rows()[0]);
+  harness.search.dispatchEvent(harness.keyEvent('ArrowUp'));
+  assert.equal(activeRow(), rows()[3]);
+  assert.equal(activeRow().children[0].textContent, 'Claude');
+  harness.search.dispatchEvent(harness.keyEvent('ArrowDown'));
+  assert.equal(activeRow(), rows()[0]);
+
+  const requestsBeforeTyping = harness.requests.length;
+  harness.search.value = 'o3';
+  harness.search.dispatchEvent({ type: 'input' });
+  assert.equal(harness.posts.length, 0, 'typing must not send a request per keystroke');
+  assert.equal(harness.requests.length, requestsBeforeTyping, 'typing must not fetch models per keystroke');
+  assert.deepEqual(agentChatModelPickerListHeadings(harness).map((node) => node.textContent), ['OpenAI']);
+  assert.deepEqual(rowNames(), ['O3']);
+  assert.equal(activeRow(), rows()[0]);
+  assert.equal(harness.search.getAttribute('aria-activedescendant'), 'agent-chat-model-option-0');
+
+  harness.search.value = 'zzz';
+  harness.search.dispatchEvent({ type: 'input' });
+  const emptyNodes = harness.list.children.filter((node) => node.className === 'agent-chat-model-empty');
+  assert.equal(emptyNodes.length, 1);
+  assert.equal(emptyNodes[0].textContent, 'No matching models.');
+  assert.equal(activeRow(), undefined);
+  assert.equal(harness.search.getAttribute('aria-activedescendant'), null);
+  const noMatchEnter = harness.keyEvent('Enter');
+  harness.search.dispatchEvent(noMatchEnter);
+  assert.equal(posts.length, 0);
+  assert.equal(noMatchEnter.prevented, false);
+
+  harness.search.value = '';
+  harness.search.dispatchEvent({ type: 'input' });
+  assert.equal(activeRow(), rows()[0]);
+  harness.search.dispatchEvent(harness.keyEvent('ArrowDown'));
+  const enter = harness.keyEvent('Enter');
+  harness.search.dispatchEvent(enter);
+  await harness.settle();
+  assert.equal(enter.prevented, true);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/model');
+  assert.deepEqual(posts[0].body, { sessionId: 'ses_a', providerId: 'openai', modelId: 'gpt-5' });
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+});
+
+test('embedded Agent Chat Model Picker Cancel, Escape and empty catalog close without switching and restore composer', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const posts = [];
+  const harness = openAgentChatModelPickerHarness(index, agentChatModelPickerPayload(), {
+    postJson(url, body) {
+      posts.push({ url, body });
+      return Promise.resolve({});
+    }
+  });
+  harness.cancel.dispatchEvent({ type: 'click' });
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.equal(posts.length, 0);
+
+  harness.sandbox.openAgentChatModelPicker(harness.sandbox.agentChatState, logic.agentChatModelPickerData(agentChatModelPickerPayload()));
+  const escape = harness.keyEvent('Escape');
+  harness.search.dispatchEvent(escape);
+  assert.equal(escape.prevented, true);
+  assert.equal(escape.stopped, true);
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.equal(posts.length, 0);
+
+  harness.sandbox.openAgentChatModelPicker(harness.sandbox.agentChatState, logic.agentChatModelPickerData({
+    query: '',
+    current: null,
+    models: []
+  }));
+  assert.equal(harness.card.hidden, false);
+  const emptyNodes = harness.list.children.filter((node) => node.className === 'agent-chat-model-empty');
+  assert.equal(emptyNodes.length, 1);
+  assert.equal(emptyNodes[0].textContent, 'No models available.');
+  assert.equal(agentChatModelPickerListRows(harness).length, 0);
+  const enter = harness.keyEvent('Enter');
+  harness.search.dispatchEvent(enter);
+  assert.equal(enter.prevented, false);
+  assert.equal(posts.length, 0);
+  harness.search.dispatchEvent(harness.keyEvent('Escape'));
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+});
+
+test('embedded Agent Chat Model Picker row click disables controls until the switch request settles then closes and restores composer', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pending = deferredPromise();
+  const posts = [];
+  let switched = 0;
+  const harness = openAgentChatModelPickerHarness(index, agentChatModelPickerPayload(), {
+    postJson(url, body) {
+      posts.push({ url, body });
+      if (url === '/ticket/agent-chats/model') {
+        switched++;
+        return pending.promise;
+      }
+      return Promise.resolve({});
+    }
+  });
+  await harness.settle();
+  harness.sandbox.agentChatState.messages = [{ id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 }];
+  const renderCallsBefore = harness.renderCalls.length;
+  const loadRequestsBefore = harness.requests.length;
+  agentChatModelPickerListRows(harness)[1].dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/model');
+  assert.deepEqual(posts[0].body, { sessionId: 'ses_a', providerId: 'openai', modelId: 'gpt-5' });
+  assert.equal(harness.search.disabled, true);
+  assert.equal(harness.cancel.disabled, true);
+  assert.equal(harness.sandbox.agentChatState.modelPicker.pending, true);
+  agentChatModelPickerListRows(harness).forEach((row) => {
+    assert.equal(row.getAttribute('aria-disabled'), 'true');
+  });
+
+  harness.cancel.dispatchEvent({ type: 'click' });
+  agentChatModelPickerListRows(harness)[2].dispatchEvent({ type: 'click' });
+  const pendingEscape = harness.keyEvent('Escape');
+  harness.search.dispatchEvent(pendingEscape);
+  await harness.settle();
+  assert.equal(switched, 1, 'pending switch must ignore repeated row clicks, Cancel and Escape');
+  assert.equal(harness.card.hidden, false);
+  assert.equal(harness.composer.hidden, true);
+
+  pending.resolve({ sessionId: 'ses_a', providerId: 'openai', modelId: 'gpt-5' });
+  await harness.settle();
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+  assert.equal(harness.search.disabled, false);
+  assert.equal(harness.cancel.disabled, false);
+  assert.equal(harness.error.hidden, true);
+  assert.deepEqual(harness.sandbox.agentChatState.messages.map((message) => message.id), ['u1']);
+  assert.equal(harness.renderCalls.length, renderCallsBefore);
+  assert.equal(harness.requests.length, loadRequestsBefore);
+});
+
+test('embedded Agent Chat Model Picker switch failure keeps the card open with error, list and current marker and re-enables controls', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const posts = [];
+  let fail = true;
+  const harness = openAgentChatModelPickerHarness(index, agentChatModelPickerPayload(), {
+    postJson(url, body) {
+      posts.push({ url, body });
+      if (url === '/ticket/agent-chats/model' && fail) {
+        return Promise.reject(new Error('OpenCode service is offline'));
+      }
+      return Promise.resolve({ sessionId: 'ses_a', providerId: body.providerId, modelId: body.modelId });
+    }
+  });
+  agentChatModelPickerListRows(harness)[2].dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(posts.length, 1);
+  assert.equal(harness.card.hidden, false);
+  assert.equal(harness.composer.hidden, true);
+  assert.equal(harness.search.disabled, false);
+  assert.equal(harness.cancel.disabled, false);
+  assert.equal(harness.error.hidden, false);
+  assert.equal(harness.error.textContent, 'OpenCode service is offline');
+  assert.deepEqual(agentChatModelPickerListRows(harness).map((row) => row.children[0].textContent), ['Alpha', 'GPT-5', 'O3', 'Claude']);
+  const currentRow = agentChatModelPickerListRows(harness)[1];
+  assert.deepEqual(currentRow.children.map((node) => node.textContent), ['GPT-5', 'Current']);
+  assert.equal(harness.sandbox.agentChatState.modelPicker.pending, false);
+  assert.equal(harness.sandbox.document.activeElement, harness.search);
+
+  fail = false;
+  agentChatModelPickerListRows(harness)[2].dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].url, '/ticket/agent-chats/model');
+  assert.deepEqual(posts[1].body, { sessionId: 'ses_a', providerId: 'openai', modelId: 'o3' });
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+  assert.equal(harness.error.hidden, true);
+  assert.equal(harness.sandbox.document.activeElement, harness.input);
+});
+
+test('embedded Agent Chat /models with Agent Chat Images stays a plain prompt and never opens the picker', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const posts = [];
+  const harness = makeAgentChatModelPickerHarness(index, {
+    images: [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }],
+    postJson(url, body) {
+      posts.push({ url, body });
+      return Promise.resolve({
+        sessionId: 'ses_a',
+        messageId: 'srv-1',
+        modelPicker: agentChatModelPickerPayload()
+      });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.sandbox.agentChatImages = [{ id: 'img-1', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-1' }];
+  harness.input.value = '/models gpt';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/messages');
+  assert.equal(posts[0].body.text, '/models gpt');
+  assert.deepEqual(posts[0].body.imageIds, ['img-1']);
+  assert.equal(typeof posts[0].body.messageId, 'string');
+  assert.notEqual(posts[0].body.messageId, '');
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.sandbox.agentChatState.modelPicker, null);
+  assert.equal(harness.composer.hidden, false);
+});
+
+test('embedded Agent Chat ticketless New Chat /models first message stays ordinary first-message text', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatModelPickerHarness(index, {
+    postJson() {
+      throw new Error('first message must use the New Chat endpoint');
+    }
+  });
+  harness.sandbox.agentChatDraftHome = 'home-a';
+  harness.input.value = '/models gpt';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.draftSends.length, 1);
+  assert.equal(harness.draftSends[0].draftHome, 'home-a');
+  assert.equal(harness.draftSends[0].typed, '/models gpt');
+  assert.equal(harness.posts.length, 0);
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.sandbox.agentChatState.modelPicker, null);
+  assert.equal(harness.composer.hidden, false);
+});
+
+test('embedded Agent Chat discards a late /models picker result after switching chats and closes picker state on switch or close', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pendingSend = deferredPromise();
+  const harness = makeAgentChatModelPickerHarness(index, {
+    postJson() {
+      return pendingSend.promise;
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  harness.input.value = '/models';
+  const sendPromise = harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.equal(harness.posts.length, 1);
+  harness.sandbox.openAgentChat('ses_b');
+  await harness.settle();
+  pendingSend.resolve({ sessionId: 'ses_a', messageId: '', modelPicker: agentChatModelPickerPayload() });
+  await sendPromise;
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_b');
+  assert.equal(harness.sandbox.agentChatState.modelPicker, null);
+  assert.equal(harness.card.hidden, true);
+  assert.equal(harness.composer.hidden, false);
+
+  const pendingSwitch = deferredPromise();
+  const switching = makeAgentChatModelPickerHarness(index, {
+    postJson(url) {
+      if (url === '/ticket/agent-chats/model') {
+        return pendingSwitch.promise;
+      }
+      return Promise.resolve({});
+    }
+  });
+  switching.sandbox.openAgentChat('ses_a');
+  await switching.settle();
+  switching.sandbox.openAgentChatModelPicker(switching.sandbox.agentChatState, logic.agentChatModelPickerData(agentChatModelPickerPayload()));
+  await switching.settle();
+  agentChatModelPickerListRows(switching)[1].dispatchEvent({ type: 'click' });
+  await switching.settle();
+  switching.sandbox.openAgentChat('ses_b');
+  await switching.settle();
+  const focusCallsAfterSwitch = switching.focusCalls.length;
+  pendingSwitch.resolve({ sessionId: 'ses_a', providerId: 'openai', modelId: 'gpt-5' });
+  await switching.settle();
+  assert.equal(switching.sandbox.agentChatState.modelPicker, null);
+  assert.equal(switching.card.hidden, true);
+  assert.equal(switching.focusCalls.length, focusCallsAfterSwitch, 'stale switch result must not focus the composer');
+
+  const closing = openAgentChatModelPickerHarness(index, agentChatModelPickerPayload(), {
+    postJson(url) {
+      if (url === '/ticket/agent-chats/model') {
+        return pendingSwitch.promise;
+      }
+      return Promise.resolve({});
+    }
+  });
+  await closing.settle();
+  agentChatModelPickerListRows(closing)[1].dispatchEvent({ type: 'click' });
+  await closing.settle();
+  closing.sandbox.closeAgentChat();
+  const focusCallsAfterClose = closing.focusCalls.length;
+  pendingSwitch.resolve({ sessionId: 'ses_a', providerId: 'openai', modelId: 'gpt-5' });
+  await closing.settle();
+  assert.equal(closing.sandbox.agentChatState.modelPicker, null);
+  assert.equal(closing.card.hidden, true);
+  assert.equal(closing.focusCalls.length, focusCallsAfterClose, 'stale switch result must not focus a closed composer');
+});
+
+test('embedded Agent Chat snapshot reload keeps an open Model Picker with its loaded list', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = openAgentChatModelPickerHarness(index, agentChatModelPickerPayload({
+    query: 'open'
+  }));
+  await harness.settle();
+  const rowsBefore = agentChatModelPickerListRows(harness).map((row) => row.children.map((node) => node.textContent));
+  assert.equal(harness.card.hidden, false);
+  assert.equal(harness.composer.hidden, true);
+  await harness.sandbox.loadAgentChat('ses_a', true);
+  await harness.settle();
+  assert.equal(harness.card.hidden, false);
+  assert.equal(harness.composer.hidden, true);
+  assert.equal(harness.search.value, 'open');
+  assert.deepEqual(
+    agentChatModelPickerListRows(harness).map((row) => row.children.map((node) => node.textContent)),
+    rowsBefore
+  );
+  assert.notEqual(harness.sandbox.agentChatState.modelPicker, null);
+});
+
+test('embedded Agent Chat opens and switches /models without touching an active revert', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const revert = { messageId: 'u2', files: [{ file: 'a.go', additions: 1, deletions: 0 }] };
+  const harness = makeAgentChatModelPickerHarness(index, {
+    requestData(url) {
+      return Promise.resolve({
+        sessionId: 'ses_a',
+        maxImages: 20,
+        messages: [
+          { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'first', createdAt: 1 },
+          { id: 'u2', role: logic.AGENT_CHAT_ROLE_USER, text: 'second', createdAt: 2 }
+        ],
+        queuedMessages: [],
+        pendingForms: [],
+        pendingPermissions: [],
+        settledForms: [],
+        revert: revert
+      });
+    },
+    postJson(url) {
+      if (url === '/ticket/agent-chats/messages') {
+        return Promise.resolve({ sessionId: 'ses_a', messageId: '', modelPicker: agentChatModelPickerPayload() });
+      }
+      return Promise.resolve({ sessionId: 'ses_a', providerId: 'openai', modelId: 'o3' });
+    }
+  });
+  harness.sandbox.openAgentChat('ses_a');
+  await harness.settle();
+  const loadedRevert = JSON.parse(JSON.stringify(harness.sandbox.agentChatState.revert));
+  assert.equal(loadedRevert.messageId, 'u2');
+  assert.equal(loadedRevert.files.length, 1);
+  harness.input.value = '/models';
+  await harness.sandbox.sendAgentChatMessage();
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.revert, loadedRevert);
+  assert.equal(harness.card.hidden, false);
+  agentChatModelPickerListRows(harness)[2].dispatchEvent({ type: 'click' });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.revert, loadedRevert);
+  assert.equal(harness.card.hidden, true);
+});
+
+test('agentChatCommandsData and command suggestions keep the server local models command', () => {
+  const commands = logic.agentChatCommandsData({
+    commands: [{ name: 'compact' }, { name: 'models' }, { name: 'redo' }, { name: 'undo' }]
+  });
+  assert.deepEqual(commands, ['compact', 'models', 'redo', 'undo']);
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, 'mo'), ['models']);
+  assert.deepEqual(logic.agentChatCommandSuggestions(commands, ''), ['compact', 'models', 'redo', 'undo']);
 });

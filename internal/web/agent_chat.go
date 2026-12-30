@@ -97,9 +97,10 @@ type SendAgentChatMessageReq struct {
 }
 
 type SendAgentChatMessageRes struct {
-	SessionId string                   `json:"sessionId"`
-	MessageId string                   `json:"messageId"`
-	Restored  *spawn.AgentChatRestored `json:"restored,omitempty"`
+	SessionId   string                      `json:"sessionId"`
+	MessageId   string                      `json:"messageId"`
+	Restored    *spawn.AgentChatRestored    `json:"restored,omitempty"`
+	ModelPicker *spawn.AgentChatModelPicker `json:"modelPicker,omitempty"`
 }
 
 type CancelAgentChatMessageReq struct {
@@ -125,6 +126,18 @@ type ListAgentChatCommandsReq struct {
 type ListAgentChatCommandsRes struct {
 	SessionId string                   `json:"sessionId"`
 	Commands  []spawn.AgentChatCommand `json:"commands"`
+}
+
+type SwitchAgentChatModelReq struct {
+	SessionId  string `json:"sessionId"`
+	ProviderId string `json:"providerId"`
+	ModelId    string `json:"modelId"`
+}
+
+type SwitchAgentChatModelRes struct {
+	SessionId  string `json:"sessionId"`
+	ProviderId string `json:"providerId"`
+	ModelId    string `json:"modelId"`
 }
 
 type ReplyAgentChatFormReq struct {
@@ -344,13 +357,13 @@ func DownloadAgentChatFile(inb *miso.Inbound) {
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages
-// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
+// misoapi-desc: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
 func SendAgentChatMessage(inb *miso.Inbound, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
 	res, err := spawn.SendAgentChatMessage(inb.Rail(), sqlite.GetDB(), req.SessionId, req.Text, req.MessageId, req.ImageIds)
 	if err != nil {
 		return SendAgentChatMessageRes{}, err
 	}
-	return SendAgentChatMessageRes{SessionId: res.SessionId, MessageId: res.MessageId, Restored: res.Restored}, nil
+	return SendAgentChatMessageRes{SessionId: res.SessionId, MessageId: res.MessageId, Restored: res.Restored, ModelPicker: res.ModelPicker}, nil
 }
 
 // misoapi-http: POST /ticket/agent-chats/messages/cancel
@@ -370,13 +383,23 @@ func AbortAgentChat(inb *miso.Inbound, req AbortAgentChatReq) (AbortAgentChatRes
 }
 
 // misoapi-http: GET /ticket/agent-chats/commands
-// misoapi-desc: List Commands executable by an Agent Chat, merging local compact, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
+// misoapi-desc: List Commands executable by an Agent Chat, merging local compact, models, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
 func ListAgentChatCommands(inb *miso.Inbound, req ListAgentChatCommandsReq) (ListAgentChatCommandsRes, error) {
 	res, err := spawn.ListAgentChatCommands(inb.Rail(), sqlite.GetDB(), req.SessionId)
 	if err != nil {
 		return ListAgentChatCommandsRes{}, err
 	}
 	return ListAgentChatCommandsRes{SessionId: res.SessionId, Commands: res.Commands}, nil
+}
+
+// misoapi-http: POST /ticket/agent-chats/model
+// misoapi-desc: Switch an Agent Chat opencode session model to the selected model ref with no variant; validates trimmed sessionId, providerId and modelId, requires a known Agent Chat and the OpenCode service, forwards {model:{id,providerID}} to opencode's session model-switch route, returns {sessionId, providerId, modelId} trimmed, stores nothing, and maps failures to VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND or AGENT_CHAT_FAILED
+func SwitchAgentChatModel(inb *miso.Inbound, req SwitchAgentChatModelReq) (SwitchAgentChatModelRes, error) {
+	res, err := spawn.SwitchAgentChatModel(inb.Rail(), sqlite.GetDB(), req.SessionId, req.ProviderId, req.ModelId)
+	if err != nil {
+		return SwitchAgentChatModelRes{}, err
+	}
+	return SwitchAgentChatModelRes{SessionId: res.SessionId, ProviderId: res.ProviderId, ModelId: res.ModelId}, nil
 }
 
 // misoapi-http: POST /ticket/agent-chats/forms/reply

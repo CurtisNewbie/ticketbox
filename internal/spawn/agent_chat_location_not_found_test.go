@@ -281,7 +281,7 @@ func TestAgentChatCommandListLocationNotFoundMovesSessionAndRetriesOnce(t *testi
 	if err != nil {
 		t.Fatalf("ListAgentChatCommands: %v", err)
 	}
-	if got.SessionId != "ses_chat" || len(got.Commands) != 4 {
+	if got.SessionId != "ses_chat" || len(got.Commands) != 5 {
 		t.Fatalf("commands = %+v, want normal command list with local and upstream commands", got)
 	}
 	requests := oc.snapshotRequests()

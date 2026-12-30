@@ -18,6 +18,7 @@
 - [POST /ticket/agent-chats/messages/cancel](#post-ticketagent-chatsmessagescancel)
 - [POST /ticket/agent-chats/messages/abort](#post-ticketagent-chatsmessagesabort)
 - [GET /ticket/agent-chats/commands](#get-ticketagent-chatscommands)
+- [POST /ticket/agent-chats/model](#post-ticketagent-chatsmodel)
 - [POST /ticket/agent-chats/forms/reply](#post-ticketagent-chatsformsreply)
 - [POST /ticket/agent-chats/forms/dismiss](#post-ticketagent-chatsformsdismiss)
 - [POST /ticket/agent-chats/permissions/reply](#post-ticketagent-chatspermissionsreply)
@@ -1732,7 +1733,7 @@
 
 ## POST /ticket/agent-chats/messages
 
-- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
+- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
 - JSON Request:
     - "sessionId": (string) 
     - "text": (string) 
@@ -1753,6 +1754,16 @@
           - "contentType": (string) 
           - "size": (int64) 
           - "url": (string) 
+      - "modelPicker": (*spawn.AgentChatModelPicker) 
+        - "query": (string) 
+        - "current": (*spawn.AgentChatModelRef) 
+          - "providerId": (string) 
+          - "modelId": (string) 
+        - "models": ([]spawn.AgentChatModel) 
+          - "providerId": (string) 
+          - "providerName": (string) 
+          - "modelId": (string) 
+          - "name": (string) 
 - cURL:
   ```sh
   curl -X POST 'http://localhost:7788/ticket/agent-chats/messages' \
@@ -1773,11 +1784,18 @@
   	SessionId string `json:"sessionId"`
   	MessageId string `json:"messageId"`
   	Restored *AgentChatRestored `json:"restored,omitempty"`
+  	ModelPicker *AgentChatModelPicker `json:"modelPicker,omitempty"`
   }
 
   type AgentChatRestored struct {
   	Text string `json:"text"`
   	Images []TicketImage `json:"images"`
+  }
+
+  type AgentChatModelPicker struct {
+  	Query string `json:"query"`
+  	Current *AgentChatModelRef `json:"current,omitempty"`
+  	Models []AgentChatModel `json:"models"`
   }
 
   type TicketImage struct {
@@ -1788,7 +1806,19 @@
   	Url string `json:"url"`
   }
 
-  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command and Compaction sends
+  type AgentChatModelRef struct {
+  	ProviderId string `json:"providerId"`
+  	ModelId string `json:"modelId"`
+  }
+
+  type AgentChatModel struct {
+  	ProviderId string `json:"providerId"`
+  	ProviderName string `json:"providerName"`
+  	ModelId string `json:"modelId"`
+  	Name string `json:"name"`
+  }
+
+  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
   func SendAgentChatMessage(rail miso.Rail, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
   	var res miso.GnResp[SendAgentChatMessageRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1822,11 +1852,18 @@
     sessionId?: string;
     messageId?: string;
     restored?: AgentChatRestored;
+    modelPicker?: AgentChatModelPicker;
   }
 
   export interface AgentChatRestored {
     text?: string;
     images?: TicketImage[];
+  }
+
+  export interface AgentChatModelPicker {
+    query?: string;
+    current?: AgentChatModelRef;
+    models?: AgentChatModel[];
   }
 
   export interface TicketImage {
@@ -1835,6 +1872,18 @@
     contentType?: string;
     size?: number;
     url?: string;
+  }
+
+  export interface AgentChatModelRef {
+    providerId?: string;
+    modelId?: string;
+  }
+
+  export interface AgentChatModel {
+    providerId?: string;
+    providerName?: string;
+    modelId?: string;
+    name?: string;
   }
   ```
 
@@ -2101,7 +2150,7 @@
 
 ## GET /ticket/agent-chats/commands
 
-- Description: List Commands executable by an Agent Chat, merging local compact, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
+- Description: List Commands executable by an Agent Chat, merging local compact, models, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
 - Query Parameter:
   - "sessionId": 
 - JSON Response:
@@ -2130,7 +2179,7 @@
   	Description *string `json:"description,omitempty"`
   }
 
-  // List Commands executable by an Agent Chat, merging local compact, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
+  // List Commands executable by an Agent Chat, merging local compact, models, redo and undo Revert commands with OpenCode commands, local definitions winning name deduplication and sorted case-insensitively by name
   func ListAgentChatCommands(rail miso.Rail, sessionId string) (ListAgentChatCommandsRes, error) {
   	var res miso.GnResp[ListAgentChatCommandsRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/commands", "ticketbox").
@@ -2185,6 +2234,107 @@
             return;
           }
           let dat: ListAgentChatCommandsRes = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/model
+
+- Description: Switch an Agent Chat opencode session model to the selected model ref with no variant; validates trimmed sessionId, providerId and modelId, requires a known Agent Chat and the OpenCode service, forwards {model:{id,providerID}} to opencode's session model-switch route, returns {sessionId, providerId, modelId} trimmed, stores nothing, and maps failures to VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND or AGENT_CHAT_FAILED
+- JSON Request:
+    - "sessionId": (string) 
+    - "providerId": (string) 
+    - "modelId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (SwitchAgentChatModelRes) response data
+      - "sessionId": (string) 
+      - "providerId": (string) 
+      - "modelId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/model' \
+    -H 'Content-Type: application/json' \
+    -d '{"modelId":"","providerId":"","sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type SwitchAgentChatModelReq struct {
+  	SessionId string `json:"sessionId"`
+  	ProviderId string `json:"providerId"`
+  	ModelId string `json:"modelId"`
+  }
+
+  type SwitchAgentChatModelRes struct {
+  	SessionId string `json:"sessionId"`
+  	ProviderId string `json:"providerId"`
+  	ModelId string `json:"modelId"`
+  }
+
+  // Switch an Agent Chat opencode session model to the selected model ref with no variant; validates trimmed sessionId, providerId and modelId, requires a known Agent Chat and the OpenCode service, forwards {model:{id,providerID}} to opencode's session model-switch route, returns {sessionId, providerId, modelId} trimmed, stores nothing, and maps failures to VALIDATION_FAILED, AGENT_CHAT_NOT_FOUND, AGENT_SERVICE_UNAVAILABLE, AGENT_SESSION_NOT_FOUND or AGENT_CHAT_FAILED
+  func SwitchAgentChatModel(rail miso.Rail, req SwitchAgentChatModelReq) (SwitchAgentChatModelRes, error) {
+  	var res miso.GnResp[SwitchAgentChatModelRes]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/model", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat SwitchAgentChatModelRes
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface SwitchAgentChatModelReq {
+    sessionId?: string;
+    providerId?: string;
+    modelId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: SwitchAgentChatModelRes;
+  }
+
+  export interface SwitchAgentChatModelRes {
+    sessionId?: string;
+    providerId?: string;
+    modelId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  switchAgentChatModel() {
+    let req: SwitchAgentChatModelReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/model`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: SwitchAgentChatModelRes = resp.data;
         },
         error: (err) => {
           console.log(err)

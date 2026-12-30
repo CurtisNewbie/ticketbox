@@ -18,11 +18,12 @@ const (
 	openCodeCommandListPath = "/api/command"
 
 	agentChatCompactCommand = "compact"
+	agentChatModelsCommand  = "models"
 	agentChatRedoCommand    = "redo"
 	agentChatUndoCommand    = "undo"
 )
 
-var agentChatLocalCommands = []string{agentChatCompactCommand, agentChatRedoCommand, agentChatUndoCommand}
+var agentChatLocalCommands = []string{agentChatCompactCommand, agentChatModelsCommand, agentChatRedoCommand, agentChatUndoCommand}
 
 type AgentChatCommand struct {
 	Name        string  `json:"name"`

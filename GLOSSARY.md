@@ -238,10 +238,17 @@ _Avoid_: Compact card, summary message, compressed chat
 **Command**:
 A message in **Agent Chat** whose leading token starts with `/` and is optionally followed by
 arguments; it invokes an action instead of being sent to the agent as plain prompt text. `/compact`
-is the **Compaction** command; `/undo` and `/redo` are the local **Revert** commands; other
-commands are the opencode session's registered commands. A message carrying an **Agent Chat Image**
-is sent as plain prompt text even when its leading token starts with `/`.
+is the **Compaction** command; `/undo` and `/redo` are the local **Revert** commands; `/models` is
+the local **Model Picker** command and `/models <text>` opens it with `<text>` as the initial search;
+other commands are the opencode session's registered commands. A message carrying an **Agent Chat
+Image** is sent as plain prompt text even when its leading token starts with `/`.
 _Avoid_: Slash command, action
+
+**Model Picker**:
+A card inside an **Agent Chat**, opened by the `/models` **Command**, listing the available models
+grouped by provider with a search field and the current model marked. Choosing a model switches the
+model used by that session's later turns; cancelling leaves the model unchanged.
+_Avoid_: Model dialog, model selector, model list
 
 **Revert**:
 An active opencode session revert in **Agent Chat** with a boundary at a user message. Messages at

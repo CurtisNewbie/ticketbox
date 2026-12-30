@@ -23,6 +23,7 @@ import (
 type fakeAgentChatSendRequest struct {
 	Method   string
 	Path     string
+	RawQuery string
 	Username string
 	Password string
 	AuthOK   bool
@@ -38,6 +39,12 @@ type fakeAgentChatSendOpenCode struct {
 	body                   string
 	sessionStatus          int
 	sessionBody            string
+	modelsStatus           int
+	modelsBody             string
+	providersStatus        int
+	providersBody          string
+	modelSwitchStatus      int
+	modelSwitchBody        string
 	hook                   func()
 	moveStatus             int
 	moved                  bool
@@ -60,12 +67,17 @@ func (f *fakeAgentChatSendOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 		body, _ = io.ReadAll(r.Body)
 	}
 	isMove := strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/move")
+	isModelList := r.Method == http.MethodGet && r.URL.Path == "/api/model"
+	isProviderList := r.Method == http.MethodGet && r.URL.Path == "/api/provider"
+	isModelSwitch := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/session/") &&
+		strings.HasSuffix(r.URL.Path, "/model")
 	isSessionGet := r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") &&
 		!strings.Contains(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
 	f.mu.Lock()
 	f.requests = append(f.requests, fakeAgentChatSendRequest{
 		Method:   r.Method,
 		Path:     r.URL.Path,
+		RawQuery: r.URL.RawQuery,
 		Username: username,
 		Password: password,
 		AuthOK:   authOK,
@@ -86,6 +98,24 @@ func (f *fakeAgentChatSendOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 	} else if f.failLocationUntilMoved && !f.moved {
 		status = http.StatusNotFound
 		respBody = agentChatLocationNotFoundBodyWithDirectory
+	} else if isModelSwitch {
+		status = f.modelSwitchStatus
+		respBody = f.modelSwitchBody
+		if status == 0 {
+			status = http.StatusNoContent
+		}
+	} else if isModelList {
+		status = f.modelsStatus
+		respBody = f.modelsBody
+		if status == 0 && respBody == "" {
+			respBody = `{"data":[]}`
+		}
+	} else if isProviderList {
+		status = f.providersStatus
+		respBody = f.providersBody
+		if status == 0 && respBody == "" {
+			respBody = `{"data":[]}`
+		}
 	} else if isSessionGet {
 		if f.sessionStatus != 0 || f.sessionBody != "" {
 			status = f.sessionStatus

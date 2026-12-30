@@ -34,6 +34,7 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 			"/dir-commands": {
 				{"name": "zeta", "description": "Zeta command"},
 				{"name": "compact", "description": "upstream compact"},
+				{"name": "models", "description": "upstream models"},
 				{"name": "redo", "description": "upstream redo"},
 				{"name": "undo", "description": "upstream undo"},
 				{"name": "  ", "description": "blank name"},
@@ -64,11 +65,11 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 		gotNames = append(gotNames, cmd.Name)
 		descriptions[cmd.Name] = cmd.Description
 	}
-	wantNames := []string{"Alpha", "alpha", "Beta", "compact", "gamma", "redo", "review", "slash", "undo", "zeta"}
+	wantNames := []string{"Alpha", "alpha", "Beta", "compact", "gamma", "models", "redo", "review", "slash", "undo", "zeta"}
 	if !slices.Equal(gotNames, wantNames) {
 		t.Fatalf("command names = %v, want %v", gotNames, wantNames)
 	}
-	for _, local := range []string{"compact", "redo", "undo"} {
+	for _, local := range []string{"compact", "models", "redo", "undo"} {
 		if desc := descriptions[local]; desc != nil {
 			t.Fatalf("%s description = %q, want local %s without description", local, *desc, local)
 		}
@@ -113,7 +114,7 @@ func TestAgentChatCommandsEndpointMergesSortsDedupesAndScopesCommands(t *testing
 			rawDescriptions[name] = string(desc)
 		}
 	}
-	for _, name := range []string{"compact", "redo", "undo", "Alpha", "alpha", "Beta"} {
+	for _, name := range []string{"compact", "models", "redo", "undo", "Alpha", "alpha", "Beta"} {
 		if hasDescription[name] {
 			t.Fatalf("%s wire response has description %s, want absent", name, rawDescriptions[name])
 		}
@@ -172,11 +173,12 @@ func TestAgentChatCommandsEndpointOmitsEmptyLocationAndReturnsLocalCommands(t *t
 	if resp.Data.SessionId != "ses_web_commands_empty" {
 		t.Fatalf("sessionId = %q, want ses_web_commands_empty", resp.Data.SessionId)
 	}
-	if len(resp.Data.Commands) != 3 ||
+	if len(resp.Data.Commands) != 4 ||
 		resp.Data.Commands[0].Name != "compact" || resp.Data.Commands[0].Description != nil ||
-		resp.Data.Commands[1].Name != "redo" || resp.Data.Commands[1].Description != nil ||
-		resp.Data.Commands[2].Name != "undo" || resp.Data.Commands[2].Description != nil {
-		t.Fatalf("commands = %+v, want compact, redo and undo without descriptions", resp.Data.Commands)
+		resp.Data.Commands[1].Name != "models" || resp.Data.Commands[1].Description != nil ||
+		resp.Data.Commands[2].Name != "redo" || resp.Data.Commands[2].Description != nil ||
+		resp.Data.Commands[3].Name != "undo" || resp.Data.Commands[3].Description != nil {
+		t.Fatalf("commands = %+v, want compact, models, redo and undo without descriptions", resp.Data.Commands)
 	}
 	if strings.Contains(raw.Body.String(), `"description"`) {
 		t.Fatalf("response body = %s, want no description for local commands", raw.Body.String())
