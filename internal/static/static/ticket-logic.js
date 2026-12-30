@@ -50,8 +50,28 @@
   var REMOTE_DISABLED_HINT = 'Remote access is disabled while server.host is loopback. Set server.host to 0.0.0.0 and restart.';
   var REMOTE_NO_CANDIDATES_HINT = 'No LAN address is available for Remote access.';
   var REMOTE_SIGNED_OUT_MESSAGE = 'Remote session ended. Scan a new QR code from the local Ticketbox app.';
+  var REMOTE_LINK_ASK_SUFFIX = ' — ask desktop Ticketbox for a new One-time Link';
+  var REMOTE_EXPIRED_MESSAGE = 'Remote session expired' + REMOTE_LINK_ASK_SUFFIX;
+  var REMOTE_WARNING_SUFFIX = REMOTE_LINK_ASK_SUFFIX;
+  var REMOTE_WARNING_THRESHOLD_MS = 10 * 60 * 1000;
+  var REMOTE_BANNER_TICK_MS = 1000;
   var REMOTE_UNAUTHORIZED_STATUS = 401;
   var REMOTE_VALIDATION_FAILED_CODE = 'VALIDATION_FAILED';
+  var REMOTE_AUTH_MODE_INACTIVE = 'inactive';
+  var REMOTE_AUTH_MODE_ACTIVE = 'active';
+  var REMOTE_AUTH_MODE_WARNING = 'warning';
+  var REMOTE_AUTH_MODE_EXPIRED = 'expired';
+  var REMOTE_AUTH_MODE_SIGNED_OUT = 'signed-out';
+  var REMOTE_AUTH_EVENT_STATUS = 'status';
+  var REMOTE_AUTH_EVENT_TICK = 'tick';
+  var REMOTE_AUTH_EVENT_REQUEST = 'request';
+  var REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE = 'event-error-probe';
+  var REMOTE_AUTH_EVENT_RETRY_START = 'retry-start';
+  var REMOTE_AUTH_EVENT_RETRY_ERROR = 'retry-error';
+  var REMOTE_AUTH_EVENT_RETRY_RESULT = 'retry-result';
+  var REMOTE_AUTH_EVENT_SIGN_OUT_START = 'sign-out-start';
+  var REMOTE_AUTH_EVENT_SIGN_OUT_ERROR = 'sign-out-error';
+  var REMOTE_AUTH_EVENT_SIGN_OUT = 'sign-out';
   var TRIGGER_EVENT = 'event';
   var TRIGGER_OPEN = 'open';
   var AGENT_CHAT_EVENT_DELTA = 'delta';
@@ -6417,18 +6437,223 @@
     };
   }
 
-  function remoteAuthTransition(current, event) {
-    var alreadySignedOut = !!(current && current.signedOut);
-    var type = event && event.type;
-    var triggered = type === 'sign-out' ||
-      (type === 'request' && event.status === REMOTE_UNAUTHORIZED_STATUS) ||
-      (type === 'event-error-probe' && event.status === REMOTE_UNAUTHORIZED_STATUS);
-    var signedOut = alreadySignedOut || triggered;
+  function remoteAuthModeCountsDown(mode) {
+    return mode === REMOTE_AUTH_MODE_ACTIVE || mode === REMOTE_AUTH_MODE_WARNING;
+  }
+
+  function remoteAuthModeBannered(mode) {
+    return mode === REMOTE_AUTH_MODE_WARNING || mode === REMOTE_AUTH_MODE_EXPIRED;
+  }
+
+  function remoteAuthInitial() {
     return {
+      enabled: false,
+      local: false,
+      mode: REMOTE_AUTH_MODE_INACTIVE,
+      expiresAt: 0,
+      retryPending: false,
+      signOutPending: false,
+      signedOut: false,
+      bannerVisible: false,
+      bannerMode: '',
+      message: ''
+    };
+  }
+
+  function remoteBannerMessage(state, now) {
+    if (!state) {
+      return '';
+    }
+    if (state.mode === REMOTE_AUTH_MODE_EXPIRED) {
+      return REMOTE_EXPIRED_MESSAGE;
+    }
+    if (state.mode !== REMOTE_AUTH_MODE_WARNING) {
+      return '';
+    }
+    return 'Remote session expires in ' + formatRemoteCountdown(remoteRemainingSeconds(state.expiresAt, now)) + REMOTE_WARNING_SUFFIX;
+  }
+
+  function remoteBannerTimerPlan(state, now) {
+    if (!state || !state.enabled || state.local) {
+      return null;
+    }
+    if (state.mode === REMOTE_AUTH_MODE_WARNING) {
+      return { interval: true, delay: REMOTE_BANNER_TICK_MS };
+    }
+    if (state.mode === REMOTE_AUTH_MODE_ACTIVE &&
+        typeof state.expiresAt === 'number' && isFinite(state.expiresAt) && state.expiresAt > 0) {
+      var current = typeof now === 'number' && isFinite(now) ? now : Date.now();
+      var untilWarning = state.expiresAt - REMOTE_WARNING_THRESHOLD_MS - current;
+      return { interval: false, delay: untilWarning > 0 ? untilWarning : 0 };
+    }
+    return null;
+  }
+
+  function remoteAuthExpiryMode(expiresAt, now) {
+    if (typeof expiresAt !== 'number' || !isFinite(expiresAt) || expiresAt <= 0) {
+      return REMOTE_AUTH_MODE_ACTIVE;
+    }
+    var remaining = expiresAt - now;
+    if (remaining <= 0) {
+      return REMOTE_AUTH_MODE_EXPIRED;
+    }
+    if (remaining <= REMOTE_WARNING_THRESHOLD_MS) {
+      return REMOTE_AUTH_MODE_WARNING;
+    }
+    return REMOTE_AUTH_MODE_ACTIVE;
+  }
+
+  function remoteAuthApplyExpiry(state, expiresAt, now, effects) {
+    state.expiresAt = expiresAt;
+    var mode = remoteAuthExpiryMode(expiresAt, now);
+    if (mode === REMOTE_AUTH_MODE_EXPIRED && state.mode !== REMOTE_AUTH_MODE_EXPIRED) {
+      effects.closeEvents = true;
+      effects.flushDrafts = true;
+    }
+    state.mode = mode;
+    return mode;
+  }
+
+  function remoteAuthTransition(current, event) {
+    var state = {
+      enabled: !!(current && current.enabled),
+      local: !!(current && current.local),
+      mode: current && typeof current.mode === 'string' && current.mode !== ''
+        ? current.mode
+        : (current && current.signedOut ? REMOTE_AUTH_MODE_SIGNED_OUT : REMOTE_AUTH_MODE_INACTIVE),
+      expiresAt: current && typeof current.expiresAt === 'number' && isFinite(current.expiresAt) ? current.expiresAt : 0,
+      retryPending: !!(current && current.retryPending),
+      signOutPending: !!(current && current.signOutPending)
+    };
+    var now = event && typeof event.now === 'number' && isFinite(event.now) ? event.now : Date.now();
+    var effects = {
+      closeEvents: false,
+      reopenEvents: false,
+      refreshView: false,
+      hideApp: false,
+      showNotice: false,
+      flushDrafts: false,
+      signOutFailed: false,
+      signOutErrorMessage: ''
+    };
+    var type = event && event.type;
+    if (!state.local && state.mode !== REMOTE_AUTH_MODE_SIGNED_OUT) {
+      if (type === REMOTE_AUTH_EVENT_STATUS) {
+        var status = event.status;
+        if (status && typeof status.local === 'boolean') {
+          if (status.local) {
+            state.local = true;
+            state.enabled = false;
+            state.mode = REMOTE_AUTH_MODE_INACTIVE;
+            state.expiresAt = 0;
+            state.retryPending = false;
+            state.signOutPending = false;
+          } else {
+            state.enabled = true;
+            var statusExpiresAt = typeof status.sessionExpiresAt === 'number' && isFinite(status.sessionExpiresAt)
+              ? status.sessionExpiresAt
+              : 0;
+            remoteAuthApplyExpiry(state, statusExpiresAt, now, effects);
+          }
+        }
+      } else if (type === REMOTE_AUTH_EVENT_TICK) {
+        if (state.enabled && state.expiresAt > 0 && remoteAuthModeCountsDown(state.mode)) {
+          remoteAuthApplyExpiry(state, state.expiresAt, now, effects);
+        }
+      } else if ((type === REMOTE_AUTH_EVENT_REQUEST || type === REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE) && event.status === REMOTE_UNAUTHORIZED_STATUS) {
+        state.enabled = true;
+        if (state.mode !== REMOTE_AUTH_MODE_EXPIRED) {
+          effects.closeEvents = true;
+          effects.flushDrafts = true;
+        }
+        state.mode = REMOTE_AUTH_MODE_EXPIRED;
+        state.expiresAt = 0;
+      } else if (type === REMOTE_AUTH_EVENT_SIGN_OUT_START) {
+        if (!state.signOutPending) {
+          state.signOutPending = true;
+        }
+      } else if (type === REMOTE_AUTH_EVENT_SIGN_OUT_ERROR) {
+        state.signOutPending = false;
+        effects.signOutFailed = true;
+        effects.signOutErrorMessage = event && typeof event.message === 'string' ? event.message : '';
+      } else if (type === REMOTE_AUTH_EVENT_SIGN_OUT) {
+        if (state.mode !== REMOTE_AUTH_MODE_SIGNED_OUT) {
+          effects.flushDrafts = true;
+        }
+        state.enabled = true;
+        state.mode = REMOTE_AUTH_MODE_SIGNED_OUT;
+        state.expiresAt = 0;
+        state.retryPending = false;
+        state.signOutPending = false;
+        effects.hideApp = true;
+        effects.showNotice = true;
+        effects.closeEvents = true;
+        effects.signOutFailed = false;
+        effects.signOutErrorMessage = '';
+      } else if (type === REMOTE_AUTH_EVENT_RETRY_START) {
+        if (remoteAuthModeBannered(state.mode) && !state.retryPending) {
+          state.retryPending = true;
+        }
+      } else if (type === REMOTE_AUTH_EVENT_RETRY_ERROR) {
+        state.retryPending = false;
+      } else if (type === REMOTE_AUTH_EVENT_RETRY_RESULT) {
+        state.retryPending = false;
+        if (!event.ok) {
+          if (event.status === REMOTE_UNAUTHORIZED_STATUS) {
+            state.enabled = true;
+            if (state.mode !== REMOTE_AUTH_MODE_EXPIRED) {
+              effects.closeEvents = true;
+              effects.flushDrafts = true;
+            }
+            state.mode = REMOTE_AUTH_MODE_EXPIRED;
+            state.expiresAt = 0;
+          }
+        } else {
+          var retryStatus = event.status;
+          if (retryStatus && typeof retryStatus.local === 'boolean') {
+            if (retryStatus.local) {
+              state.local = true;
+              state.enabled = false;
+              state.mode = REMOTE_AUTH_MODE_INACTIVE;
+              state.expiresAt = 0;
+              state.retryPending = false;
+              state.signOutPending = false;
+            } else {
+              state.enabled = true;
+              var retryExpiresAt = typeof retryStatus.sessionExpiresAt === 'number' && isFinite(retryStatus.sessionExpiresAt)
+                ? retryStatus.sessionExpiresAt
+                : 0;
+              remoteAuthApplyExpiry(state, retryExpiresAt, now, effects);
+              if (remoteAuthModeCountsDown(state.mode)) {
+                effects.reopenEvents = true;
+                effects.refreshView = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    var bannerVisible = remoteAuthModeBannered(state.mode);
+    var signedOut = state.mode === REMOTE_AUTH_MODE_SIGNED_OUT;
+    return {
+      enabled: state.enabled,
+      local: state.local,
+      mode: state.mode,
+      expiresAt: state.expiresAt,
+      retryPending: state.retryPending,
+      signOutPending: state.signOutPending,
       signedOut: signedOut,
-      showNotice: signedOut,
-      hideApp: signedOut,
-      closeEvents: signedOut
+      bannerVisible: bannerVisible,
+      bannerMode: bannerVisible ? state.mode : '',
+      message: bannerVisible ? remoteBannerMessage(state, now) : '',
+      closeEvents: effects.closeEvents,
+      reopenEvents: effects.reopenEvents,
+      refreshView: effects.refreshView,
+      hideApp: effects.hideApp,
+      showNotice: effects.showNotice,
+      flushDrafts: effects.flushDrafts,
+      signOutFailed: effects.signOutFailed,
+      signOutErrorMessage: effects.signOutErrorMessage
     };
   }
 
@@ -6846,8 +7071,28 @@
     remoteSignOutConfirm: remoteSignOutConfirm,
     remoteToggleConfirm: remoteToggleConfirm,
     REMOTE_SIGNED_OUT_MESSAGE: REMOTE_SIGNED_OUT_MESSAGE,
+    REMOTE_EXPIRED_MESSAGE: REMOTE_EXPIRED_MESSAGE,
+    REMOTE_WARNING_THRESHOLD_MS: REMOTE_WARNING_THRESHOLD_MS,
     REMOTE_UNAUTHORIZED_STATUS: REMOTE_UNAUTHORIZED_STATUS,
     REMOTE_VALIDATION_FAILED_CODE: REMOTE_VALIDATION_FAILED_CODE,
+    REMOTE_AUTH_MODE_INACTIVE: REMOTE_AUTH_MODE_INACTIVE,
+    REMOTE_AUTH_MODE_ACTIVE: REMOTE_AUTH_MODE_ACTIVE,
+    REMOTE_AUTH_MODE_WARNING: REMOTE_AUTH_MODE_WARNING,
+    REMOTE_AUTH_MODE_EXPIRED: REMOTE_AUTH_MODE_EXPIRED,
+    REMOTE_AUTH_MODE_SIGNED_OUT: REMOTE_AUTH_MODE_SIGNED_OUT,
+    REMOTE_AUTH_EVENT_STATUS: REMOTE_AUTH_EVENT_STATUS,
+    REMOTE_AUTH_EVENT_TICK: REMOTE_AUTH_EVENT_TICK,
+    REMOTE_AUTH_EVENT_REQUEST: REMOTE_AUTH_EVENT_REQUEST,
+    REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE: REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE,
+    REMOTE_AUTH_EVENT_RETRY_START: REMOTE_AUTH_EVENT_RETRY_START,
+    REMOTE_AUTH_EVENT_RETRY_ERROR: REMOTE_AUTH_EVENT_RETRY_ERROR,
+    REMOTE_AUTH_EVENT_RETRY_RESULT: REMOTE_AUTH_EVENT_RETRY_RESULT,
+    REMOTE_AUTH_EVENT_SIGN_OUT_START: REMOTE_AUTH_EVENT_SIGN_OUT_START,
+    REMOTE_AUTH_EVENT_SIGN_OUT_ERROR: REMOTE_AUTH_EVENT_SIGN_OUT_ERROR,
+    REMOTE_AUTH_EVENT_SIGN_OUT: REMOTE_AUTH_EVENT_SIGN_OUT,
+    remoteAuthInitial: remoteAuthInitial,
+    remoteBannerMessage: remoteBannerMessage,
+    remoteBannerTimerPlan: remoteBannerTimerPlan,
     remoteAuthTransition: remoteAuthTransition,
     remoteLinkUsedRefreshEligible: remoteLinkUsedRefreshEligible,
     remoteLinkValidationFailed: remoteLinkValidationFailed,

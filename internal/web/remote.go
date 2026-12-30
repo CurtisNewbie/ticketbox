@@ -51,11 +51,12 @@ func remoteAuthSessionFromRequest(r *http.Request) (remoteAuthSession, bool) {
 }
 
 type RemoteStatusRes struct {
-	Local           bool     `json:"local"`
-	RemoteListening bool     `json:"remoteListening"`
-	Enabled         bool     `json:"enabled"`
-	BaseUrl         string   `json:"baseUrl"`
-	Candidates      []string `json:"candidates"`
+	Local            bool     `json:"local"`
+	RemoteListening  bool     `json:"remoteListening"`
+	Enabled          bool     `json:"enabled"`
+	BaseUrl          string   `json:"baseUrl"`
+	Candidates       []string `json:"candidates"`
+	SessionExpiresAt int64    `json:"sessionExpiresAt,omitempty"`
 }
 
 type RemoteEnabledReq struct {
@@ -102,12 +103,20 @@ func RemoteStatus(inb *miso.Inbound) (RemoteStatusRes, error) {
 	if len(candidates) > 0 {
 		baseUrl = candidates[0]
 	}
+	local := remote.IsLoopbackRequest(inb.Request())
+	sessionExpiresAt := int64(0)
+	if !local {
+		if auth, ok := remoteAuthSessionFromRequest(inb.Request()); ok {
+			sessionExpiresAt = auth.Session.ExpiresAt
+		}
+	}
 	return RemoteStatusRes{
-		Local:           remote.IsLoopbackRequest(inb.Request()),
-		RemoteListening: remote.RemoteListening(),
-		Enabled:         enabled,
-		BaseUrl:         baseUrl,
-		Candidates:      candidates,
+		Local:            local,
+		RemoteListening:  remote.RemoteListening(),
+		Enabled:          enabled,
+		BaseUrl:          baseUrl,
+		Candidates:       candidates,
+		SessionExpiresAt: sessionExpiresAt,
 	}, nil
 }
 
@@ -309,6 +318,13 @@ func authorizeRemoteRequest(c *gin.Context) bool {
 		return true
 	}
 	rail := miso.BuildRail(c)
+	if r.Method == http.MethodPost && r.URL.Path == remoteSignOutPath {
+		if !sameOrigin(r) {
+			c.AbortWithStatusJSON(http.StatusForbidden, miso.ErrorRespWCode(remote.ErrCodeOriginNotAllowed, "Cross-origin request rejected"))
+			return false
+		}
+		return true
+	}
 	enabled, err := remote.RemoteEnabled(rail, sqlite.GetDB())
 	if err != nil {
 		rail.Warnf("Remote access setting read failed: %v", err)

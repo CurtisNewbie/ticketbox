@@ -134,6 +134,34 @@
   }
   .signed-out-notice h1 { margin: 0 0 8px; font-size: 18px; }
   .signed-out-notice p { margin: 0; color: var(--text-muted); }
+  .remote-banner {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 200;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 8px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--session-waiting-border);
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    box-shadow: 0 4px 12px var(--shadow);
+  }
+  .remote-banner-expired {
+    background: var(--status-red-bg);
+    color: var(--status-red-text);
+    border-bottom-color: var(--status-red-border);
+  }
+  .remote-banner-message { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+  .remote-banner-error { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  .remote-banner-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
   .main-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
   .main-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
   .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -3004,6 +3032,15 @@
   </section>
 </main>
 
+<div id="remote-banner" class="remote-banner" role="alert" hidden>
+  <span id="remote-banner-message" class="remote-banner-message"></span>
+  <span id="remote-banner-error" class="remote-banner-error" hidden></span>
+  <span class="remote-banner-actions">
+    <button id="remote-banner-retry" type="button">Retry</button>
+    <button id="remote-banner-sign-out" type="button">Sign out</button>
+  </span>
+</div>
+
 <section id="signed-out-notice" class="signed-out-notice" role="alert" hidden>
   <h1>Ticket Box</h1>
   <p id="signed-out-message">Remote session ended. Scan a new QR code from the local Ticketbox app.</p>
@@ -3482,7 +3519,11 @@
   var listSeq = 0;
   var ticketEvents = null;
   var ticketEventsOpened = false;
-  var remoteAuth = { signedOut: false };
+  var remoteAuth = TicketboxTicketLogic.remoteAuthInitial();
+  var remoteBannerTimer = null;
+  var remoteBannerTimerIsInterval = false;
+  var remoteBannerTimerExpiresAt = 0;
+  var remoteBannerConfirmPending = false;
   var remoteEventProbePending = false;
   var pendingConfirm = null;
   var ticketEditTimer = null;
@@ -4153,10 +4194,12 @@
 
   function showDialog(dialog) {
     dialogStack.show(dialog);
+    syncRemoteBannerHost();
   }
 
   function closeDialogElement(dialog) {
     dialogStack.close(dialog);
+    syncRemoteBannerHost();
   }
 
   function dialogBlocksCancel(dialog) {
@@ -4342,8 +4385,9 @@
     try {
       var status = await requestData('/remote/status');
       renderRemoteTabVisibility(status);
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_STATUS, status: status, now: Date.now() });
     } catch (err) {
-      if (remoteAuth.signedOut) {
+      if (remoteAuth.signedOut || remoteAuth.mode === TicketboxTicketLogic.REMOTE_AUTH_MODE_EXPIRED) {
         return;
       }
       console.warn('Failed to load Remote access status', err);
@@ -4351,12 +4395,258 @@
     }
   }
 
+  function syncRemoteBannerHost() {
+    var banner = byId('remote-banner');
+    if (!banner) {
+      return;
+    }
+    var top = dialogStack.topmost();
+    var host = top || document.body;
+    if (!host) {
+      return;
+    }
+    if (banner.parentNode !== host || host.lastElementChild !== banner) {
+      host.appendChild(banner);
+    }
+  }
+
+  function syncRemoteBannerOffset(banner, visible) {
+    if (!document.body || !banner) {
+      return;
+    }
+    document.body.style.paddingTop = visible ? banner.offsetHeight + 'px' : '';
+  }
+
+  function renderRemoteBanner(transition) {
+    var banner = byId('remote-banner');
+    if (!banner) {
+      return;
+    }
+    var message = byId('remote-banner-message');
+    var error = byId('remote-banner-error');
+    var retry = byId('remote-banner-retry');
+    var signOut = byId('remote-banner-sign-out');
+    if (!transition.bannerVisible || transition.signedOut) {
+      banner.hidden = true;
+      syncRemoteBannerOffset(banner, false);
+      banner.className = 'remote-banner';
+      if (message) {
+        message.textContent = '';
+      }
+      if (error) {
+        error.textContent = '';
+        error.hidden = true;
+      }
+      return;
+    }
+    banner.className = 'remote-banner remote-banner-' + transition.bannerMode;
+    if (message) {
+      message.textContent = transition.message;
+    }
+    if (error) {
+      var errorText = transition.signOutFailed ? transition.signOutErrorMessage || 'Failed to sign out' : '';
+      error.textContent = errorText;
+      error.hidden = errorText === '';
+    }
+    if (retry) {
+      retry.disabled = transition.retryPending || transition.signOutPending || remoteBannerConfirmPending;
+    }
+    if (signOut) {
+      signOut.disabled = transition.retryPending || transition.signOutPending || remoteBannerConfirmPending;
+    }
+    syncRemoteBannerHost();
+    banner.hidden = false;
+    syncRemoteBannerOffset(banner, true);
+  }
+
+  function clearRemoteBannerTimer() {
+    if (remoteBannerTimer === null) {
+      return;
+    }
+    if (remoteBannerTimerIsInterval) {
+      window.clearInterval(remoteBannerTimer);
+    } else {
+      window.clearTimeout(remoteBannerTimer);
+    }
+    remoteBannerTimer = null;
+    remoteBannerTimerIsInterval = false;
+    remoteBannerTimerExpiresAt = 0;
+  }
+
+  function syncRemoteBannerTimer() {
+    var plan = TicketboxTicketLogic.remoteBannerTimerPlan(remoteAuth, Date.now());
+    if (!plan) {
+      clearRemoteBannerTimer();
+      return;
+    }
+    if (remoteBannerTimer !== null && remoteBannerTimerIsInterval === plan.interval &&
+        (plan.interval || remoteBannerTimerExpiresAt === remoteAuth.expiresAt)) {
+      return;
+    }
+    clearRemoteBannerTimer();
+    remoteBannerTimerIsInterval = plan.interval;
+    remoteBannerTimerExpiresAt = remoteAuth.expiresAt;
+    if (plan.interval) {
+      remoteBannerTimer = window.setInterval(function () {
+        applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_TICK, now: Date.now() });
+      }, plan.delay);
+      return;
+    }
+    remoteBannerTimer = window.setTimeout(function () {
+      remoteBannerTimer = null;
+      remoteBannerTimerIsInterval = false;
+      remoteBannerTimerExpiresAt = 0;
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_TICK, now: Date.now() });
+    }, plan.delay);
+  }
+
+  function flushPendingRemoteDrafts() {
+    var editDialog = byId('edit-dialog');
+    if (editDialog && editDialog.open) {
+      flushTicketEditSave();
+    }
+    var createDialog = byId('create-dialog');
+    if (createDialog && createDialog.open) {
+      flushNewTicketEditSave();
+    }
+  }
+
+  function refreshRemoteView() {
+    var viewDialog = byId('view-dialog');
+    if (viewDialog && viewDialog.open && openedViewTicket) {
+      var ticketId = openedViewTicket.id;
+      requestData('/ticket/get?id=' + encodeURIComponent(ticketId)).then(function (ticket) {
+        if (byId('view-dialog').open && openedViewTicket && openedViewTicket.id === ticketId) {
+          renderViewTicket(ticket);
+        }
+      }).catch(function (err) {
+        console.warn('Failed to refresh open ticket after Remote Session retry', err);
+      });
+      loadViewComments(ticketId);
+    }
+    var chatDialog = byId('agent-chat-dialog');
+    if (chatDialog && chatDialog.open && openedAgentChatSessionId !== '') {
+      loadAgentChat(openedAgentChatSessionId, false);
+      loadOpenedAgentChatEntry(openedAgentChatSessionId);
+    }
+    refreshActiveTab();
+  }
+
+  async function retryRemoteSession() {
+    if (remoteAuth.retryPending) {
+      return;
+    }
+    if (remoteAuth.mode !== TicketboxTicketLogic.REMOTE_AUTH_MODE_WARNING &&
+        remoteAuth.mode !== TicketboxTicketLogic.REMOTE_AUTH_MODE_EXPIRED) {
+      return;
+    }
+    var started = applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_RETRY_START, now: Date.now() });
+    if (!started.retryPending) {
+      return;
+    }
+    try {
+      var res = await fetch('/remote/status', { cache: 'no-store' });
+      if (res.status === TicketboxTicketLogic.REMOTE_UNAUTHORIZED_STATUS) {
+        applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_RETRY_RESULT, ok: false, status: res.status, now: Date.now() });
+        return;
+      }
+      var body = null;
+      try {
+        body = await res.json();
+      } catch (e) {
+        body = null;
+      }
+      if (!res.ok || (body && body.error) || !body || !body.data) {
+        applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_RETRY_ERROR, now: Date.now() });
+        return;
+      }
+      renderRemoteTabVisibility(body.data);
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_RETRY_RESULT, ok: true, status: body.data, now: Date.now() });
+    } catch (err) {
+      console.warn('Failed to check Remote Session after retry', err);
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_RETRY_ERROR, now: Date.now() });
+    }
+  }
+
+  async function signOutRemoteFromBanner() {
+    if (remoteAuth.signOutPending || remoteBannerConfirmPending) {
+      return;
+    }
+    var confirm = TicketboxTicketLogic.remoteSignOutConfirm();
+    var retry = byId('remote-banner-retry');
+    var signOut = byId('remote-banner-sign-out');
+    remoteBannerConfirmPending = true;
+    if (retry) {
+      retry.disabled = true;
+    }
+    if (signOut) {
+      signOut.disabled = true;
+    }
+    var confirmed = false;
+    try {
+      confirmed = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
+    } finally {
+      remoteBannerConfirmPending = false;
+      if (!confirmed) {
+        if (retry) {
+          retry.disabled = remoteAuth.retryPending || remoteAuth.signOutPending;
+        }
+        if (signOut) {
+          signOut.disabled = remoteAuth.retryPending || remoteAuth.signOutPending;
+        }
+      }
+    }
+    if (!confirmed) {
+      return;
+    }
+    if (remoteAuth.signOutPending) {
+      return;
+    }
+    applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_SIGN_OUT_START, now: Date.now() });
+    try {
+      var res = await fetch('/remote/session/sign-out', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      var body = null;
+      try {
+        body = await res.json();
+      } catch (e) {
+        body = null;
+      }
+      if (!res.ok || (body && body.error)) {
+        throw new Error(body && body.msg ? body.msg : 'Failed to sign out');
+      }
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_SIGN_OUT, now: Date.now() });
+    } catch (err) {
+      var message = err && err.message ? err.message : 'Failed to sign out';
+      console.warn('Failed to sign out', err);
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_SIGN_OUT_ERROR, message: message, now: Date.now() });
+    }
+  }
+
   function applyRemoteAuthEvent(event) {
     var transition = TicketboxTicketLogic.remoteAuthTransition(remoteAuth, event);
+    remoteAuth.enabled = transition.enabled;
+    remoteAuth.local = transition.local;
+    remoteAuth.mode = transition.mode;
+    remoteAuth.expiresAt = transition.expiresAt;
+    remoteAuth.retryPending = transition.retryPending;
+    remoteAuth.signOutPending = transition.signOutPending;
     remoteAuth.signedOut = transition.signedOut;
-    if (transition.closeEvents && ticketEvents) {
-      ticketEvents.close();
-      ticketEvents = null;
+    remoteAuth.bannerVisible = transition.bannerVisible;
+    remoteAuth.bannerMode = transition.bannerMode;
+    remoteAuth.message = transition.message;
+    if (transition.flushDrafts) {
+      flushPendingRemoteDrafts();
+    }
+    if (transition.closeEvents) {
+      if (ticketEvents) {
+        ticketEvents.close();
+        ticketEvents = null;
+      }
+      ticketEventsOpened = false;
     }
     if (transition.hideApp) {
       stopRemoteTab();
@@ -4377,22 +4667,31 @@
         notice.hidden = false;
       }
     }
+    renderRemoteBanner(transition);
+    syncRemoteBannerTimer();
+    if (transition.reopenEvents) {
+      openTicketEvents();
+    }
+    if (transition.refreshView) {
+      refreshRemoteView();
+    }
     return transition;
   }
 
   async function probeRemoteSessionAfterEventError() {
-    if (remoteAuth.signedOut || remoteEventProbePending) {
+    if (remoteAuth.local || remoteAuth.signedOut ||
+        remoteAuth.mode === TicketboxTicketLogic.REMOTE_AUTH_MODE_EXPIRED || remoteEventProbePending) {
       return;
     }
     remoteEventProbePending = true;
     try {
       var res = await fetch('/remote/status', { cache: 'no-store' });
       if (res.status === TicketboxTicketLogic.REMOTE_UNAUTHORIZED_STATUS) {
-        applyRemoteAuthEvent({ type: 'event-error-probe', status: res.status });
+        applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE, status: res.status, now: Date.now() });
       }
     } catch (err) {
       console.warn('Failed to check Remote Session after event stream error', err);
-      applyRemoteAuthEvent({ type: 'event-error-probe', status: null });
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE, status: null, now: Date.now() });
     } finally {
       remoteEventProbePending = false;
     }
@@ -4957,7 +5256,7 @@
       });
       remoteState.signOutPending = false;
       byId('remote-sign-out').disabled = false;
-      applyRemoteAuthEvent({ type: 'sign-out' });
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_SIGN_OUT });
     } catch (err) {
       remoteState.signOutPending = false;
       byId('remote-sign-out').disabled = false;
@@ -10007,8 +10306,8 @@
     }
     var res = await fetch(url, options);
     if (res.status === TicketboxTicketLogic.REMOTE_UNAUTHORIZED_STATUS) {
-      applyRemoteAuthEvent({ type: 'request', status: res.status });
-      throw new Error(TicketboxTicketLogic.REMOTE_SIGNED_OUT_MESSAGE);
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_REQUEST, status: res.status, now: Date.now() });
+      throw new Error(TicketboxTicketLogic.REMOTE_EXPIRED_MESSAGE);
     }
     var body = await res.json();
     if (body.error) {
@@ -12767,7 +13066,7 @@
       return { ok: false, terminal: false };
     }
     if (res.status === TicketboxTicketLogic.REMOTE_UNAUTHORIZED_STATUS) {
-      applyRemoteAuthEvent({ type: 'request', status: res.status });
+      applyRemoteAuthEvent({ type: TicketboxTicketLogic.REMOTE_AUTH_EVENT_REQUEST, status: res.status, now: Date.now() });
       return { ok: false, terminal: false };
     }
     var body = null;
@@ -15412,6 +15711,8 @@
     });
     byId('remote-sessions-revoke-all').addEventListener('click', revokeAllRemoteSessions);
     byId('remote-sign-out').addEventListener('click', signOutRemote);
+    byId('remote-banner-retry').addEventListener('click', retryRemoteSession);
+    byId('remote-banner-sign-out').addEventListener('click', signOutRemoteFromBanner);
     byId('reset').addEventListener('click', resetFilters);
     byId('home-option-reset').addEventListener('click', resetHomeOptionFilters);
     byId('home-option-add').addEventListener('click', function () { openHomeOptionDialog(null); });
@@ -16007,6 +16308,35 @@
     renderAgentHomeReset();
     renderHomeFilterPlaceholder();
     loadHomeFilterOptions();
+    document.addEventListener('visibilitychange', function () {
+      var activeTab = agentChatActiveTab();
+      var id = TicketboxTicketLogic.agentChatVisibilityReadTarget(openedAgentChatSessionId, !document.hidden, activeTab);
+      if (id !== '') {
+        markAgentChatRead(id);
+      }
+      if (agentChats !== null) {
+        renderAgentChats();
+      }
+    });
+    window.addEventListener('resize', function () {
+      if (!remoteAuth.bannerVisible) {
+        return;
+      }
+      var banner = byId('remote-banner');
+      if (banner && !banner.hidden) {
+        syncRemoteBannerOffset(banner, true);
+      }
+    });
+    openTicketEvents();
+    loadRemoteStatusVisibility();
+    appliedKeyword = byId('filter-q').value;
+    refresh(1);
+  }
+
+  function openTicketEvents() {
+    if (remoteAuth.signedOut || remoteAuth.mode === TicketboxTicketLogic.REMOTE_AUTH_MODE_EXPIRED || ticketEvents) {
+      return;
+    }
     ticketEvents = new EventSource('/ticket/events');
     ticketEvents.addEventListener('tickets-changed', function () {
       if (TicketboxTicketLogic.autoRefreshEligible(state.tab, TicketboxTicketLogic.TRIGGER_EVENT)) {
@@ -16065,16 +16395,6 @@
       }
     });
     ticketEvents.addEventListener('agent-chat', onAgentChatEvent);
-    document.addEventListener('visibilitychange', function () {
-      var activeTab = agentChatActiveTab();
-      var id = TicketboxTicketLogic.agentChatVisibilityReadTarget(openedAgentChatSessionId, !document.hidden, activeTab);
-      if (id !== '') {
-        markAgentChatRead(id);
-      }
-      if (agentChats !== null) {
-        renderAgentChats();
-      }
-    });
     ticketEvents.addEventListener('open', function () {
       var quiet = ticketEventsOpened;
       ticketEventsOpened = true;
@@ -16098,9 +16418,6 @@
         issueRemoteLink(remoteState.seq);
       }
     });
-    loadRemoteStatusVisibility();
-    appliedKeyword = byId('filter-q').value;
-    refresh(1);
   }
 
   init();

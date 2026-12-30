@@ -3951,18 +3951,428 @@ test('remoteSignOutConfirm names revocation and lost access', () => {
   assert.match(confirm.message, /loses access immediately/i);
 });
 
-test('remoteAuthTransition signs out on 401, sign-out and a 401 event-error probe only', () => {
-  const active = { signedOut: false, showNotice: false, hideApp: false, closeEvents: false };
-  const signedOut = { signedOut: true, showNotice: true, hideApp: true, closeEvents: true };
+test('remote banner stays hidden for local status and warns at ten minutes with a live countdown', () => {
+  const now = 1700000000000;
+  const initial = logic.remoteAuthInitial();
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.bannerVisible, false);
+
+  const local = logic.remoteAuthTransition(initial, {
+    type: 'status',
+    status: { local: true, sessionExpiresAt: now + 60000 },
+    now
+  });
+  assert.equal(local.enabled, false);
+  assert.equal(local.mode, 'inactive');
+  assert.equal(local.bannerVisible, false);
+  assert.equal(local.message, '');
+
+  const active = logic.remoteAuthTransition(initial, {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 10 * 60 * 1000 + 1 },
+    now
+  });
+  assert.equal(active.enabled, true);
+  assert.equal(active.mode, 'active');
+  assert.equal(active.bannerVisible, false);
+  assert.equal(active.bannerMode, '');
+  assert.equal(active.message, '');
+
+  const warning = logic.remoteAuthTransition(initial, {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 10 * 60 * 1000 },
+    now
+  });
+  assert.equal(warning.mode, 'warning');
+  assert.equal(warning.bannerVisible, true);
+  assert.equal(warning.bannerMode, 'warning');
+  assert.equal(warning.expiresAt, now + 10 * 60 * 1000);
+  assert.equal(warning.message, 'Remote session expires in 10:00 — ask desktop Ticketbox for a new One-time Link');
+
+  const localAgain = logic.remoteAuthTransition(warning, { type: 'status', status: { local: true }, now });
+  assert.equal(localAgain.enabled, false);
+  assert.equal(localAgain.mode, 'inactive');
+  assert.equal(localAgain.bannerVisible, false);
+  assert.equal(localAgain.message, '');
+
+  const recovered = logic.remoteAuthTransition(
+    { enabled: true, mode: 'expired', expiresAt: now - 1, retryPending: false, signOutPending: false },
+    { type: 'status', status: { local: false, sessionExpiresAt: now + 11 * 60 * 1000 }, now }
+  );
+  assert.equal(recovered.mode, 'active');
+  assert.equal(recovered.bannerVisible, false);
+
+  assert.equal(logic.REMOTE_WARNING_THRESHOLD_MS, 10 * 60 * 1000);
+  assert.equal(logic.REMOTE_EXPIRED_MESSAGE, 'Remote session expired — ask desktop Ticketbox for a new One-time Link');
+  assert.equal(
+    logic.remoteBannerMessage({ mode: 'warning', expiresAt: now + 65000 }, now),
+    'Remote session expires in 1:05 — ask desktop Ticketbox for a new One-time Link'
+  );
+  assert.equal(logic.remoteBannerMessage({ mode: 'expired' }, now), logic.REMOTE_EXPIRED_MESSAGE);
+  assert.equal(logic.remoteBannerMessage({ mode: 'active' }, now), '');
+});
+
+test('remote warning countdown updates every second and expires at zero without hiding the app', () => {
+  const now = 1700000000000;
+  const warning = logic.remoteAuthTransition(logic.remoteAuthInitial(), {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 3000 },
+    now
+  });
+  assert.equal(warning.mode, 'warning');
+  assert.equal(warning.message, 'Remote session expires in 0:03 — ask desktop Ticketbox for a new One-time Link');
+
+  const oneSecondLater = logic.remoteAuthTransition(warning, { type: 'tick', now: now + 1000 });
+  assert.equal(oneSecondLater.mode, 'warning');
+  assert.equal(oneSecondLater.message, 'Remote session expires in 0:02 — ask desktop Ticketbox for a new One-time Link');
+  assert.equal(oneSecondLater.closeEvents, false);
+
+  const expired = logic.remoteAuthTransition(oneSecondLater, { type: 'tick', now: now + 3000 });
+  assert.equal(expired.mode, 'expired');
+  assert.equal(expired.bannerVisible, true);
+  assert.equal(expired.bannerMode, 'expired');
+  assert.equal(expired.message, 'Remote session expired — ask desktop Ticketbox for a new One-time Link');
+  assert.equal(expired.closeEvents, true);
+  assert.equal(expired.flushDrafts, true);
+  assert.equal(expired.signedOut, false);
+  assert.equal(expired.hideApp, false);
+  assert.equal(expired.showNotice, false);
+});
+
+test('remote request and event-probe 401 show the expired banner and keep app and dialogs visible', () => {
+  const now = 1700000000000;
+  const active = logic.remoteAuthTransition(logic.remoteAuthInitial(), {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 60 * 60 * 1000 },
+    now
+  });
+  assert.equal(active.mode, 'active');
+
+  const requestExpired = logic.remoteAuthTransition(active, { type: 'request', status: 401, now });
+  assert.equal(requestExpired.mode, 'expired');
+  assert.equal(requestExpired.bannerVisible, true);
+  assert.equal(requestExpired.message, 'Remote session expired — ask desktop Ticketbox for a new One-time Link');
+  assert.equal(requestExpired.closeEvents, true);
+  assert.equal(requestExpired.flushDrafts, true);
+  assert.equal(requestExpired.signedOut, false);
+  assert.equal(requestExpired.hideApp, false);
+  assert.equal(requestExpired.showNotice, false);
+
+  const warning = logic.remoteAuthTransition(active, {
+    type: 'tick',
+    now: now + 60 * 60 * 1000 - 60000
+  });
+  assert.equal(warning.mode, 'warning');
+  const probeExpired = logic.remoteAuthTransition(warning, { type: 'event-error-probe', status: 401, now });
+  assert.equal(probeExpired.mode, 'expired');
+  assert.equal(probeExpired.bannerVisible, true);
+  assert.equal(probeExpired.closeEvents, true);
+  assert.equal(probeExpired.hideApp, false);
+  assert.equal(probeExpired.showNotice, false);
+
+  assert.equal(logic.remoteAuthTransition(active, { type: 'request', status: 200, now }).mode, 'active');
+  assert.equal(logic.remoteAuthTransition(active, { type: 'request', status: 403, now }).mode, 'active');
+  assert.equal(logic.remoteAuthTransition(active, { type: 'event-error-probe', status: null, now }).mode, 'active');
   assert.equal(logic.REMOTE_SIGNED_OUT_MESSAGE, 'Remote session ended. Scan a new QR code from the local Ticketbox app.');
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'request', status: 401 }), signedOut);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'sign-out' }), signedOut);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'event-error-probe', status: 401 }), signedOut);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'request', status: 200 }), active);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'request', status: 403 }), active);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'event-error-probe', status: 200 }), active);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: false }, { type: 'event-error-probe', status: null }), active);
-  assert.deepEqual(logic.remoteAuthTransition({ signedOut: true }, { type: 'event-error-probe', status: null }), signedOut);
+});
+
+test('remote retry stays on the banner after failure and reopens events and refreshes the view on success', () => {
+  const now = 1700000000000;
+  const expired = {
+    enabled: true,
+    mode: 'expired',
+    expiresAt: 0,
+    retryPending: false,
+    signOutPending: false
+  };
+
+  const started = logic.remoteAuthTransition(expired, { type: 'retry-start', now });
+  assert.equal(started.retryPending, true);
+  assert.equal(started.mode, 'expired');
+  assert.equal(started.bannerVisible, true);
+  const startedAgain = logic.remoteAuthTransition(started, { type: 'retry-start', now });
+  assert.equal(startedAgain.retryPending, true);
+
+  const networkError = logic.remoteAuthTransition(started, { type: 'retry-error', now });
+  assert.equal(networkError.mode, 'expired');
+  assert.equal(networkError.retryPending, false);
+  assert.equal(networkError.bannerVisible, true);
+  assert.equal(networkError.hideApp, false);
+
+  const unauthorized = logic.remoteAuthTransition(started, {
+    type: 'retry-result',
+    ok: false,
+    status: 401,
+    now
+  });
+  assert.equal(unauthorized.mode, 'expired');
+  assert.equal(unauthorized.retryPending, false);
+  assert.equal(unauthorized.bannerVisible, true);
+
+  const warning = logic.remoteAuthTransition(expired, {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 120000 },
+    now
+  });
+  assert.equal(warning.mode, 'warning');
+  const warningRetryUnauthorized = logic.remoteAuthTransition(warning, {
+    type: 'retry-result',
+    ok: false,
+    status: 401,
+    now
+  });
+  assert.equal(warningRetryUnauthorized.mode, 'expired');
+  assert.equal(warningRetryUnauthorized.retryPending, false);
+  assert.equal(warningRetryUnauthorized.closeEvents, true);
+
+  const resumed = logic.remoteAuthTransition(started, {
+    type: 'retry-result',
+    ok: true,
+    status: { local: false, sessionExpiresAt: now + 11 * 60 * 1000 },
+    now
+  });
+  assert.equal(resumed.mode, 'active');
+  assert.equal(resumed.retryPending, false);
+  assert.equal(resumed.bannerVisible, false);
+  assert.equal(resumed.message, '');
+  assert.equal(resumed.reopenEvents, true);
+  assert.equal(resumed.refreshView, true);
+  assert.equal(resumed.hideApp, false);
+  assert.equal(resumed.showNotice, false);
+
+  const warned = logic.remoteAuthTransition(started, {
+    type: 'retry-result',
+    ok: true,
+    status: { local: false, sessionExpiresAt: now + 5 * 60 * 1000 },
+    now
+  });
+  assert.equal(warned.mode, 'warning');
+  assert.equal(warned.bannerVisible, true);
+  assert.equal(warned.message, 'Remote session expires in 5:00 — ask desktop Ticketbox for a new One-time Link');
+  assert.equal(warned.reopenEvents, true);
+  assert.equal(warned.refreshView, true);
+});
+
+test('remote sign out from the banner shows the signed-out notice and failure keeps the banner', () => {
+  const now = 1700000000000;
+  const expired = {
+    enabled: true,
+    mode: 'expired',
+    expiresAt: 0,
+    retryPending: false,
+    signOutPending: false
+  };
+
+  const started = logic.remoteAuthTransition(expired, { type: 'sign-out-start', now });
+  assert.equal(started.signOutPending, true);
+  assert.equal(started.mode, 'expired');
+  assert.equal(started.bannerVisible, true);
+  assert.equal(started.hideApp, false);
+
+  const failed = logic.remoteAuthTransition(started, {
+    type: 'sign-out-error',
+    message: 'Failed to sign out',
+    now
+  });
+  assert.equal(failed.mode, 'expired');
+  assert.equal(failed.signOutPending, false);
+  assert.equal(failed.signOutFailed, true);
+  assert.equal(failed.signOutErrorMessage, 'Failed to sign out');
+  assert.equal(failed.bannerVisible, true);
+  assert.equal(failed.hideApp, false);
+  assert.equal(failed.showNotice, false);
+
+  const signedOut = logic.remoteAuthTransition(failed, { type: 'sign-out', now });
+  assert.equal(signedOut.mode, 'signed-out');
+  assert.equal(signedOut.signedOut, true);
+  assert.equal(signedOut.signOutPending, false);
+  assert.equal(signedOut.hideApp, true);
+  assert.equal(signedOut.showNotice, true);
+  assert.equal(signedOut.closeEvents, true);
+  assert.equal(signedOut.flushDrafts, true);
+  assert.equal(signedOut.bannerVisible, false);
+  assert.equal(signedOut.bannerMode, '');
+  assert.equal(signedOut.message, '');
+
+  const terminal = logic.remoteAuthTransition(signedOut, { type: 'request', status: 401, now });
+  assert.equal(terminal.mode, 'signed-out');
+  assert.equal(terminal.signedOut, true);
+  assert.equal(terminal.bannerVisible, false);
+  assert.equal(terminal.hideApp, false);
+
+  const statusAfter = logic.remoteAuthTransition(signedOut, {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 60000 },
+    now
+  });
+  assert.equal(statusAfter.mode, 'signed-out');
+  assert.equal(statusAfter.bannerVisible, false);
+});
+
+test('local status disables remote banner handling for later events', () => {
+  const now = 1700000000000;
+  const initial = logic.remoteAuthInitial();
+  assert.equal(initial.local, false);
+
+  const local = logic.remoteAuthTransition(initial, {
+    type: 'status',
+    status: { local: true, sessionExpiresAt: now + 60000 },
+    now
+  });
+  assert.equal(local.local, true);
+  assert.equal(local.enabled, false);
+  assert.equal(local.mode, 'inactive');
+  assert.equal(local.bannerVisible, false);
+
+  const request = logic.remoteAuthTransition(local, { type: 'request', status: 401, now });
+  assert.equal(request.local, true);
+  assert.equal(request.enabled, false);
+  assert.equal(request.mode, 'inactive');
+  assert.equal(request.bannerVisible, false);
+  assert.equal(request.message, '');
+  assert.equal(request.closeEvents, false);
+  assert.equal(request.flushDrafts, false);
+
+  const tick = logic.remoteAuthTransition(local, { type: 'tick', now: now + 100000 });
+  assert.equal(tick.mode, 'inactive');
+  assert.equal(tick.bannerVisible, false);
+
+  const probe = logic.remoteAuthTransition(local, { type: 'event-error-probe', status: 401, now });
+  assert.equal(probe.mode, 'inactive');
+  assert.equal(probe.bannerVisible, false);
+
+  const laterRemote = logic.remoteAuthTransition(local, {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 30000 },
+    now
+  });
+  assert.equal(laterRemote.local, true);
+  assert.equal(laterRemote.mode, 'inactive');
+  assert.equal(laterRemote.bannerVisible, false);
+});
+
+test('retry result with an already expired session closes events and flushes drafts', () => {
+  const now = 1700000000000;
+  const warning = logic.remoteAuthTransition(logic.remoteAuthInitial(), {
+    type: 'status',
+    status: { local: false, sessionExpiresAt: now + 120000 },
+    now
+  });
+  assert.equal(warning.mode, 'warning');
+  const started = logic.remoteAuthTransition(warning, { type: 'retry-start', now });
+  assert.equal(started.retryPending, true);
+
+  const expired = logic.remoteAuthTransition(started, {
+    type: 'retry-result',
+    ok: true,
+    status: { local: false, sessionExpiresAt: now },
+    now
+  });
+  assert.equal(expired.mode, 'expired');
+  assert.equal(expired.retryPending, false);
+  assert.equal(expired.bannerVisible, true);
+  assert.equal(expired.closeEvents, true);
+  assert.equal(expired.flushDrafts, true);
+  assert.equal(expired.reopenEvents, false);
+  assert.equal(expired.refreshView, false);
+  assert.equal(expired.hideApp, false);
+
+  const stillExpired = logic.remoteAuthTransition(
+    { enabled: true, mode: 'expired', expiresAt: 0, retryPending: true, signOutPending: false },
+    { type: 'retry-result', ok: true, status: { local: false, sessionExpiresAt: now - 1 }, now }
+  );
+  assert.equal(stillExpired.mode, 'expired');
+  assert.equal(stillExpired.closeEvents, false);
+  assert.equal(stillExpired.flushDrafts, false);
+});
+
+test('remote status without sessionExpiresAt degrades to active and still shows the banner on 401', () => {
+  const now = 1700000000000;
+  const status = logic.remoteAuthTransition(logic.remoteAuthInitial(), {
+    type: 'status',
+    status: { local: false },
+    now
+  });
+  assert.equal(status.enabled, true);
+  assert.equal(status.mode, 'active');
+  assert.equal(status.expiresAt, 0);
+  assert.equal(status.bannerVisible, false);
+  assert.equal(status.message, '');
+
+  const expired = logic.remoteAuthTransition(status, { type: 'request', status: 401, now });
+  assert.equal(expired.mode, 'expired');
+  assert.equal(expired.bannerVisible, true);
+  assert.equal(expired.closeEvents, true);
+
+  const retried = logic.remoteAuthTransition(
+    { enabled: true, mode: 'expired', expiresAt: 0, retryPending: true, signOutPending: false },
+    { type: 'retry-result', ok: true, status: { local: false }, now }
+  );
+  assert.equal(retried.mode, 'active');
+  assert.equal(retried.bannerVisible, false);
+  assert.equal(retried.reopenEvents, true);
+  assert.equal(retried.refreshView, true);
+});
+
+test('remote auth modes and events are named exported constants used by the embedded page', () => {
+  assert.equal(logic.REMOTE_AUTH_MODE_INACTIVE, 'inactive');
+  assert.equal(logic.REMOTE_AUTH_MODE_ACTIVE, 'active');
+  assert.equal(logic.REMOTE_AUTH_MODE_WARNING, 'warning');
+  assert.equal(logic.REMOTE_AUTH_MODE_EXPIRED, 'expired');
+  assert.equal(logic.REMOTE_AUTH_MODE_SIGNED_OUT, 'signed-out');
+  assert.equal(logic.REMOTE_AUTH_EVENT_STATUS, 'status');
+  assert.equal(logic.REMOTE_AUTH_EVENT_TICK, 'tick');
+  assert.equal(logic.REMOTE_AUTH_EVENT_REQUEST, 'request');
+  assert.equal(logic.REMOTE_AUTH_EVENT_EVENT_ERROR_PROBE, 'event-error-probe');
+  assert.equal(logic.REMOTE_AUTH_EVENT_RETRY_START, 'retry-start');
+  assert.equal(logic.REMOTE_AUTH_EVENT_RETRY_ERROR, 'retry-error');
+  assert.equal(logic.REMOTE_AUTH_EVENT_RETRY_RESULT, 'retry-result');
+  assert.equal(logic.REMOTE_AUTH_EVENT_SIGN_OUT_START, 'sign-out-start');
+  assert.equal(logic.REMOTE_AUTH_EVENT_SIGN_OUT_ERROR, 'sign-out-error');
+  assert.equal(logic.REMOTE_AUTH_EVENT_SIGN_OUT, 'sign-out');
+
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const logicSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/ticket-logic.js'), 'utf8');
+  assert.doesNotMatch(index, /applyRemoteAuthEvent\(\{\s*type:\s*'/);
+  assert.doesNotMatch(index, /remoteAuth\.mode\s*[!=]==?\s*'/);
+  assert.doesNotMatch(
+    logicSource,
+    /type === '(?:status|tick|request|event-error-probe|retry-start|retry-error|retry-result|sign-out-start|sign-out-error|sign-out)'/
+  );
+  assert.doesNotMatch(logicSource, /state\.mode\s*[!=]==?\s*'(?:inactive|active|warning|expired|signed-out)'/);
+  assert.doesNotMatch(logicSource, /state\.mode\s*=\s*'(?:inactive|active|warning|expired|signed-out)'/);
+});
+
+test('remote banner timer schedules the active warning boundary and ticks per second only in warning', () => {
+  const now = 1700000000000;
+  const active = { enabled: true, local: false, mode: 'active', expiresAt: now + 11 * 60 * 1000 };
+  assert.deepEqual(logic.remoteBannerTimerPlan(active, now), { interval: false, delay: 60 * 1000 });
+  assert.deepEqual(
+    logic.remoteBannerTimerPlan({ enabled: true, local: false, mode: 'active', expiresAt: now + 10 * 60 * 1000 + 1 }, now),
+    { interval: false, delay: 1 }
+  );
+  assert.deepEqual(
+    logic.remoteBannerTimerPlan({ enabled: true, local: false, mode: 'warning', expiresAt: now + 5 * 60 * 1000 }, now),
+    { interval: true, delay: 1000 }
+  );
+  assert.equal(logic.remoteBannerTimerPlan({ enabled: true, local: false, mode: 'active', expiresAt: 0 }, now), null);
+  assert.equal(logic.remoteBannerTimerPlan({ enabled: true, local: false, mode: 'expired', expiresAt: 0 }, now), null);
+  assert.equal(logic.remoteBannerTimerPlan({ enabled: false, local: true, mode: 'inactive', expiresAt: 0 }, now), null);
+});
+
+test('banner Sign out confirms through the shared dialog before signing out', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /byId\('remote-banner-sign-out'\)\.addEventListener\('click', signOutRemoteFromBanner\);/);
+  const source = extractEmbeddedFunction(index, 'async function signOutRemoteFromBanner() {');
+  assert.match(source, /TicketboxTicketLogic\.remoteSignOutConfirm\(\)/);
+  const confirmCall = source.indexOf('askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false)');
+  assert.ok(confirmCall >= 0, 'banner Sign out must ask for confirmation');
+  const startCall = source.indexOf('REMOTE_AUTH_EVENT_SIGN_OUT_START');
+  const fetchCall = source.indexOf("fetch('/remote/session/sign-out'");
+  assert.ok(startCall > confirmCall, 'confirmation must precede sign-out-start');
+  assert.ok(fetchCall > confirmCall, 'sign-out request must follow confirmation');
+  assert.ok(source.indexOf('remoteAuth.signOutPending') < confirmCall, 'pending guard must run before confirmation');
+  assert.ok(source.lastIndexOf('remoteAuth.signOutPending') > confirmCall, 'pending guard must run after confirmation');
 });
 
 test('embedded page carries the themed signed-out notice and probes the event stream on error', () => {
@@ -28084,7 +28494,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
   assert.ok(escapeStart !== -1 && escapeEnd !== -1, 'missing global Escape handler');
   functions.push(indexSource.slice(escapeStart, escapeEnd));
   const visibilityStart = indexSource.indexOf("document.addEventListener('visibilitychange', function () {");
-  const visibilityEnd = indexSource.indexOf("ticketEvents.addEventListener('open'", visibilityStart);
+  const visibilityEnd = indexSource.indexOf("openTicketEvents();", visibilityStart);
   assert.ok(visibilityStart !== -1 && visibilityEnd !== -1, 'missing visibilitychange handler');
   functions.push(indexSource.slice(visibilityStart, visibilityEnd));
 

@@ -180,6 +180,51 @@ func TestRemoteStatusReportsLocalAndConfiguredOrigin(t *testing.T) {
 	}
 }
 
+func TestRemoteStatusExposesSessionExpiresAtOnlyForAuthenticatedRemoteSession(t *testing.T) {
+	now := resetRemoteTest(t, "0.0.0.0", 17788, remoteTestBaseUrl)
+	engine := newRouter()
+	cookie := createRemoteSessionAt(t, engine, now, remoteTestNow, "192.168.1.50:5555", "Phone")
+
+	type statusPayload struct {
+		Error bool `json:"error"`
+		Data  struct {
+			Local            bool   `json:"local"`
+			SessionExpiresAt *int64 `json:"sessionExpiresAt"`
+		} `json:"data"`
+	}
+
+	rec := serveRemote(t, engine, http.MethodGet, "/remote/status", "192.168.1.50:5555", "", map[string]string{"Cookie": cookie})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("remote GET /remote/status = %d body %q, want 200", rec.Code, rec.Body.String())
+	}
+	var remoteStatus statusPayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &remoteStatus); err != nil {
+		t.Fatalf("decode remote status %q: %v", rec.Body.String(), err)
+	}
+	if remoteStatus.Error || remoteStatus.Data.Local {
+		t.Fatalf("remote status = %+v, want error false and local false", remoteStatus)
+	}
+	wantExpiresAt := remoteTestNow + remote.SessionTTLMillis
+	if remoteStatus.Data.SessionExpiresAt == nil || *remoteStatus.Data.SessionExpiresAt != wantExpiresAt {
+		t.Fatalf("remote sessionExpiresAt = %v, want %d", remoteStatus.Data.SessionExpiresAt, wantExpiresAt)
+	}
+
+	loopback := serveRemote(t, engine, http.MethodGet, "/remote/status", "127.0.0.1:50000", "", nil)
+	if loopback.Code != http.StatusOK {
+		t.Fatalf("loopback GET /remote/status = %d body %q, want 200", loopback.Code, loopback.Body.String())
+	}
+	var localStatus statusPayload
+	if err := json.Unmarshal(loopback.Body.Bytes(), &localStatus); err != nil {
+		t.Fatalf("decode loopback status %q: %v", loopback.Body.String(), err)
+	}
+	if !localStatus.Data.Local {
+		t.Fatal("loopback status local = false, want true")
+	}
+	if localStatus.Data.SessionExpiresAt != nil || strings.Contains(loopback.Body.String(), "sessionExpiresAt") {
+		t.Fatalf("loopback status body = %q, want sessionExpiresAt omitted", loopback.Body.String())
+	}
+}
+
 func TestRemoteStatusKeepsConfiguredBaseUrlScheme(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -1129,6 +1174,106 @@ func TestRemoteSignOutRevokesOwnSessionAndClearsCookie(t *testing.T) {
 	other := serveRemote(t, engine, http.MethodGet, "/ticket/list", "192.168.1.60:6666", "", map[string]string{"Cookie": cookieB})
 	if other.Code != http.StatusOK {
 		t.Fatalf("other session request = %d body %q, want 200", other.Code, other.Body.String())
+	}
+}
+
+func TestRemoteSignOutClearsCookieWithoutValidSession(t *testing.T) {
+	now := resetRemoteTest(t, "0.0.0.0", 17788, remoteTestBaseUrl)
+	engine := newRouter()
+	expiredCookie := createRemoteSessionAt(t, engine, now, remoteTestNow, "192.168.1.50:5555", "Phone")
+	*now = remoteTestNow + remote.SessionTTLMillis + 1
+
+	for _, tc := range []struct {
+		name   string
+		header map[string]string
+	}{
+		{name: "missing cookie"},
+		{name: "unknown cookie", header: map[string]string{"Cookie": remote.SessionCookieName + "=unknown-token"}},
+		{name: "expired cookie", header: map[string]string{"Cookie": expiredCookie}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := serveRemote(t, engine, http.MethodPost, "/remote/session/sign-out", "192.168.1.50:5555", `{}`, tc.header)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("sign-out status = %d body %q, want 200", rec.Code, rec.Body.String())
+			}
+			if resp := decodeRemoteResp[any](t, rec); resp.Error {
+				t.Fatalf("sign-out error: %+v", resp)
+			}
+			var cleared *http.Cookie
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name == remote.SessionCookieName {
+					cleared = cookie
+				}
+			}
+			if cleared == nil {
+				t.Fatalf("sign-out response did not set %s cookie; headers %v", remote.SessionCookieName, rec.Header())
+			}
+			if cleared.MaxAge > 0 || cleared.MaxAge == 0 && cleared.Expires.IsZero() {
+				t.Fatalf("sign-out cookie = %+v, want cleared MaxAge/Expires", cleared)
+			}
+			if cleared.Path != "/" || !cleared.HttpOnly || !cleared.Secure || cleared.SameSite != http.SameSiteLaxMode {
+				t.Fatalf("cleared cookie attrs = path %q httpOnly %v secure %v sameSite %v, want Secure true", cleared.Path, cleared.HttpOnly, cleared.Secure, cleared.SameSite)
+			}
+		})
+	}
+}
+
+func TestRemoteSignOutClearsCookieWhileRemoteAccessDisabled(t *testing.T) {
+	now := resetRemoteTest(t, "0.0.0.0", 17788, remoteTestBaseUrl)
+	engine := newRouter()
+	staleCookie := createRemoteSessionAt(t, engine, now, remoteTestNow, "192.168.1.50:5555", "Phone")
+	if err := remote.SetRemoteEnabled(miso.EmptyRail(), testDB, false); err != nil {
+		t.Fatalf("disable remote access: %v", err)
+	}
+
+	rec := serveRemote(t, engine, http.MethodPost, "/remote/session/sign-out", "192.168.1.50:5555", `{}`, map[string]string{"Cookie": staleCookie})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disabled sign-out status = %d body %q, want 200", rec.Code, rec.Body.String())
+	}
+	if resp := decodeRemoteResp[any](t, rec); resp.Error {
+		t.Fatalf("disabled sign-out error: %+v", resp)
+	}
+	var cleared *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == remote.SessionCookieName {
+			cleared = cookie
+		}
+	}
+	if cleared == nil {
+		t.Fatalf("disabled sign-out did not set %s cookie; headers %v", remote.SessionCookieName, rec.Header())
+	}
+	if cleared.MaxAge > 0 || cleared.MaxAge == 0 && cleared.Expires.IsZero() {
+		t.Fatalf("disabled sign-out cookie = %+v, want cleared MaxAge/Expires", cleared)
+	}
+	still := serveRemote(t, engine, http.MethodGet, "/ticket/list", "192.168.1.50:5555", "", map[string]string{"Cookie": staleCookie})
+	if still.Code != http.StatusUnauthorized || still.Body.Len() != 0 {
+		t.Fatalf("disabled session request = %d body %q, want 401 empty", still.Code, still.Body.String())
+	}
+}
+
+func TestRemoteSignOutRejectsCrossOriginWithoutSession(t *testing.T) {
+	resetRemoteTest(t, "0.0.0.0", 17788, remoteTestBaseUrl)
+	engine := newRouter()
+
+	for _, origin := range []string{"http://evil.local", "not-a-url", "https://other.local:7788"} {
+		t.Run(origin, func(t *testing.T) {
+			rec := serveRemote(t, engine, http.MethodPost, "/remote/session/sign-out", "192.168.1.50:5555", `{}`, map[string]string{"Origin": origin})
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("cross-origin sign-out status = %d body %q, want 403", rec.Code, rec.Body.String())
+			}
+			resp := decodeRemoteResp[any](t, rec)
+			if !resp.Error || resp.ErrorCode != remote.ErrCodeOriginNotAllowed {
+				t.Fatalf("cross-origin sign-out = %+v, want %s", resp, remote.ErrCodeOriginNotAllowed)
+			}
+			if cookies := rec.Header().Values("Set-Cookie"); len(cookies) != 0 {
+				t.Fatalf("cross-origin sign-out Set-Cookie = %v, want none", cookies)
+			}
+		})
+	}
+
+	sameOrigin := serveRemote(t, engine, http.MethodPost, "/remote/session/sign-out", "192.168.1.50:5555", `{}`, map[string]string{"Origin": "https://box.local:7788"})
+	if sameOrigin.Code != http.StatusOK {
+		t.Fatalf("same-origin sign-out status = %d body %q, want 200", sameOrigin.Code, sameOrigin.Body.String())
 	}
 }
 

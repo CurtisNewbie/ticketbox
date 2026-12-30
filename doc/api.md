@@ -4495,6 +4495,7 @@
       - "enabled": (bool) 
       - "baseUrl": (string) 
       - "candidates": ([]string) 
+      - "sessionExpiresAt": (int64) 
 - cURL:
   ```sh
   curl -X GET 'http://localhost:7788/remote/status'
@@ -4508,6 +4509,7 @@
   	Enabled bool `json:"enabled"`
   	BaseUrl string `json:"baseUrl"`
   	Candidates []string `json:"candidates"`
+  	SessionExpiresAt int64 `json:"sessionExpiresAt,omitempty"`
   }
 
   // Describe local or remote access status and One-time Link origin candidates
@@ -4539,6 +4541,7 @@
     enabled?: boolean;
     baseUrl?: string;
     candidates?: string[];
+    sessionExpiresAt?: number;
   }
   ```
 
