@@ -6382,7 +6382,7 @@ test('Agents columns show Session, Home, Status, Attached, Tickets with titles, 
   assert.equal(/cell\.colSpan = 7;/.test(index), false);
   assert.match(index, /sessionCell\.title = view\.sessionId;/);
   assert.match(index, /sessionButton\.textContent = view\.sessionName;/);
-  assert.match(index, /sessionButton\.title = view\.sessionId;/);
+  assert.match(index, /sessionButton\.title = view\.sessionName;/);
   assert.match(index, /sessionButton\.setAttribute\('aria-label', 'Open Agent Chat ' \+ view\.sessionId\)/);
   assert.match(index, /var unreadDot = TicketboxTicketLogic\.agentChatUnreadDotVisible\(view, openedAgentChatSessionId, !document\.hidden, readTab\)\s*\?\s*agentChatUnreadDotNode\(view\)\s*:\s*null;\s*if \(unreadDot\) \{\s*sessionTitle\.appendChild\(unreadDot\);\s*\}/);
   assert.equal(/unreadCell/.test(index), false);
@@ -14009,8 +14009,16 @@ function findMarkupByClass(node, className) {
 
 function matchesSimpleSelector(element, compound) {
   const mustBeEmpty = /:empty\b/.test(compound);
-  let text = compound.replace(/::(?:before|after)\b/g, '').replace(/:empty\b/g, '');
+  const mustBeFirstChild = /:first-child\b/.test(compound);
+  let text = compound
+    .replace(/::(?:before|after)\b/g, '')
+    .replace(/:empty\b/g, '')
+    .replace(/:first-child\b/g, '')
+    .replace(/:(?:hover|focus|focus-visible|focus-within|active)\b/g, '');
   if (mustBeEmpty && element.children.length > 0) {
+    return false;
+  }
+  if (mustBeFirstChild && (!element.parent || element.parent.children[0] !== element)) {
     return false;
   }
   const attrSelectors = [];
@@ -14057,13 +14065,13 @@ function matchesSimpleSelector(element, compound) {
 }
 
 function matchesCssSelector(element, selector) {
-  const tokens = selector.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/);
+  const tokens = selector.replace(/\s*([>+])\s*/g, ' $1 ').trim().split(/\s+/);
   const compounds = [];
   const combinators = [];
   let pendingCombinator = null;
   tokens.forEach((token) => {
-    if (token === '>') {
-      pendingCombinator = '>';
+    if (token === '>' || token === '+') {
+      pendingCombinator = token;
       return;
     }
     if (compounds.length > 0) {
@@ -14078,6 +14086,11 @@ function matchesCssSelector(element, selector) {
     }
     if (index === 0) {
       return true;
+    }
+    if (combinators[index - 1] === '+') {
+      const siblings = node.parent ? node.parent.children : [];
+      const position = siblings.indexOf(node);
+      return position > 0 && matchesAt(siblings[position - 1], index - 1);
     }
     if (combinators[index - 1] === '>') {
       return matchesAt(node.parent, index - 1);
@@ -14128,7 +14141,7 @@ function buildSplitDomTree(index) {
   sessionTitle.parent = row;
   sessionButton.parent = sessionTitle;
   const sessionCell = makeElement('td', ['cut'], { 'data-label': 'Session' }, [sessionTitle]);
-  const homeCell = makeElement('td', ['cut'], { 'data-label': 'Home' });
+  const homeCell = makeElement('td', ['cut', 'agent-chat-home-cell'], { 'data-label': 'Home' });
   const statusPill = makeElement('span', ['session-pill']);
   statusPill.parent = null;
   const statusCell = makeElement('td', ['agent-chat-status-cell'], { 'data-label': 'Status' }, [statusPill]);
@@ -14146,6 +14159,36 @@ function buildSplitDomTree(index) {
   const panel = findMarkupById(agentsView, 'agent-chat-panel');
   dialog.parent = panel;
   panel.children.push(dialog);
+  const split = findMarkupById(agentsView, 'agents-split');
+  split.classes.push('agents-split-dense', 'agents-split-minimal');
+  const sectionsHost = findMarkupById(agentsView, 'agents-split-sections');
+  const attach = (parent, child) => {
+    child.parent = parent;
+    parent.children.push(child);
+    return child;
+  };
+  const section = attach(sectionsHost, makeElement('section', ['agent-split-section']));
+  const sectionHead = attach(section, makeElement('div', ['agent-split-section-head']));
+  const sectionTitle = attach(sectionHead, makeElement('h3', ['agent-split-section-title']));
+  attach(sectionTitle, makeElement('span', ['agent-split-section-badge']));
+  attach(sectionTitle, makeElement('span', ['agent-split-section-count']));
+  const pager = attach(sectionHead, makeElement('span', ['agent-split-section-pager']));
+  attach(pager, makeElement('button', ['agent-split-pager-button']));
+  attach(pager, makeElement('span', ['agent-split-pager-info']));
+  const sectionTable = attach(section, makeElement('table', ['agent-chats-section-table']));
+  const sectionTbody = attach(sectionTable, makeElement('tbody'));
+  const sectionRow = attach(sectionTbody, makeElement('tr', ['agent-chat-row', 'selected']));
+  const sectionSessionCell = attach(sectionRow, makeElement('td', ['cut'], { 'data-label': 'Session' }));
+  const sectionSessionTitle = attach(sectionSessionCell, makeElement('span', ['agent-chat-session-title']));
+  attach(sectionSessionTitle, makeElement('button', ['agent-chat-session-button']));
+  attach(sectionSessionTitle, makeElement('span', ['agent-chat-worker-badge']));
+  attach(sectionRow, makeElement('td', ['cut', 'agent-chat-home-cell'], { 'data-label': 'Home' }));
+  const sectionStatusCell = attach(sectionRow, makeElement('td', ['agent-chat-status-cell'], { 'data-label': 'Status' }));
+  const sectionPill = attach(sectionStatusCell, makeElement('span', ['session-pill']));
+  attach(sectionPill, makeElement('span', ['session-pill-label']));
+  attach(sectionStatusCell, makeElement('span', ['agent-attached']));
+  attach(sectionRow, makeElement('td', ['cut', 'agent-chat-ticket-titles'], { 'data-label': 'Tickets' }));
+  attach(sectionsHost, makeElement('section', ['agent-split-section']));
   return { root, main, agentsView, dialog, panel, table, row };
 }
 
@@ -28921,6 +28964,25 @@ test('agentSplit width logic parses stored widths, clamps to both panes and step
   assert.equal(logic.AGENT_SPLIT_KEYBOARD_STEP_PX, 16);
   assert.equal(logic.AGENT_SPLIT_KEY_LEFT, 'ArrowLeft');
   assert.equal(logic.AGENT_SPLIT_KEY_RIGHT, 'ArrowRight');
+  assert.equal(logic.AGENT_SPLIT_DENSE_WIDTH_PX, 320);
+  assert.equal(logic.AGENT_SPLIT_MINIMAL_WIDTH_PX, 272);
+  assert.equal(logic.AGENT_SPLIT_LIST_MODE_FULL, 'full');
+  assert.equal(logic.AGENT_SPLIT_LIST_MODE_DENSE, 'dense');
+  assert.equal(logic.AGENT_SPLIT_LIST_MODE_MINIMAL, 'minimal');
+  assert.equal(logic.agentSplitListMode(352), 'full');
+  assert.equal(logic.agentSplitListMode(320), 'full');
+  assert.equal(logic.agentSplitListMode(319), 'dense');
+  assert.equal(logic.agentSplitListMode(272), 'dense');
+  assert.equal(logic.agentSplitListMode(271), 'minimal');
+  assert.equal(logic.agentSplitListMode(256), 'minimal');
+  ['', 'bad', null, undefined, NaN, Infinity, 0, -10].forEach((width) => {
+    assert.equal(logic.agentSplitListMode(width), 'full', 'list mode for ' + String(width));
+  });
+  assert.equal(logic.agentSplitInitial('Release check'), 'R');
+  assert.equal(logic.agentSplitInitial('  attach tmux'), 'A');
+  assert.equal(logic.agentSplitInitial(''), '');
+  assert.equal(logic.agentSplitInitial('   '), '');
+  assert.equal(logic.agentSplitInitial(null), '');
   assert.equal(logic.agentSplitStoredWidth('480'), 480);
   assert.equal(logic.agentSplitStoredWidth(' 400 '), 400);
   assert.equal(logic.agentSplitStoredWidth(420), 420);
@@ -28953,8 +29015,23 @@ function makeAgentSplitHandleHarness(indexSource, options) {
   let capturedPointer = null;
   let releasedPointer = null;
   let focused = false;
+  const classes = new Set();
   const split = {
     clientWidth: config.containerWidth === undefined ? 1200 : config.containerWidth,
+    classList: {
+      toggle(name, force) {
+        const on = force === undefined ? !classes.has(name) : !!force;
+        if (on) {
+          classes.add(name);
+        } else {
+          classes.delete(name);
+        }
+        return on;
+      },
+      contains(name) {
+        return classes.has(name);
+      }
+    },
     style: {
       setProperty(name, value) {
         properties[name] = value;
@@ -29140,6 +29217,47 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   assert.equal(resized.properties['--agents-split-left-width'], '352px');
   assert.equal(resized.storage['ticketbox.agents-split-width'], '352');
 
+  const modes = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '352' }
+  });
+  modes.sandbox.initAgentSplitHandle();
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), false);
+  modes.fire('pointerdown', { button: 0, pointerId: 11, clientX: 352 });
+  modes.fire('pointermove', { pointerId: 11, clientX: 300 });
+  assert.equal(modes.properties['--agents-split-left-width'], '300px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), true);
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), false);
+  modes.fire('pointermove', { pointerId: 11, clientX: 256 });
+  assert.equal(modes.properties['--agents-split-left-width'], '256px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), true);
+  modes.fire('pointermove', { pointerId: 11, clientX: 360 });
+  assert.equal(modes.properties['--agents-split-left-width'], '360px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), false);
+  modes.fire('pointerup', { pointerId: 11, clientX: 360 });
+  modes.fire('keydown', { key: 'ArrowLeft' });
+  assert.equal(modes.properties['--agents-split-left-width'], '344px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  modes.fire('keydown', { key: 'ArrowLeft' });
+  assert.equal(modes.properties['--agents-split-left-width'], '328px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  modes.fire('keydown', { key: 'ArrowLeft' });
+  assert.equal(modes.properties['--agents-split-left-width'], '312px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), true);
+  modes.fire('dblclick', {});
+  assert.equal(modes.properties['--agents-split-left-width'], '352px');
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), false);
+  modes.fire('pointerdown', { button: 0, pointerId: 12, clientX: 352 });
+  modes.fire('pointermove', { pointerId: 12, clientX: 256 });
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), true);
+  modes.split.clientWidth = 0;
+  modes.sandbox.applyAgentSplitWidth();
+  assert.equal(modes.split.classList.contains('agents-split-dense'), false);
+  assert.equal(modes.split.classList.contains('agents-split-minimal'), false);
+
   const fallback = makeAgentSplitHandleHarness(index, {
     storage: { 'ticketbox.agents-split-width': 'not-a-number' }
   });
@@ -29154,10 +29272,51 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   hidden.sandbox.initAgentSplitHandle();
   assert.equal(hidden.properties['--agents-split-left-width'], undefined);
   assert.equal(hidden.attrs['aria-valuenow'], undefined);
+  assert.equal(hidden.split.classList.contains('agents-split-dense'), false);
+  assert.equal(hidden.split.classList.contains('agents-split-minimal'), false);
   hidden.split.clientWidth = 1200;
   hidden.sandbox.onAgentSplitResize();
   assert.equal(hidden.properties['--agents-split-left-width'], '500px');
   assert.equal(hidden.attrs['aria-valuenow'], '500');
+});
+
+test('desktop Agent Chat split compact list modes keep CSS and markup scoped to the split layout', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const splitCss = desktopSplitCss(index);
+  const rules = parseCssRules(splitCss);
+  function assertRule(selector, pattern) {
+    const matched = rules.some((candidate) =>
+      candidate.selectors.includes(selector) && pattern.test(candidate.body)
+    );
+    assert.ok(matched, 'missing desktop split CSS rule for ' + selector + ' matching ' + pattern);
+  }
+  assert.match(index, /sessionTitle\.className = 'agent-chat-session-title session-tone-'/);
+  assert.match(index, /sessionTitle\.setAttribute\('data-initial', TicketboxTicketLogic\.agentSplitInitial\(view\.sessionName\)\)/);
+  assert.match(index, /sessionButton\.title = view\.sessionName;/);
+  assert.equal(/agent-chat-session-initial/.test(index), false, 'initial avatar must stay CSS-only');
+  assertRule('main.agents-split #agents-split.agents-split-dense .agent-chats-section-table td.agent-chat-status-cell .agent-attached', /width:\s*8px/);
+  assertRule('main.agents-split #agents-split.agents-split-dense .agent-chats-section-table td.agent-chat-home-cell', /display:\s*none/);
+  assertRule('main.agents-split #agents-split.agents-split-dense #agents-list-panel .agents-filters select', /height:\s*26px/);
+  assertRule('main.agents-split #agents-split.agents-split-dense .agent-chats-section-table tbody tr', /padding:\s*5px 8px/);
+  assertRule('main.agents-split #agents-split.agents-split-dense .agent-chats-section-table td.agent-chat-status-cell .session-pill', /width:\s*8px/);
+  assertRule('main.agents-split #agents-split.agents-split-dense .agent-chats-section-table td.agent-chat-status-cell .session-pill', /border-radius:\s*50%/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal #agents-list-panel .agents-filters', /display:\s*none/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table tbody tr', /background:\s*transparent/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table .agent-chat-session-title::before', /content:\s*attr\(data-initial\)/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table .agent-chat-session-title::before', /display:\s*inline-flex/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table .agent-chat-session-title::before', /background:\s*var\(--session-bg\)/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table td.agent-chat-status-cell', /display:\s*none/);
+  assertRule('main.agents-split #agents-split.agents-split-minimal .agent-split-section-badge', /text-transform:\s*uppercase/);
+  const workerHide = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split.agents-split-dense .agent-chats-section-table .agent-chat-worker-badge') &&
+    candidate.selectors.includes('main.agents-split #agents-split.agents-split-minimal .agent-chats-section-table .agent-chat-worker-badge')
+  );
+  assert.ok(workerHide, 'worker badge must be hidden in dense and minimal modes');
+  assert.match(workerHide.body, /display:\s*none/);
+  const outside = styleCss(index).replace(splitCss, '');
+  assert.equal(outside.includes('agents-split-dense'), false);
+  assert.equal(outside.includes('agents-split-minimal'), false);
+  assert.match(index, /homeCell\.className = 'cut agent-chat-home-cell';/);
 });
 
 test('agentChatSelectionStep replaces the selection with a draft and ignores unknown actions', () => {
@@ -34540,7 +34699,7 @@ test('embedded Agents list and Agent Chat header render Worker markers from crea
   vm.runInContext(source, sandbox, { filename: 'index.htm#agents-worker-marker' });
   sandbox.renderAgentChats();
   assert.equal(tbody.children.length, 6);
-  const rowFor = (sessionId) => tbody.children.find((row) => flattenFakeDom(row).some((node) => node.tagName === 'BUTTON' && node.title === sessionId));
+  const rowFor = (sessionId) => tbody.children.find((row) => flattenFakeDom(row).some((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Agent Chat ' + sessionId));
   const badgeFor = (sessionId) => flattenFakeDom(rowFor(sessionId)).filter((node) => (node.className || '').includes('agent-chat-worker-badge'));
   [['ses_worker', 'Worker \u00b7 Active', 'working'], ['ses_finishing', 'Worker \u00b7 Finishing', 'waiting'], ['ses_finished', 'Worker \u00b7 Finished', 'gray'], ['ses_unknown', 'Worker \u00b7 paused', 'gray'], ['ses_nostate', 'Worker', 'gray']].forEach(([sessionId, expectedTitle, expectedTone]) => {
     const badgeNodes = badgeFor(sessionId);

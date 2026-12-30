@@ -88,6 +88,11 @@
   var AGENT_SPLIT_KEYBOARD_STEP_PX = 16;
   var AGENT_SPLIT_KEY_LEFT = 'ArrowLeft';
   var AGENT_SPLIT_KEY_RIGHT = 'ArrowRight';
+  var AGENT_SPLIT_DENSE_WIDTH_PX = 320;
+  var AGENT_SPLIT_MINIMAL_WIDTH_PX = 272;
+  var AGENT_SPLIT_LIST_MODE_FULL = 'full';
+  var AGENT_SPLIT_LIST_MODE_DENSE = 'dense';
+  var AGENT_SPLIT_LIST_MODE_MINIMAL = 'minimal';
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
@@ -1779,6 +1784,28 @@
       return agentSplitClampWidth(current + AGENT_SPLIT_KEYBOARD_STEP_PX, containerWidth);
     }
     return current;
+  }
+
+  function agentSplitListMode(widthPx) {
+    var value = typeof widthPx === 'number' ? widthPx : Number(widthPx);
+    if (!isFinite(value) || value <= 0) {
+      return AGENT_SPLIT_LIST_MODE_FULL;
+    }
+    if (value < AGENT_SPLIT_MINIMAL_WIDTH_PX) {
+      return AGENT_SPLIT_LIST_MODE_MINIMAL;
+    }
+    if (value < AGENT_SPLIT_DENSE_WIDTH_PX) {
+      return AGENT_SPLIT_LIST_MODE_DENSE;
+    }
+    return AGENT_SPLIT_LIST_MODE_FULL;
+  }
+
+  function agentSplitInitial(name) {
+    var text = typeof name === 'string' ? name.trim() : '';
+    if (text === '') {
+      return '';
+    }
+    return text.charAt(0).toUpperCase();
   }
 
   function agentChatSelectionState(selectedSessionId, draftHome) {
@@ -7094,10 +7121,17 @@
     AGENT_SPLIT_KEYBOARD_STEP_PX: AGENT_SPLIT_KEYBOARD_STEP_PX,
     AGENT_SPLIT_KEY_LEFT: AGENT_SPLIT_KEY_LEFT,
     AGENT_SPLIT_KEY_RIGHT: AGENT_SPLIT_KEY_RIGHT,
+    AGENT_SPLIT_DENSE_WIDTH_PX: AGENT_SPLIT_DENSE_WIDTH_PX,
+    AGENT_SPLIT_MINIMAL_WIDTH_PX: AGENT_SPLIT_MINIMAL_WIDTH_PX,
+    AGENT_SPLIT_LIST_MODE_FULL: AGENT_SPLIT_LIST_MODE_FULL,
+    AGENT_SPLIT_LIST_MODE_DENSE: AGENT_SPLIT_LIST_MODE_DENSE,
+    AGENT_SPLIT_LIST_MODE_MINIMAL: AGENT_SPLIT_LIST_MODE_MINIMAL,
     agentSplitStoredWidth: agentSplitStoredWidth,
     agentSplitWidthBounds: agentSplitWidthBounds,
     agentSplitClampWidth: agentSplitClampWidth,
     agentSplitKeyboardWidth: agentSplitKeyboardWidth,
+    agentSplitListMode: agentSplitListMode,
+    agentSplitInitial: agentSplitInitial,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
     SCROLL_RELOAD_CHUNK_SIZE: SCROLL_RELOAD_CHUNK_SIZE,
