@@ -219,6 +219,8 @@
   var COMMENT_SOURCE_USER = 'user';
   var DESCRIPTION_WRAP_WIDTH = 80;
   var DEFAULT_LIST_PAGE_SIZE = 10;
+  var SCROLL_RELOAD_CHUNK_SIZE = 200;
+  var SCROLL_PREFETCH_MARGIN = 200;
   var TICKET_BOARD_STATUS_ORDER = ['ready', 'followed', 'draft', 'done', 'closed'];
   var HOME_AUTOCOMPLETE_PAGE_SIZE = 10;
   var SPAWN_DEFAULT_AGENT = 'opencode';
@@ -5580,32 +5582,63 @@
     );
   }
 
-  function ticketBoardPager(total, page, size) {
-    var count = nonNegativeCount(total);
-    var pageSize = positiveInteger(size) ? size : DEFAULT_LIST_PAGE_SIZE;
-    var pages = Math.max(1, Math.ceil(count / pageSize));
-    var requested = typeof page === 'number' && isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
-    var current = Math.min(requested, pages);
-    return {
-      page: current,
-      pages: pages,
-      total: count,
-      clamped: current !== requested,
-      prevDisabled: current <= 1,
-      nextDisabled: current >= pages,
-      pageInfo: 'Page ' + current + ' of ' + pages
-    };
+  function ticketListAppend(existing, incoming) {
+    var merged = [];
+    var seen = Object.create(null);
+    function collect(list) {
+      (Array.isArray(list) ? list : []).forEach(function (ticket) {
+        var id = ticket && typeof ticket.id === 'string' ? ticket.id : '';
+        if (id !== '') {
+          if (seen[id]) {
+            return;
+          }
+          seen[id] = true;
+        }
+        merged.push(ticket);
+      });
+    }
+    collect(existing);
+    collect(incoming);
+    return merged;
   }
 
-  function ticketBoardResetPages(columns) {
-    var pages = {};
-    (Array.isArray(columns) ? columns : []).forEach(function (column) {
-      var status = column && typeof column === 'object' ? column.status : column;
-      if (typeof status === 'string' && status !== '') {
-        pages[status] = 1;
-      }
-    });
-    return pages;
+  function ticketScrollNextPage(loadedCount, batchSize) {
+    var size = positiveInteger(batchSize) ? batchSize : DEFAULT_LIST_PAGE_SIZE;
+    return Math.floor(nonNegativeCount(loadedCount) / size) + 1;
+  }
+
+  function ticketScrollPageCount(loadedCount, batchSize) {
+    var size = positiveInteger(batchSize) ? batchSize : DEFAULT_LIST_PAGE_SIZE;
+    return Math.max(1, Math.ceil(nonNegativeCount(loadedCount) / size));
+  }
+
+  function ticketScrollComplete(loadedCount, total, empty) {
+    return !!empty || nonNegativeCount(loadedCount) >= nonNegativeCount(total);
+  }
+
+  function ticketScrollCanLoad(loadedCount, total, pending, blocked, complete) {
+    return !pending && !blocked && !complete && nonNegativeCount(loadedCount) < nonNegativeCount(total);
+  }
+
+  function ticketScrollClampExtent(loadedCount, total) {
+    return Math.min(nonNegativeCount(loadedCount), nonNegativeCount(total));
+  }
+
+  function ticketScrollReloadPlan(loadedCount, batchSize, maxChunk) {
+    var loaded = nonNegativeCount(loadedCount);
+    if (loaded === 0) {
+      return [{ page: 1, size: positiveInteger(batchSize) ? batchSize : DEFAULT_LIST_PAGE_SIZE }];
+    }
+    var chunk = positiveInteger(maxChunk) ? maxChunk : SCROLL_RELOAD_CHUNK_SIZE;
+    if (loaded <= chunk) {
+      return [{ page: 1, size: loaded }];
+    }
+    var plan = [];
+    var pages = Math.ceil(loaded / chunk);
+    for (var page = 1; page <= pages; page++) {
+      plan.push({ page: page, size: chunk });
+    }
+    return plan;
   }
 
   function ticketBoardFilterKey(keyword, statuses, home) {
@@ -7067,6 +7100,8 @@
     agentSplitKeyboardWidth: agentSplitKeyboardWidth,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
+    SCROLL_RELOAD_CHUNK_SIZE: SCROLL_RELOAD_CHUNK_SIZE,
+    SCROLL_PREFETCH_MARGIN: SCROLL_PREFETCH_MARGIN,
     SPAWN_DEFAULT_AGENT: SPAWN_DEFAULT_AGENT,
     AGENT_CHAT_EVENT_DELTA: AGENT_CHAT_EVENT_DELTA,
     AGENT_CHAT_EVENT_REFRESH: AGENT_CHAT_EVENT_REFRESH,
@@ -7342,8 +7377,13 @@
     TICKET_BOARD_STATUS_ORDER: TICKET_BOARD_STATUS_ORDER,
     ticketBoardColumns: ticketBoardColumns,
     ticketBoardColumnUrl: ticketBoardColumnUrl,
-    ticketBoardPager: ticketBoardPager,
-    ticketBoardResetPages: ticketBoardResetPages,
+    ticketListAppend: ticketListAppend,
+    ticketScrollNextPage: ticketScrollNextPage,
+    ticketScrollPageCount: ticketScrollPageCount,
+    ticketScrollComplete: ticketScrollComplete,
+    ticketScrollCanLoad: ticketScrollCanLoad,
+    ticketScrollClampExtent: ticketScrollClampExtent,
+    ticketScrollReloadPlan: ticketScrollReloadPlan,
     ticketBoardFilterKey: ticketBoardFilterKey,
     ticketBoardResponseApplies: ticketBoardResponseApplies,
     ticketFiltersActive: ticketFiltersActive,

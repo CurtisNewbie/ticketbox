@@ -2346,26 +2346,21 @@
     font-size: 13px;
     text-align: center;
   }
-  .ticket-board-column-pager {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0;
-    padding: 8px;
-    border-top: 1px solid var(--border-inner);
-    background: var(--surface);
-  }
-  .ticket-board-column-pager button { flex: none; padding: 3px 8px; font-size: 12px; line-height: 18px; }
-  .ticket-board-page-info {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
+  .ticket-list-loading {
+    flex: none;
+    padding: 10px 8px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
+  .ticket-list-loading-row td {
+    padding: 12px;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-align: center;
+  }
+  .ticket-list-sentinel { flex: none; height: 1px; }
+  .ticket-list-sentinel td { height: 1px; padding: 0; border: none; }
   .ticket-card {
     display: flex;
     flex-direction: column;
@@ -2924,12 +2919,6 @@
 
   <div id="ticket-board" class="ticket-board" hidden></div>
   <div id="narrow-ticket-list" class="narrow-list" hidden></div>
-
-  <footer id="ticket-pager" class="pager">
-    <button id="prev" type="button" disabled>Previous</button>
-    <span id="page-info"></span>
-    <button id="next" type="button" disabled>Next</button>
-  </footer>
   </section>
 
   <section id="homes-view" hidden>
@@ -3600,6 +3589,12 @@
     page: 1,
     size: TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE,
     total: 0,
+    tickets: [],
+    pending: false,
+    loadingMore: false,
+    blocked: false,
+    complete: false,
+    nextPage: 1,
     statusesLoaded: false,
     statuses: [],
     maxTitleLen: 0,
@@ -10970,11 +10965,11 @@
     return Array.prototype.map.call(boxes, function (box) { return box.value; });
   }
 
-  function listUrl(page) {
+  function listUrl(page, size) {
     return TicketboxTicketLogic.ticketListUrl(
       state.tab,
       page,
-      state.size,
+      size || state.size,
       byId('filter-q').value,
       selectedStatuses(),
       byId('filter-home').value
@@ -10999,25 +10994,22 @@
 
   function boardColumnState(status) {
     if (!boardState[status]) {
-      boardState[status] = { page: 1, total: 0, tickets: [], pending: false };
+      boardState[status] = { total: 0, tickets: [], pending: false, loadingMore: false, blocked: false, complete: false, nextPage: 1 };
     }
     return boardState[status];
   }
 
-  function resetBoardColumnPages(columns) {
-    var pages = TicketboxTicketLogic.ticketBoardResetPages(columns);
+  function resetBoardColumns(columns) {
     columns.forEach(function (column) {
-      if (Object.prototype.hasOwnProperty.call(pages, column.status)) {
-        boardColumnState(column.status).page = pages[column.status];
-      }
+      boardColumnState(column.status).complete = false;
     });
   }
 
-  function boardColumnUrl(status, page) {
+  function boardColumnUrl(status, page, size) {
     return TicketboxTicketLogic.ticketBoardColumnUrl(
       status,
       page,
-      state.size,
+      size,
       byId('filter-q').value,
       byId('filter-home').value
     );
@@ -11028,25 +11020,134 @@
     return boardTokens[status];
   }
 
-  function loadBoardColumnData(status, page, generation, token) {
-    return requestData(boardColumnUrl(status, page)).then(function (data) {
-      return { data: data, generation: generation, token: token };
+  var scrollPagingCleanups = [];
+
+  function clearScrollPaging() {
+    scrollPagingCleanups.forEach(function (cleanup) {
+      cleanup();
+    });
+    scrollPagingCleanups = [];
+  }
+
+  function sentinelInRange(scroller, sentinel) {
+    if (!sentinel || typeof sentinel.getBoundingClientRect !== 'function') {
+      return false;
+    }
+    var rect = sentinel.getBoundingClientRect();
+    var bottom = window.innerHeight || 0;
+    var top = 0;
+    if (scroller) {
+      var bounds = scroller.getBoundingClientRect();
+      top = bounds.top;
+      bottom = bounds.bottom;
+    }
+    return rect.top <= bottom + TicketboxTicketLogic.SCROLL_PREFETCH_MARGIN && rect.bottom >= top;
+  }
+
+  function retryBlockedScroll(scroller, sentinel, owner, load) {
+    if (!owner.blocked || !sentinelInRange(scroller, sentinel)) {
+      return;
+    }
+    owner.blocked = false;
+    load();
+  }
+
+  function bindScrollPaging(scroller, sentinel, near, scroll) {
+    if (!sentinel || typeof IntersectionObserver !== 'function') {
+      return;
+    }
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          near();
+        }
+      });
+    }, { root: scroller || null, rootMargin: '0px 0px ' + TicketboxTicketLogic.SCROLL_PREFETCH_MARGIN + 'px 0px' });
+    observer.observe(sentinel);
+    var target = scroller || window;
+    var onScroll = function () {
+      if (typeof scroll === 'function') {
+        scroll();
+      }
+    };
+    target.addEventListener('scroll', onScroll, { passive: true });
+    scrollPagingCleanups.push(function () {
+      observer.disconnect();
+      target.removeEventListener('scroll', onScroll);
     });
   }
 
-  async function fetchBoardColumnPage(status, page, generation, token) {
-    var current = page;
-    while (true) {
-      var result = await loadBoardColumnData(status, current, generation, token);
-      var data = result.data;
-      var total = typeof data.total === 'number' && data.total >= 0 ? data.total : 0;
-      var size = data.size || state.size;
-      var pager = TicketboxTicketLogic.ticketBoardPager(total, current, size);
-      if (!pager.clamped) {
-        return { status: status, data: data, page: pager.page, generation: generation, token: token };
+  function listLoadingNode() {
+    var row = document.createElement('div');
+    row.className = 'ticket-list-loading';
+    row.textContent = 'Loading\u2026';
+    return row;
+  }
+
+  function listSentinelNode() {
+    var sentinel = document.createElement('div');
+    sentinel.className = 'ticket-list-sentinel';
+    sentinel.setAttribute('aria-hidden', 'true');
+    return sentinel;
+  }
+
+  async function fetchTicketPlan(plan, urlFor, limit) {
+    var tickets = [];
+    var first = null;
+    var total = 0;
+    var empty = false;
+    var cap = typeof limit === 'number' && limit > 0 ? limit : 0;
+    for (var i = 0; i < plan.length; i++) {
+      var data = await requestData(urlFor(plan[i].page, plan[i].size));
+      if (!first) {
+        first = data;
       }
-      current = pager.page;
+      total = typeof data.total === 'number' && data.total >= 0 ? data.total : 0;
+      var rows = Array.isArray(data.tickets) ? data.tickets : [];
+      empty = rows.length === 0;
+      tickets = tickets.concat(rows);
+      if (cap > 0 && tickets.length > cap) {
+        tickets = tickets.slice(0, cap);
+      }
+      if (empty || (cap > 0 && tickets.length >= cap) || tickets.length >= total) {
+        break;
+      }
     }
+    return { data: first || {}, total: total, tickets: tickets, empty: empty };
+  }
+
+  function fetchBoardColumnPage(status, page, size, generation, token) {
+    return requestData(boardColumnUrl(status, page, size)).then(function (data) {
+      var total = typeof data.total === 'number' && data.total >= 0 ? data.total : 0;
+      var rows = Array.isArray(data.tickets) ? data.tickets : [];
+      return {
+        status: status,
+        mode: 'more',
+        page: page,
+        data: data,
+        tickets: rows,
+        total: total,
+        empty: rows.length === 0,
+        generation: generation,
+        token: token
+      };
+    });
+  }
+
+  async function fetchBoardColumnPlan(status, plan, mode, generation, token, limit) {
+    var fetched = await fetchTicketPlan(plan, function (page, size) {
+      return boardColumnUrl(status, page, size);
+    }, limit);
+    return {
+      status: status,
+      mode: mode,
+      data: fetched.data,
+      tickets: fetched.tickets,
+      total: fetched.total,
+      empty: fetched.empty,
+      generation: generation,
+      token: token
+    };
   }
 
   async function loadTicketBoard(resetPages, quiet) {
@@ -11058,19 +11159,24 @@
     var columns = boardVisibleColumns();
     var requestedStatuses = columns.map(function (column) { return column.status; });
     if (resetPages) {
-      resetBoardColumnPages(columns);
+      resetBoardColumns(columns);
     }
     boardFilterKey = currentBoardFilterKey();
     var resultsPromise = Promise.all(columns.map(function (column) {
       var columnState = boardColumnState(column.status);
-      var requestedPage = columnState.page;
       columnState.pending = true;
+      columnState.loadingMore = false;
+      columnState.blocked = false;
       var token = nextBoardColumnToken(column.status);
-      return fetchBoardColumnPage(column.status, requestedPage, generation, token).catch(function (err) {
-        return { status: column.status, error: err, generation: generation, token: token };
+      var loadedCount = resetPages ? 0 : columnState.tickets.length;
+      var plan = resetPages
+        ? [{ page: 1, size: state.size }]
+        : TicketboxTicketLogic.ticketScrollReloadPlan(loadedCount, state.size, TicketboxTicketLogic.SCROLL_RELOAD_CHUNK_SIZE);
+      return fetchBoardColumnPlan(column.status, plan, resetPages ? 'reset' : 'reload', generation, token, loadedCount).catch(function (err) {
+        return { status: column.status, mode: resetPages ? 'reset' : 'reload', error: err, generation: generation, token: token };
       });
     }));
-    renderTicketBoard();
+    renderTicketBoard(resetPages);
     var results = await resultsPromise;
     await applyTicketBoardResults(results, quiet, true);
     if (!ticketBoardActive() || generation !== boardSeq) {
@@ -11106,7 +11212,14 @@
       appliedAny = true;
       var columnState = boardColumnState(result.status);
       columnState.pending = false;
+      columnState.loadingMore = false;
       if (result.error) {
+        if (result.mode === 'more') {
+          columnState.blocked = true;
+        }
+        if (result.mode === 'reset') {
+          columnState.complete = true;
+        }
         if (!firstError) {
           firstError = result.error;
         }
@@ -11115,21 +11228,24 @@
       if (updateMetadata) {
         metadataData = result.data;
       }
-      var total = typeof result.data.total === 'number' && result.data.total >= 0 ? result.data.total : 0;
-      var size = result.data.size || state.size;
-      var returnedPage = typeof result.data.page === 'number' && isFinite(result.data.page) && result.data.page > 0
-        ? result.data.page
-        : result.page || columnState.page;
-      var pager = TicketboxTicketLogic.ticketBoardPager(total, returnedPage, size);
-      columnState.page = pager.page;
+      var total = typeof result.total === 'number' && result.total >= 0 ? result.total : 0;
+      var incoming = Array.isArray(result.tickets) ? result.tickets : [];
+      var merged = result.mode === 'more'
+        ? TicketboxTicketLogic.ticketListAppend(columnState.tickets, incoming)
+        : TicketboxTicketLogic.ticketListAppend([], incoming);
+      var keep = TicketboxTicketLogic.ticketScrollClampExtent(merged.length, total);
+      columnState.tickets = merged.slice(0, keep);
       columnState.total = total;
-      columnState.tickets = Array.isArray(result.data.tickets) ? result.data.tickets : [];
+      columnState.blocked = false;
+      columnState.complete = TicketboxTicketLogic.ticketScrollComplete(columnState.tickets.length, total, result.empty === true);
+      columnState.nextPage = result.mode === 'more'
+        ? (result.page || columnState.nextPage) + 1
+        : TicketboxTicketLogic.ticketScrollNextPage(columnState.tickets.length, state.size);
     });
     if (!appliedAny) {
       return;
     }
     if (updateMetadata && metadataData) {
-      state.size = metadataData.size || state.size;
       state.statuses = Array.isArray(metadataData.statuses) ? metadataData.statuses : state.statuses;
       state.statusesLoaded = state.statuses.length > 0;
       state.maxTitleLen = metadataData.maxTitleLen || state.maxTitleLen;
@@ -11158,9 +11274,8 @@
   function stopTicketBoard() {
     boardSeq++;
     boardFocusKey = '';
-    if (state.tab === TicketboxTicketLogic.TAB_TICKETS) {
-      listSeq++;
-    }
+    listSeq++;
+    clearScrollPaging();
   }
 
   async function handleTicketBoardModeChange() {
@@ -11230,9 +11345,10 @@
     return true;
   }
 
-  function renderTicketBoard() {
+  function renderTicketBoard(resetScroll) {
     var root = byId('ticket-board');
-    var scrollPositions = boardScrollPositions(root);
+    clearScrollPaging();
+    var scrollPositions = resetScroll ? Object.create(null) : boardScrollPositions(root);
     var active = document.activeElement;
     if (active && typeof active.getAttribute === 'function' && root.contains(active)) {
       boardFocusKey = active.getAttribute('data-focus-key') || '';
@@ -11254,8 +11370,27 @@
     if (restoreBoardFocus(root, boardFocusKey)) {
       boardFocusKey = '';
     }
+    bindBoardScrollPaging(root);
     renderBulkSpawnBar();
     syncOpenViewAgentAttachment(tickets);
+  }
+
+  function bindBoardScrollPaging(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('.ticket-board-column'), function (section) {
+      var status = section.getAttribute('data-status');
+      var list = section.querySelector('.ticket-board-card-list');
+      var sentinel = list ? list.querySelector('.ticket-list-sentinel') : null;
+      if (!status || !list || !sentinel) {
+        return;
+      }
+      bindScrollPaging(list, sentinel, function () {
+        loadBoardColumnMore(status);
+      }, function () {
+        retryBlockedScroll(list, sentinel, boardColumnState(status), function () {
+          loadBoardColumnMore(status);
+        });
+      });
+    });
   }
 
   function ticketBoardColumnNode(column) {
@@ -11284,73 +11419,42 @@
       columnState.tickets.forEach(function (ticket) {
         list.appendChild(ticketBoardCard(ticket, columnState.tickets));
       });
+      if (columnState.loadingMore) {
+        list.appendChild(listLoadingNode());
+      }
+      list.appendChild(listSentinelNode());
     }
     section.appendChild(list);
-    section.appendChild(ticketBoardPagerNode(column.status, columnState));
     return section;
   }
 
-  function ticketBoardPagerNode(status, columnState) {
-    var pager = TicketboxTicketLogic.ticketBoardPager(columnState.total, columnState.page, state.size);
-    var footer = document.createElement('footer');
-    footer.className = 'ticket-board-column-pager';
-    var prev = document.createElement('button');
-    prev.type = 'button';
-    prev.textContent = 'Prev';
-    prev.disabled = pager.prevDisabled || columnState.pending;
-    prev.setAttribute('data-focus-key', 'board-prev:' + status);
-    prev.addEventListener('click', function () {
-      changeBoardPage(status, -1);
-    });
-    var info = document.createElement('span');
-    info.className = 'ticket-board-page-info';
-    info.textContent = pager.pageInfo;
-    info.title = pager.pageInfo + ' \u00b7 ' + pager.total + (pager.total === 1 ? ' ticket' : ' tickets');
-    var next = document.createElement('button');
-    next.type = 'button';
-    next.textContent = 'Next';
-    next.disabled = pager.nextDisabled || columnState.pending;
-    next.setAttribute('data-focus-key', 'board-next:' + status);
-    next.addEventListener('click', function () {
-      changeBoardPage(status, 1);
-    });
-    footer.appendChild(prev);
-    footer.appendChild(info);
-    footer.appendChild(next);
-    return footer;
-  }
-
-  function changeBoardPage(status, delta) {
+  async function loadBoardColumnMore(status) {
     if (!ticketBoardActive()) {
       return;
     }
     var columnState = boardColumnState(status);
-    if (columnState.pending) {
-      return;
-    }
-    var pager = TicketboxTicketLogic.ticketBoardPager(columnState.total, columnState.page, state.size);
-    var target = pager.page + delta;
-    if (target < 1 || target > pager.pages) {
-      return;
-    }
-    loadBoardColumnPage(status, target);
-  }
-
-  async function loadBoardColumnPage(status, page) {
-    var columnState = boardColumnState(status);
-    if (columnState.pending) {
+    if (!TicketboxTicketLogic.ticketScrollCanLoad(
+      columnState.tickets.length,
+      columnState.total,
+      columnState.pending,
+      columnState.blocked,
+      columnState.complete
+    )) {
       return;
     }
     var generation = boardSeq;
     var token = nextBoardColumnToken(status);
+    var page = columnState.nextPage > 0
+      ? columnState.nextPage
+      : TicketboxTicketLogic.ticketScrollNextPage(columnState.tickets.length, state.size);
     columnState.pending = true;
-    loadAgentSummary();
+    columnState.loadingMore = true;
     renderTicketBoard();
     var result;
     try {
-      result = await fetchBoardColumnPage(status, page, generation, token);
+      result = await fetchBoardColumnPage(status, page, state.size, generation, token);
     } catch (err) {
-      result = { status: status, error: err, generation: generation, token: token };
+      result = { status: status, error: err, generation: generation, token: token, mode: 'more' };
     }
     await applyTicketBoardResults([result], false, false);
   }
@@ -11431,14 +11535,62 @@
     return article;
   }
 
+  function listTickets() {
+    return Array.isArray(state.tickets) ? state.tickets : [];
+  }
+
+  function ticketListCanLoadMore() {
+    if (state.tab !== TicketboxTicketLogic.TAB_TICKETS && state.tab !== TicketboxTicketLogic.TAB_DELETED) {
+      return false;
+    }
+    if (ticketBoardActive()) {
+      return false;
+    }
+    return TicketboxTicketLogic.ticketScrollCanLoad(
+      listTickets().length,
+      state.total,
+      state.pending,
+      state.blocked,
+      state.complete
+    );
+  }
+
+  function setLoadedListTickets(tickets, total, empty, nextPage) {
+    state.total = total;
+    var keep = TicketboxTicketLogic.ticketScrollClampExtent(tickets.length, total);
+    state.tickets = tickets.slice(0, keep);
+    state.page = TicketboxTicketLogic.ticketScrollPageCount(state.tickets.length, state.size);
+    state.complete = TicketboxTicketLogic.ticketScrollComplete(state.tickets.length, state.total, empty);
+    state.nextPage = nextPage > 0
+      ? nextPage
+      : TicketboxTicketLogic.ticketScrollNextPage(state.tickets.length, state.size);
+  }
+
   async function loadList(page) {
     var seq = ++listSeq;
     loadAgentSummary();
-    var data;
+    var resetting = !(page > 1);
+    state.pending = true;
+    state.loadingMore = false;
+    state.blocked = false;
+    if (resetting) {
+      state.complete = false;
+    }
+    var loadedCount = listTickets().length;
+    var plan = resetting
+      ? [{ page: 1, size: state.size }]
+      : TicketboxTicketLogic.ticketScrollReloadPlan(loadedCount, state.size, TicketboxTicketLogic.SCROLL_RELOAD_CHUNK_SIZE);
+    var fetched;
     try {
-      data = await requestData(listUrl(page));
+      fetched = await fetchTicketPlan(plan, function (pageNumber, size) {
+        return listUrl(pageNumber, size);
+      }, resetting ? 0 : loadedCount);
     } catch (err) {
       if (seq === listSeq) {
+        state.pending = false;
+        if (resetting) {
+          state.complete = true;
+        }
         throw err;
       }
       return;
@@ -11446,7 +11598,51 @@
     if (seq !== listSeq) {
       return;
     }
-    renderList(data);
+    state.pending = false;
+    var rows = TicketboxTicketLogic.ticketListAppend([], fetched.tickets);
+    setLoadedListTickets(rows, fetched.total, fetched.empty);
+    renderList(fetched.data);
+  }
+
+  async function loadMoreList() {
+    if (!ticketListCanLoadMore()) {
+      return;
+    }
+    var seq = ++listSeq;
+    var page = state.nextPage > 0
+      ? state.nextPage
+      : TicketboxTicketLogic.ticketScrollNextPage(listTickets().length, state.size);
+    state.pending = true;
+    state.loadingMore = true;
+    renderTable(listTickets());
+    var data;
+    try {
+      data = await requestData(listUrl(page, state.size));
+    } catch (err) {
+      if (seq !== listSeq) {
+        return;
+      }
+      state.pending = false;
+      state.loadingMore = false;
+      state.blocked = true;
+      renderTable(listTickets());
+      showError('page-error', err && err.message ? err.message : 'Request failed');
+      return;
+    }
+    if (seq !== listSeq) {
+      return;
+    }
+    state.pending = false;
+    state.loadingMore = false;
+    state.blocked = false;
+    var rows = Array.isArray(data.tickets) ? data.tickets : [];
+    var total = typeof data.total === 'number' && data.total >= 0 ? data.total : state.total;
+    var merged = TicketboxTicketLogic.ticketListAppend(listTickets(), rows);
+    setLoadedListTickets(merged, total, rows.length === 0, page + 1);
+    spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, state.tickets);
+    renderTable(state.tickets);
+    showError('page-error', '');
+    syncOpenViewAgentAttachment(state.tickets);
   }
 
   async function refresh(page, quiet) {
@@ -11470,9 +11666,6 @@
   }
 
   function renderList(data) {
-    state.page = data.page;
-    state.size = data.size;
-    state.total = data.total;
     state.statuses = data.statuses || [];
     state.statusesLoaded = state.statuses.length > 0;
     state.maxTitleLen = data.maxTitleLen || 0;
@@ -11482,11 +11675,10 @@
     showError('page-error', '');
     applyLimits();
     byId('new-ticket').disabled = !state.statusesLoaded;
-    var tickets = data.tickets || [];
+    var tickets = listTickets();
     spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, tickets);
     renderTable(tickets);
     syncOpenViewAgentAttachment(tickets);
-    renderPager();
   }
 
   function syncOpenViewAgentAttachment(tickets) {
@@ -11595,8 +11787,41 @@
     });
   }
 
+  function tableLoadingRow() {
+    var row = document.createElement('tr');
+    row.className = 'ticket-list-loading-row';
+    var cell = document.createElement('td');
+    cell.colSpan = TicketboxTicketLogic.TICKET_TABLE_COLUMNS.length;
+    cell.textContent = 'Loading\u2026';
+    row.appendChild(cell);
+    return row;
+  }
+
+  function tableSentinelRow() {
+    var row = document.createElement('tr');
+    row.className = 'ticket-list-sentinel';
+    row.setAttribute('aria-hidden', 'true');
+    var cell = document.createElement('td');
+    cell.colSpan = TicketboxTicketLogic.TICKET_TABLE_COLUMNS.length;
+    row.appendChild(cell);
+    return row;
+  }
+
+  function bindTableScrollPaging() {
+    var sentinel = byId('tickets').querySelector('.ticket-list-sentinel');
+    if (!sentinel) {
+      return;
+    }
+    bindScrollPaging(null, sentinel, function () {
+      loadMoreList();
+    }, function () {
+      retryBlockedScroll(null, sentinel, state, loadMoreList);
+    });
+  }
+
   function renderTable(tickets) {
     currentTickets = tickets;
+    clearScrollPaging();
     var deleted = state.tab === 'deleted';
     var tbody = byId('tickets');
     tbody.textContent = '';
@@ -11627,9 +11852,16 @@
       });
       tbody.appendChild(row);
     });
+    if (state.loadingMore) {
+      tbody.appendChild(tableLoadingRow());
+    }
+    tbody.appendChild(tableSentinelRow());
     renderBulkSpawnBar();
     renderNarrowIfActive(tickets);
     renderTicketBoardIfActive();
+    if (!ticketBoardActive() && !narrowModeActive()) {
+      bindTableScrollPaging();
+    }
   }
 
   function narrowModeActive() {
@@ -11656,7 +11888,6 @@
     byId('ticket-table-wrap').hidden = narrow || board;
     byId('narrow-ticket-list').hidden = !narrow;
     byId('ticket-board').hidden = !board;
-    byId('ticket-pager').hidden = board;
     updateTabFade();
     return narrow;
   }
@@ -11673,6 +11904,9 @@
     }
     if (typeof handleTicketBoardModeChange === 'function') {
       handleTicketBoardModeChange();
+    }
+    if (typeof handleNarrowListModeChange === 'function') {
+      handleNarrowListModeChange();
     }
     if (state.tab === TicketboxTicketLogic.TAB_DIFF) {
       renderAgentChatDiffContent();
@@ -11691,8 +11925,32 @@
     renderAgentChatContextUsage();
   }
 
+  async function handleNarrowListModeChange() {
+    if (state.tab !== TicketboxTicketLogic.TAB_DELETED) {
+      return;
+    }
+    try {
+      await loadList(1);
+    } catch (err) {
+      showError('page-error', err.message);
+    }
+  }
+
+  function bindNarrowScrollPaging(root) {
+    var sentinel = root.querySelector('.ticket-list-sentinel');
+    if (!sentinel) {
+      return;
+    }
+    bindScrollPaging(null, sentinel, function () {
+      loadMoreList();
+    }, function () {
+      retryBlockedScroll(null, sentinel, state, loadMoreList);
+    });
+  }
+
   function renderNarrowList(tickets) {
     var root = byId('narrow-ticket-list');
+    clearScrollPaging();
     var deleted = state.tab === TicketboxTicketLogic.TAB_DELETED;
     var list = Array.isArray(tickets) ? tickets : [];
     root.textContent = '';
@@ -11706,6 +11964,11 @@
     TicketboxTicketLogic.statusGroups(list, state.statuses).forEach(function (group) {
       root.appendChild(narrowGroup(group, list, deleted));
     });
+    if (state.loadingMore) {
+      root.appendChild(listLoadingNode());
+    }
+    root.appendChild(listSentinelNode());
+    bindNarrowScrollPaging(root);
   }
 
   function narrowGroup(group, allTickets, deleted) {
@@ -12036,14 +12299,6 @@
     return cell;
   }
 
-  function renderPager() {
-    var pages = Math.max(1, Math.ceil(state.total / state.size));
-    byId('page-info').textContent =
-      'Page ' + state.page + ' of ' + pages + ' \u00b7 ' + state.total + (state.total === 1 ? ' ticket' : ' tickets');
-    byId('prev').disabled = state.page <= 1;
-    byId('next').disabled = state.page >= pages;
-  }
-
   function renderStatusFilters() {
     var menu = byId('status-menu');
     var signature = state.statuses.map(function (status) {
@@ -12145,7 +12400,7 @@
     if (next !== previous) {
       clearSpawnSelectionOnFilterChange();
       renderReset();
-      await refresh(state.page);
+      await refresh(1);
     }
     var agentNext = TicketboxTicketLogic.reconcileHomeFilter(agentPrevious, options);
     agentSelect.value = agentNext;
@@ -17089,10 +17344,6 @@
       clearSpawnSelectionOnFilterChange();
       refresh(1);
     });
-    byId('prev').addEventListener('click', function () {
-      if (state.page > 1) refresh(state.page - 1);
-    });
-    byId('next').addEventListener('click', function () { refresh(state.page + 1); });
     byId('cancel').addEventListener('click', closeDialog);
     byId('create-unsaved-edit-open').addEventListener('click', openNewEditPicker);
     byId('new-picker-close').addEventListener('click', function () { closeDialogElement(byId('new-picker-dialog')); });
