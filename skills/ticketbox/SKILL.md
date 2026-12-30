@@ -339,13 +339,20 @@ and the Ticket Image endpoints.
 
 ## Agent Chat Local File Preview
 
-To show the user an HTML preview or markdown document in an Agent Chat, write the file inside the
-session workspace and link it from your assistant reply with a relative markdown link:
+To show the user an HTML preview or markdown document in an Agent Chat, write the actual file inside
+the session workspace and link it from your assistant reply with a relative markdown link:
 
 ```md
 [Preview](preview.html)
 [Notes](notes.md)
 ```
+
+Do not only paste the HTML or markdown content in a code block, and do not describe a file you did
+not create. A preview appears only when the assistant message contains a relative markdown link to
+an existing workspace file. If the user asks for a prototype, create the file first, then reply with
+the link. For nested folders, include the relative path in the link, for example
+`[Preview](demo/prototype.html)`. Pasting the content, or creating the file without linking it, shows
+no preview to the user.
 
 Use `.html` or `.htm` for a self-contained HTML file with inline CSS and JavaScript and no network
 resources, or `.md` or `.markdown` for markdown. Ticketbox accepts a link only when it resolves to a
