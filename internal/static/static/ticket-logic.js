@@ -107,6 +107,10 @@
   var AGENT_CHAT_ABORT_ERROR_FALLBACK = 'Failed to stop Agent Chat.';
   var AGENT_CHAT_STOP_LABEL = 'Stop (Esc)';
   var AGENT_CHAT_STOP_CLASS = 'copy-icon-button danger';
+  var AGENT_CHAT_TERMINAL_ACTION_ATTACH = 'attach';
+  var AGENT_CHAT_TERMINAL_ACTION_FOCUS = 'focus';
+  var AGENT_CHAT_TERMINAL_ATTACH_LABEL = 'Attach';
+  var AGENT_CHAT_TERMINAL_FOCUS_LABEL = 'Focus Terminal';
   var AGENT_CHAT_PERMISSION_DECISION_ONCE = 'once';
   var AGENT_CHAT_PERMISSION_DECISION_ALWAYS = 'always';
   var AGENT_CHAT_PERMISSION_DECISION_REJECT = 'reject';
@@ -1061,12 +1065,35 @@
     };
   }
 
-  function agentChatAttachState(chat, pending) {
+  function agentChatTerminalButtonState(chat, local, pending) {
     var view = agentChatView(chat);
-    var visible = !!(view && !view.running);
+    if (!view) {
+      return {
+        visible: false,
+        disabled: true,
+        action: '',
+        label: AGENT_CHAT_TERMINAL_ATTACH_LABEL,
+        ariaLabel: AGENT_CHAT_TERMINAL_ATTACH_LABEL
+      };
+    }
+    var running = view.running === true;
+    if (running && local !== true) {
+      return {
+        visible: false,
+        disabled: true,
+        action: '',
+        label: AGENT_CHAT_TERMINAL_ATTACH_LABEL,
+        ariaLabel: AGENT_CHAT_TERMINAL_ATTACH_LABEL
+      };
+    }
+    var action = running ? AGENT_CHAT_TERMINAL_ACTION_FOCUS : AGENT_CHAT_TERMINAL_ACTION_ATTACH;
+    var label = running ? AGENT_CHAT_TERMINAL_FOCUS_LABEL : AGENT_CHAT_TERMINAL_ATTACH_LABEL;
     return {
-      visible: visible,
-      disabled: !!pending || !visible
+      visible: true,
+      disabled: !!pending,
+      action: action,
+      label: label,
+      ariaLabel: label
     };
   }
 
@@ -1560,10 +1587,18 @@
       : 'Close Tmux failed';
   }
 
-  function agentChatAttachErrorMessage(err) {
+  function agentChatErrorMessage(err, fallback) {
     return err && typeof err === 'object' && typeof err.message === 'string' && err.message !== ''
       ? err.message
-      : 'Attach failed';
+      : fallback;
+  }
+
+  function agentChatAttachErrorMessage(err) {
+    return agentChatErrorMessage(err, 'Attach failed');
+  }
+
+  function agentChatFocusErrorMessage(err) {
+    return agentChatErrorMessage(err, 'Focus Terminal failed');
   }
 
   function unknownSessionsUrl() {
@@ -6838,7 +6873,8 @@
     AGENT_CHAT_PROTOTYPE_REMOVE_LABEL: AGENT_CHAT_PROTOTYPE_REMOVE_LABEL,
     agentChatPrototypeRemoveConfirm: agentChatPrototypeRemoveConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
-    agentChatAttachState: agentChatAttachState,
+    agentChatTerminalButtonState: agentChatTerminalButtonState,
+    AGENT_CHAT_TERMINAL_ACTION_FOCUS: AGENT_CHAT_TERMINAL_ACTION_FOCUS,
     agentChatAbortState: agentChatAbortState,
     agentChatAbortPayload: agentChatAbortPayload,
     agentChatAbortRestoreAllowed: agentChatAbortRestoreAllowed,
@@ -6849,6 +6885,7 @@
     agentChatCloseTmuxConfirm: agentChatCloseTmuxConfirm,
     agentChatCloseTmuxErrorMessage: agentChatCloseTmuxErrorMessage,
     agentChatAttachErrorMessage: agentChatAttachErrorMessage,
+    agentChatFocusErrorMessage: agentChatFocusErrorMessage,
     unknownSessionsUrl: unknownSessionsUrl,
     unknownSessionsData: unknownSessionsData,
     unknownSessionView: unknownSessionView,

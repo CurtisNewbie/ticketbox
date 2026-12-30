@@ -70,6 +70,10 @@ type AttachAgentChatTmuxReq struct {
 	SessionId string `json:"sessionId"`
 }
 
+type ShowAgentChatReq struct {
+	SessionId string `json:"sessionId"`
+}
+
 type RemoveAgentChatRes struct {
 	SessionId string `json:"sessionId"`
 }
@@ -402,4 +406,10 @@ func CloseAgentChatTmux(inb *miso.Inbound, req CloseAgentChatTmuxReq) (spawn.Clo
 // misoapi-desc: Attach a Not Running Agent Chat to a new tmux window in the most recently active tmux session using its existing opencode session without an initial prompt
 func AttachAgentChatTmux(inb *miso.Inbound, req AttachAgentChatTmuxReq) (spawn.AttachAgentChatTmuxResult, error) {
 	return spawn.AttachAgentChatTmux(inb.Rail(), sqlite.GetDB(), req.SessionId, spawnLauncher, spawnChecker)
+}
+
+// misoapi-http: POST /ticket/agent-chats/show
+// misoapi-desc: Focus an existing Agent Chat's live tmux window for attached tmux clients and activate their terminal apps, or open macOS Terminal attached when no client is attached; validates the session id and existing Agent Chat, marks the chat stopped and returns AGENT_NOT_RUNNING when no live window exists, and maps tmux or terminal failures to AGENT_SHOW_FAILED
+func ShowAgentChat(inb *miso.Inbound, req ShowAgentChatReq) (spawn.ShowResult, error) {
+	return spawn.ShowAgentChat(inb.Rail(), sqlite.GetDB(), req.SessionId, spawnLauncher, spawnTerminal, spawnChecker)
 }

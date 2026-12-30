@@ -24,6 +24,7 @@
 - [POST /ticket/agent-chats/remove](#post-ticketagent-chatsremove)
 - [POST /ticket/agent-chats/tmux/close](#post-ticketagent-chatstmuxclose)
 - [POST /ticket/agent-chats/tmux/attach](#post-ticketagent-chatstmuxattach)
+- [POST /ticket/agent-chats/show](#post-ticketagent-chatsshow)
 - [POST /ticket/artifact](#post-ticketartifact)
 - [POST /ticket/agent-chats/artifacts/remove](#post-ticketagent-chatsartifactsremove)
 - [GET /ticket/artifact](#get-ticketartifact)
@@ -2813,6 +2814,95 @@
             return;
           }
           let dat: AttachAgentChatTmuxResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent-chats/show
+
+- Description: Focus an existing Agent Chat's live tmux window for attached tmux clients and activate their terminal apps, or open macOS Terminal attached when no client is attached; validates the session id and existing Agent Chat, marks the chat stopped and returns AGENT_NOT_RUNNING when no live window exists, and maps tmux or terminal failures to AGENT_SHOW_FAILED
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ShowResult) response data
+      - "action": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent-chats/show' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ShowAgentChatReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type ShowResult struct {
+  	Action string `json:"action"`
+  }
+
+  // Focus an existing Agent Chat's live tmux window for attached tmux clients and activate their terminal apps, or open macOS Terminal attached when no client is attached; validates the session id and existing Agent Chat, marks the chat stopped and returns AGENT_NOT_RUNNING when no live window exists, and maps tmux or terminal failures to AGENT_SHOW_FAILED
+  func ShowAgentChat(rail miso.Rail, req ShowAgentChatReq) (ShowResult, error) {
+  	var res miso.GnResp[ShowResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent-chats/show", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat ShowResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface ShowAgentChatReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ShowResult;
+  }
+
+  export interface ShowResult {
+    action?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  showAgentChat() {
+    let req: ShowAgentChatReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent-chats/show`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ShowResult = resp.data;
         },
         error: (err) => {
           console.log(err)

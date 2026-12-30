@@ -4876,44 +4876,37 @@ test('agentChatCloseTmuxErrorMessage returns server messages with a fallback', (
   assert.equal(logic.agentChatCloseTmuxErrorMessage(null), 'Close Tmux failed');
 });
 
-test('agentChatAttachState shows Attach only for not running chats and disables while pending', () => {
+test('agentChatTerminalButtonState derives terminal button visibility, action and labels from running state and local access and disables while pending', () => {
   const stopped = { sessionId: 'ses_a', running: false };
-  assert.deepEqual(logic.agentChatAttachState(stopped, false), {
+  const attach = { visible: true, disabled: false, action: 'attach', label: 'Attach', ariaLabel: 'Attach' };
+  assert.deepEqual(logic.agentChatTerminalButtonState(stopped, true, false), attach);
+  assert.deepEqual(logic.agentChatTerminalButtonState(stopped, false, false), attach);
+  assert.deepEqual(logic.agentChatTerminalButtonState({ sessionId: 'ses_a', running: false, attachedTicketIds: ['t1'] }, false, false), attach);
+  assert.deepEqual(logic.agentChatTerminalButtonState({ sessionId: 'ses_a', running: false, attachedTicketIds: [], homeAttached: false }, true, false), attach);
+  assert.deepEqual(logic.agentChatTerminalButtonState(stopped, true, true), {
     visible: true,
-    disabled: false
+    disabled: true,
+    action: 'attach',
+    label: 'Attach',
+    ariaLabel: 'Attach'
   });
-  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: false, attachedTicketIds: ['t1'] }, false), {
+  const running = { sessionId: 'ses_a', running: true };
+  const focus = { visible: true, disabled: false, action: 'focus', label: 'Focus Terminal', ariaLabel: 'Focus Terminal' };
+  assert.deepEqual(logic.agentChatTerminalButtonState(running, true, false), focus);
+  assert.deepEqual(logic.agentChatTerminalButtonState(running, true, true), {
     visible: true,
-    disabled: false
+    disabled: true,
+    action: 'focus',
+    label: 'Focus Terminal',
+    ariaLabel: 'Focus Terminal'
   });
-  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: false, attachedTicketIds: [], homeAttached: false }, false), {
-    visible: true,
-    disabled: false
-  });
-  assert.deepEqual(logic.agentChatAttachState(stopped, true), {
-    visible: true,
-    disabled: true
-  });
-  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: true }, false), {
-    visible: false,
-    disabled: true
-  });
-  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a', running: true }, true), {
-    visible: false,
-    disabled: true
-  });
-  assert.deepEqual(logic.agentChatAttachState({ sessionId: 'ses_a' }, false), {
-    visible: true,
-    disabled: false
-  });
-  assert.deepEqual(logic.agentChatAttachState(null, false), {
-    visible: false,
-    disabled: true
-  });
-  assert.deepEqual(logic.agentChatAttachState({ sessionId: '' }, false), {
-    visible: false,
-    disabled: true
-  });
+  const hidden = { visible: false, disabled: true, action: '', label: 'Attach', ariaLabel: 'Attach' };
+  assert.deepEqual(logic.agentChatTerminalButtonState(running, false, false), hidden);
+  assert.deepEqual(logic.agentChatTerminalButtonState(running, false, true), hidden);
+  assert.deepEqual(logic.agentChatTerminalButtonState(running, undefined, false), hidden);
+  assert.deepEqual(logic.agentChatTerminalButtonState({ sessionId: 'ses_a' }, false, false), attach);
+  assert.deepEqual(logic.agentChatTerminalButtonState(null, true, false), hidden);
+  assert.deepEqual(logic.agentChatTerminalButtonState({ sessionId: '' }, true, false), hidden);
 });
 
 test('agentChatAttachErrorMessage returns server messages without trimming and a fallback', () => {
@@ -4921,6 +4914,13 @@ test('agentChatAttachErrorMessage returns server messages without trimming and a
   assert.equal(logic.agentChatAttachErrorMessage({ message: '  Agent Chat ses_a already exists  ' }), '  Agent Chat ses_a already exists  ');
   assert.equal(logic.agentChatAttachErrorMessage({ message: '' }), 'Attach failed');
   assert.equal(logic.agentChatAttachErrorMessage(null), 'Attach failed');
+});
+
+test('agentChatFocusErrorMessage returns server messages without trimming and a Focus Terminal fallback', () => {
+  assert.equal(logic.agentChatFocusErrorMessage({ message: 'Agent Chat ses_a is not running' }), 'Agent Chat ses_a is not running');
+  assert.equal(logic.agentChatFocusErrorMessage({ message: '  tmux is unavailable  ' }), '  tmux is unavailable  ');
+  assert.equal(logic.agentChatFocusErrorMessage({ message: '' }), 'Focus Terminal failed');
+  assert.equal(logic.agentChatFocusErrorMessage(null), 'Focus Terminal failed');
 });
 
 test('unknownSessionsUrl and unknownSessionsData provide the endpoint and safe session list', () => {
@@ -5376,7 +5376,7 @@ test('embedded Agent Chat error row shows an Attach failure before a load error'
     TicketboxTicketLogic: logic,
     agentChatState: {
       loadErrorMessage: 'Failed to load messages',
-      attachErrorMessage: 'tmux is unavailable',
+      terminalErrorMessage: 'tmux is unavailable',
       sendErrorMessage: ''
     },
     byId(id) {
@@ -5399,11 +5399,11 @@ test('embedded Agent Chat error row shows an Attach failure before a load error'
   assert.equal(controlsUpdated, 1);
 });
 
-test('attachAgentChat clears pending state and re-syncs the dialog after switching chats mid-request', async () => {
+test('runAgentChatTerminalAction clears pending state and re-syncs the dialog after switching chats mid-request', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
     extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
-    extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {')
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
   ].join('\n\n');
   let resolvePost;
   const posts = [];
@@ -5412,9 +5412,10 @@ test('attachAgentChat clears pending state and re-syncs the dialog after switchi
   const errorRowRenders = [];
   const sandbox = {
     TicketboxTicketLogic: logic,
-    agentChatAttachPending: false,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: false },
     openedAgentChatSessionId: 'ses_a',
-    agentChatState: { attachErrorMessage: '' },
+    agentChatState: { terminalErrorMessage: '' },
     agentChats: {
       chats: [
         { sessionId: 'ses_a', running: false },
@@ -5443,30 +5444,30 @@ test('attachAgentChat clears pending state and re-syncs the dialog after switchi
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-attach' });
 
-  const pending = sandbox.attachAgentChat('ses_a');
-  assert.equal(sandbox.agentChatAttachPending, true);
+  const pending = sandbox.runAgentChatTerminalAction('ses_a');
+  assert.equal(sandbox.agentChatTerminalPending, true);
   assert.equal(posts.length, 1);
   assert.equal(posts[0].url, '/ticket/agent-chats/tmux/attach');
   assert.equal(posts[0].body.sessionId, 'ses_a');
-  await sandbox.attachAgentChat('ses_a');
+  await sandbox.runAgentChatTerminalAction('ses_a');
   assert.equal(posts.length, 1);
 
   sandbox.openedAgentChatSessionId = 'ses_b';
-  sandbox.agentChatState = { attachErrorMessage: '' };
+  sandbox.agentChatState = { terminalErrorMessage: '' };
   resolvePost({ sessionId: 'ses_a' });
   await pending;
 
-  assert.equal(sandbox.agentChatAttachPending, false);
+  assert.equal(sandbox.agentChatTerminalPending, false);
   assert.ok(errorRowRenders.includes('ses_b'), 'pending release must re-sync the open dialog');
   assert.deepEqual(entryLoads, []);
   assert.deepEqual(listRefreshes, [false]);
 });
 
-test('attachAgentChat logs a switched-chat failure and keeps the inline error only for the open chat', async () => {
+test('runAgentChatTerminalAction logs a switched-chat failure and keeps the inline error only for the open chat', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
     extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
-    extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {')
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
   ].join('\n\n');
   let rejectPost;
   const warnings = [];
@@ -5474,9 +5475,10 @@ test('attachAgentChat logs a switched-chat failure and keeps the inline error on
   const listRefreshes = [];
   const sandbox = {
     TicketboxTicketLogic: logic,
-    agentChatAttachPending: false,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: false },
     openedAgentChatSessionId: 'ses_a',
-    agentChatState: { attachErrorMessage: '' },
+    agentChatState: { terminalErrorMessage: '' },
     agentChats: {
       chats: [
         { sessionId: 'ses_a', running: false },
@@ -5508,9 +5510,9 @@ test('attachAgentChat logs a switched-chat failure and keeps the inline error on
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-attach' });
 
-  const pending = sandbox.attachAgentChat('ses_a');
+  const pending = sandbox.runAgentChatTerminalAction('ses_a');
   sandbox.openedAgentChatSessionId = 'ses_b';
-  const movedState = { attachErrorMessage: '' };
+  const movedState = { terminalErrorMessage: '' };
   sandbox.agentChatState = movedState;
   rejectPost(new Error('tmux is unavailable'));
   await pending;
@@ -5518,26 +5520,27 @@ test('attachAgentChat logs a switched-chat failure and keeps the inline error on
   assert.equal(warnings.length, 1, 'switched-chat attach failure must be logged');
   assert.match(String(warnings[0][0]), /ses_a/);
   assert.equal(warnings[0][1].message, 'tmux is unavailable');
-  assert.equal(movedState.attachErrorMessage, '', 'inline error belongs only to the still-open attached chat');
-  assert.equal(sandbox.agentChatAttachPending, false);
+  assert.equal(movedState.terminalErrorMessage, '', 'inline error belongs only to the still-open attached chat');
+  assert.equal(sandbox.agentChatTerminalPending, false);
   assert.ok(errorRowRenders.includes('ses_b'), 'pending release must re-sync the open dialog');
   assert.deepEqual(listRefreshes, [false], 'a failed attach still refreshes the Agents list');
 });
 
-test('attachAgentChat refreshes entry and list after a failed attach and keeps the inline error for retry', async () => {
+test('runAgentChatTerminalAction refreshes entry and list after a failed attach and keeps the inline error for retry', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
     extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
-    extractEmbeddedFunction(index, 'async function attachAgentChat(sessionId) {')
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
   ].join('\n\n');
   let rejectPost;
   const warnings = [];
   const events = [];
   const sandbox = {
     TicketboxTicketLogic: logic,
-    agentChatAttachPending: false,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: false },
     openedAgentChatSessionId: 'ses_a',
-    agentChatState: { attachErrorMessage: '' },
+    agentChatState: { terminalErrorMessage: '' },
     agentChats: { chats: [{ sessionId: 'ses_a', running: false }] },
     openedAgentChatEntry: null,
     console: {
@@ -5552,7 +5555,7 @@ test('attachAgentChat refreshes entry and list after a failed attach and keeps t
       });
     },
     renderAgentChatErrorRow() {
-      events.push('render:' + sandbox.agentChatState.attachErrorMessage);
+      events.push('render:' + sandbox.agentChatState.terminalErrorMessage);
     },
     loadOpenedAgentChatEntry(id) {
       events.push('entry:' + id);
@@ -5566,12 +5569,12 @@ test('attachAgentChat refreshes entry and list after a failed attach and keeps t
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-attach' });
 
-  const pending = sandbox.attachAgentChat('ses_a');
+  const pending = sandbox.runAgentChatTerminalAction('ses_a');
   rejectPost(new Error('Agent Chat ses_a already has a live tmux window'));
   await pending;
 
   assert.equal(warnings.length, 1, 'attach failure must be logged');
-  assert.equal(sandbox.agentChatState.attachErrorMessage, 'Agent Chat ses_a already has a live tmux window');
+  assert.equal(sandbox.agentChatState.terminalErrorMessage, 'Agent Chat ses_a already has a live tmux window');
   assert.equal(events.includes('entry:ses_a'), true, 'still-open chat entry reloads after failure');
   assert.equal(events.includes('refresh:false'), true, 'Agents list refreshes after failure');
   const entryIndex = events.indexOf('entry:ses_a');
@@ -5583,36 +5586,332 @@ test('attachAgentChat refreshes entry and list after a failed attach and keeps t
   );
 });
 
-test('embedded Agent Chat footer adds Attach, wires direct pending-guarded attach and refreshes entry and list in place', () => {
+test('runAgentChatTerminalAction posts show for a running local chat, blocks duplicates while pending and refreshes entry and list', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
+  ].join('\n\n');
+  let resolvePost;
+  const posts = [];
+  const entryLoads = [];
+  const listRefreshes = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: true },
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { terminalErrorMessage: '' },
+    agentChats: { chats: [{ sessionId: 'ses_a', running: true }] },
+    openedAgentChatEntry: null,
+    postJson(url, body) {
+      posts.push({ url, body });
+      return new Promise((resolve) => {
+        resolvePost = resolve;
+      });
+    },
+    renderAgentChatErrorRow() {},
+    loadOpenedAgentChatEntry(id) {
+      entryLoads.push(id);
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      listRefreshes.push(quiet);
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-focus' });
+
+  const pending = sandbox.runAgentChatTerminalAction('ses_a');
+  assert.equal(sandbox.agentChatTerminalPending, true);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/ticket/agent-chats/show');
+  assert.equal(posts[0].body.sessionId, 'ses_a');
+  await sandbox.runAgentChatTerminalAction('ses_a');
+  assert.equal(posts.length, 1, 'pending focus must block duplicate requests');
+  resolvePost({ action: 'tmux' });
+  await pending;
+
+  assert.equal(sandbox.agentChatTerminalPending, false);
+  assert.deepEqual(entryLoads, ['ses_a']);
+  assert.deepEqual(listRefreshes, [false]);
+});
+
+test('runAgentChatTerminalAction hides focus for a running remote chat without posting', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
+  ].join('\n\n');
+  const posts = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: false },
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { terminalErrorMessage: '' },
+    agentChats: { chats: [{ sessionId: 'ses_a', running: true }] },
+    openedAgentChatEntry: null,
+    postJson(url, body) {
+      posts.push({ url, body });
+      return Promise.resolve({});
+    },
+    renderAgentChatErrorRow() {},
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    refreshAgentChats() {
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-focus-remote' });
+
+  await sandbox.runAgentChatTerminalAction('ses_a');
+  assert.deepEqual(posts, []);
+  assert.equal(sandbox.agentChatTerminalPending, false);
+});
+
+test('runAgentChatTerminalAction shows a stale focus error and retries the refreshed Attach action', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
+  ].join('\n\n');
+  let rejectPost;
+  let calls = 0;
+  const posts = [];
+  const events = [];
+  const chat = { sessionId: 'ses_a', running: true };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: true },
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { terminalErrorMessage: '' },
+    agentChats: { chats: [chat] },
+    openedAgentChatEntry: null,
+    console: {
+      warn() {
+        events.push('warn');
+      }
+    },
+    postJson(url, body) {
+      posts.push({ url, body });
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((resolve, reject) => {
+          rejectPost = reject;
+        });
+      }
+      return Promise.resolve({ sessionId: 'ses_a' });
+    },
+    renderAgentChatErrorRow() {
+      events.push('render:' + sandbox.agentChatState.terminalErrorMessage);
+    },
+    loadOpenedAgentChatEntry(id) {
+      events.push('entry:' + id);
+      chat.running = false;
+      return Promise.resolve();
+    },
+    refreshAgentChats(quiet) {
+      events.push('refresh:' + quiet);
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-focus-stale' });
+
+  const pending = sandbox.runAgentChatTerminalAction('ses_a');
+  assert.equal(posts[0].url, '/ticket/agent-chats/show');
+  rejectPost(new Error('Agent Chat ses_a is not running'));
+  await pending;
+
+  assert.equal(sandbox.agentChatState.terminalErrorMessage, 'Agent Chat ses_a is not running');
+  assert.equal(events.includes('entry:ses_a'), true, 'still-open chat entry reloads after focus failure');
+  assert.equal(events.includes('refresh:false'), true, 'Agents list refreshes after focus failure');
+  const entryIndex = events.indexOf('entry:ses_a');
+  const refreshIndex = events.indexOf('refresh:false');
+  assert.ok(entryIndex < refreshIndex, 'entry reload runs before list refresh');
+  assert.ok(
+    events.lastIndexOf('render:Agent Chat ses_a is not running') > refreshIndex,
+    'error row renders the focus error after refresh'
+  );
+  const refreshed = logic.agentChatTerminalButtonState(sandbox.agentChatStatusFor('ses_a'), true, false);
+  assert.deepEqual(refreshed, {
+    visible: true,
+    disabled: false,
+    action: 'attach',
+    label: 'Attach',
+    ariaLabel: 'Attach'
+  });
+
+  await sandbox.runAgentChatTerminalAction('ses_a');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[1].url, '/ticket/agent-chats/tmux/attach');
+  assert.equal(posts[1].body.sessionId, 'ses_a');
+});
+
+test('runAgentChatTerminalAction uses Focus Terminal failed fallback for a message-less focus failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function agentChatStatusFor(sessionId) {'),
+    extractEmbeddedFunction(index, 'async function runAgentChatTerminalAction(sessionId) {')
+  ].join('\n\n');
+  let rejectPost;
+  const posts = [];
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatTerminalPending: false,
+    remoteAuth: { local: true },
+    openedAgentChatSessionId: 'ses_a',
+    agentChatState: { terminalErrorMessage: '' },
+    agentChats: { chats: [{ sessionId: 'ses_a', running: true }] },
+    openedAgentChatEntry: null,
+    console: {
+      warn() {}
+    },
+    postJson(url, body) {
+      posts.push({ url, body });
+      return new Promise((resolve, reject) => {
+        rejectPost = reject;
+      });
+    },
+    renderAgentChatErrorRow() {},
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    refreshAgentChats() {
+      return Promise.resolve();
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-focus-fallback' });
+
+  const pending = sandbox.runAgentChatTerminalAction('ses_a');
+  assert.equal(posts[0].url, '/ticket/agent-chats/show');
+  rejectPost({ message: '' });
+  await pending;
+  assert.equal(sandbox.agentChatState.terminalErrorMessage, 'Focus Terminal failed');
+});
+
+test('syncAgentChatTerminalButton applies local access visibility, pending disabled state and dynamic labels', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [extractEmbeddedFunction(index, 'function syncAgentChatTerminalButton() {')].join('\n\n');
+  const button = {
+    hidden: true,
+    disabled: false,
+    title: '',
+    attrs: {},
+    setAttribute(name, value) {
+      this.attrs[name] = value;
+    }
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    agentChatStatusFor() {
+      return sandbox.chat;
+    },
+    openedAgentChatSessionId: 'ses_a',
+    remoteAuth: { local: true },
+    agentChatTerminalPending: false,
+    byId(id) {
+      return id === 'agent-chat-attach' ? button : null;
+    },
+    chat: { sessionId: 'ses_a', running: false }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-sync' });
+
+  sandbox.syncAgentChatTerminalButton();
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  assert.equal(button.title, 'Attach');
+  assert.equal(button.attrs['aria-label'], 'Attach');
+
+  sandbox.chat = { sessionId: 'ses_a', running: true };
+  sandbox.syncAgentChatTerminalButton();
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  assert.equal(button.title, 'Focus Terminal');
+  assert.equal(button.attrs['aria-label'], 'Focus Terminal');
+
+  sandbox.agentChatTerminalPending = true;
+  sandbox.syncAgentChatTerminalButton();
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, true);
+
+  sandbox.agentChatTerminalPending = false;
+  sandbox.remoteAuth.local = false;
+  sandbox.syncAgentChatTerminalButton();
+  assert.equal(button.hidden, true);
+  assert.equal(button.disabled, true);
+  assert.equal(button.title, 'Attach');
+  assert.equal(button.attrs['aria-label'], 'Attach');
+
+  sandbox.chat = { sessionId: 'ses_a', running: false };
+  sandbox.syncAgentChatTerminalButton();
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  assert.equal(button.title, 'Attach');
+  assert.equal(button.attrs['aria-label'], 'Attach');
+});
+
+test('embedded Agent Chat footer uses an icon-only terminal button with pending-guarded attach or focus dispatch', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
   assert.ok(dialog, 'missing agent-chat-dialog markup');
   const actions = dialog[1].match(/<div class="agent-chat-footer-actions">([\s\S]*?)<\/div>/);
   assert.ok(actions, 'missing right action group in footer');
-  assert.match(actions[1], /<button id="agent-chat-attach"[^>]*type="button"[^>]*hidden[^>]*>Attach<\/button>/);
+  const attachButton = actions[1].match(/<button id="agent-chat-attach"[\s\S]*?<\/button>/);
+  assert.ok(attachButton, 'missing terminal button');
+  assert.match(attachButton[0], /^<button id="agent-chat-attach" class="copy-icon-button" type="button"/);
+  assert.match(attachButton[0], /\bhidden\b/);
+  assert.equal(attachButton[0].replace(/<[^>]*>/g, '').trim(), '', 'terminal button must not have visible text');
+  assert.match(attachButton[0], /<svg[^>]*>[\s\S]*?<rect[^>]*rx="2"[^>]*><\/rect>[\s\S]*?<polyline[^>]*><\/polyline>[\s\S]*?<line[^>]*><\/line>[\s\S]*?<\/svg>/);
   assert.match(actions[1], /id="agent-chat-attach"[\s\S]*id="agent-chat-image-pick"[\s\S]*id="agent-chat-image-file"[\s\S]*id="agent-chat-close"/);
 
-  assert.match(index, /var agentChatAttachPending = false;/);
-  assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?attachErrorMessage: ''/);
-  assert.match(index, /agentChatState\.attachErrorMessage/);
+  assert.match(index, /var agentChatTerminalPending = false;/);
+  assert.match(index, /function newAgentChatState\(\) \{[\s\S]*?terminalErrorMessage: ''/);
+  assert.match(index, /agentChatState\.terminalErrorMessage/);
   assert.match(index, /TicketboxTicketLogic\.agentChatAttachErrorMessage\(/);
-  assert.match(index, /TicketboxTicketLogic\.agentChatAttachState\(/);
-  assert.match(index, /byId\('agent-chat-attach'\)\.addEventListener\('click', function \(\) \{\s*attachAgentChat\(openedAgentChatSessionId\);\s*\}\);/);
+  assert.match(index, /TicketboxTicketLogic\.agentChatTerminalButtonState\(/);
+  assert.match(index, /byId\('agent-chat-attach'\)\.addEventListener\('click', function \(\) \{\s*runAgentChatTerminalAction\(openedAgentChatSessionId\);\s*\}\);/);
 
-  const start = index.indexOf('async function attachAgentChat(sessionId) {');
-  const end = index.indexOf('\n  function ', start + 1);
+  const syncStart = index.indexOf('function syncAgentChatTerminalButton() {');
+  const syncEnd = index.indexOf('\n  function ', syncStart + 1);
+  const syncBody = index.slice(syncStart, syncEnd);
+  assert.ok(syncStart !== -1 && syncEnd !== -1, 'missing syncAgentChatTerminalButton');
+  assert.match(syncBody, /TicketboxTicketLogic\.agentChatTerminalButtonState\(chat, remoteAuth\.local === true, agentChatTerminalPending\)/);
+  assert.match(syncBody, /button\.hidden = !buttonState\.visible;/);
+  assert.match(syncBody, /button\.disabled = buttonState\.disabled;/);
+  assert.match(syncBody, /button\.title = buttonState\.label;/);
+  assert.match(syncBody, /button\.setAttribute\('aria-label', buttonState\.ariaLabel\);/);
+
+  const applyRemoteStart = index.indexOf('function applyRemoteAuthEvent(event) {');
+  const applyRemoteEnd = index.indexOf('\n  async function ', applyRemoteStart + 1);
+  const applyRemote = index.slice(applyRemoteStart, applyRemoteEnd);
+  assert.ok(applyRemoteStart !== -1 && applyRemoteEnd !== -1, 'missing applyRemoteAuthEvent');
+  assert.match(applyRemote, /syncAgentChatTerminalButton\(\);/);
+
+  const start = index.indexOf('async function runAgentChatTerminalAction(sessionId) {');
+  const end = index.indexOf('\n  async function ', start + 1);
   const body = index.slice(start, end);
-  assert.ok(start !== -1 && end !== -1, 'missing attachAgentChat');
-  assert.match(body, /var buttonState = TicketboxTicketLogic\.agentChatAttachState\(chat, agentChatAttachPending\);/);
-  assert.match(body, /if \(agentChatAttachPending[\s\S]*?return;/);
-  assert.match(body, /agentChatAttachPending = true;/);
-  assert.match(body, /finally \{\s*agentChatAttachPending = false;/);
+  assert.ok(start !== -1 && end !== -1, 'missing runAgentChatTerminalAction');
+  assert.match(body, /var buttonState = TicketboxTicketLogic\.agentChatTerminalButtonState\(chat, remoteAuth\.local === true, agentChatTerminalPending\);/);
+  assert.match(body, /if \(agentChatTerminalPending[\s\S]*?return;/);
+  assert.match(body, /if \(!buttonState\.visible \|\| buttonState\.disabled\)[\s\S]*?return;/);
+  assert.match(body, /agentChatTerminalPending = true;/);
+  assert.match(body, /finally \{\s*agentChatTerminalPending = false;/);
+  assert.match(body, /TicketboxTicketLogic\.AGENT_CHAT_TERMINAL_ACTION_FOCUS/);
+  assert.match(body, /await postJson\('\/ticket\/agent-chats\/show', \{ sessionId: id \}\);/);
   assert.match(body, /await postJson\('\/ticket\/agent-chats\/tmux\/attach', \{ sessionId: id \}\);/);
-  assert.match(body, /agentChatState\.attachErrorMessage = TicketboxTicketLogic\.agentChatAttachErrorMessage\(err\);/);
+  assert.match(body, /agentChatState\.terminalErrorMessage = focus\s*\? TicketboxTicketLogic\.agentChatFocusErrorMessage\(err\)\s*: TicketboxTicketLogic\.agentChatAttachErrorMessage\(err\);/);
   assert.match(body, /await loadOpenedAgentChatEntry\(id\);/);
   assert.match(body, /await refreshAgentChats\(false\);/);
-  assert.equal(body.includes('askConfirm'), false, 'Attach must fire without a confirmation dialog');
-  assert.equal(body.includes('closeAgentChat('), false, 'Attach must keep the dialog open');
+  assert.equal(body.includes('askConfirm'), false, 'terminal button must fire without a confirmation dialog');
+  assert.equal(body.includes('closeAgentChat('), false, 'terminal button must keep the dialog open');
 });
 
 test('embedded Agent Chat dialog header omits the Close Tmux control', () => {
@@ -8458,7 +8757,7 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
   assert.equal(/addEventListener\('click', loadOlderAgentChat\)/.test(index), false, 'older-messages button click handler must be removed');
   assert.match(index, /addEventListener\('scroll', maybeLoadOlderAgentChat\)/);
-  assert.match(index, /addEventListener\('click', function \(\) \{\s*if \(agentChatState\.attachErrorMessage\) \{\s*attachAgentChat\(openedAgentChatSessionId\);\s*return;\s*\}\s*loadAgentChat\(openedAgentChatSessionId, false\);\s*\}\)/);
+  assert.match(index, /addEventListener\('click', function \(\) \{\s*if \(agentChatState\.terminalErrorMessage\) \{\s*runAgentChatTerminalAction\(openedAgentChatSessionId\);\s*return;\s*\}\s*loadAgentChat\(openedAgentChatSessionId, false\);\s*\}\)/);
   assert.match(index, /openAgentChat\(view\.sessionId\)/);
   assert.match(index, /function openTicketAgentChat\(/);
   assert.match(index, /openAgentChat\(sessionId\)/);
@@ -9188,7 +9487,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     renderAgentChatImages() {},
     renderAgentChatCompletions() {},
     syncAgentChatImageControls() {},
-    syncAgentChatAttachButton() {},
+    syncAgentChatTerminalButton() {},
     agentChatImageState: { generation: 0, pending: 0, queue: [], running: false },
     agentChatImages: [],
     agentChatImageFlow: {
@@ -10128,7 +10427,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     renderAgentChatForms() {},
     renderAgentChatPermissions() {},
     syncAgentChatForms() {},
-    syncAgentChatAttachButton() {},
+    syncAgentChatTerminalButton() {},
     captureAgentChatScrollAnchor() {
       return null;
     },
@@ -16481,7 +16780,7 @@ function makeAgentChatScrollHarness(index, config) {
       }
       return config.elements && config.elements[id] ? config.elements[id] : null;
     },
-    syncAgentChatAttachButton() {}
+    syncAgentChatTerminalButton() {}
   };
   if (config.setup) {
     config.setup(sandbox, container);
@@ -19237,7 +19536,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     renderAgentChatPermissions() {},
     renderAgentChatCompletions() {},
     renderAgentChatImages() {},
-    syncAgentChatAttachButton() {},
+    syncAgentChatTerminalButton() {},
     agentChatKeepAtBottom() {},
     agentChatInputBlocked() { return false; },
     syncAgentChatScroll() {}
@@ -22793,7 +23092,7 @@ function makeAgentChatHarnessBase(options) {
     agentChatKeepAtBottom() {},
     renderAgentChatError() {},
     renderAgentChatSendError() {},
-    syncAgentChatAttachButton() {},
+    syncAgentChatTerminalButton() {},
     agentChatState: null
   }, config.sandbox || {});
   vm.createContext(sandbox);
@@ -24454,7 +24753,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     syncAgentChatScroll() {},
     renderAgentChatImages() {},
     syncAgentChatImageControls() {},
-    syncAgentChatAttachButton() {}
+    syncAgentChatTerminalButton() {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-pending-send' });
@@ -25385,7 +25684,7 @@ function makeAgentChatDraftHarness(indexSource, options) {
     renderAgentChatImages() {},
     renderAgentChatCompletions() {},
     syncAgentChatImageControls() {},
-    syncAgentChatAttachButton() {},
+    syncAgentChatTerminalButton() {},
     agentChatKeepAtBottom() {},
     showDialog(dialog) {
       dialogs.push(dialog.id || '');
@@ -28889,7 +29188,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     agentChatPagePending: false,
     agentChatClosePending: false,
     agentChatRemovePending: false,
-    agentChatAttachPending: false,
+    agentChatTerminalPending: false,
     openedAgentChatSessionId: '',
     agentChatDraftHome: '',
     agentAutoOpenConsumed: false,
@@ -28947,7 +29246,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     renderAgentChatImages() {},
     renderAgentChatCompletions() {},
     syncAgentChatImageControls() {},
-    syncAgentChatAttachButton() {},
+    syncAgentChatTerminalButton() {},
     agentChatKeepAtBottom() {},
     updateAgentChatControls() {},
     clearAgentChatCommands() {},

@@ -3285,7 +3285,9 @@
   <footer class="dialog-footer">
     <span id="agent-chat-context-usage" class="agent-chat-context-usage" role="status" tabindex="0" hidden></span>
     <div class="agent-chat-footer-actions">
-      <button id="agent-chat-attach" type="button" hidden>Attach</button>
+      <button id="agent-chat-attach" class="copy-icon-button" type="button" aria-label="Attach" title="Attach" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"></rect><polyline points="7 9 10 12 7 15"></polyline><line x1="12" y1="15" x2="17" y2="15"></line></svg>
+      </button>
       <button id="agent-chat-image-pick" class="copy-icon-button" type="button" aria-label="Add Images" title="Add Images" disabled>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
       </button>
@@ -3605,7 +3607,7 @@
   var agentChatClosePending = false;
   var agentChatPrototypeRemovePending = false;
   var agentChatPrototypesError = '';
-  var agentChatAttachPending = false;
+  var agentChatTerminalPending = false;
   var agentChatReadPending = {};
   var agentChatReadAgain = {};
   var agentChatReadPromises = {};
@@ -3687,7 +3689,7 @@
       exitClosePending: false,
       sendErrorMessage: '',
       loadErrorMessage: '',
-      attachErrorMessage: '',
+      terminalErrorMessage: '',
       abortErrorMessage: '',
       followBottom: false,
       jumpCount: 0,
@@ -4700,6 +4702,7 @@
     if (transition.refreshView) {
       refreshRemoteView();
     }
+    syncAgentChatTerminalButton();
     return transition;
   }
 
@@ -6592,19 +6595,21 @@
   }
 
   function renderAgentChatErrorRow() {
-    var message = agentChatState.attachErrorMessage || agentChatState.loadErrorMessage || agentChatState.abortErrorMessage || agentChatState.sendErrorMessage || '';
+    var message = agentChatState.terminalErrorMessage || agentChatState.loadErrorMessage || agentChatState.abortErrorMessage || agentChatState.sendErrorMessage || '';
     byId('agent-chat-error-row').hidden = !message;
     showError('agent-chat-error', message);
-    byId('agent-chat-retry').hidden = !(agentChatState.loadErrorMessage || agentChatState.attachErrorMessage);
+    byId('agent-chat-retry').hidden = !(agentChatState.loadErrorMessage || agentChatState.terminalErrorMessage);
     updateAgentChatControls();
   }
 
-  function syncAgentChatAttachButton() {
+  function syncAgentChatTerminalButton() {
     var button = byId('agent-chat-attach');
     var chat = agentChatStatusFor(openedAgentChatSessionId);
-    var buttonState = TicketboxTicketLogic.agentChatAttachState(chat, agentChatAttachPending);
+    var buttonState = TicketboxTicketLogic.agentChatTerminalButtonState(chat, remoteAuth.local === true, agentChatTerminalPending);
     button.hidden = !buttonState.visible;
     button.disabled = buttonState.disabled;
+    button.title = buttonState.label;
+    button.setAttribute('aria-label', buttonState.ariaLabel);
   }
 
   function syncAgentChatStopButton() {
@@ -6674,28 +6679,35 @@
     syncAgentChatEscapeHint();
   }
 
-  async function attachAgentChat(sessionId) {
+  async function runAgentChatTerminalAction(sessionId) {
     var id = typeof sessionId === 'string' ? sessionId.trim() : '';
-    if (agentChatAttachPending || id === '') {
+    if (agentChatTerminalPending || id === '') {
       return;
     }
     var chat = agentChatStatusFor(id);
-    var buttonState = TicketboxTicketLogic.agentChatAttachState(chat, agentChatAttachPending);
+    var buttonState = TicketboxTicketLogic.agentChatTerminalButtonState(chat, remoteAuth.local === true, agentChatTerminalPending);
     if (!buttonState.visible || buttonState.disabled) {
       return;
     }
-    agentChatAttachPending = true;
-    agentChatState.attachErrorMessage = '';
+    var focus = buttonState.action === TicketboxTicketLogic.AGENT_CHAT_TERMINAL_ACTION_FOCUS;
+    agentChatTerminalPending = true;
+    agentChatState.terminalErrorMessage = '';
     renderAgentChatErrorRow();
     try {
-      await postJson('/ticket/agent-chats/tmux/attach', { sessionId: id });
+      if (focus) {
+        await postJson('/ticket/agent-chats/show', { sessionId: id });
+      } else {
+        await postJson('/ticket/agent-chats/tmux/attach', { sessionId: id });
+      }
     } catch (err) {
-      console.warn('Failed to attach Agent Chat ' + id, err);
+      console.warn('Failed to ' + (focus ? 'focus' : 'attach') + ' Agent Chat ' + id, err);
       if (openedAgentChatSessionId === id) {
-        agentChatState.attachErrorMessage = TicketboxTicketLogic.agentChatAttachErrorMessage(err);
+        agentChatState.terminalErrorMessage = focus
+          ? TicketboxTicketLogic.agentChatFocusErrorMessage(err)
+          : TicketboxTicketLogic.agentChatAttachErrorMessage(err);
       }
     } finally {
-      agentChatAttachPending = false;
+      agentChatTerminalPending = false;
       renderAgentChatErrorRow();
     }
     if (openedAgentChatSessionId === id) {
@@ -7149,7 +7161,7 @@
       syncAgentChatEscapeHint();
     }
     renderAgentChatCompletions();
-    syncAgentChatAttachButton();
+    syncAgentChatTerminalButton();
     if (typeof syncAgentChatStopButton === 'function') {
       syncAgentChatStopButton();
     }
@@ -9070,7 +9082,7 @@
     if (prototypesDialog && prototypesDialog.open) {
       renderAgentChatPrototypes();
     }
-    syncAgentChatAttachButton();
+    syncAgentChatTerminalButton();
     renderAgentChatImages();
     renderAgentChatCompletions();
     if (typeof syncAgentChatStopButton === 'function') {
@@ -16377,7 +16389,7 @@
     byId('agent-chat-prototypes').addEventListener('click', openAgentChatPrototypes);
     byId('agent-chat-prototypes-close').addEventListener('click', closeAgentChatPrototypes);
     byId('agent-chat-diff').addEventListener('click', function () { openAgentChatDiff(openedAgentChatSessionId); });
-    byId('agent-chat-attach').addEventListener('click', function () { attachAgentChat(openedAgentChatSessionId); });
+    byId('agent-chat-attach').addEventListener('click', function () { runAgentChatTerminalAction(openedAgentChatSessionId); });
     byId('diff-back').addEventListener('click', function () { backFromAgentChatDiff(); });
     byId('diff-mode-normal').addEventListener('click', function () { setAgentChatDiffMode(TicketboxTicketLogic.DIFF_MODE_NORMAL); });
     byId('diff-mode-branch').addEventListener('click', function () { setAgentChatDiffMode(TicketboxTicketLogic.DIFF_MODE_BRANCH); });
@@ -16387,8 +16399,8 @@
     byId('diff-refresh').addEventListener('click', function () { refreshAgentChatDiff(); });
     byId('diff-retry').addEventListener('click', function () { retryAgentChatDiff(); });
     byId('agent-chat-retry').addEventListener('click', function () {
-      if (agentChatState.attachErrorMessage) {
-        attachAgentChat(openedAgentChatSessionId);
+      if (agentChatState.terminalErrorMessage) {
+        runAgentChatTerminalAction(openedAgentChatSessionId);
         return;
       }
       loadAgentChat(openedAgentChatSessionId, false);
