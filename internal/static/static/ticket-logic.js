@@ -5624,6 +5624,29 @@
     return merged;
   }
 
+  function ticketGroupPager(label, page, size, total) {
+    var name = typeof label === 'string' ? label.trim() : '';
+    var prefix = name === '' ? 'Tickets' : name + ' Tickets';
+    var count = nonNegativeCount(total);
+    var pageSize = nonNegativeCount(size);
+    var pages = pageSize > 0 ? Math.max(1, Math.ceil(count / pageSize)) : 1;
+    var requested = typeof page === 'number' && isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
+    var current = Math.min(requested, pages);
+    return {
+      page: current,
+      pages: pages,
+      label: current + ' / ' + pages,
+      description: 'Page ' + current + ' of ' + pages + ' \u00b7 ' + count + (count === 1 ? ' ticket' : ' tickets'),
+      prevDisabled: current <= 1,
+      nextDisabled: current >= pages,
+      groupLabel: prefix + ' Pager',
+      prevAriaLabel: 'Previous ' + prefix + ' Page',
+      prevTitle: 'Previous ' + prefix,
+      nextAriaLabel: 'Next ' + prefix + ' Page',
+      nextTitle: 'Next ' + prefix
+    };
+  }
+
   function ticketScrollNextPage(loadedCount, batchSize) {
     var size = positiveInteger(batchSize) ? batchSize : DEFAULT_LIST_PAGE_SIZE;
     return Math.floor(nonNegativeCount(loadedCount) / size) + 1;
@@ -7437,6 +7460,7 @@
     ticketBoardColumns: ticketBoardColumns,
     ticketBoardColumnUrl: ticketBoardColumnUrl,
     ticketListAppend: ticketListAppend,
+    ticketGroupPager: ticketGroupPager,
     ticketScrollNextPage: ticketScrollNextPage,
     ticketScrollComplete: ticketScrollComplete,
     ticketScrollCanLoad: ticketScrollCanLoad,

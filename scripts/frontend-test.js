@@ -35985,6 +35985,40 @@ test('ticketScrollReloadPlan reloads the loaded extent in one request up to 200 
   assert.deepEqual(logic.ticketScrollReloadPlan(30, 10, 200), [{ page: 1, size: 30 }]);
 });
 
+test('ticketGroupPager builds compact per-status header pager bounds, labels and aria text', () => {
+  assert.deepEqual(logic.ticketGroupPager('Ready', 1, 10, 25), {
+    page: 1,
+    pages: 3,
+    label: '1 / 3',
+    description: 'Page 1 of 3 \u00b7 25 tickets',
+    prevDisabled: true,
+    nextDisabled: false,
+    groupLabel: 'Ready Tickets Pager',
+    prevAriaLabel: 'Previous Ready Tickets Page',
+    prevTitle: 'Previous Ready Tickets',
+    nextAriaLabel: 'Next Ready Tickets Page',
+    nextTitle: 'Next Ready Tickets'
+  });
+  assert.deepEqual(logic.ticketGroupPager('Draft', 2, 10, 25), {
+    page: 2,
+    pages: 3,
+    label: '2 / 3',
+    description: 'Page 2 of 3 \u00b7 25 tickets',
+    prevDisabled: false,
+    nextDisabled: false,
+    groupLabel: 'Draft Tickets Pager',
+    prevAriaLabel: 'Previous Draft Tickets Page',
+    prevTitle: 'Previous Draft Tickets',
+    nextAriaLabel: 'Next Draft Tickets Page',
+    nextTitle: 'Next Draft Tickets'
+  });
+  assert.equal(logic.ticketGroupPager('Done', 3, 10, 25).nextDisabled, true);
+  assert.equal(logic.ticketGroupPager('Closed', 1, 10, 1).description, 'Page 1 of 1 \u00b7 1 ticket');
+  assert.equal(logic.ticketGroupPager('Ready', 1, 0, 25).pages, 1);
+  assert.equal(logic.ticketGroupPager('', 1, 10, 0).groupLabel, 'Tickets Pager');
+  assert.equal(logic.ticketGroupPager('', 1, 10, 0).prevAriaLabel, 'Previous Tickets Page');
+});
+
 test('scroll batch and reload URLs carry the batch page or reload size on ticket and deleted lists', () => {
   assert.equal(logic.ticketListUrl('tickets', 2, 10, '', [], ''), '/ticket/list?page=2&size=10');
   assert.equal(logic.ticketListUrl('deleted', 2, 10, '', [], ''), '/ticket/deleted?page=2&size=10');
@@ -36031,13 +36065,13 @@ test('embedded Tickets board markup and layout switch render the board only on t
   assert.match(extractEmbeddedFunction(index, 'function narrowModeActive() {'), /return narrowMedia\.matches &&\s*\(state\.tab === TicketboxTicketLogic\.TAB_TICKETS \|\| state\.tab === TicketboxTicketLogic\.TAB_DELETED\);/);
   assert.match(
     index,
-    /function applyNarrowLayout\(\) \{[\s\S]*?var narrow = narrowModeActive\(\);[\s\S]*?var board = typeof ticketBoardActive === 'function' && ticketBoardActive\(\);[\s\S]*?classList\.toggle\('narrow-list-mode', narrow\);[\s\S]*?byId\('ticket-table-wrap'\)\.hidden = narrow \|\| board;[\s\S]*?byId\('narrow-ticket-list'\)\.hidden = !narrow;[\s\S]*?byId\('ticket-board'\)\.hidden = !board;[\s\S]*?byId\('ticket-pager'\)\.hidden = board;[\s\S]*?return narrow;/
+    /function applyNarrowLayout\(\) \{[\s\S]*?var narrow = narrowModeActive\(\);[\s\S]*?var board = typeof ticketBoardActive === 'function' && ticketBoardActive\(\);[\s\S]*?classList\.toggle\('narrow-list-mode', narrow\);[\s\S]*?byId\('ticket-table-wrap'\)\.hidden = narrow \|\| board;[\s\S]*?byId\('narrow-ticket-list'\)\.hidden = !narrow;[\s\S]*?byId\('ticket-board'\)\.hidden = !board;[\s\S]*?byId\('ticket-pager'\)\.hidden = board \|\| narrow;[\s\S]*?return narrow;/
   );
   assert.match(index, /function renderTab\(\) \{[\s\S]*?applyNarrowLayout\(\);[\s\S]*?renderTicketBoardIfActive\(\);[\s\S]*?renderAgentSummary\(\);[\s\S]*?\}/);
   assert.match(index, /async function switchTab\(tab\) \{[\s\S]*?stopTicketBoard\(\);[\s\S]*?state\.tab = tab;[\s\S]*?renderTab\(\);[\s\S]*?if \(tab === TicketboxTicketLogic\.TAB_AGENTS\) \{\s*return loadAgentsTab\(options\);/);
   assert.match(index, /async function switchTab\(tab\) \{[\s\S]*?if \(typeof ticketBoardActive === 'function' && ticketBoardActive\(\)\) \{[\s\S]*?await loadTicketBoard\(true, false\);[\s\S]*?return;\s*\}[\s\S]*?await loadList\(1\);/);
-  assert.match(index, /function onNarrowMediaChange\(\) \{[\s\S]*?if \(applyNarrowLayout\(\)\) \{\s*renderNarrowList\(currentTickets\);\s*\}[\s\S]*?if \(typeof handleTicketBoardModeChange === 'function'\) \{\s*handleTicketBoardModeChange\(\);\s*\}/);
-  assert.equal(index.includes('handleNarrowListModeChange'), false, 'Deleted breakpoint changes must keep the current page without a reload');
+  assert.match(index, /function onNarrowMediaChange\(\) \{[\s\S]*?if \(applyNarrowLayout\(\)\) \{\s*renderNarrowList\(\);\s*\}[\s\S]*?if \(typeof handleTicketBoardModeChange === 'function'\) \{\s*handleTicketBoardModeChange\(\);\s*\}[\s\S]*?if \(typeof handleNarrowListModeChange === 'function'\) \{\s*handleNarrowListModeChange\(\);\s*\}/);
+  assert.match(index, /async function handleNarrowListModeChange\(\) \{[\s\S]*?if \(state\.tab !== TicketboxTicketLogic\.TAB_DELETED\) \{\s*return;\s*\}[\s\S]*?if \(narrowModeActive\(\)\) \{\s*listSeq\+\+;\s*await refresh\(1\);\s*return;\s*\}[\s\S]*?narrowSeq\+\+;\s*try \{\s*await loadList\(1\);\s*\} catch \(err\) \{\s*showError\('page-error', err\.message\);\s*\}[\s\S]*?\}/);
   assert.match(index, /async function handleTicketBoardModeChange\(\) \{[\s\S]*?if \(state\.tab !== TicketboxTicketLogic\.TAB_TICKETS\) \{\s*return;\s*\}[\s\S]*?if \(ticketBoardActive\(\)\) \{[\s\S]*?listSeq\+\+;[\s\S]*?try \{\s*await loadTicketBoard\(true, false\);[\s\S]*?catch \(err\) \{\s*showError\('page-error', err\.message\);\s*\}[\s\S]*?return;\s*\}[\s\S]*?boardSeq\+\+;[\s\S]*?refresh\(1\);[\s\S]*?\}/);
 });
 
@@ -36474,11 +36508,10 @@ test('embedded ticket plan loader requests sequential reload chunks and stops ea
   assert.equal(single.empty, false);
 });
 
-test('embedded ticket list restores pagination for narrow lists and the Deleted table with no scroll loading state', () => {
+test('embedded desktop Deleted list keeps shared pager loading with no scroll loading state', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /var state = \{\s*tab: 'agents',\s*page: 1,\s*size: TicketboxTicketLogic\.DEFAULT_LIST_PAGE_SIZE,\s*total: 0,\s*statusesLoaded: false,\s*statuses: \[\],\s*maxTitleLen: 0,\s*maxHomeLen: 0\s*\};/);
   assert.match(index, /function listUrl\(page\) \{[\s\S]*?TicketboxTicketLogic\.ticketListUrl\([\s\S]*?state\.tab,[\s\S]*?page,[\s\S]*?state\.size,[\s\S]*?byId\('filter-q'\)\.value,[\s\S]*?selectedStatuses\(\),[\s\S]*?homeFilter/);
-  assert.match(index, /function stopTicketBoard\(\) \{\s*boardSeq\+\+;\s*boardFocusKey = '';\s*listSeq\+\+;\s*clearScrollPaging\(\);\s*\}/);
   const loadBody = extractEmbeddedFunction(index, 'async function loadList(page) {');
   assert.match(loadBody, /var seq = \+\+listSeq;\s*loadAgentSummary\(\);\s*var data;\s*try \{\s*data = await requestData\(listUrl\(page\)\);\s*\} catch \(err\) \{\s*if \(seq === listSeq\) \{\s*throw err;\s*\}\s*return;\s*\}\s*if \(seq !== listSeq\) \{\s*return;\s*\}\s*renderList\(data\);/);
   const renderListBody = extractEmbeddedFunction(index, 'function renderList(data) {');
@@ -36488,7 +36521,7 @@ test('embedded ticket list restores pagination for narrow lists and the Deleted 
   assert.match(renderPager, /var size = state\.size > 0 \? state\.size : 1;\s*var pages = Math\.max\(1, Math\.ceil\(state\.total \/ size\)\);/);
   assert.match(renderPager, /byId\('page-info'\)\.textContent =\s*'Page ' \+ state\.page \+ ' of ' \+ pages \+ ' \\u00b7 ' \+ state\.total \+ \(state\.total === 1 \? ' ticket' : ' tickets'\);/);
   assert.match(renderPager, /byId\('prev'\)\.disabled = state\.page <= 1 \|\| ticketPagePending;\s*byId\('next'\)\.disabled = state\.page >= pages \|\| ticketPagePending;/);
-  assert.equal(/loadMoreList|ticketListCanLoadMore|setLoadedListTickets|bindNarrowScrollPaging|bindTableScrollPaging|handleNarrowListModeChange|tableLoadingRow|tableSentinelRow|listTickets\(/.test(index), false, 'ticket list scroll loading code must be removed');
+  assert.equal(/loadMoreList|ticketListCanLoadMore|setLoadedListTickets|bindNarrowScrollPaging|bindTableScrollPaging|tableLoadingRow|tableSentinelRow|listTickets\(/.test(index), false, 'ticket list scroll loading code must be removed');
   assert.equal(index.includes('ticket-list-loading-row'), false, 'Deleted table loading row must be removed');
   const renderTableBody = extractEmbeddedFunction(index, 'function renderTable(tickets) {');
   assert.match(renderTableBody, /renderTicketBoardIfActive\(\);/);
@@ -36496,12 +36529,6 @@ test('embedded ticket list restores pagination for narrow lists and the Deleted 
   assert.equal(renderTableBody.includes('tableLoadingRow'), false);
   assert.equal(renderTableBody.includes('tableSentinelRow'), false);
   assert.equal(renderTableBody.includes('bindTableScrollPaging'), false);
-  const renderNarrow = extractEmbeddedFunction(index, 'function renderNarrowList(tickets) {');
-  assert.match(renderNarrow, /TicketboxTicketLogic\.statusGroups\(list, state\.statuses\)\.forEach\(function \(group\) \{\s*root\.appendChild\(narrowGroup\(group, list, deleted\)\);\s*\}\);\s*\}/);
-  assert.equal(renderNarrow.includes('listLoadingNode'), false);
-  assert.equal(renderNarrow.includes('listSentinelNode'), false);
-  assert.equal(renderNarrow.includes('bindNarrowScrollPaging'), false);
-  assert.equal(renderNarrow.includes('state.loadingMore'), false);
   const style = index.match(/<style>([\s\S]*?)<\/style>/)[1];
   assert.ok(style.match(/\.ticket-list-loading\s*\{[^}]*\}/), 'board column loading row style must stay');
   assert.ok(style.match(/\.ticket-list-sentinel\s*\{[^}]*\}/), 'board column sentinel style must stay');
@@ -36590,6 +36617,287 @@ test('embedded ticket list loader requests one page at a time, discards stale pa
   assert.equal(changeCtx.ticketPagePending, false);
   assert.equal(changeNodes.next.disabled, false);
   assert.equal(changeNodes.prev.disabled, false);
+});
+
+test('embedded narrow ticket groups render compact header pagers and load per-status pages', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var narrowSeq = 0;\s*var narrowTokens = Object\.create\(null\);\s*var narrowState = Object\.create\(null\);/);
+  assert.match(index, /function narrowGroupUrl\(status, page\) \{[\s\S]*?TicketboxTicketLogic\.ticketListUrl\([\s\S]*?state\.tab,[\s\S]*?page,[\s\S]*?state\.size,[\s\S]*?byId\('filter-q'\)\.value,[\s\S]*?\[status\],[\s\S]*?homeFilter/);
+  assert.match(index, /function visibleNarrowColumns\(\) \{\s*return TicketboxTicketLogic\.ticketBoardColumns\(state\.statuses, selectedStatuses\(\)\);\s*\}/);
+  assert.match(index, /function narrowGroupState\(status\) \{\s*if \(!narrowState\[status\]\) \{\s*narrowState\[status\] = \{ page: 1, size: state\.size, total: 0, tickets: \[\], pending: false, loaded: false \};\s*\}\s*return narrowState\[status\];\s*\}/);
+  const pagerNode = extractEmbeddedFunction(index, 'function ticketGroupPagerNode(entry) {');
+  assert.match(pagerNode, /TicketboxTicketLogic\.ticketGroupPager\(entry\.label, entry\.group\.page, entry\.group\.size, entry\.group\.total\)/);
+  assert.match(pagerNode, /pagerWrap\.className = 'agent-split-section-pager';/);
+  assert.match(pagerNode, /prev\.textContent = '\\u2039';/);
+  assert.match(pagerNode, /prev\.disabled = pager\.prevDisabled \|\| entry\.group\.pending;/);
+  assert.match(pagerNode, /loadNarrowGroupPage\(entry\.status, pager\.page - 1\)/);
+  assert.match(pagerNode, /info\.className = 'agent-split-pager-info';[\s\S]*?info\.textContent = pager\.label;/);
+  assert.match(pagerNode, /next\.textContent = '\\u203a';/);
+  assert.match(pagerNode, /next\.disabled = pager\.nextDisabled \|\| entry\.group\.pending;/);
+  assert.match(pagerNode, /loadNarrowGroupPage\(entry\.status, pager\.page \+ 1\)/);
+  const narrowGroup = extractEmbeddedFunction(index, 'function narrowGroup(entry, allTickets, deleted) {');
+  assert.match(narrowGroup, /section\.className = 'narrow-group narrow-ticket-group';/);
+  assert.match(narrowGroup, /head\.className = 'narrow-group-head narrow-compact-head';/);
+  assert.match(narrowGroup, /toggle\.className = 'narrow-group-toggle';/);
+  assert.match(narrowGroup, /toggle\.setAttribute\('aria-expanded', String\(!collapsed\)\);/);
+  assert.match(narrowGroup, /count\.textContent = group\.total \+ \(group\.total === 1 \? ' ticket' : ' tickets'\);/);
+  assert.match(narrowGroup, /var pagerNode = ticketGroupPagerNode\(entry\);[\s\S]*?head\.appendChild\(toggle\);\s*head\.appendChild\(pagerNode\);/);
+  assert.match(narrowGroup, /head\.addEventListener\('click', function \(event\) \{[\s\S]*?if \(target && \(toggle\.contains\(target\) \|\| pagerNode\.contains\(target\)\)\) \{\s*return;\s*\}[\s\S]*?toggleGroup\(\);/);
+  assert.match(narrowGroup, /var nowCollapsed = !\(collapsedNarrowGroups\[status\] === true\);\s*collapsedNarrowGroups\[status\] = nowCollapsed;/);
+  const renderNarrow = extractEmbeddedFunction(index, 'function renderNarrowList() {');
+  assert.match(renderNarrow, /var view = narrowVisibleGroups\(\);[\s\S]*?if \(view\.groups\.length === 0\) \{[\s\S]*?empty\.className = 'narrow-empty';[\s\S]*?empty\.textContent = deleted \? 'No deleted tickets\.' : 'No tickets yet\.';[\s\S]*?\}[\s\S]*?view\.groups\.forEach\(function \(entry\) \{\s*root\.appendChild\(narrowGroup\(entry, view\.tickets, deleted\)\);\s*\}\);/);
+  const visible = extractEmbeddedFunction(index, 'function narrowVisibleGroups() {');
+  assert.match(visible, /var group = narrowState\[column\.status\];\s*if \(!group \|\| !group\.loaded \|\| group\.total <= 0\) \{\s*return;\s*\}/);
+  const viewUpdate = extractEmbeddedFunction(index, 'function renderNarrowGroupsView() {');
+  assert.match(viewUpdate, /var view = narrowVisibleGroups\(\);\s*currentTickets = view\.tickets;\s*spawnSelection = TicketboxTicketLogic\.reconcileSpawnSelection\(spawnSelection, currentTickets\);\s*state\.page = 2;\s*renderNarrowList\(\);\s*renderBulkSpawnBar\(\);\s*syncOpenViewAgentAttachment\(currentTickets\);/);
+  const loadGroups = extractEmbeddedFunction(index, 'async function loadNarrowGroups(resetPages, quiet, statusesOnly) {');
+  assert.match(loadGroups, /var generation = \+\+narrowSeq;[\s\S]*?if \(resetPages && !Array\.isArray\(statusesOnly\)\) \{\s*previousState = narrowState;\s*narrowState = Object\.create\(null\);\s*\}[\s\S]*?fetchNarrowGroupPage\(column\.status, group\.page, generation, token\)[\s\S]*?applyNarrowGroupResults\(results, quiet, true\)[\s\S]*?if \(previousState && !applied\) \{\s*narrowState = previousState;\s*renderNarrowGroupsView\(\);\s*\}[\s\S]*?var missing = visibleNarrowColumns\(\)\.filter\(function \(column\) \{\s*return !narrowState\[column\.status\];\s*\}\)[\s\S]*?if \(applied && missing\.length > 0\) \{\s*await loadNarrowGroups\(true, quiet, missing\);\s*\}/);
+  assert.match(index, /function refresh\(page, quiet\) \{[\s\S]*?if \(typeof ticketBoardActive === 'function' && ticketBoardActive\(\)\)[\s\S]*?if \(typeof narrowModeActive === 'function' && narrowModeActive\(\)\) \{[\s\S]*?await loadNarrowGroups\(!\(page > 1\), quiet\);/);
+  assert.match(index, /async function switchTab\(tab\) \{[\s\S]*?if \(typeof narrowModeActive === 'function' && narrowModeActive\(\)\) \{\s*await refresh\(1\);\s*return;\s*\}[\s\S]*?await loadList\(1\);/);
+  const style = index.match(/<style>([\s\S]*?)<\/style>/)[1];
+  assert.match(style, /\.narrow-group-head\.narrow-compact-head\s*\{[^}]*\}/);
+  assert.match(style, /\.narrow-ticket-group\.is-collapsed \.narrow-group-head\s*\{[^}]*\}/);
+});
+
+test('embedded narrow group apply keeps rows on page failure, updates metadata and discards stale results', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    'var narrowSeq = 4;',
+    'var narrowTokens = { ready: 2, draft: 1 };',
+    'var narrowState = {};',
+    'function visibleNarrowColumns() { return [{ status: "ready", label: "Ready" }, { status: "draft", label: "Draft" }]; }',
+    extractEmbeddedFunction(index, 'function narrowGroupState(status) {'),
+    extractEmbeddedFunction(index, 'function narrowResponseApplies(result, active) {'),
+    extractEmbeddedFunction(index, 'function narrowVisibleGroups() {'),
+    extractEmbeddedFunction(index, 'function renderNarrowGroupsView() {'),
+    extractEmbeddedFunction(index, 'function applyNarrowGroupResults(results, quiet, updateMetadata) {')
+  ].join('\n');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    active: true,
+    state: { size: 10, statuses: [], statusesLoaded: false, maxTitleLen: 0, maxHomeLen: 0 },
+    spawnSelection: [],
+    errors: [],
+    warnings: 0,
+    narrowRendered: 0,
+    filterRendered: 0,
+    limits: 0,
+    bulk: 0,
+    synced: [],
+    narrowModeActive() { return sandbox.active; },
+    ticketBoardActive() { return false; },
+    renderStatusFilters() { sandbox.filterRendered += 1; },
+    applyLimits() { sandbox.limits += 1; },
+    byId() { return { disabled: false }; },
+    renderNarrowList() { sandbox.narrowRendered += 1; },
+    renderBulkSpawnBar() { sandbox.bulk += 1; },
+    syncOpenViewAgentAttachment(tickets) { sandbox.synced.push(tickets.length); },
+    showError(id, message) { sandbox.errors.push([id, message]); },
+    console: { warn() { sandbox.warnings += 1; } }
+  };
+  vm.runInNewContext(source, sandbox);
+  const metadata = { statuses: [{ value: 'ready', label: 'Ready' }, { value: 'draft', label: 'Draft' }], maxTitleLen: 40, maxHomeLen: 20 };
+  await sandbox.applyNarrowGroupResults([{
+    status: 'ready', page: 1, generation: 4, token: 2,
+    data: { page: 1, total: 25, tickets: [{ id: 'r1' }, { id: 'r2' }], statuses: metadata.statuses, maxTitleLen: 40, maxHomeLen: 20 }
+  }, {
+    status: 'draft', page: 1, generation: 4, token: 1,
+    data: { page: 1, total: 5, tickets: [{ id: 'd1' }], statuses: metadata.statuses, maxTitleLen: 99, maxHomeLen: 99 }
+  }], false, true);
+  assert.deepEqual(Array.from(sandbox.errors), [['page-error', '']]);
+  assert.equal(sandbox.filterRendered, 1);
+  assert.equal(sandbox.limits, 1);
+  assert.deepEqual(Array.from(sandbox.state.statuses, (status) => status.value), ['ready', 'draft']);
+  assert.equal(sandbox.state.maxTitleLen, 40, 'metadata must come from the first response');
+  assert.equal(sandbox.state.maxHomeLen, 20);
+  assert.deepEqual({
+    page: sandbox.narrowState.ready.page,
+    size: sandbox.narrowState.ready.size,
+    total: sandbox.narrowState.ready.total,
+    pending: sandbox.narrowState.ready.pending,
+    loaded: sandbox.narrowState.ready.loaded
+  }, { page: 1, size: 10, total: 25, pending: false, loaded: true });
+  assert.deepEqual(Array.from(sandbox.narrowState.ready.tickets, (ticket) => ticket.id), ['r1', 'r2']);
+  assert.deepEqual(Array.from(sandbox.narrowState.draft.tickets, (ticket) => ticket.id), ['d1']);
+  assert.equal(sandbox.narrowState.draft.total, 5);
+  assert.equal(sandbox.state.page, 2);
+  assert.deepEqual(Array.from(sandbox.currentTickets, (ticket) => ticket.id), ['r1', 'r2', 'd1']);
+  assert.deepEqual(Array.from(sandbox.synced), [3]);
+  sandbox.errors.length = 0;
+  sandbox.narrowState.draft.pending = true;
+  await sandbox.applyNarrowGroupResults([{
+    status: 'draft', page: 1, generation: 4, token: 1, error: new Error('boom')
+  }], false, false);
+  assert.equal(sandbox.warnings, 1);
+  assert.equal(sandbox.narrowState.draft.pending, false);
+  assert.deepEqual(Array.from(sandbox.narrowState.draft.tickets, (ticket) => ticket.id), ['d1']);
+  assert.deepEqual(Array.from(sandbox.errors), [['page-error', 'boom']]);
+  sandbox.errors.length = 0;
+  await sandbox.applyNarrowGroupResults([{
+    status: 'draft', page: 1, generation: 4, token: 1, error: new Error('quiet boom')
+  }], true, false);
+  assert.deepEqual(Array.from(sandbox.errors), []);
+  const rendersBeforeStale = sandbox.narrowRendered;
+  sandbox.narrowTokens.ready = 9;
+  await sandbox.applyNarrowGroupResults([{
+    status: 'ready', page: 1, generation: 4, token: 2,
+    data: { page: 1, total: 99, tickets: [{ id: 'stale' }] }
+  }], false, false);
+  assert.equal(sandbox.narrowState.ready.total, 25);
+  assert.equal(sandbox.narrowRendered, rendersBeforeStale);
+  sandbox.narrowTokens.ready = 9;
+  await sandbox.applyNarrowGroupResults([{
+    status: 'ready', page: 2, generation: 4, token: 9,
+    data: { page: 2, total: 25, tickets: [{ id: 'r3' }] }
+  }], false, false);
+  assert.equal(sandbox.narrowState.ready.page, 2);
+  assert.deepEqual(Array.from(sandbox.narrowState.ready.tickets, (ticket) => ticket.id), ['r3']);
+  assert.equal(sandbox.state.page, 2);
+});
+
+test('embedded narrow group loader requests each visible status and group pager clicks are single-flight', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const loaderSource = [
+    'var narrowSeq = 0;',
+    'var narrowTokens = Object.create(null);',
+    'var narrowState = Object.create(null);',
+    'var visible = [{ status: "ready", label: "Ready" }, { status: "draft", label: "Draft" }];',
+    'function narrowModeActive() { return true; }',
+    'function ticketBoardActive() { return false; }',
+    'function loadAgentSummary() {}',
+    'function visibleNarrowColumns() { return visible; }',
+    extractEmbeddedFunction(index, 'function narrowGroupState(status) {'),
+    extractEmbeddedFunction(index, 'function nextNarrowToken(status) {'),
+    extractEmbeddedFunction(index, 'async function loadNarrowGroups(resetPages, quiet, statusesOnly) {')
+  ].join('\n');
+  function makeLoaderSandbox() {
+    const responses = [];
+    const sandbox = {
+      fetches: [],
+      applies: [],
+      renders: 0,
+      state: { size: 10 },
+      fetchNarrowGroupPage(status, page, generation, token) {
+        sandbox.fetches.push({ status, page, generation, token });
+        return new Promise((resolve) => responses.push({ resolve, status, page, generation, token }));
+      },
+      renderNarrowGroupsView() { sandbox.renders += 1; },
+      applyNarrowGroupResults(results, quiet, updateMetadata) {
+        sandbox.applies.push({ results, quiet, updateMetadata });
+        return Promise.resolve(true);
+      },
+      TicketboxTicketLogic: logic
+    };
+    vm.runInNewContext(loaderSource, sandbox);
+    return { sandbox, responses };
+  }
+  const first = makeLoaderSandbox();
+  const pending = first.sandbox.loadNarrowGroups(true, false);
+  assert.deepEqual(Array.from(first.sandbox.fetches), [
+    { status: 'ready', page: 1, generation: 1, token: 1 },
+    { status: 'draft', page: 1, generation: 1, token: 1 }
+  ]);
+  assert.equal(first.sandbox.narrowSeq, 1);
+  assert.equal(first.sandbox.narrowState.ready.pending, true);
+  assert.equal(first.sandbox.narrowState.draft.pending, true);
+  assert.equal(first.sandbox.renders, 1);
+  assert.equal(first.sandbox.applies.length, 0);
+  first.responses[0].resolve({ status: 'ready', page: 1, generation: 1, token: 1, data: { total: 1, tickets: [] } });
+  first.responses[1].resolve({ status: 'draft', page: 1, generation: 1, token: 1, data: { total: 0, tickets: [] } });
+  await pending;
+  assert.equal(first.sandbox.applies.length, 1);
+  assert.deepEqual(Array.from(first.sandbox.applies[0].results, (result) => result.status), ['ready', 'draft']);
+  assert.equal(first.sandbox.applies[0].quiet, false);
+  assert.equal(first.sandbox.applies[0].updateMetadata, true);
+
+  const reload = makeLoaderSandbox();
+  reload.sandbox.visible = [{ status: 'ready', label: 'Ready' }];
+  reload.sandbox.narrowState = { ready: { page: 2, size: 10, total: 25, tickets: [{ id: 'r' }], pending: false, loaded: true } };
+  const reloadPending = reload.sandbox.loadNarrowGroups(false, true);
+  assert.deepEqual(Array.from(reload.sandbox.fetches), [{ status: 'ready', page: 2, generation: 1, token: 1 }]);
+  reload.responses[0].resolve({ status: 'ready', page: 2, generation: 1, token: 1, data: { total: 25, tickets: [] } });
+  await reloadPending;
+
+  const reset = makeLoaderSandbox();
+  reset.sandbox.visible = [{ status: 'ready', label: 'Ready' }];
+  reset.sandbox.narrowState = { ready: { page: 2, size: 10, total: 25, tickets: [{ id: 'r' }], pending: false, loaded: true } };
+  const resetPending = reset.sandbox.loadNarrowGroups(true, false);
+  assert.deepEqual(Array.from(reset.sandbox.fetches), [{ status: 'ready', page: 1, generation: 1, token: 1 }]);
+  assert.equal(reset.sandbox.narrowState.ready.page, 1);
+  reset.responses[0].resolve({ status: 'ready', page: 1, generation: 1, token: 1, data: { total: 25, tickets: [] } });
+  await resetPending;
+
+  const discovered = makeLoaderSandbox();
+  discovered.sandbox.applyNarrowGroupResults = () => {
+    discovered.sandbox.visible = [{ status: 'ready', label: 'Ready' }, { status: 'blocked', label: 'Blocked' }];
+    return Promise.resolve(true);
+  };
+  const discoveredPending = discovered.sandbox.loadNarrowGroups(true, false);
+  discovered.responses[0].resolve({ status: 'ready', page: 1, generation: 1, token: 1, data: { total: 1, tickets: [] } });
+  discovered.responses[1].resolve({ status: 'draft', page: 1, generation: 1, token: 1, data: { total: 0, tickets: [] } });
+  for (let i = 0; i < 10 && discovered.responses.length < 3; i += 1) {
+    await Promise.resolve();
+  }
+  assert.equal(discovered.responses.length, 3);
+  discovered.responses[2].resolve({ status: 'blocked', page: 1, generation: 2, token: 1, data: { total: 0, tickets: [] } });
+  await discoveredPending;
+  assert.deepEqual(Array.from(discovered.sandbox.fetches), [
+    { status: 'ready', page: 1, generation: 1, token: 1 },
+    { status: 'draft', page: 1, generation: 1, token: 1 },
+    { status: 'blocked', page: 1, generation: 2, token: 1 }
+  ], 'follow-up must load only newly discovered statuses');
+
+  const failedReset = makeLoaderSandbox();
+  failedReset.sandbox.visible = [{ status: 'ready', label: 'Ready' }];
+  failedReset.sandbox.narrowState = { ready: { page: 2, size: 10, total: 25, tickets: [{ id: 'old' }], pending: false, loaded: true } };
+  failedReset.sandbox.applyNarrowGroupResults = () => Promise.resolve(false);
+  const failedResetPending = failedReset.sandbox.loadNarrowGroups(true, false);
+  failedReset.responses[0].resolve({ status: 'ready', error: new Error('boom'), generation: 1, token: 1 });
+  await failedResetPending;
+  assert.equal(failedReset.sandbox.narrowState.ready.page, 2);
+  assert.deepEqual(Array.from(failedReset.sandbox.narrowState.ready.tickets, (ticket) => ticket.id), ['old']);
+  assert.equal(failedReset.sandbox.renders, 2);
+
+  const pagerSource = [
+    'var narrowSeq = 3;',
+    'var narrowTokens = {};',
+    'var narrowState = { ready: { page: 1, size: 10, total: 25, tickets: [{ id: "r1" }], pending: false, loaded: true } };',
+    'function narrowModeActive() { return true; }',
+    'function ticketBoardActive() { return false; }',
+    'function visibleNarrowColumns() { return [{ status: "ready", label: "Ready" }]; }',
+    extractEmbeddedFunction(index, 'function narrowGroupState(status) {'),
+    extractEmbeddedFunction(index, 'function nextNarrowToken(status) {'),
+    extractEmbeddedFunction(index, 'async function loadNarrowGroupPage(status, page) {')
+  ].join('\n');
+  const pagerPromises = [];
+  const pagerRenders = [];
+  const pagerApplies = [];
+  const pagerSandbox = {
+    state: { size: 10 },
+    renderNarrowList() { pagerRenders.push(pagerSandbox.narrowState.ready.pending); },
+    fetchNarrowGroupPage(status, page, generation, token) {
+      pagerSandbox.fetches.push({ status, page, generation, token });
+      return new Promise((resolve) => pagerPromises.push({ resolve, status, page, generation, token }));
+    },
+    applyNarrowGroupResults(results, quiet, updateMetadata) {
+      pagerApplies.push({ results, quiet, updateMetadata });
+      pagerSandbox.narrowState.ready.pending = false;
+      return Promise.resolve();
+    },
+    fetches: []
+  };
+  vm.runInNewContext(pagerSource, pagerSandbox);
+  const one = pagerSandbox.loadNarrowGroupPage('ready', 2);
+  const two = pagerSandbox.loadNarrowGroupPage('ready', 3);
+  assert.deepEqual(Array.from(pagerSandbox.fetches), [{ status: 'ready', page: 2, generation: 3, token: 1 }]);
+  assert.deepEqual(pagerRenders, [true]);
+  pagerPromises[0].resolve({ status: 'ready', page: 2, generation: 3, token: 1, data: { page: 2, total: 25, tickets: [{ id: 'r11' }] } });
+  await one;
+  await two;
+  assert.equal(pagerApplies.length, 1);
+  assert.equal(pagerApplies[0].results[0].page, 2);
+  assert.equal(pagerApplies[0].quiet, false);
+  assert.equal(pagerApplies[0].updateMetadata, false);
 });
 
 test('embedded Tickets board catches mode-change load errors and applies results with hoisted active state', () => {

@@ -2550,6 +2550,11 @@
     gap: 6px;
     padding: 4px 6px 4px 4px;
   }
+  .narrow-group-head.narrow-compact-head {
+    min-width: 0;
+    gap: 6px;
+    padding: 4px 6px 4px 4px;
+  }
   .narrow-group-toggle {
     flex: 1 1 auto;
     display: flex;
@@ -2569,6 +2574,7 @@
   .narrow-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .narrow-group-toggle[aria-expanded="false"] .narrow-group-chevron { transform: rotate(-90deg); }
   .narrow-agent-group.is-collapsed .narrow-group-head { border-bottom: none; border-radius: 10px; }
+  .narrow-ticket-group.is-collapsed .narrow-group-head { border-bottom: none; border-radius: 10px; }
   .agents-split-sections.agents-narrow-groups {
     display: flex;
     flex-direction: column;
@@ -3715,6 +3721,9 @@
   var viewCopyFeedbackTimer = null;
   var listSeq = 0;
   var ticketPagePending = false;
+  var narrowSeq = 0;
+  var narrowTokens = Object.create(null);
+  var narrowState = Object.create(null);
   var boardSeq = 0;
   var boardTokens = Object.create(null);
   var boardFilterKey = '';
@@ -5853,6 +5862,10 @@
       } catch (err) {
         showError('page-error', err.message);
       }
+      return;
+    }
+    if (typeof narrowModeActive === 'function' && narrowModeActive()) {
+      await refresh(1);
       return;
     }
     window.clearTimeout(homeKeywordTimer);
@@ -11384,6 +11397,7 @@
 
   function stopTicketBoard() {
     boardSeq++;
+    narrowSeq++;
     boardFocusKey = '';
     listSeq++;
     clearScrollPaging();
@@ -11396,6 +11410,7 @@
     boardFocusKey = '';
     if (ticketBoardActive()) {
       listSeq++;
+      narrowSeq++;
       boardFilterKey = '';
       try {
         await loadTicketBoard(true, false);
@@ -11405,7 +11420,25 @@
       return;
     }
     boardSeq++;
+    listSeq++;
     refresh(1);
+  }
+
+  async function handleNarrowListModeChange() {
+    if (state.tab !== TicketboxTicketLogic.TAB_DELETED) {
+      return;
+    }
+    if (narrowModeActive()) {
+      listSeq++;
+      await refresh(1);
+      return;
+    }
+    narrowSeq++;
+    try {
+      await loadList(1);
+    } catch (err) {
+      showError('page-error', err.message);
+    }
   }
 
   function renderTicketBoardIfActive() {
@@ -11675,6 +11708,16 @@
       }
       return;
     }
+    if (typeof narrowModeActive === 'function' && narrowModeActive()) {
+      try {
+        await loadNarrowGroups(!(page > 1), quiet);
+      } catch (err) {
+        if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
+          showError('page-error', err.message || 'Request failed');
+        }
+      }
+      return;
+    }
     try {
       await loadList(page);
     } catch (err) {
@@ -11874,23 +11917,26 @@
     byId('ticket-table-wrap').hidden = narrow || board;
     byId('narrow-ticket-list').hidden = !narrow;
     byId('ticket-board').hidden = !board;
-    byId('ticket-pager').hidden = board;
+    byId('ticket-pager').hidden = board || narrow;
     updateTabFade();
     return narrow;
   }
 
-  function renderNarrowIfActive(tickets) {
+  function renderNarrowIfActive() {
     if (applyNarrowLayout()) {
-      renderNarrowList(tickets);
+      renderNarrowList();
     }
   }
 
   function onNarrowMediaChange() {
     if (applyNarrowLayout()) {
-      renderNarrowList(currentTickets);
+      renderNarrowList();
     }
     if (typeof handleTicketBoardModeChange === 'function') {
       handleTicketBoardModeChange();
+    }
+    if (typeof handleNarrowListModeChange === 'function') {
+      handleNarrowListModeChange();
     }
     if (state.tab === TicketboxTicketLogic.TAB_DIFF) {
       renderAgentChatDiffContent();
@@ -11909,50 +11955,315 @@
     renderAgentChatContextUsage();
   }
 
-  function renderNarrowList(tickets) {
+  function visibleNarrowColumns() {
+    return TicketboxTicketLogic.ticketBoardColumns(state.statuses, selectedStatuses());
+  }
+
+  function narrowGroupState(status) {
+    if (!narrowState[status]) {
+      narrowState[status] = { page: 1, size: state.size, total: 0, tickets: [], pending: false, loaded: false };
+    }
+    return narrowState[status];
+  }
+
+  function nextNarrowToken(status) {
+    narrowTokens[status] = (narrowTokens[status] || 0) + 1;
+    return narrowTokens[status];
+  }
+
+  function narrowGroupUrl(status, page) {
+    return TicketboxTicketLogic.ticketListUrl(
+      state.tab,
+      page,
+      state.size,
+      byId('filter-q').value,
+      [status],
+      homeFilter
+    );
+  }
+
+  function fetchNarrowGroupPage(status, page, generation, token) {
+    return requestData(narrowGroupUrl(status, page)).then(function (data) {
+      return { status: status, page: page, data: data, generation: generation, token: token };
+    });
+  }
+
+  function narrowResponseApplies(result, active) {
+    if (!result || !active || active.active !== true) {
+      return false;
+    }
+    if (result.generation !== active.generation) {
+      return false;
+    }
+    if (!Array.isArray(active.statuses) || active.statuses.indexOf(result.status) === -1) {
+      return false;
+    }
+    if (!active.tokens || active.tokens[result.status] === undefined || result.token !== active.tokens[result.status]) {
+      return false;
+    }
+    return true;
+  }
+
+  function narrowVisibleGroups() {
+    var groups = [];
+    var tickets = [];
+    visibleNarrowColumns().forEach(function (column) {
+      var group = narrowState[column.status];
+      if (!group || !group.loaded || group.total <= 0) {
+        return;
+      }
+      groups.push({ status: column.status, label: column.label, group: group });
+      tickets = tickets.concat(group.tickets);
+    });
+    return { groups: groups, tickets: tickets };
+  }
+
+  function renderNarrowGroupsView() {
+    var view = narrowVisibleGroups();
+    currentTickets = view.tickets;
+    spawnSelection = TicketboxTicketLogic.reconcileSpawnSelection(spawnSelection, currentTickets);
+    state.page = 2;
+    renderNarrowList();
+    renderBulkSpawnBar();
+    syncOpenViewAgentAttachment(currentTickets);
+  }
+
+  async function applyNarrowGroupResults(results, quiet, updateMetadata) {
+    var firstError = null;
+    var metadataData = null;
+    var appliedAny = false;
+    var succeeded = false;
+    var active = {
+      active: narrowModeActive() && !ticketBoardActive(),
+      generation: narrowSeq,
+      statuses: visibleNarrowColumns().map(function (column) { return column.status; }),
+      tokens: narrowTokens
+    };
+    results.forEach(function (result) {
+      if (result.error) {
+        console.warn('Failed to load narrow tickets for ' + result.status, result.error);
+      }
+      if (!narrowResponseApplies(result, active)) {
+        return;
+      }
+      appliedAny = true;
+      var group = narrowGroupState(result.status);
+      group.pending = false;
+      if (result.error) {
+        if (!firstError) {
+          firstError = result.error;
+        }
+        return;
+      }
+      if (updateMetadata && !metadataData) {
+        metadataData = result.data;
+      }
+      var data = result.data || {};
+      group.page = typeof data.page === 'number' && isFinite(data.page) && data.page > 0 ? data.page : result.page || group.page;
+      group.size = state.size;
+      group.total = typeof data.total === 'number' && data.total >= 0 ? data.total : 0;
+      group.tickets = Array.isArray(data.tickets) ? data.tickets : [];
+      group.loaded = true;
+      succeeded = true;
+    });
+    if (!appliedAny) {
+      return false;
+    }
+    if (updateMetadata && metadataData) {
+      state.statuses = Array.isArray(metadataData.statuses) ? metadataData.statuses : state.statuses;
+      state.statusesLoaded = state.statuses.length > 0;
+      state.maxTitleLen = metadataData.maxTitleLen || state.maxTitleLen;
+      state.maxHomeLen = metadataData.maxHomeLen || state.maxHomeLen;
+      renderStatusFilters();
+      applyLimits();
+      byId('new-ticket').disabled = !state.statusesLoaded;
+    }
+    renderNarrowGroupsView();
+    if (firstError) {
+      if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
+        showError('page-error', firstError.message || 'Request failed');
+      }
+      return succeeded;
+    }
+    if (updateMetadata) {
+      showError('page-error', '');
+    }
+    return succeeded;
+  }
+
+  async function loadNarrowGroups(resetPages, quiet, statusesOnly) {
+    if (!narrowModeActive() || ticketBoardActive()) {
+      return;
+    }
+    var generation = ++narrowSeq;
+    loadAgentSummary();
+    var columns = visibleNarrowColumns();
+    if (Array.isArray(statusesOnly)) {
+      columns = columns.filter(function (column) {
+        return statusesOnly.indexOf(column.status) !== -1;
+      });
+    }
+    var requestedStatuses = columns.map(function (column) { return column.status; });
+    var previousState = null;
+    if (resetPages && !Array.isArray(statusesOnly)) {
+      previousState = narrowState;
+      narrowState = Object.create(null);
+    }
+    var resultsPromise = Promise.all(columns.map(function (column) {
+      var group = narrowGroupState(column.status);
+      if (resetPages) {
+        group.page = 1;
+      }
+      group.pending = true;
+      var token = nextNarrowToken(column.status);
+      return fetchNarrowGroupPage(column.status, group.page, generation, token).catch(function (err) {
+        return { status: column.status, page: group.page, error: err, generation: generation, token: token };
+      });
+    }));
+    renderNarrowGroupsView();
+    var results = await resultsPromise;
+    var applied = await applyNarrowGroupResults(results, quiet, true);
+    if (!narrowModeActive() || generation !== narrowSeq) {
+      return;
+    }
+    if (previousState && !applied) {
+      narrowState = previousState;
+      renderNarrowGroupsView();
+    }
+    var missing = visibleNarrowColumns().filter(function (column) {
+      return !narrowState[column.status];
+    }).map(function (column) { return column.status; });
+    if (applied && missing.length > 0) {
+      await loadNarrowGroups(true, quiet, missing);
+    }
+  }
+
+  async function loadNarrowGroupPage(status, page) {
+    if (!narrowModeActive() || ticketBoardActive()) {
+      return;
+    }
+    var group = narrowGroupState(status);
+    if (group.pending) {
+      return;
+    }
+    if (visibleNarrowColumns().every(function (column) { return column.status !== status; })) {
+      return;
+    }
+    var generation = narrowSeq;
+    var token = nextNarrowToken(status);
+    group.pending = true;
+    renderNarrowList();
+    var result;
+    try {
+      result = await fetchNarrowGroupPage(status, page, generation, token);
+    } catch (err) {
+      result = { status: status, page: page, error: err, generation: generation, token: token };
+    }
+    await applyNarrowGroupResults([result], false, false);
+  }
+
+  function ticketGroupPagerNode(entry) {
+    var pager = TicketboxTicketLogic.ticketGroupPager(entry.label, entry.group.page, entry.group.size, entry.group.total);
+    var pagerWrap = document.createElement('div');
+    pagerWrap.className = 'agent-split-section-pager';
+    pagerWrap.setAttribute('role', 'group');
+    pagerWrap.setAttribute('aria-label', pager.groupLabel);
+    var prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'agent-split-pager-button';
+    prev.textContent = '\u2039';
+    prev.disabled = pager.prevDisabled || entry.group.pending;
+    prev.setAttribute('aria-label', pager.prevAriaLabel);
+    prev.title = pager.prevTitle;
+    prev.addEventListener('click', function () {
+      loadNarrowGroupPage(entry.status, pager.page - 1);
+    });
+    var info = document.createElement('span');
+    info.className = 'agent-split-pager-info';
+    info.textContent = pager.label;
+    info.title = pager.description;
+    info.setAttribute('aria-label', pager.description);
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'agent-split-pager-button';
+    next.textContent = '\u203a';
+    next.disabled = pager.nextDisabled || entry.group.pending;
+    next.setAttribute('aria-label', pager.nextAriaLabel);
+    next.title = pager.nextTitle;
+    next.addEventListener('click', function () {
+      loadNarrowGroupPage(entry.status, pager.page + 1);
+    });
+    pagerWrap.appendChild(prev);
+    pagerWrap.appendChild(info);
+    pagerWrap.appendChild(next);
+    return pagerWrap;
+  }
+
+  function renderNarrowList() {
     var root = byId('narrow-ticket-list');
     var deleted = state.tab === TicketboxTicketLogic.TAB_DELETED;
-    var list = Array.isArray(tickets) ? tickets : [];
     root.textContent = '';
-    if (list.length === 0) {
+    var view = narrowVisibleGroups();
+    if (view.groups.length === 0) {
       var empty = document.createElement('p');
       empty.className = 'narrow-empty';
       empty.textContent = deleted ? 'No deleted tickets.' : 'No tickets yet.';
       root.appendChild(empty);
       return;
     }
-    TicketboxTicketLogic.statusGroups(list, state.statuses).forEach(function (group) {
-      root.appendChild(narrowGroup(group, list, deleted));
+    view.groups.forEach(function (entry) {
+      root.appendChild(narrowGroup(entry, view.tickets, deleted));
     });
   }
 
-  function narrowGroup(group, allTickets, deleted) {
-    var collapsed = !!collapsedNarrowGroups[group.status];
+  function narrowGroup(entry, allTickets, deleted) {
+    var status = entry.status;
+    var group = entry.group;
+    var collapsed = collapsedNarrowGroups[status] === true;
     var section = document.createElement('section');
-    section.className = 'narrow-group';
-    var head = document.createElement('button');
-    head.type = 'button';
-    head.className = 'narrow-group-head';
-    head.setAttribute('aria-expanded', String(!collapsed));
-    head.appendChild(statusPill(group.status, statusLabel(group.status)));
+    section.className = 'narrow-group narrow-ticket-group';
+    section.classList.toggle('is-collapsed', collapsed);
+    section.setAttribute('aria-label', entry.label + ' Tickets');
+    var head = document.createElement('div');
+    head.className = 'narrow-group-head narrow-compact-head';
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'narrow-group-toggle';
+    toggle.id = 'narrow-ticket-group-toggle-' + status;
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-controls', 'narrow-ticket-group-rows-' + status);
+    toggle.appendChild(statusPill(status, entry.label));
     var count = document.createElement('span');
     count.className = 'narrow-group-count';
-    count.textContent = group.count + (group.count === 1 ? ' ticket' : ' tickets');
-    head.appendChild(count);
+    count.textContent = group.total + (group.total === 1 ? ' ticket' : ' tickets');
+    toggle.appendChild(count);
     var chevron = document.createElement('span');
     chevron.className = 'narrow-group-chevron';
     chevron.setAttribute('aria-hidden', 'true');
     chevron.textContent = '\u25be';
-    head.appendChild(chevron);
+    toggle.appendChild(chevron);
     var rows = document.createElement('ul');
     rows.className = 'narrow-group-rows';
+    rows.id = 'narrow-ticket-group-rows-' + status;
     rows.hidden = collapsed;
-    head.addEventListener('click', function () {
-      collapsedNarrowGroups[group.status] = !collapsedNarrowGroups[group.status];
-      var nowCollapsed = !!collapsedNarrowGroups[group.status];
-      head.setAttribute('aria-expanded', String(!nowCollapsed));
+    var pagerNode = ticketGroupPagerNode(entry);
+    var toggleGroup = function () {
+      var nowCollapsed = !(collapsedNarrowGroups[status] === true);
+      collapsedNarrowGroups[status] = nowCollapsed;
+      toggle.setAttribute('aria-expanded', String(!nowCollapsed));
       rows.hidden = nowCollapsed;
+      section.classList.toggle('is-collapsed', nowCollapsed);
+    };
+    toggle.addEventListener('click', toggleGroup);
+    head.addEventListener('click', function (event) {
+      var target = event && event.target ? event.target : null;
+      if (target && (toggle.contains(target) || pagerNode.contains(target))) {
+        return;
+      }
+      toggleGroup();
     });
+    head.appendChild(toggle);
+    head.appendChild(pagerNode);
     group.tickets.forEach(function (ticket) {
       rows.appendChild(narrowRow(ticket, allTickets, deleted));
     });
