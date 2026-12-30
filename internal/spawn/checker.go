@@ -85,29 +85,22 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 	}
 
 	next := make(map[string]bool, len(attached))
-	var windows []AgentWindow
-	windowsListed := false
-	var liveWindows map[string]bool
+	liveness := homeChatLivenessSnapshot{}
 	if len(attached) > 0 || len(remarkGroups) > 0 || len(linkedGroups) > 0 || len(homeChats) > 0 {
-		snapshot := snapshotTmuxWindows(rail, launcher, "Agent Attachment checker")
-		windows = snapshot.windows
-		windowsListed = snapshot.listed
-		liveWindows = snapshot.live
+		liveness.tmux = snapshotTmuxWindows(rail, launcher, "Agent Attachment checker")
 		for _, agent := range attached {
-			next[agent.RecordId] = liveWindows[windowKey(agent.TmuxSession, agent.TmuxWindowId)]
+			next[agent.RecordId] = liveness.tmux.live[windowKey(agent.TmuxSession, agent.TmuxWindowId)]
 		}
 	}
-	if err := c.applyHomeChatWindowListing(rail, db, homeChats, windowsListed, liveWindows); err != nil {
+	if len(homeChats) > 0 || len(remarkGroups) > 0 || len(linkedGroups) > 0 {
+		liveness.processes, liveness.processErr = snapshotProcesses(rail, launcher, "Agent Attachment checker")
+	}
+	if err := c.applyHomeChatLiveness(rail, db, homeChats, liveness); err != nil {
 		return err
 	}
 
 	nextTracked := make(map[string]trackedSessionState, len(remarkGroups)+len(linkedGroups))
 	if len(remarkGroups) > 0 || len(linkedGroups) > 0 {
-		processes, processErr := launcher.ListProcesses()
-		if processErr != nil {
-			rail.Warnf("Agent Attachment checker could not list processes: %v", processErr)
-			processes = nil
-		}
 		type trackedGroup struct {
 			ticketIds []string
 			linked    bool
@@ -130,11 +123,11 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 				TicketIds:     append([]string(nil), group.ticketIds...),
 				LinkedCleared: group.linked,
 			}
-			if processErr == nil {
-				if process, found := findOpencodeProcess(processes, sessionId); found {
+			if liveness.processErr == nil {
+				if process, found := findOpencodeProcess(liveness.processes, sessionId); found {
 					state.Running = true
 					state.Tty = strings.TrimSpace(process.Tty)
-					if window, matched := findAgentWindowForProcess(windows, process); matched {
+					if window, matched := findAgentWindowForProcess(liveness.tmux.windows, process); matched {
 						state.TmuxSession = window.Session
 						state.TmuxWindowId = window.WindowId
 						state.TmuxWindowName = window.WindowName
@@ -269,8 +262,9 @@ func (c *Checker) ReconcileHomeChats(rail miso.Rail, db *gorm.DB, launcher Launc
 		c.mu.Unlock()
 		return nil
 	}
-	snapshot := snapshotTmuxWindows(rail, launcher, "Agent Chat reader")
-	return c.applyHomeChatWindowListing(rail, db, homeChats, snapshot.listed, snapshot.live)
+	liveness := homeChatLivenessSnapshot{tmux: snapshotTmuxWindows(rail, launcher, "Agent Chat reader")}
+	liveness.processes, liveness.processErr = snapshotProcesses(rail, launcher, "Agent Chat reader")
+	return c.applyHomeChatLiveness(rail, db, homeChats, liveness)
 }
 
 func (c *Checker) markHomeChatStopped(sessionId string) {
@@ -282,7 +276,13 @@ func (c *Checker) markHomeChatStopped(sessionId string) {
 	c.mu.Unlock()
 }
 
-func (c *Checker) applyHomeChatWindowListing(rail miso.Rail, db *gorm.DB, homeChats []ticket.AgentChat, windowsListed bool, live map[string]bool) error {
+type homeChatLivenessSnapshot struct {
+	tmux       tmuxWindowSnapshot
+	processes  []AgentProcess
+	processErr error
+}
+
+func (c *Checker) applyHomeChatLiveness(rail miso.Rail, db *gorm.DB, homeChats []ticket.AgentChat, liveness homeChatLivenessSnapshot) error {
 	c.mu.RLock()
 	previous := make(map[string]bool, len(c.homeChats))
 	for sessionId, running := range c.homeChats {
@@ -291,11 +291,11 @@ func (c *Checker) applyHomeChatWindowListing(rail miso.Rail, db *gorm.DB, homeCh
 	c.mu.RUnlock()
 	next := make(map[string]bool, len(homeChats))
 	for _, chat := range homeChats {
-		if !windowsListed {
+		if !liveness.tmux.listed {
 			next[chat.SessionId] = previous[chat.SessionId]
 			continue
 		}
-		running := live[windowKey(chat.TmuxSession, chat.TmuxWindowId)]
+		running := homeChatLive(chat, liveness)
 		next[chat.SessionId] = running
 		if running {
 			continue
@@ -310,10 +310,53 @@ func (c *Checker) applyHomeChatWindowListing(rail miso.Rail, db *gorm.DB, homeCh
 	return nil
 }
 
+func homeChatLive(chat ticket.AgentChat, liveness homeChatLivenessSnapshot) bool {
+	snapshot := liveness.tmux
+	if !snapshot.live[windowKey(chat.TmuxSession, chat.TmuxWindowId)] {
+		return false
+	}
+	if liveness.processErr != nil || len(liveness.processes) == 0 {
+		return true
+	}
+	if !snapshot.hasPanes {
+		return true
+	}
+	process, found := findOpencodeProcess(liveness.processes, chat.SessionId)
+	if !found {
+		return false
+	}
+	window, matched := findAgentWindowForProcess(snapshot.liveWindows, process)
+	if !matched {
+		return false
+	}
+	return window.Session == chat.TmuxSession && window.WindowId == chat.TmuxWindowId
+}
+
+func liveAgentWindows(windows []AgentWindow) []AgentWindow {
+	live := make([]AgentWindow, 0, len(windows))
+	for _, window := range windows {
+		if !window.Dead {
+			live = append(live, window)
+		}
+	}
+	return live
+}
+
+func windowsHavePanes(windows []AgentWindow) bool {
+	for _, window := range windows {
+		if len(window.Panes) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 type tmuxWindowSnapshot struct {
-	listed  bool
-	windows []AgentWindow
-	live    map[string]bool
+	listed      bool
+	windows     []AgentWindow
+	live        map[string]bool
+	liveWindows []AgentWindow
+	hasPanes    bool
 }
 
 func snapshotTmuxWindows(rail miso.Rail, launcher Launcher, label string) tmuxWindowSnapshot {
@@ -330,7 +373,25 @@ func snapshotTmuxWindows(rail miso.Rail, launcher Launcher, label string) tmuxWi
 		rail.Warnf("%s could not list tmux windows: %v", label, listErr)
 		return tmuxWindowSnapshot{}
 	}
-	return tmuxWindowSnapshot{listed: true, windows: windows, live: liveWindowKeys(windows)}
+	return tmuxWindowSnapshot{
+		listed:      true,
+		windows:     windows,
+		live:        liveWindowKeys(windows),
+		liveWindows: liveAgentWindows(windows),
+		hasPanes:    windowsHavePanes(windows),
+	}
+}
+
+func snapshotProcesses(rail miso.Rail, launcher Launcher, label string) ([]AgentProcess, error) {
+	if launcher == nil {
+		return nil, nil
+	}
+	processes, err := launcher.ListProcesses()
+	if err != nil {
+		rail.Warnf("%s could not list processes: %v", label, err)
+		return nil, err
+	}
+	return processes, nil
 }
 
 func (c *Checker) MarkStopped(rail miso.Rail, db *gorm.DB, spawnId string) error {
@@ -451,11 +512,9 @@ func windowKey(session, windowId string) string {
 }
 
 func liveWindowKeys(windows []AgentWindow) map[string]bool {
-	live := make(map[string]bool, len(windows))
-	for _, window := range windows {
-		if window.Dead {
-			continue
-		}
+	liveWindows := liveAgentWindows(windows)
+	live := make(map[string]bool, len(liveWindows))
+	for _, window := range liveWindows {
 		live[windowKey(window.Session, window.WindowId)] = true
 	}
 	return live

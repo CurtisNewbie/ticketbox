@@ -184,6 +184,56 @@ func TestListWindowsCallsFakeTmuxAndParsesOutput(t *testing.T) {
 	}
 }
 
+func TestListWindowsTreatsNoServerAndNoSessionsAsEmpty(t *testing.T) {
+	for _, message := range []string{"no server running on /tmp/tmux-501/default", "No sessions"} {
+		t.Run(message, func(t *testing.T) {
+			tmux := writeFakeExecutable(t, "tmux", "#!/bin/sh\nprintf '%s\\n' '"+message+"' >&2\nexit 1\n")
+			got, err := SystemLauncher{}.ListWindows(tmux)
+			if err != nil {
+				t.Fatalf("ListWindows err = %v, want nil", err)
+			}
+			if got == nil || len(got) != 0 {
+				t.Fatalf("windows = %#v, want empty non-nil slice", got)
+			}
+		})
+	}
+}
+
+func TestListWindowsKeepsOtherFailuresAsToolUnavailable(t *testing.T) {
+	for _, message := range []string{
+		"permission denied",
+		"error connecting to /tmp/tmux-501/default (No such file or directory)",
+	} {
+		t.Run(message, func(t *testing.T) {
+			tmux := writeFakeExecutable(t, "tmux", "#!/bin/sh\nprintf '%s\\n' '"+message+"' >&2\nexit 1\n")
+			_, err := SystemLauncher{}.ListWindows(tmux)
+			if err == nil {
+				t.Fatal("ListWindows succeeded, want tool-unavailable error")
+			}
+			if !errors.Is(err, ErrToolUnavailable) {
+				t.Fatalf("error = %v, want %v", err, ErrToolUnavailable)
+			}
+			if !strings.Contains(err.Error(), "tmux list-panes failed") || !strings.Contains(err.Error(), message) {
+				t.Fatalf("error = %v, want list-panes context and stderr detail %q", err, message)
+			}
+		})
+	}
+}
+
+func TestListWindowsKeepsMalformedOutputAsToolUnavailable(t *testing.T) {
+	tmux := writeFakeExecutable(t, "tmux", "#!/bin/sh\nprintf 'dev\\t@1\\twin\\t0\\tnotapid\\t/dev/ttys001\\n'\n")
+	_, err := SystemLauncher{}.ListWindows(tmux)
+	if err == nil {
+		t.Fatal("ListWindows succeeded, want tool-unavailable error")
+	}
+	if !errors.Is(err, ErrToolUnavailable) {
+		t.Fatalf("error = %v, want %v", err, ErrToolUnavailable)
+	}
+	if !strings.Contains(err.Error(), "tmux list-panes output could not be parsed") {
+		t.Fatalf("error = %v, want parse error detail", err)
+	}
+}
+
 func TestWindowListAndShowAgentArgs(t *testing.T) {
 	if got := windowListArgs(); !slices.Equal(got, []string{"list-panes", "-a", "-F", windowListFormat}) {
 		t.Fatalf("windowListArgs = %q", got)

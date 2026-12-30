@@ -20,31 +20,32 @@ func createFixtureHomeOption(t *testing.T, rail miso.Rail, db *gorm.DB, name, pa
 }
 
 type fakeTmuxLauncher struct {
-	tmuxPath         string
-	opencodePath     string
-	resolveTmuxErr   error
-	sessions         []Session
-	listSessionsErr  error
-	windows          []WindowRequest
-	newWindowID      string
-	newWindowErr     error
-	onNewWindow      func()
-	killCalls        []string
-	killErr          error
-	agentWindows     []AgentWindow
-	listWindowsErr   error
-	listWindowsCalls int
-	listWindowsCh    chan struct{}
-	processes        []AgentProcess
-	listProcessesErr error
-	clients          []string
-	clientsErr       error
-	clientCalls      int
-	ops              []string
-	selectCalls      []string
-	selectErr        error
-	switchCalls      []string
-	switchErr        error
+	tmuxPath           string
+	opencodePath       string
+	resolveTmuxErr     error
+	sessions           []Session
+	listSessionsErr    error
+	windows            []WindowRequest
+	newWindowID        string
+	newWindowErr       error
+	onNewWindow        func()
+	killCalls          []string
+	killErr            error
+	agentWindows       []AgentWindow
+	listWindowsErr     error
+	listWindowsCalls   int
+	listWindowsCh      chan struct{}
+	processes          []AgentProcess
+	listProcessesErr   error
+	listProcessesCalls int
+	clients            []string
+	clientsErr         error
+	clientCalls        int
+	ops                []string
+	selectCalls        []string
+	selectErr          error
+	switchCalls        []string
+	switchErr          error
 }
 
 func (f *fakeTmuxLauncher) ResolveBinary(tool string) (string, error) {
@@ -99,6 +100,7 @@ func (f *fakeTmuxLauncher) ListWindows(tmuxPath string) ([]AgentWindow, error) {
 }
 
 func (f *fakeTmuxLauncher) ListProcesses() ([]AgentProcess, error) {
+	f.listProcessesCalls++
 	if f.listProcessesErr != nil {
 		return nil, f.listProcessesErr
 	}

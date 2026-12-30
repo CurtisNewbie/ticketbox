@@ -169,10 +169,13 @@ const (
 )
 
 func isNoTmuxSessionOutput(out string) bool {
+	return isNoTmuxServerOutput(out) || strings.Contains(strings.ToLower(out), tmuxErrorConnecting)
+}
+
+func isNoTmuxServerOutput(out string) bool {
 	lower := strings.ToLower(out)
 	return strings.Contains(lower, tmuxNoServerRunning) ||
-		strings.Contains(lower, tmuxNoSessions) ||
-		strings.Contains(lower, tmuxErrorConnecting)
+		strings.Contains(lower, tmuxNoSessions)
 }
 
 func runTmux(tmuxPath string, args []string, env []string, label string, toolUnavailable bool) (string, error) {
@@ -262,6 +265,10 @@ func newWindowArgs(req WindowRequest) []string {
 func (SystemLauncher) ListWindows(tmuxPath string) ([]AgentWindow, error) {
 	out, err := runTmux(tmuxPath, windowListArgs(), tmuxEnv(), "list-panes", true)
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && isNoTmuxServerOutput(err.Error()) {
+			return []AgentWindow{}, nil
+		}
 		return nil, err
 	}
 	windows, err := parseAgentWindows(out)

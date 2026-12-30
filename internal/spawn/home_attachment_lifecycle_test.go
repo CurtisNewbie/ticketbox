@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -41,6 +42,480 @@ func createHomeChatRowFixture(t *testing.T, rail miso.Rail, db *gorm.DB, launche
 		Home:        home,
 		TmuxSession: "dev",
 		WindowName:  windowName,
+	}
+}
+
+func requireAgentChatEntry(t *testing.T, rail miso.Rail, db *gorm.DB, checker *Checker, sessionId string) ticket.AgentChatEntry {
+	t.Helper()
+	entries, err := ListAgentChats(rail, db, checker)
+	if err != nil {
+		t.Fatalf("ListAgentChats: %v", err)
+	}
+	entry := findAgentChatEntry(entries, sessionId)
+	if entry == nil {
+		t.Fatalf("entries = %+v, missing %s", entries, sessionId)
+	}
+	return *entry
+}
+
+func requireHomeChatTarget(t *testing.T, rail miso.Rail, db *gorm.DB, sessionId, wantWindowId string) {
+	t.Helper()
+	row, found, err := ticket.FindAgentChatRow(rail, db, sessionId)
+	if err != nil || !found {
+		t.Fatalf("FindAgentChatRow = %+v found=%v err=%v", row, found, err)
+	}
+	if row.Home != "ticketbox" || row.TmuxWindowId != wantWindowId {
+		t.Fatalf("row = %+v, want home ticketbox window %q", row, wantWindowId)
+	}
+	if wantWindowId == "" && (row.TmuxSession != "" || row.TmuxWindowName != "") {
+		t.Fatalf("row = %+v, want cleared tmux target fields", row)
+	}
+}
+
+func requireAgentChatChange(t *testing.T, changes <-chan []string, sessionId string) {
+	t.Helper()
+	select {
+	case ids := <-changes:
+		if !slices.Contains(ids, sessionId) {
+			t.Fatalf("agent-chats-changed ids = %v, want %s", ids, sessionId)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for agent-chats-changed")
+	}
+}
+
+func requireNoAgentChatChange(t *testing.T, changes <-chan []string) {
+	t.Helper()
+	select {
+	case ids := <-changes:
+		t.Fatalf("unexpected agent-chats-changed ids = %v", ids)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestCheckerListsProcessesOnceForHomeChatAndRemarkSessions(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	const remarkSession = "ses_remark_shared_process"
+	createRemarkAgentTicket(t, rail, db, "Remark", "session="+remarkSession)
+	homeProcess := AgentProcess{
+		Pid: 506, Tty: "ttys056",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}
+	remarkProcess := AgentProcess{
+		Pid: 507, Tty: "ttys057",
+		Args: "/fake/bin/opencode --session " + remarkSession + " --prompt work",
+	}
+	launcher.processes = []AgentProcess{homeProcess, remarkProcess}
+	launcher.agentWindows = []AgentWindow{
+		{
+			Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+			Panes: []AgentPane{{Pid: homeProcess.Pid, Tty: homeProcess.Tty}},
+		},
+		{
+			Session: "dev", WindowId: "@8", WindowName: "remark-win",
+			Panes: []AgentPane{{Pid: remarkProcess.Pid, Tty: remarkProcess.Tty}},
+		},
+	}
+	checker := NewChecker()
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if launcher.listProcessesCalls != 1 {
+		t.Fatalf("process listing calls = %d, want one shared snapshot", launcher.listProcessesCalls)
+	}
+	homeEntry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if !homeEntry.HomeAttached || !homeEntry.Running || !homeEntry.CanCloseTmux {
+		t.Fatalf("home entry = %+v, want home-attached running closeable", homeEntry)
+	}
+	remarkEntry := requireAgentChatEntry(t, rail, db, checker, remarkSession)
+	if !remarkEntry.Running || !remarkEntry.CanCloseTmux || remarkEntry.HomeAttached {
+		t.Fatalf("remark entry = %+v, want remark running closeable", remarkEntry)
+	}
+
+	processCalls := launcher.listProcessesCalls
+	launcher.listProcessesErr = errors.New("ps failed")
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check process failure: %v", err)
+	}
+	if launcher.listProcessesCalls != processCalls+1 {
+		t.Fatalf("process listing calls = %d, want %d", launcher.listProcessesCalls, processCalls+1)
+	}
+	homeEntry = requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if !homeEntry.HomeAttached || !homeEntry.Running || !homeEntry.CanCloseTmux {
+		t.Fatalf("home entry = %+v, want window-existence fallback running", homeEntry)
+	}
+	remarkEntry = requireAgentChatEntry(t, rail, db, checker, remarkSession)
+	if remarkEntry.Running || remarkEntry.CanCloseTmux {
+		t.Fatalf("remark entry = %+v, want not running after shared process failure", remarkEntry)
+	}
+}
+
+func TestReconcileHomeChatsDetachesMissingProcessAndPreservesOnProcessListingFailure(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	process := AgentProcess{
+		Pid: 505, Tty: "ttys055",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+		Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
+	}}
+	checker := NewChecker()
+
+	processCalls := launcher.listProcessesCalls
+	if err := checker.ReconcileHomeChats(rail, db, launcher); err != nil {
+		t.Fatalf("ReconcileHomeChats live: %v", err)
+	}
+	if launcher.listProcessesCalls != processCalls+1 {
+		t.Fatalf("process listing calls = %d, want %d", launcher.listProcessesCalls, processCalls+1)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+	processCalls = launcher.listProcessesCalls
+	launcher.listProcessesErr = errors.New("ps failed")
+	if err := checker.ReconcileHomeChats(rail, db, launcher); err != nil {
+		t.Fatalf("ReconcileHomeChats process failure: %v", err)
+	}
+	if launcher.listProcessesCalls != processCalls+1 {
+		t.Fatalf("process listing calls = %d, want %d", launcher.listProcessesCalls, processCalls+1)
+	}
+	entry = requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+	requireNoAgentChatChange(t, changes)
+
+	launcher.listProcessesErr = nil
+	launcher.processes = []AgentProcess{{Pid: 600, Tty: "ttys060", Args: "-zsh"}}
+	if err := checker.ReconcileHomeChats(rail, db, launcher); err != nil {
+		t.Fatalf("ReconcileHomeChats missing process: %v", err)
+	}
+	entry = requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || entry.HomeAttached || entry.Running || entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want detached not running", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "")
+	requireAgentChatChange(t, changes, res.SessionId)
+}
+
+func TestHomeAttachedChatIgnoresDeadWindowWhenResolvingMatchingProcess(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	process := AgentProcess{
+		Pid: 508, Tty: "ttys058",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{
+		{
+			Session: "dev", WindowId: "@8", WindowName: "dead", Dead: true,
+			Panes: []AgentPane{{Pid: 999, Tty: "ttys058"}},
+		},
+		{
+			Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+			Panes: []AgentPane{{Pid: process.Pid, Tty: "ttys077"}},
+		},
+	}
+	checker := NewChecker()
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+	requireNoAgentChatChange(t, changes)
+}
+
+func TestHomeAttachedChatFallsBackToWindowExistenceWhenListingHasNoPaneDetails(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	launcher.processes = []AgentProcess{{Pid: 600, Tty: "ttys060", Args: "-zsh"}}
+	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
+	checker := NewChecker()
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+	requireNoAgentChatChange(t, changes)
+}
+
+func TestHomeAttachedChatKeepsWindowExistenceVerdictWithEmptyProcessRows(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	launcher.processes = nil
+	launcher.agentWindows = []AgentWindow{{Session: "dev", WindowId: "@7", WindowName: res.WindowName}}
+	checker := NewChecker()
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check live: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+	launcher.agentWindows = nil
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check missing window: %v", err)
+	}
+	entry = requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || entry.HomeAttached || entry.Running || entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want detached not running", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "")
+	requireAgentChatChange(t, changes, res.SessionId)
+}
+
+func TestHomeAttachedChatKeepsRunningAndTargetWhenProcessListingFails(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	process := AgentProcess{
+		Pid: 504, Tty: "ttys054",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+		Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
+	}}
+	checker := NewChecker()
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check live: %v", err)
+	}
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	launcher.listProcessesErr = errors.New("ps failed")
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check process listing failure: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+	requireNoAgentChatChange(t, changes)
+}
+
+func TestHomeAttachedChatKeepsRunningAndTargetWhenWindowListingFails(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	process := AgentProcess{
+		Pid: 503, Tty: "ttys053",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+		Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
+	}}
+	checker := NewChecker()
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check live: %v", err)
+	}
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	launcher.listWindowsErr = errors.New("tmux unavailable")
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check listing failure: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+	requireNoAgentChatChange(t, changes)
+}
+
+func TestHomeAttachedChatDetachesWhenMatchingProcessResolvesToDifferentWindow(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	process := AgentProcess{
+		Pid: 502, Tty: "ttys051",
+		Args: "/fake/bin/opencode --session " + res.SessionId,
+	}
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{
+		{
+			Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+			Panes: []AgentPane{{Pid: 600, Tty: "ttys060"}},
+		},
+		{
+			Session: "dev", WindowId: "@8", WindowName: "other",
+			Panes: []AgentPane{{Pid: 777, Tty: "ttys051"}},
+		},
+	}
+	checker := NewChecker()
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || entry.HomeAttached || entry.Running || entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want detached not running", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "")
+	requireAgentChatChange(t, changes, res.SessionId)
+}
+
+func TestHomeAttachedChatDetachesWhenRecordedWindowHostsDifferentOpencodeSession(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	other := AgentProcess{Pid: 502, Tty: "ttys052", Args: "opencode --session ses_other --prompt work"}
+	launcher.processes = []AgentProcess{other}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+		Panes: []AgentPane{{Pid: other.Pid, Tty: other.Tty}},
+	}}
+	checker := NewChecker()
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || entry.HomeAttached || entry.Running || entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want detached not running", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "")
+	requireAgentChatChange(t, changes, res.SessionId)
+}
+
+func TestHomeAttachedChatStaysRunningWhenRecordedWindowHostsMatchingOpencodeProcess(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	process := AgentProcess{
+		Pid: 501, Tty: "ttys050",
+		Args: "/fake/bin/opencode --session " + res.SessionId + " --prompt hi",
+	}
+	launcher.processes = []AgentProcess{process}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+		Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
+	}}
+	checker := NewChecker()
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || !entry.HomeAttached || !entry.Running || !entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want home-attached running closeable", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "@7")
+	requireNoAgentChatChange(t, changes)
+}
+
+func TestHomeAttachedChatDetachesWhenLiveWindowHasNoMatchingOpencodeProcess(t *testing.T) {
+	rail, db, launcher, _ := newAgentSpawnFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := createFixtureHomeOption(t, rail, db, "ticketbox", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	launcher.newWindowID = "@7"
+	res := createHomeChatRowFixture(t, rail, db, launcher, "ticketbox")
+	launcher.processes = []AgentProcess{{Pid: 600, Tty: "ttys060", Args: "-zsh"}}
+	launcher.agentWindows = []AgentWindow{{
+		Session: "dev", WindowId: "@7", WindowName: res.WindowName,
+		Panes: []AgentPane{{Pid: 600, Tty: "ttys060"}},
+	}}
+	checker := NewChecker()
+	changes, unsubscribe := ticket.SubscribeAgentChatChanges()
+	t.Cleanup(unsubscribe)
+
+	if err := checker.Check(rail, db, launcher); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	entry := requireAgentChatEntry(t, rail, db, checker, res.SessionId)
+	if entry.Home != "ticketbox" || entry.HomeAttached || entry.Running || entry.CanCloseTmux {
+		t.Fatalf("entry = %+v, want detached not running", entry)
+	}
+	requireHomeChatTarget(t, rail, db, res.SessionId, "")
+	requireAgentChatChange(t, changes, res.SessionId)
+	if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
+		t.Fatalf("windows/kills = %+v/%v, want none", launcher.windows, launcher.killCalls)
 	}
 }
 
