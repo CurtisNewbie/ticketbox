@@ -32,6 +32,7 @@ type AgentChat struct {
 	TmuxSession    string    `json:"tmuxSession" gorm:"not null;default:''"`
 	TmuxWindowId   string    `json:"tmuxWindowId" gorm:"not null;default:''"`
 	TmuxWindowName string    `json:"tmuxWindowName" gorm:"not null;default:''"`
+	SessionTitle   string    `json:"sessionTitle" gorm:"not null;default:''"`
 	CreatedAt      atom.Time `json:"createdAt" gorm:"not null"`
 }
 
@@ -71,6 +72,7 @@ type AgentChatUsage struct {
 type AgentChatEntry struct {
 	SessionId            string                    `json:"sessionId"`
 	SessionName          string                    `json:"sessionName"`
+	StoredSessionTitle   string                    `json:"-"`
 	Agent                string                    `json:"agent"`
 	Home                 string                    `json:"home"`
 	HomeAttached         bool                      `json:"homeAttached"`
@@ -328,6 +330,23 @@ func SetAgentSpawnTmuxTarget(rail miso.Rail, db *gorm.DB, p SetAgentSpawnTmuxTar
 		Set("tmux_window_name", strings.TrimSpace(p.TmuxWindowName)).
 		UpdateAny(); err != nil {
 		return errs.Wrapf(err, "failed to set tmux target for Agent Spawn rows of session %s", id)
+	}
+	return nil
+}
+
+func UpdateAgentChatSessionTitle(rail miso.Rail, db *gorm.DB, sessionId, title string) error {
+	id := strings.TrimSpace(sessionId)
+	title = strings.TrimSpace(title)
+	if id == "" || title == "" {
+		return nil
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("session_title", title).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to update session title for Agent Chat %s", id)
 	}
 	return nil
 }
@@ -624,9 +643,10 @@ func buildAgentChatEntry(row AgentChat, attachment *agentChatAttachment) AgentCh
 	}
 	home := strings.TrimSpace(row.Home)
 	return AgentChatEntry{
-		SessionId:         row.SessionId,
-		SessionName:       sessionName,
-		Agent:             row.Agent,
+		SessionId:          row.SessionId,
+		SessionName:        sessionName,
+		StoredSessionTitle: strings.TrimSpace(row.SessionTitle),
+		Agent:              row.Agent,
 		Home:              home,
 		HomeAttached:      AgentChatHomeAttached(row),
 		Unread:            row.Unread,

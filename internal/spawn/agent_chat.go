@@ -3,6 +3,7 @@ package spawn
 import (
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/CurtisNewbie/ticketbox/internal/paging"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -137,6 +138,7 @@ func GetAgentChatEntry(rail miso.Rail, db *gorm.DB, checker *Checker, sessionId 
 	if err != nil {
 		return ticket.AgentChatEntry{}, err
 	}
+	enricher.refreshAndPersistTitles(rail, db, []ticket.AgentChatEntry{entry})
 	enricher.enrich(&entry)
 	footer := getAgentChatFooter(rail, entry.SessionId)
 	entry.ContextUsage = footer.ContextUsage
@@ -156,6 +158,7 @@ func listAllAgentChats(rail miso.Rail, db *gorm.DB, checker *Checker) ([]ticket.
 	if err != nil {
 		return nil, err
 	}
+	enricher.refreshAndPersistTitles(rail, db, entries)
 	for i := range entries {
 		enricher.enrich(&entries[i])
 	}
@@ -188,14 +191,18 @@ func agentChatStatusRank(entry ticket.AgentChatEntry) int {
 	return 4
 }
 
+const agentChatTitleFetchConcurrency = 8
+
 type agentChatEnricher struct {
+	endpoint        openCodeEndpoint
+	canFetchMissing bool
 	sessionTitles   map[string]string
 	spawnsBySession map[string][]ticket.AttachedAgent
 	checker         *Checker
 }
 
 func newAgentChatEnricher(rail miso.Rail, db *gorm.DB, checker *Checker) (*agentChatEnricher, error) {
-	titles := openCodeSessionTitles(rail)
+	lookup := openCodeSessionTitles(rail)
 	attached, err := ticket.ListAttachedAgentsNonDeleted(rail, db)
 	if err != nil {
 		return nil, err
@@ -207,10 +214,80 @@ func newAgentChatEnricher(rail miso.Rail, db *gorm.DB, checker *Checker) (*agent
 		}
 	}
 	return &agentChatEnricher{
-		sessionTitles:   titles,
+		endpoint:        lookup.endpoint,
+		canFetchMissing: lookup.canFetchMissing,
+		sessionTitles:   lookup.titles,
 		spawnsBySession: spawnsBySession,
 		checker:         checker,
 	}, nil
+}
+
+func (e *agentChatEnricher) refreshAndPersistTitles(rail miso.Rail, db *gorm.DB, entries []ticket.AgentChatEntry) {
+	if e.canFetchMissing {
+		e.fetchMissingSessionTitles(rail, entries)
+	}
+	for _, entry := range entries {
+		id := strings.TrimSpace(entry.SessionId)
+		title := strings.TrimSpace(e.sessionTitles[id])
+		if id == "" || title == "" || title == strings.TrimSpace(entry.StoredSessionTitle) {
+			continue
+		}
+		if err := ticket.UpdateAgentChatSessionTitle(rail, db, id, title); err != nil {
+			rail.Warnf("Failed to persist OpenCode session title for %s: %v", id, err)
+		}
+	}
+}
+
+func (e *agentChatEnricher) fetchMissingSessionTitles(rail miso.Rail, entries []ticket.AgentChatEntry) {
+	ids := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, entry := range entries {
+		id := strings.TrimSpace(entry.SessionId)
+		if id == "" || seen[id] || strings.TrimSpace(e.sessionTitles[id]) != "" {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	workers := agentChatTitleFetchConcurrency
+	if len(ids) < workers {
+		workers = len(ids)
+	}
+	jobs := make(chan string, len(ids))
+	for _, id := range ids {
+		jobs <- id
+	}
+	close(jobs)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			for id := range jobs {
+				session, err := fetchOpenCodeSession(e.endpoint, id)
+				if err != nil {
+					rail.Warnf("Failed to fetch OpenCode session title for %s: %v", id, err)
+					continue
+				}
+				if returnedId := strings.TrimSpace(session.ID); returnedId != id {
+					rail.Warnf("Ignoring OpenCode session title response with id %q while fetching %s", returnedId, id)
+					continue
+				}
+				title := strings.TrimSpace(session.Title)
+				if title == "" {
+					continue
+				}
+				mu.Lock()
+				e.sessionTitles[id] = title
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
@@ -220,8 +297,7 @@ func (e *agentChatEnricher) enrich(entry *ticket.AgentChatEntry) {
 	if e.checker != nil {
 		remarkState, hasRemark = e.checker.remarkSession(entry.SessionId)
 	}
-	fallbackSessionName := entry.SessionName
-	entry.SessionName = resolveAgentChatSessionName(entry.SessionId, e.sessionTitles[entry.SessionId], spawns, e.checker, remarkState, hasRemark, fallbackSessionName)
+	entry.SessionName = e.resolveSessionName(*entry, spawns, remarkState, hasRemark)
 	if e.checker == nil {
 		return
 	}
@@ -311,16 +387,23 @@ func applyAgentChatStatus(entry *ticket.AgentChatEntry, status string) {
 	entry.SessionStatusLabel = sessionStatusLabel(status)
 }
 
-func openCodeSessionTitles(rail miso.Rail) map[string]string {
-	titles := make(map[string]string)
+type openCodeTitleLookup struct {
+	titles          map[string]string
+	endpoint        openCodeEndpoint
+	canFetchMissing bool
+}
+
+func openCodeSessionTitles(rail miso.Rail) openCodeTitleLookup {
+	lookup := openCodeTitleLookup{titles: make(map[string]string)}
 	endpoint, ok := readOpenCodeEndpoint(rail)
+	lookup.endpoint = endpoint
 	if !ok {
-		return titles
+		return lookup
 	}
 	sessions, err := fetchOpenCodeSessionList(endpoint)
 	if err != nil {
 		rail.Warnf("Failed to fetch OpenCode session titles: %v", err)
-		return titles
+		return lookup
 	}
 	for _, session := range sessions {
 		id := strings.TrimSpace(session.ID)
@@ -328,15 +411,19 @@ func openCodeSessionTitles(rail miso.Rail) map[string]string {
 			continue
 		}
 		if title := strings.TrimSpace(session.Title); title != "" {
-			titles[id] = title
+			lookup.titles[id] = title
 		}
 	}
-	return titles
+	lookup.canFetchMissing = true
+	return lookup
 }
 
-func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.AttachedAgent, checker *Checker, remarkState trackedSessionState, hasRemark bool, fallback string) string {
-	if title = strings.TrimSpace(title); title != "" {
+func (e *agentChatEnricher) resolveSessionName(entry ticket.AgentChatEntry, spawns []ticket.AttachedAgent, remarkState trackedSessionState, hasRemark bool) string {
+	if title := strings.TrimSpace(e.sessionTitles[strings.TrimSpace(entry.SessionId)]); title != "" {
 		return title
+	}
+	if storedTitle := strings.TrimSpace(entry.StoredSessionTitle); storedTitle != "" {
+		return storedTitle
 	}
 	firstWindow := ""
 	for _, spawn := range spawns {
@@ -344,7 +431,7 @@ func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.Attach
 		if name == "" {
 			continue
 		}
-		if checker != nil && checker.Running(spawn.RecordId) {
+		if e.checker != nil && e.checker.Running(spawn.RecordId) {
 			return name
 		}
 		if firstWindow == "" {
@@ -359,8 +446,8 @@ func resolveAgentChatSessionName(sessionId, title string, spawns []ticket.Attach
 			return name
 		}
 	}
-	if name := strings.TrimSpace(fallback); name != "" {
+	if name := strings.TrimSpace(entry.SessionName); name != "" {
 		return name
 	}
-	return sessionId
+	return entry.SessionId
 }

@@ -57,6 +57,7 @@ type fakeOpenCode struct {
 	formItems          map[string][]string
 	permissionItems    map[string][]string
 	sessions           []fakeOpenCodeSession
+	singleSessions     map[string]fakeOpenCodeSession
 	active             []string
 	requests           []fakeOpenCodeRequest
 	contextUsageStatus int
@@ -69,6 +70,8 @@ type fakeOpenCode struct {
 	hang               bool
 	hangDone           chan struct{}
 	footerGate         chan struct{}
+	singleGate         chan struct{}
+	singleStarted      chan string
 }
 
 func newFakeOpenCode(t *testing.T) *fakeOpenCode {
@@ -80,6 +83,7 @@ func newFakeOpenCode(t *testing.T) *fakeOpenCode {
 		permissionStatus: map[string]int{},
 		formItems:        map[string][]string{},
 		permissionItems:  map[string][]string{},
+		singleSessions:   map[string]fakeOpenCodeSession{},
 		hangDone:         make(chan struct{}),
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
@@ -109,6 +113,8 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	hanging := f.hang
 	footerGate := f.footerGate
+	singleGate := f.singleGate
+	singleStarted := f.singleStarted
 	contextUsageStatus := f.contextUsageStatus
 	contextUsageBody := f.contextUsageBody
 	messageStatus := f.messageStatus
@@ -131,6 +137,10 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		status = f.permissionStatus[dir]
 	}
 	sessions := append([]fakeOpenCodeSession(nil), f.sessions...)
+	singleSessions := make(map[string]fakeOpenCodeSession, len(f.singleSessions))
+	for id, session := range f.singleSessions {
+		singleSessions[id] = session
+	}
 	active := append([]string(nil), f.active...)
 	formItems := append([]string(nil), f.formItems[dir]...)
 	permissionItems := append([]string(nil), f.permissionItems[dir]...)
@@ -209,21 +219,41 @@ func (f *fakeOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/") && r.URL.Path != "/api/session/active" {
 		id := strings.TrimPrefix(r.URL.Path, "/api/session/")
 		if !strings.Contains(id, "/") {
-			for _, s := range sessions {
-				if s.ID != id {
-					continue
+			session, found := singleSessions[id]
+			if !found {
+				for _, s := range sessions {
+					if s.ID == id {
+						session = s
+						found = true
+						break
+					}
+				}
+			}
+			if found {
+				if singleStarted != nil {
+					select {
+					case singleStarted <- id:
+					default:
+					}
+				}
+				if singleGate != nil {
+					select {
+					case <-singleGate:
+					case <-r.Context().Done():
+						return
+					}
 				}
 				item := map[string]any{
-					"id":       s.ID,
-					"outcome":  s.Outcome,
-					"location": map[string]any{"directory": s.Directory},
-					"time":     map[string]any{"updated": s.Updated},
+					"id":       session.ID,
+					"outcome":  session.Outcome,
+					"location": map[string]any{"directory": session.Directory},
+					"time":     map[string]any{"updated": session.Updated},
 				}
-				if s.Title != "" {
-					item["title"] = s.Title
+				if session.Title != "" {
+					item["title"] = session.Title
 				}
-				if s.HasParent {
-					item["parentID"] = s.ParentID
+				if session.HasParent {
+					item["parentID"] = session.ParentID
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": item})

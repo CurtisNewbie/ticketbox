@@ -303,8 +303,10 @@ func TestSubagentCountDegradesAndClearsWhenOpenCodeUnavailable(t *testing.T) {
 func TestSubagentCountNotShownForNonRunningChatAndListMakesNoExtraRequests(t *testing.T) {
 	rail, db, checker, oc := newSubagentCountFixture(t, "Running count", "ses_running_count", func(f *fakeOpenCode) {
 		f.sessions = []fakeOpenCodeSession{
-			{ID: "ses_running_count", Directory: "/dir-root"},
-			{ID: "ses_running_child", HasParent: true, ParentID: "ses_running_count", Directory: "/dir-root"},
+			{ID: "ses_running_count", Title: "Running count", Directory: "/dir-root"},
+			{ID: "ses_running_child", HasParent: true, ParentID: "ses_running_count", Title: "Running child", Directory: "/dir-root"},
+			{ID: "ses_detached_count", Title: "Detached count", Directory: "/dir-root"},
+			{ID: "ses_detached_two", Title: "Detached two", Directory: "/dir-root"},
 		}
 		f.active = []string{"ses_running_count", "ses_running_child"}
 	})

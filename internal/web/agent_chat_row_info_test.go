@@ -67,3 +67,53 @@ func TestAgentChatsEndpointCarriesSessionNameAndAttachedTickets(t *testing.T) {
 		t.Fatalf("detached chat = %+v, want session id name and empty attachedTickets", detached)
 	}
 }
+
+func TestAgentChatsEndpointsUseStoredTitleWithoutChangingJSONShape(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	t.Setenv("HOME", t.TempDir())
+	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
+	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
+	const sessionId = "ses_row_stored_title"
+	if err := testDB.Create(&ticket.AgentChat{
+		RecordId:       idutil.New(),
+		SessionId:      sessionId,
+		Agent:          "opencode",
+		SessionTitle:   "Stored Title",
+		TmuxWindowName: "win-stored",
+		CreatedAt:      atom.Now(),
+	}).Error; err != nil {
+		t.Fatalf("seed stored-title Agent Chat: %v", err)
+	}
+
+	for _, path := range []string{"/ticket/agent-chats", "/ticket/agent-chats/entry?sessionId=" + sessionId} {
+		raw := serve(t, engine, http.MethodGet, path, "")
+		body := raw.Body.String()
+		for _, forbidden := range []string{`"sessionTitle"`, `"storedSessionTitle"`, `"session_title"`} {
+			if strings.Contains(body, forbidden) {
+				t.Fatalf("%s body = %s, must keep Agent Chat JSON shape without %s", path, body, forbidden)
+			}
+		}
+		if path == "/ticket/agent-chats" {
+			resp := decodeResp[listAgentChatsData](t, raw)
+			if resp.Error {
+				t.Fatalf("GET %s: %+v", path, resp)
+			}
+			chat := findAgentChat(resp.Data.Chats, sessionId)
+			if chat == nil || chat.SessionName != "Stored Title" {
+				t.Fatalf("list chat = %+v, want stored title over tmux window", chat)
+			}
+			continue
+		}
+		resp := decodeResp[getAgentChatEntryData](t, raw)
+		if resp.Error {
+			t.Fatalf("GET %s: %+v", path, resp)
+		}
+		if resp.Data.Chat.SessionName != "Stored Title" {
+			t.Fatalf("entry sessionName = %q, want stored title", resp.Data.Chat.SessionName)
+		}
+	}
+}
