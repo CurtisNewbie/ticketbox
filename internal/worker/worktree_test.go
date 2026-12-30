@@ -93,7 +93,8 @@ func TestWorkerMultiWorkerRequiresGitWorktreeRoot(t *testing.T) {
 		t.Fatalf("non-Git worker after failed Start = %+v, %v; want blocked stopped not started", list.Workers, err)
 	}
 
-	missing := createWorkerHomeOptionFull(t, rail, db, "missing", "", "", 2)
+	missing := createWorkerHomeOptionFull(t, rail, db, "missing", t.TempDir(), "", 2)
+	setHomeOptionPath(t, db, missing.RecordId, "")
 	if _, err := svc.Start(rail, db, missing.RecordId); workerErrorCode(err) != ErrCodeWorkerHomePathMissing {
 		t.Fatalf("Start missing concurrent path error = %v, want %s", err, ErrCodeWorkerHomePathMissing)
 	}

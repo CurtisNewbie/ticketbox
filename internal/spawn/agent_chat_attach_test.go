@@ -489,10 +489,10 @@ func TestAttachAgentChatTmuxValidationHomeAndToolFailuresCreateNoWindowOrTarget(
 		{"no home and no attached ticket", "", nil, ErrCodeHomeNotFound},
 		{"missing home option", "nowhere", nil, ErrCodeHomeNotFound},
 		{"blank path", "EmptyPath", func(t *testing.T, rail miso.Rail, db *gorm.DB) {
-			createNewChatHomeOption(t, rail, db, "EmptyPath", "   ")
+			createLegacyNewChatHomeOption(t, rail, db, "EmptyPath", "   ")
 		}, ErrCodePathMissing},
 		{"relative path", "relative", func(t *testing.T, rail miso.Rail, db *gorm.DB) {
-			createNewChatHomeOption(t, rail, db, "relative", "relative/path")
+			createLegacyNewChatHomeOption(t, rail, db, "relative", "relative/path")
 		}, ErrCodePathInvalid},
 		{"missing directory", "missingdir", func(t *testing.T, rail miso.Rail, db *gorm.DB) {
 			createNewChatHomeOption(t, rail, db, "missingdir", missing)

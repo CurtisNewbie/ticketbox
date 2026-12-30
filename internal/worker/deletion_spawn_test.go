@@ -159,7 +159,8 @@ func TestWorkerBlockedStateReportsRelativeFileAndMissingPaths(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			db := newWorkerTestDB(t)
 			rail := miso.EmptyRail()
-			opt := createWorkerHomeOption(t, rail, db, "ticketbox", c.path(t))
+			opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
+			setHomeOptionPath(t, db, opt.RecordId, c.path(t))
 			svc := NewService(nil, nil)
 			list, err := svc.List(rail, db, 0, 0)
 			if err != nil || len(list.Workers) != 1 {

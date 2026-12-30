@@ -97,8 +97,8 @@ func TestAgentChatAttachEndpointFailureCodesPropagate(t *testing.T) {
 	launcher := newFakeLauncher()
 	withSpawnAgentRig(t, launcher, &fakeTerminal{})
 	createSpawnHomeOption(t, engine, "Valid", t.TempDir(), "")
-	createSpawnHomeOption(t, engine, "EmptyPath", "   ", "")
-	createSpawnHomeOption(t, engine, "Relative", "relative/path", "")
+	createLegacyHomeOption(t, "EmptyPath", "   ", "")
+	createLegacyHomeOption(t, "Relative", "relative/path", "")
 	seedLiveSession := "ses_web_attach_live"
 	if err := ticket.CreateHomeAgentChat(miso.EmptyRail(), testDB, ticket.CreateHomeAgentChatParam{
 		SessionId: seedLiveSession, Agent: "opencode", Home: "Valid",

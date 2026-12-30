@@ -5,6 +5,7 @@ package homeoption
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -89,7 +90,7 @@ func TestCreateTrimsPreservesCasingAndGivesUniqueIds(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
-	first, err := Create(rail, db, CreateParam{Name: "  TICKETBOX  "})
+	first, err := Create(rail, db, CreateParam{Name: "  TICKETBOX  ", AbsolutePath: "/work/ticketbox"})
 	if err != nil {
 		t.Fatalf("Create first: %v", err)
 	}
@@ -103,7 +104,7 @@ func TestCreateTrimsPreservesCasingAndGivesUniqueIds(t *testing.T) {
 		t.Fatalf("timestamps not set: createdAt=%v updatedAt=%v", first.CreatedAt, first.UpdatedAt)
 	}
 
-	second, err := Create(rail, db, CreateParam{Name: "portal"})
+	second, err := Create(rail, db, CreateParam{Name: "portal", AbsolutePath: "/work/portal"})
 	if err != nil {
 		t.Fatalf("Create second: %v", err)
 	}
@@ -117,7 +118,7 @@ func TestCreateRejectsBlankAndOverlongNames(t *testing.T) {
 	rail := miso.EmptyRail()
 
 	for _, name := range []string{"", "   ", "\t\n"} {
-		if _, err := Create(rail, db, CreateParam{Name: name}); errorCode(err) != ErrCodeValidationFailed {
+		if _, err := Create(rail, db, CreateParam{Name: name, AbsolutePath: "/work/blank"}); errorCode(err) != ErrCodeValidationFailed {
 			t.Fatalf("Create %q err = %v (code %q), want %q", name, err, errorCode(err), ErrCodeValidationFailed)
 		}
 	}
@@ -126,11 +127,11 @@ func TestCreateRejectsBlankAndOverlongNames(t *testing.T) {
 	if utf8.RuneCountInString(atLimit) != MaxNameLen {
 		t.Fatal("test fixture length mismatch")
 	}
-	if _, err := Create(rail, db, CreateParam{Name: atLimit}); err != nil {
+	if _, err := Create(rail, db, CreateParam{Name: atLimit, AbsolutePath: "/work/at-limit"}); err != nil {
 		t.Fatalf("Create at %d characters: %v", MaxNameLen, err)
 	}
 	tooLong := strings.Repeat("x", MaxNameLen+1)
-	if _, err := Create(rail, db, CreateParam{Name: tooLong}); errorCode(err) != ErrCodeValidationFailed {
+	if _, err := Create(rail, db, CreateParam{Name: tooLong, AbsolutePath: "/work/too-long"}); errorCode(err) != ErrCodeValidationFailed {
 		t.Fatalf("long name err = %v (code %q), want %q", err, errorCode(err), ErrCodeValidationFailed)
 	}
 
@@ -147,11 +148,11 @@ func TestCreateRejectsDuplicateActiveNameIgnoringCaseAndWhitespace(t *testing.T)
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
-	if _, err := Create(rail, db, CreateParam{Name: "ticketbox"}); err != nil {
+	if _, err := Create(rail, db, CreateParam{Name: "ticketbox", AbsolutePath: "/work/ticketbox"}); err != nil {
 		t.Fatalf("Create ticketbox: %v", err)
 	}
 	for _, name := range []string{"ticketbox", "TICKETBOX", "  Ticketbox  "} {
-		if _, err := Create(rail, db, CreateParam{Name: name}); errorCode(err) != ErrCodeValidationFailed {
+		if _, err := Create(rail, db, CreateParam{Name: name, AbsolutePath: "/work/duplicate"}); errorCode(err) != ErrCodeValidationFailed {
 			t.Fatalf("Create duplicate %q err = %v (code %q), want %q", name, err, errorCode(err), ErrCodeValidationFailed)
 		}
 	}
@@ -161,11 +162,11 @@ func TestCreateRejectsDuplicateActiveNameIgnoringUnicodeCase(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
-	if _, err := Create(rail, db, CreateParam{Name: "Ärger"}); err != nil {
+	if _, err := Create(rail, db, CreateParam{Name: "Ärger", AbsolutePath: "/work/ärger"}); err != nil {
 		t.Fatalf("Create Ärger: %v", err)
 	}
 	for _, name := range []string{"ärger", "ÄRGER", "  äRger  "} {
-		if _, err := Create(rail, db, CreateParam{Name: name}); errorCode(err) != ErrCodeValidationFailed {
+		if _, err := Create(rail, db, CreateParam{Name: name, AbsolutePath: "/work/duplicate"}); errorCode(err) != ErrCodeValidationFailed {
 			t.Fatalf("Create duplicate %q err = %v (code %q), want %q", name, err, errorCode(err), ErrCodeValidationFailed)
 		}
 	}
@@ -176,7 +177,7 @@ func createOptions(t *testing.T, db *gorm.DB, names ...string) []Entry {
 	rail := miso.EmptyRail()
 	entries := make([]Entry, 0, len(names))
 	for _, name := range names {
-		entry, err := Create(rail, db, CreateParam{Name: name})
+		entry, err := Create(rail, db, CreateParam{Name: name, AbsolutePath: "/work/" + name})
 		if err != nil {
 			t.Fatalf("Create %q: %v", name, err)
 		}
@@ -323,7 +324,7 @@ func TestUpdateRenamesActiveOptionAndAllowsOwnCaseChange(t *testing.T) {
 	created := createOptions(t, db, "ticketbox")[0]
 	time.Sleep(10 * time.Millisecond)
 
-	updated, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "  Portal  "})
+	updated, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "  Portal  ", AbsolutePath: "/work/ticketbox"})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -337,7 +338,7 @@ func TestUpdateRenamesActiveOptionAndAllowsOwnCaseChange(t *testing.T) {
 		t.Fatalf("updatedAt = %v, want after %v", updated.UpdatedAt, created.UpdatedAt)
 	}
 
-	sameCase, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "PORTAL"})
+	sameCase, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "PORTAL", AbsolutePath: "/work/ticketbox"})
 	if err != nil {
 		t.Fatalf("Update own case: %v", err)
 	}
@@ -354,7 +355,7 @@ func TestUpdateRenamesActiveOptionAndAllowsOwnCaseChange(t *testing.T) {
 	}
 }
 
-func TestUpdateReplacesOptionalFieldsAndClearsWhenOmitted(t *testing.T) {
+func TestUpdateReplacesFieldsAndRequiresAbsolutePath(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
@@ -383,20 +384,24 @@ func TestUpdateReplacesOptionalFieldsAndClearsWhenOmitted(t *testing.T) {
 		t.Fatalf("updated fields = %q / %q, want trimmed values with newline", updated.AbsolutePath, updated.ExtraPrompt)
 	}
 
-	cleared, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox"})
+	clearedPrompt, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox", AbsolutePath: "/only"})
 	if err != nil {
-		t.Fatalf("Update clear: %v", err)
+		t.Fatalf("Update without extraPrompt: %v", err)
 	}
-	if cleared.AbsolutePath != "" || cleared.ExtraPrompt != "" {
-		t.Fatalf("cleared fields = %q / %q, want empty strings", cleared.AbsolutePath, cleared.ExtraPrompt)
+	if clearedPrompt.AbsolutePath != "/only" || clearedPrompt.ExtraPrompt != "" {
+		t.Fatalf("cleared prompt fields = %q / %q, want /only and empty", clearedPrompt.AbsolutePath, clearedPrompt.ExtraPrompt)
+	}
+
+	if _, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox"}); errorCode(err) != ErrCodeValidationFailed {
+		t.Fatalf("Update without absolutePath err = %v (code %q), want %q", err, errorCode(err), ErrCodeValidationFailed)
 	}
 
 	res, err := List(rail, db, ListParam{})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if res.Total != 1 || res.HomeOptions[0].AbsolutePath != "" || res.HomeOptions[0].ExtraPrompt != "" {
-		t.Fatalf("list after clear = %+v, want cleared fields", res.HomeOptions)
+	if res.Total != 1 || res.HomeOptions[0].AbsolutePath != "/only" || res.HomeOptions[0].ExtraPrompt != "" {
+		t.Fatalf("list after rejected update = %+v, want /only and empty prompt unchanged", res.HomeOptions)
 	}
 }
 
@@ -411,10 +416,10 @@ func TestUpdateRejectsInvalidNamesDuplicatesAndMissingIds(t *testing.T) {
 		p    UpdateParam
 		code string
 	}{
-		{"blank name", UpdateParam{RecordId: entries[0].RecordId, Name: "   "}, ErrCodeValidationFailed},
-		{"long name", UpdateParam{RecordId: entries[0].RecordId, Name: tooLong}, ErrCodeValidationFailed},
-		{"duplicate name", UpdateParam{RecordId: entries[0].RecordId, Name: "  PORTAL  "}, ErrCodeValidationFailed},
-		{"unknown id", UpdateParam{RecordId: "nosuchid", Name: "valid"}, ErrCodeHomeOptionNotFound},
+		{"blank name", UpdateParam{RecordId: entries[0].RecordId, Name: "   ", AbsolutePath: "/work/valid"}, ErrCodeValidationFailed},
+		{"long name", UpdateParam{RecordId: entries[0].RecordId, Name: tooLong, AbsolutePath: "/work/valid"}, ErrCodeValidationFailed},
+		{"duplicate name", UpdateParam{RecordId: entries[0].RecordId, Name: "  PORTAL  ", AbsolutePath: "/work/valid"}, ErrCodeValidationFailed},
+		{"unknown id", UpdateParam{RecordId: "nosuchid", Name: "valid", AbsolutePath: "/work/valid"}, ErrCodeHomeOptionNotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -439,10 +444,10 @@ func TestUpdateRejectsDuplicateNameIgnoringUnicodeCase(t *testing.T) {
 	rail := miso.EmptyRail()
 	entries := createOptions(t, db, "Ärger", "portal")
 
-	if _, err := Update(rail, db, UpdateParam{RecordId: entries[1].RecordId, Name: "ärger"}); errorCode(err) != ErrCodeValidationFailed {
+	if _, err := Update(rail, db, UpdateParam{RecordId: entries[1].RecordId, Name: "ärger", AbsolutePath: "/work/valid"}); errorCode(err) != ErrCodeValidationFailed {
 		t.Fatalf("Update duplicate err = %v (code %q), want %q", err, errorCode(err), ErrCodeValidationFailed)
 	}
-	ownCase, err := Update(rail, db, UpdateParam{RecordId: entries[0].RecordId, Name: "ärger"})
+	ownCase, err := Update(rail, db, UpdateParam{RecordId: entries[0].RecordId, Name: "ärger", AbsolutePath: "/work/ärger"})
 	if err != nil {
 		t.Fatalf("Update own unicode case: %v", err)
 	}
@@ -485,11 +490,11 @@ func TestDeleteHidesOptionIsIdempotentAndAllowsReAddWithNewId(t *testing.T) {
 	if search.Total != 0 {
 		t.Fatalf("search ticketbox = %d, want deleted hidden", search.Total)
 	}
-	if _, err := Update(rail, db, UpdateParam{RecordId: entries[0].RecordId, Name: "renamed"}); errorCode(err) != ErrCodeHomeOptionNotFound {
+	if _, err := Update(rail, db, UpdateParam{RecordId: entries[0].RecordId, Name: "renamed", AbsolutePath: "/work/renamed"}); errorCode(err) != ErrCodeHomeOptionNotFound {
 		t.Fatalf("Update deleted err = %v (code %q), want %q", err, errorCode(err), ErrCodeHomeOptionNotFound)
 	}
 
-	reAdded, err := Create(rail, db, CreateParam{Name: "TICKETBOX"})
+	reAdded, err := Create(rail, db, CreateParam{Name: "TICKETBOX", AbsolutePath: "/work/ticketbox"})
 	if err != nil {
 		t.Fatalf("re-add deleted name: %v", err)
 	}
@@ -632,7 +637,7 @@ func TestRenameAndDeleteLeaveTicketsUnchanged(t *testing.T) {
 	}
 	option := createOptions(t, db, "ticketbox")[0]
 
-	if _, err := Update(rail, db, UpdateParam{RecordId: option.RecordId, Name: "portal"}); err != nil {
+	if _, err := Update(rail, db, UpdateParam{RecordId: option.RecordId, Name: "portal", AbsolutePath: "/work/ticketbox"}); err != nil {
 		t.Fatalf("option Update: %v", err)
 	}
 	assertTicketHome(t, rail, db, createdTicket.RecordId, "ticketbox")
@@ -668,7 +673,7 @@ func TestConcurrentCreatesOfSameNameAllowOnlyOne(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := Create(rail, db, CreateParam{Name: "Race"})
+			_, err := Create(rail, db, CreateParam{Name: "Race", AbsolutePath: "/work/race"})
 			results <- errorCode(err)
 		}()
 	}
@@ -780,7 +785,7 @@ func TestCreateMaxWorkersDefaultsAndValidatesRange(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
-	omitted, err := Create(rail, db, CreateParam{Name: "omitted"})
+	omitted, err := Create(rail, db, CreateParam{Name: "omitted", AbsolutePath: "/work/omitted"})
 	if err != nil {
 		t.Fatalf("Create omitted: %v", err)
 	}
@@ -789,7 +794,7 @@ func TestCreateMaxWorkersDefaultsAndValidatesRange(t *testing.T) {
 	}
 
 	for _, want := range []int{MinWorkers, 5, MaxWorkers} {
-		created, err := Create(rail, db, CreateParam{Name: fmt.Sprintf("workers-%d", want), MaxWorkers: intPtr(want)})
+		created, err := Create(rail, db, CreateParam{Name: fmt.Sprintf("workers-%d", want), AbsolutePath: fmt.Sprintf("/work/workers-%d", want), MaxWorkers: intPtr(want)})
 		if err != nil {
 			t.Fatalf("Create maxWorkers %d: %v", want, err)
 		}
@@ -800,7 +805,7 @@ func TestCreateMaxWorkersDefaultsAndValidatesRange(t *testing.T) {
 
 	for _, bad := range []int{0, -1, MaxWorkers + 1} {
 		name := fmt.Sprintf("bad-%d", bad)
-		if _, err := Create(rail, db, CreateParam{Name: name, MaxWorkers: intPtr(bad)}); errorCode(err) != ErrCodeValidationFailed {
+		if _, err := Create(rail, db, CreateParam{Name: name, AbsolutePath: "/work/" + name, MaxWorkers: intPtr(bad)}); errorCode(err) != ErrCodeValidationFailed {
 			t.Fatalf("Create maxWorkers %d err = %v (code %q), want %q", bad, err, errorCode(err), ErrCodeValidationFailed)
 		}
 		var count int64
@@ -833,12 +838,12 @@ func TestUpdateMaxWorkersPreservesWhenOmittedChangesWhenPresentAndRejectsInvalid
 	db := newDB(t)
 	rail := miso.EmptyRail()
 
-	created, err := Create(rail, db, CreateParam{Name: "ticketbox", MaxWorkers: intPtr(3)})
+	created, err := Create(rail, db, CreateParam{Name: "ticketbox", AbsolutePath: "/work/ticketbox", MaxWorkers: intPtr(3)})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
-	preserved, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox"})
+	preserved, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox", AbsolutePath: "/work/ticketbox"})
 	if err != nil {
 		t.Fatalf("Update omitted: %v", err)
 	}
@@ -846,7 +851,7 @@ func TestUpdateMaxWorkersPreservesWhenOmittedChangesWhenPresentAndRejectsInvalid
 		t.Fatalf("omitted update maxWorkers = %d, want preserved 3", preserved.MaxWorkers)
 	}
 
-	changed, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox", MaxWorkers: intPtr(MaxWorkers)})
+	changed, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "ticketbox", AbsolutePath: "/work/ticketbox", MaxWorkers: intPtr(MaxWorkers)})
 	if err != nil {
 		t.Fatalf("Update present: %v", err)
 	}
@@ -856,9 +861,10 @@ func TestUpdateMaxWorkersPreservesWhenOmittedChangesWhenPresentAndRejectsInvalid
 
 	for _, bad := range []int{0, -1, MaxWorkers + 1} {
 		_, err := Update(rail, db, UpdateParam{
-			RecordId:   created.RecordId,
-			Name:       "renamed-with-invalid-workers",
-			MaxWorkers: intPtr(bad),
+			RecordId:     created.RecordId,
+			Name:         "renamed-with-invalid-workers",
+			AbsolutePath: "/work/ticketbox",
+			MaxWorkers:   intPtr(bad),
 		})
 		if errorCode(err) != ErrCodeValidationFailed {
 			t.Fatalf("Update maxWorkers %d err = %v (code %q), want %q", bad, err, errorCode(err), ErrCodeValidationFailed)
@@ -875,5 +881,158 @@ func TestUpdateMaxWorkersPreservesWhenOmittedChangesWhenPresentAndRejectsInvalid
 	got := res.HomeOptions[0]
 	if got.Name != "ticketbox" || got.MaxWorkers != MaxWorkers {
 		t.Fatalf("after invalid updates = %+v, want name ticketbox and maxWorkers %d unchanged", got, MaxWorkers)
+	}
+}
+
+func TestCreateAndUpdateNormalizeValidAbsolutePaths(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+
+	cases := []struct {
+		name     string
+		input    string
+		wantPath string
+	}{
+		{"trimmed and cleaned", "  /Users/me/ticketbox/./app/  ", "/Users/me/ticketbox/app"},
+		{"hyphenated segment", "/Users/me/ticketbox-worker-7J83R7QZ", "/Users/me/ticketbox-worker-7J83R7QZ"},
+		{"tilde root", "~", filepath.Clean(home)},
+		{"tilde path", "  ~/repo/app  ", filepath.Join(home, "repo", "app")},
+		{"root", "/", "/"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			created, err := Create(rail, db, CreateParam{Name: "home " + c.name, AbsolutePath: c.input})
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if created.AbsolutePath != c.wantPath {
+				t.Fatalf("created path = %q, want %q", created.AbsolutePath, c.wantPath)
+			}
+			updated, err := Update(rail, db, UpdateParam{
+				RecordId:     created.RecordId,
+				Name:         "home updated " + c.name,
+				AbsolutePath: c.input,
+			})
+			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if updated.AbsolutePath != c.wantPath {
+				t.Fatalf("updated path = %q, want %q", updated.AbsolutePath, c.wantPath)
+			}
+		})
+	}
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != int64(len(cases)) {
+		t.Fatalf("total = %d, want %d", res.Total, len(cases))
+	}
+}
+
+func TestCreateAndUpdateRejectInvalidAbsolutePathsWithoutPersisting(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	created, err := Create(rail, db, CreateParam{Name: "existing", AbsolutePath: "/work/existing"})
+	if err != nil {
+		t.Fatalf("Create existing: %v", err)
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"relative/path",
+		"./relative",
+		"/work/../escape",
+		"/work/..",
+		"../relative",
+		"/-leading-hyphen",
+		"/work/-segment",
+		"~user",
+		"~user/repo",
+		"~/../escape",
+		"~/-leading",
+	}
+
+	for _, path := range invalid {
+		t.Run("create "+path, func(t *testing.T) {
+			if _, err := Create(rail, db, CreateParam{Name: "new " + path, AbsolutePath: path}); errorCode(err) != ErrCodeValidationFailed {
+				t.Fatalf("Create %q err = %v (code %q), want %q", path, err, errorCode(err), ErrCodeValidationFailed)
+			}
+		})
+		t.Run("update "+path, func(t *testing.T) {
+			if _, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "existing", AbsolutePath: path}); errorCode(err) != ErrCodeValidationFailed {
+				t.Fatalf("Update %q err = %v (code %q), want %q", path, err, errorCode(err), ErrCodeValidationFailed)
+			}
+		})
+	}
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != 1 || len(res.HomeOptions) != 1 {
+		t.Fatalf("list = %+v, want only existing", res.HomeOptions)
+	}
+	if got := res.HomeOptions[0]; got.Name != "existing" || got.AbsolutePath != "/work/existing" {
+		t.Fatalf("existing = %+v, want unchanged", got)
+	}
+}
+
+func TestPathValidationRejectsUnsupportedTildeAndMissingUpdatePath(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	created, err := Create(rail, db, CreateParam{Name: "existing", AbsolutePath: "/work/existing"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	for _, path := range []string{"~root", "~root/repo", "~~", "~ /repo", "~-x"} {
+		if _, err := Create(rail, db, CreateParam{Name: "tilde " + path, AbsolutePath: path}); errorCode(err) != ErrCodeValidationFailed {
+			t.Fatalf("Create tilde %q err = %v (code %q), want %q", path, err, errorCode(err), ErrCodeValidationFailed)
+		}
+	}
+	if _, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "existing"}); errorCode(err) != ErrCodeValidationFailed {
+		t.Fatalf("Update missing path err = %v (code %q), want %q", err, errorCode(err), ErrCodeValidationFailed)
+	}
+	if _, err := Update(rail, db, UpdateParam{RecordId: created.RecordId, Name: "existing", AbsolutePath: "~/-bad"}); errorCode(err) != ErrCodeValidationFailed {
+		t.Fatalf("Update tilde hyphen err = %v (code %q), want %q", err, errorCode(err), ErrCodeValidationFailed)
+	}
+}
+
+func TestExistingPathlessOptionStaysListableAndUsableForTicketLookup(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	now := atom.Now()
+	legacy := HomeOption{
+		RecordId:   "legacy-record-id-0000000001",
+		Name:       "legacy",
+		NameFolded: "legacy",
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatalf("insert legacy: %v", err)
+	}
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != 1 || len(res.HomeOptions) != 1 || res.HomeOptions[0].AbsolutePath != "" {
+		t.Fatalf("list = %+v, want legacy pathless entry", res.HomeOptions)
+	}
+	if _, err := Update(rail, db, UpdateParam{RecordId: legacy.RecordId, Name: "legacy"}); errorCode(err) != ErrCodeValidationFailed {
+		t.Fatalf("Update pathless err = %v (code %q), want %q", err, errorCode(err), ErrCodeValidationFailed)
+	}
+	updated, err := Update(rail, db, UpdateParam{RecordId: legacy.RecordId, Name: "legacy", AbsolutePath: "/work/legacy"})
+	if err != nil {
+		t.Fatalf("Update with path: %v", err)
+	}
+	if updated.AbsolutePath != "/work/legacy" {
+		t.Fatalf("updated path = %q, want /work/legacy", updated.AbsolutePath)
 	}
 }

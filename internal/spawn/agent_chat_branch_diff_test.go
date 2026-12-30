@@ -689,8 +689,17 @@ func TestListAgentChatRepositoriesOmitsUnusableHomeOptions(t *testing.T) {
 			rail, db := newBranchDiffFixture(t)
 			sessionId := "ses_home_case"
 			if c.optionName != "" {
-				opt, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: c.optionName, AbsolutePath: c.optionPath})
-				if err != nil {
+				now := atom.Now()
+				opt := homeoption.HomeOption{
+					RecordId:     idutil.New(),
+					Name:         c.optionName,
+					NameFolded:   strings.ToLower(c.optionName),
+					AbsolutePath: c.optionPath,
+					MaxWorkers:   homeoption.DefaultMaxWorkers,
+					CreatedAt:    now,
+					UpdatedAt:    now,
+				}
+				if err := db.Create(&opt).Error; err != nil {
 					t.Fatalf("create home option: %v", err)
 				}
 				if c.inactive {

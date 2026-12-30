@@ -5,6 +5,8 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,7 +35,7 @@ type homeOptionListData struct {
 
 func postHomeOptionCreate(t *testing.T, engine *gin.Engine, name string) miso.GnResp[homeOptionEntryData] {
 	t.Helper()
-	body := fmt.Sprintf(`{"name":%q}`, name)
+	body := fmt.Sprintf(`{"name":%q,"absolutePath":"/work/home"}`, name)
 	return decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create", body))
 }
 
@@ -104,7 +106,7 @@ func TestHomeOptionCreateEndpointReturnsTrimmedEntry(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 
-	rec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"  TICKETBOX  "}`)
+	rec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"  TICKETBOX  ","absolutePath":"/work/ticketbox"}`)
 	resp := decodeResp[homeOptionEntryData](t, rec)
 	if resp.Error {
 		t.Fatalf("error response: %+v", resp)
@@ -131,53 +133,42 @@ func TestHomeOptionCreateEndpointReturnsTrimmedEntry(t *testing.T) {
 	}
 }
 
-func TestHomeOptionCreateAndListEndpointsCarryOptionalFields(t *testing.T) {
+func TestHomeOptionCreateAndListEndpointsCarryFieldsAndRequirePath(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 
 	created := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
-		`{"name":"  TICKETBOX  ","absolutePath":"  /Users/me/ticketbox  ","extraPrompt":"  Load skill\nFollow steps  "}`))
+		`{"name":"  TICKETBOX  ","absolutePath":"  /Users/me/./ticketbox/  ","extraPrompt":"  Load skill\nFollow steps  "}`))
 	if created.Error {
 		t.Fatalf("create: %+v", created)
 	}
 	if created.Data.AbsolutePath != "/Users/me/ticketbox" {
-		t.Fatalf("absolutePath = %q, want trimmed %q", created.Data.AbsolutePath, "/Users/me/ticketbox")
+		t.Fatalf("absolutePath = %q, want cleaned %q", created.Data.AbsolutePath, "/Users/me/ticketbox")
 	}
 	if created.Data.ExtraPrompt != "Load skill\nFollow steps" {
 		t.Fatalf("extraPrompt = %q, want trimmed with internal newline", created.Data.ExtraPrompt)
 	}
 
-	plain := postHomeOptionCreate(t, engine, "portal")
-	if plain.Error {
-		t.Fatalf("create plain: %+v", plain)
-	}
-	if plain.Data.AbsolutePath != "" || plain.Data.ExtraPrompt != "" {
-		t.Fatalf("omitted fields = %q / %q, want empty strings", plain.Data.AbsolutePath, plain.Data.ExtraPrompt)
-	}
-
-	blank := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
-		`{"name":"blank","absolutePath":"   ","extraPrompt":" \n\t "}`))
-	if blank.Error {
-		t.Fatalf("create blank fields: %+v", blank)
-	}
-	if blank.Data.AbsolutePath != "" || blank.Data.ExtraPrompt != "" {
-		t.Fatalf("whitespace fields = %q / %q, want empty strings", blank.Data.AbsolutePath, blank.Data.ExtraPrompt)
+	for _, body := range []string{
+		`{"name":"portal"}`,
+		`{"name":"blank","absolutePath":"   ","extraPrompt":" \n\t "}`,
+	} {
+		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/create", body))
+		if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
+			t.Fatalf("create %s = %+v, want %q", body, resp, homeoption.ErrCodeValidationFailed)
+		}
 	}
 
 	list := getHomeOptionList(t, engine, "")
 	if list.Error {
 		t.Fatalf("list: %+v", list)
 	}
-	byId := map[string]homeOptionEntryData{}
-	for _, entry := range list.Data.HomeOptions {
-		byId[entry.ID] = entry
+	if list.Data.Total != 1 || len(list.Data.HomeOptions) != 1 {
+		t.Fatalf("list = %+v, want only valid entry", list.Data)
 	}
-	got := byId[created.Data.ID]
+	got := list.Data.HomeOptions[0]
 	if got.AbsolutePath != "/Users/me/ticketbox" || got.ExtraPrompt != "Load skill\nFollow steps" {
-		t.Fatalf("list entry = %+v, want stored optional fields", got)
-	}
-	if byId[plain.Data.ID].AbsolutePath != "" || byId[plain.Data.ID].ExtraPrompt != "" {
-		t.Fatalf("list plain entry = %+v, want empty optional fields", byId[plain.Data.ID])
+		t.Fatalf("list entry = %+v, want stored fields", got)
 	}
 }
 
@@ -191,10 +182,10 @@ func TestHomeOptionCreateEndpointValidation(t *testing.T) {
 	}
 	tooLong := strings.Repeat("x", homeoption.MaxNameLen+1)
 	cases := map[string]string{
-		"blank name":     `{"name":"   "}`,
-		"overlong name":  fmt.Sprintf(`{"name":%q}`, tooLong),
-		"duplicate name": `{"name":"  TICKETBOX  "}`,
-		"missing name":   `{}`,
+		"blank name":     `{"name":"   ","absolutePath":"/work/valid"}`,
+		"overlong name":  fmt.Sprintf(`{"name":%q,"absolutePath":"/work/valid"}`, tooLong),
+		"duplicate name": `{"name":"  TICKETBOX  ","absolutePath":"/work/valid"}`,
+		"missing name":   `{"absolutePath":"/work/valid"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -254,7 +245,7 @@ func TestHomeOptionListEndpointOrdersSearchesAndPages(t *testing.T) {
 	}
 }
 
-func TestHomeOptionUpdateReplacesOptionalFieldsAndClearsWhenOmitted(t *testing.T) {
+func TestHomeOptionUpdateReplacesFieldsAndRequiresPath(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 
@@ -273,13 +264,14 @@ func TestHomeOptionUpdateReplacesOptionalFieldsAndClearsWhenOmitted(t *testing.T
 		t.Fatalf("updated fields = %q / %q, want trimmed values with newline", updated.Data.AbsolutePath, updated.Data.ExtraPrompt)
 	}
 
-	cleared := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
-		fmt.Sprintf(`{"id":%q,"name":"ticketbox"}`, created.Data.ID)))
-	if cleared.Error {
-		t.Fatalf("update omitted fields: %+v", cleared)
-	}
-	if cleared.Data.AbsolutePath != "" || cleared.Data.ExtraPrompt != "" {
-		t.Fatalf("omitted update fields = %q / %q, want cleared", cleared.Data.AbsolutePath, cleared.Data.ExtraPrompt)
+	for _, body := range []string{
+		fmt.Sprintf(`{"id":%q,"name":"ticketbox"}`, created.Data.ID),
+		fmt.Sprintf(`{"id":%q,"name":"ticketbox","absolutePath":"   ","extraPrompt":" \n\t "}`, created.Data.ID),
+	} {
+		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/update", body))
+		if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
+			t.Fatalf("update %s = %+v, want %q", body, resp, homeoption.ErrCodeValidationFailed)
+		}
 	}
 
 	partial := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
@@ -291,27 +283,18 @@ func TestHomeOptionUpdateReplacesOptionalFieldsAndClearsWhenOmitted(t *testing.T
 		t.Fatalf("partial update fields = %q / %q, want /only and empty", partial.Data.AbsolutePath, partial.Data.ExtraPrompt)
 	}
 
-	whitespace := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
-		fmt.Sprintf(`{"id":%q,"name":"ticketbox","absolutePath":"   ","extraPrompt":" \n\t "}`, created.Data.ID)))
-	if whitespace.Error {
-		t.Fatalf("update whitespace fields: %+v", whitespace)
-	}
-	if whitespace.Data.AbsolutePath != "" || whitespace.Data.ExtraPrompt != "" {
-		t.Fatalf("whitespace update fields = %q / %q, want cleared", whitespace.Data.AbsolutePath, whitespace.Data.ExtraPrompt)
-	}
-
 	list := getHomeOptionList(t, engine, "")
 	if list.Error || len(list.Data.HomeOptions) != 1 {
 		t.Fatalf("list = %+v, want one entry", list)
 	}
-	if list.Data.HomeOptions[0].AbsolutePath != "" || list.Data.HomeOptions[0].ExtraPrompt != "" {
-		t.Fatalf("list after clear = %+v, want cleared fields", list.Data.HomeOptions[0])
+	if list.Data.HomeOptions[0].AbsolutePath != "/only" || list.Data.HomeOptions[0].ExtraPrompt != "" {
+		t.Fatalf("list after update = %+v, want /only and empty prompt", list.Data.HomeOptions[0])
 	}
 }
 
 func postHomeOptionUpdate(t *testing.T, engine *gin.Engine, id, name string) miso.GnResp[homeOptionEntryData] {
 	t.Helper()
-	body := fmt.Sprintf(`{"id":%q,"name":%q}`, id, name)
+	body := fmt.Sprintf(`{"id":%q,"name":%q,"absolutePath":"/work/home"}`, id, name)
 	return decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update", body))
 }
 
@@ -353,9 +336,9 @@ func TestHomeOptionUpdateEndpointRenamesAndValidates(t *testing.T) {
 		body string
 		code string
 	}{
-		{"duplicate case-insensitive", fmt.Sprintf(`{"id":%q,"name":"PORTAL"}`, ticketbox.Data.ID), homeoption.ErrCodeValidationFailed},
-		{"blank name", fmt.Sprintf(`{"id":%q,"name":"  "}`, ticketbox.Data.ID), homeoption.ErrCodeValidationFailed},
-		{"unknown id", `{"id":"nosuchid","name":"valid"}`, homeoption.ErrCodeHomeOptionNotFound},
+		{"duplicate case-insensitive", fmt.Sprintf(`{"id":%q,"name":"PORTAL","absolutePath":"/work/valid"}`, ticketbox.Data.ID), homeoption.ErrCodeValidationFailed},
+		{"blank name", fmt.Sprintf(`{"id":%q,"name":"  ","absolutePath":"/work/valid"}`, ticketbox.Data.ID), homeoption.ErrCodeValidationFailed},
+		{"unknown id", `{"id":"nosuchid","name":"valid","absolutePath":"/work/valid"}`, homeoption.ErrCodeHomeOptionNotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -446,7 +429,7 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 	prepare(t)
 	engine := newRouter()
 
-	defaultedRec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"defaulted"}`)
+	defaultedRec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"defaulted","absolutePath":"/work/defaulted"}`)
 	defaulted := decodeResp[homeOptionEntryData](t, defaultedRec)
 	if defaulted.Error {
 		t.Fatalf("create defaulted: %+v", defaulted)
@@ -458,7 +441,7 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 		t.Fatalf("create body = %s, want maxWorkers", defaultedRec.Body.String())
 	}
 
-	explicitRec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"explicit","maxWorkers":4}`)
+	explicitRec := serve(t, engine, http.MethodPost, "/home-option/create", `{"name":"explicit","absolutePath":"/work/explicit","maxWorkers":4}`)
 	explicit := decodeResp[homeOptionEntryData](t, explicitRec)
 	if explicit.Error {
 		t.Fatalf("create explicit: %+v", explicit)
@@ -468,9 +451,9 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 	}
 
 	for _, body := range []string{
-		`{"name":"zero","maxWorkers":0}`,
-		`{"name":"negative","maxWorkers":-1}`,
-		`{"name":"too-many","maxWorkers":11}`,
+		`{"name":"zero","absolutePath":"/work/zero","maxWorkers":0}`,
+		`{"name":"negative","absolutePath":"/work/negative","maxWorkers":-1}`,
+		`{"name":"too-many","absolutePath":"/work/too-many","maxWorkers":11}`,
 	} {
 		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/create", body))
 		if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
@@ -479,7 +462,7 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 	}
 
 	preserved := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
-		fmt.Sprintf(`{"id":%q,"name":"explicit"}`, explicit.Data.ID)))
+		fmt.Sprintf(`{"id":%q,"name":"explicit","absolutePath":"/work/explicit"}`, explicit.Data.ID)))
 	if preserved.Error {
 		t.Fatalf("update omitted maxWorkers: %+v", preserved)
 	}
@@ -488,7 +471,7 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 	}
 
 	changed := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
-		fmt.Sprintf(`{"id":%q,"name":"explicit","maxWorkers":10}`, explicit.Data.ID)))
+		fmt.Sprintf(`{"id":%q,"name":"explicit","absolutePath":"/work/explicit","maxWorkers":10}`, explicit.Data.ID)))
 	if changed.Error {
 		t.Fatalf("update maxWorkers: %+v", changed)
 	}
@@ -497,7 +480,7 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 	}
 
 	for _, bad := range []int{0, -1, 11} {
-		body := fmt.Sprintf(`{"id":%q,"name":"changed-with-%d","maxWorkers":%d}`, explicit.Data.ID, bad, bad)
+		body := fmt.Sprintf(`{"id":%q,"name":"changed-with-%d","absolutePath":"/work/explicit","maxWorkers":%d}`, explicit.Data.ID, bad, bad)
 		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/update", body))
 		if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
 			t.Fatalf("update invalid maxWorkers %d = %+v, want %q", bad, resp, homeoption.ErrCodeValidationFailed)
@@ -533,5 +516,77 @@ func TestHomeOptionMaxWorkersDefaultsValidatesPreservesAndIsReturned(t *testing.
 	}
 	if deleted.Data.MaxWorkers != 10 || !strings.Contains(deletedRec.Body.String(), `"maxWorkers":10`) {
 		t.Fatalf("delete response = %+v body %s, want maxWorkers 10", deleted.Data, deletedRec.Body.String())
+	}
+}
+
+func TestHomeOptionCreateAndUpdateValidateAndExpandAbsolutePath(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Fatalf("UserHomeDir: %v", err)
+	}
+
+	created := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
+		`{"name":"tilde","absolutePath":"  ~/repo/app  "}`))
+	if created.Error {
+		t.Fatalf("create tilde: %+v", created)
+	}
+	wantTilde := filepath.Join(home, "repo", "app")
+	if created.Data.AbsolutePath != wantTilde {
+		t.Fatalf("created absolutePath = %q, want %q", created.Data.AbsolutePath, wantTilde)
+	}
+	hyphen := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
+		`{"name":"hyphen","absolutePath":"/Users/me/ticketbox-worker-7J83R7QZ"}`))
+	if hyphen.Error || hyphen.Data.AbsolutePath != "/Users/me/ticketbox-worker-7J83R7QZ" {
+		t.Fatalf("create hyphen = %+v, want accepted", hyphen)
+	}
+
+	updated := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/update",
+		fmt.Sprintf(`{"id":%q,"name":"tilde","absolutePath":"  ~/other/./dir/  "}`, created.Data.ID)))
+	if updated.Error {
+		t.Fatalf("update tilde: %+v", updated)
+	}
+	if want := filepath.Join(home, "other", "dir"); updated.Data.AbsolutePath != want {
+		t.Fatalf("updated absolutePath = %q, want %q", updated.Data.AbsolutePath, want)
+	}
+
+	invalid := []string{"", "   ", "relative", "/work/../escape", "/work/-segment", "~user", "~user/repo", "~/../escape"}
+	for _, path := range invalid {
+		t.Run("create "+path, func(t *testing.T) {
+			body := fmt.Sprintf(`{"name":"invalid","absolutePath":%q}`, path)
+			resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/create", body))
+			if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
+				t.Fatalf("response = %+v, want %q", resp, homeoption.ErrCodeValidationFailed)
+			}
+			if resp.Msg == "" {
+				t.Fatal("error response has no msg")
+			}
+		})
+		t.Run("update "+path, func(t *testing.T) {
+			body := fmt.Sprintf(`{"id":%q,"name":"tilde","absolutePath":%q}`, created.Data.ID, path)
+			resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/home-option/update", body))
+			if !resp.Error || resp.ErrorCode != homeoption.ErrCodeValidationFailed {
+				t.Fatalf("response = %+v, want %q", resp, homeoption.ErrCodeValidationFailed)
+			}
+			if resp.Msg == "" {
+				t.Fatal("error response has no msg")
+			}
+		})
+	}
+
+	list := getHomeOptionList(t, engine, "")
+	if list.Error || list.Data.Total != 2 {
+		t.Fatalf("list = %+v, want two entries", list)
+	}
+	byId := map[string]homeOptionEntryData{}
+	for _, entry := range list.Data.HomeOptions {
+		byId[entry.ID] = entry
+	}
+	if got := byId[created.Data.ID]; got.AbsolutePath != filepath.Join(home, "other", "dir") {
+		t.Fatalf("stored path = %q, want expanded cleaned path", got.AbsolutePath)
+	}
+	if got := byId[hyphen.Data.ID]; got.AbsolutePath != "/Users/me/ticketbox-worker-7J83R7QZ" {
+		t.Fatalf("stored hyphen path = %q, want unchanged", got.AbsolutePath)
 	}
 }

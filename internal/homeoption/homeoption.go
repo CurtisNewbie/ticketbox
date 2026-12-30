@@ -1,6 +1,7 @@
 package homeoption
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -79,9 +80,12 @@ type CreateParam struct {
 
 func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 	name := strings.TrimSpace(p.Name)
-	absolutePath := strings.TrimSpace(p.AbsolutePath)
 	extraPrompt := strings.TrimSpace(p.ExtraPrompt)
 	if err := validateName(name); err != nil {
+		return Entry{}, err
+	}
+	absolutePath, err := normalizeAbsolutePath(p.AbsolutePath)
+	if err != nil {
 		return Entry{}, err
 	}
 	maxWorkers := DefaultMaxWorkers
@@ -130,9 +134,12 @@ type UpdateParam struct {
 
 func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	name := strings.TrimSpace(p.Name)
-	absolutePath := strings.TrimSpace(p.AbsolutePath)
 	extraPrompt := strings.TrimSpace(p.ExtraPrompt)
 	if err := validateName(name); err != nil {
+		return Entry{}, err
+	}
+	absolutePath, err := normalizeAbsolutePath(p.AbsolutePath)
+	if err != nil {
 		return Entry{}, err
 	}
 	if p.MaxWorkers != nil {
@@ -263,6 +270,35 @@ func FindActiveByAbsolutePath(rail miso.Rail, db *gorm.DB, absolutePath string) 
 		}
 	}
 	return HomeOption{}, false, nil
+}
+
+func normalizeAbsolutePath(raw string) (string, error) {
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return "", validationErr("Absolute Path is required")
+	}
+	for _, segment := range strings.Split(path, string(filepath.Separator)) {
+		if segment == ".." {
+			return "", validationErr("Absolute Path must not contain '..' segments")
+		}
+		if strings.HasPrefix(segment, "-") {
+			return "", validationErr("Absolute Path segments must not start with '-'")
+		}
+	}
+	if strings.HasPrefix(path, "~") {
+		if path != "~" && !strings.HasPrefix(path, "~/") {
+			return "", validationErr("Absolute Path must be absolute or start with ~/")
+		}
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", validationErr("Absolute Path cannot resolve the home directory")
+		}
+		path = filepath.Join(home, strings.TrimPrefix(path, "~"))
+	}
+	if !filepath.IsAbs(path) {
+		return "", validationErr("Absolute Path must be absolute")
+	}
+	return filepath.Clean(path), nil
 }
 
 func cleanAbsolutePath(path string) string {

@@ -14,9 +14,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/atom"
+	"github.com/curtisnewbie/miso/util/idutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -200,6 +203,33 @@ func createSpawnHomeOption(t *testing.T, engine *gin.Engine, name, absolutePath,
 	return resp.Data
 }
 
+func createLegacyHomeOption(t *testing.T, name, absolutePath, extraPrompt string) homeOptionEntryData {
+	t.Helper()
+	now := atom.Now()
+	row := homeoption.HomeOption{
+		RecordId:     idutil.New(),
+		Name:         name,
+		NameFolded:   strings.ToLower(name),
+		AbsolutePath: absolutePath,
+		ExtraPrompt:  extraPrompt,
+		MaxWorkers:   homeoption.DefaultMaxWorkers,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := testDB.Create(&row).Error; err != nil {
+		t.Fatalf("insert legacy home option %q: %v", name, err)
+	}
+	return homeOptionEntryData{
+		ID:           row.RecordId,
+		Name:         row.Name,
+		AbsolutePath: row.AbsolutePath,
+		ExtraPrompt:  row.ExtraPrompt,
+		MaxWorkers:   row.MaxWorkers,
+		CreatedAt:    row.CreatedAt.UnixMilli(),
+		UpdatedAt:    row.UpdatedAt.UnixMilli(),
+	}
+}
+
 func spawnBody(t *testing.T, engine *gin.Engine, id string) miso.GnResp[any] {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"id": id, "agent": "opencode"})
@@ -319,10 +349,10 @@ func TestSpawnEndpointRejectsHomeAndPathProblems(t *testing.T) {
 	}
 
 	emptyPath := createSpawnTicket(t, engine, "emptypath", ticket.StatusReady)
-	createSpawnHomeOption(t, engine, "EmptyPath", "   ", "")
+	createLegacyHomeOption(t, "EmptyPath", "   ", "")
 
 	relative := createSpawnTicket(t, engine, "RELATIVE", ticket.StatusReady)
-	createSpawnHomeOption(t, engine, "relative", "relative/path", "")
+	createLegacyHomeOption(t, "relative", "relative/path", "")
 
 	missingDir := createSpawnTicket(t, engine, "missingdir", ticket.StatusReady)
 	createSpawnHomeOption(t, engine, "missingdir", missing, "")

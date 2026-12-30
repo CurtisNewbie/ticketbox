@@ -256,11 +256,11 @@
   th:nth-child(5), td:nth-child(5) { width: 24%; }
   th:nth-child(6), td:nth-child(6) { width: 16%; }
   #ticket-table { min-width: 72rem; }
-  #home-option-table { min-width: 52rem; }
-  #home-option-table th:nth-child(1), #home-option-table td:nth-child(1) { width: 32%; }
-  #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 19%; }
-  #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 19%; }
-  #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 30%; }
+  #home-option-table { min-width: 60rem; }
+  #home-option-table th:nth-child(1), #home-option-table td:nth-child(1) { width: 28%; }
+  #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 18%; }
+  #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 18%; }
+  #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 36%; }
   #agent-chats-table { min-width: 57rem; }
   #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 29%; }
   #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 14%; }
@@ -1486,7 +1486,7 @@
   #ticket-table input[type="checkbox"]:disabled { opacity: .3; cursor: not-allowed; }
   .row-actions { display: flex; align-items: center; gap: 8px; }
   #remote-sessions-table .row-actions button { padding: 4px 10px; }
-  #home-option-table .home-new-chat-button { padding: 2px 8px; font-size: 12px; }
+  #home-option-table .home-option-row-button { padding: 2px 8px; font-size: 12px; }
   #home-option-table td.home-option-actions-cell { position: relative; padding-right: 44px; }
   .home-option-actions-toggle { position: absolute; top: 4px; right: 8px; }
   .home-option-actions-toggle[aria-expanded="true"] { background: var(--surface-alt); border-color: var(--border-strong); color: var(--text); }
@@ -3438,7 +3438,8 @@
         <input id="home-option-name" name="name" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       </label>
       <label>Absolute Path
-        <input id="home-option-absolute-path" name="absolutePath" type="text" placeholder="Optional" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+        <input id="home-option-absolute-path" name="absolutePath" type="text" required placeholder="Absolute path or ~/repo" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+        <span class="hint">Required. Use an absolute path or ~/...</span>
       </label>
       <label>Max Workers
         <input id="home-option-max-workers" name="maxWorkers" type="number" min="1" max="10" step="1" value="1" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
@@ -11328,21 +11329,35 @@
     });
   }
 
+  function homeOptionRowButton(entry, label, action, state, onSelect) {
+    if (!state.visible) {
+      return null;
+    }
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'home-option-row-button';
+    button.textContent = label;
+    button.disabled = state.disabled;
+    button.homeOptionEntry = entry;
+    button.homeOptionAction = action;
+    button.addEventListener('click', function () { onSelect(entry); });
+    return button;
+  }
+
   function homeOptionActionsCell(entry) {
     var cell = document.createElement('td');
     cell.className = 'home-option-actions-cell';
     var wrap = document.createElement('div');
     wrap.className = 'row-actions';
-    var newChatState = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending);
-    if (newChatState.visible) {
-      var newChatButton = document.createElement('button');
-      newChatButton.type = 'button';
-      newChatButton.className = 'home-new-chat-button';
-      newChatButton.textContent = 'New Chat';
-      newChatButton.disabled = newChatState.disabled;
-      newChatButton.homeOptionEntry = entry;
-      newChatButton.addEventListener('click', function () { newHomeOptionChat(entry); });
-      wrap.appendChild(newChatButton);
+    var chatState = TicketboxTicketLogic.homeOptionChatButtonState(entry, homeOptionPending);
+    var chatButton = homeOptionRowButton(entry, 'Chat', 'chat', chatState, newHomeOptionChat);
+    if (chatButton) {
+      wrap.appendChild(chatButton);
+    }
+    var ticketState = TicketboxTicketLogic.homeOptionTicketButtonState(entry, homeOptionPending);
+    var ticketButton = homeOptionRowButton(entry, 'Ticket', 'ticket', ticketState, newHomeOptionTicket);
+    if (ticketButton) {
+      wrap.appendChild(ticketButton);
     }
     var triggerButton = document.createElement('button');
     triggerButton.type = 'button';
@@ -11894,9 +11909,11 @@
     }
   }
 
-  function syncHomeOptionNewChatButtons() {
-    Array.prototype.forEach.call(document.querySelectorAll('#home-options .home-new-chat-button'), function (button) {
-      var state = TicketboxTicketLogic.homeOptionNewChatButtonState(button.homeOptionEntry, homeOptionPending);
+  function syncHomeOptionRowButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('#home-options .home-option-row-button'), function (button) {
+      var state = button.homeOptionAction === 'ticket'
+        ? TicketboxTicketLogic.homeOptionTicketButtonState(button.homeOptionEntry, homeOptionPending)
+        : TicketboxTicketLogic.homeOptionChatButtonState(button.homeOptionEntry, homeOptionPending);
       button.disabled = state.disabled;
     });
   }
@@ -11913,14 +11930,14 @@
     Array.prototype.forEach.call(document.querySelectorAll('#home-options .row-actions button'), function (button) {
       button.disabled = homeOptionPending;
     });
-    syncHomeOptionNewChatButtons();
+    syncHomeOptionRowButtons();
   }
 
   function newHomeOptionChat(entry) {
     if (!entry || homeOptionPending) {
       return;
     }
-    var state = TicketboxTicketLogic.homeOptionNewChatButtonState(entry, homeOptionPending);
+    var state = TicketboxTicketLogic.homeOptionChatButtonState(entry, homeOptionPending);
     if (!state.visible || state.disabled) {
       return;
     }
@@ -11931,6 +11948,24 @@
       });
     }
     openAgentChatDraft(entry.name);
+  }
+
+  function newHomeOptionTicket(entry) {
+    if (!entry || homeOptionPending) {
+      return;
+    }
+    var state = TicketboxTicketLogic.homeOptionTicketButtonState(entry, homeOptionPending);
+    if (!state.visible || state.disabled) {
+      return;
+    }
+    return Promise.resolve(switchTab(TicketboxTicketLogic.TAB_TICKETS)).then(function () {
+      openDialog();
+      if (!byId('create-dialog').open) {
+        return;
+      }
+      byId('f-home').value = entry.name;
+      byId('f-title').focus();
+    });
   }
 
   function openHomeOptionDialog(entry, copySource) {

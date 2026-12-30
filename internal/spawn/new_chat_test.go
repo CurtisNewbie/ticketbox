@@ -238,6 +238,16 @@ func createNewChatHomeOption(t *testing.T, rail miso.Rail, db *gorm.DB, name, pa
 	return opt
 }
 
+func createLegacyNewChatHomeOption(t *testing.T, rail miso.Rail, db *gorm.DB, name, path string) homeoption.Entry {
+	t.Helper()
+	opt := createNewChatHomeOption(t, rail, db, name, t.TempDir())
+	if err := db.Exec("UPDATE "+homeoption.TableHomeOption+" SET absolute_path = ? WHERE record_id = ?", path, opt.RecordId).Error; err != nil {
+		t.Fatalf("store legacy home option path %q: %v", path, err)
+	}
+	opt.AbsolutePath = path
+	return opt
+}
+
 func TestNewChatLaunchesInMostRecentSessionWithoutPromptAndRecordsHomeAgentChat(t *testing.T) {
 	rail, db, launcher, _ := newAgentSpawnFixture(t)
 	oc := newFakeNewChatOpenCode(t)
@@ -374,10 +384,10 @@ func TestNewChatValidationAndLaunchFailuresCreateNoWindowOrRow(t *testing.T) {
 		{"blank home", "   ", nil, ErrCodeValidationFailed},
 		{"missing home option", "nowhere", nil, ErrCodeHomeNotFound},
 		{"blank path", "EmptyPath", func(t *testing.T, rail miso.Rail, db *gorm.DB) {
-			createNewChatHomeOption(t, rail, db, "EmptyPath", "   ")
+			createLegacyNewChatHomeOption(t, rail, db, "EmptyPath", "   ")
 		}, ErrCodePathMissing},
 		{"relative path", "relative", func(t *testing.T, rail miso.Rail, db *gorm.DB) {
-			createNewChatHomeOption(t, rail, db, "relative", "relative/path")
+			createLegacyNewChatHomeOption(t, rail, db, "relative", "relative/path")
 		}, ErrCodePathInvalid},
 		{"missing directory", "missingdir", func(t *testing.T, rail miso.Rail, db *gorm.DB) {
 			createNewChatHomeOption(t, rail, db, "missingdir", missing)

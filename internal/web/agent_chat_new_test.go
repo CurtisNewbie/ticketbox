@@ -284,8 +284,8 @@ func TestAgentChatNewEndpointFailureCodesCreateNoWindowOrRow(t *testing.T) {
 	launcher := newFakeLauncher()
 	terminal := &fakeTerminal{}
 	withSpawnAgentRig(t, launcher, terminal)
-	createSpawnHomeOption(t, engine, "EmptyPath", "   ", "")
-	createSpawnHomeOption(t, engine, "Relative", "relative/path", "")
+	createLegacyHomeOption(t, "EmptyPath", "   ", "")
+	createLegacyHomeOption(t, "Relative", "relative/path", "")
 	createSpawnHomeOption(t, engine, "Valid", t.TempDir(), "")
 	fresh := uploadTestImage(t, engine, "fresh.png", testPNG())
 	desc := uploadTestImage(t, engine, "desc.png", testPNG())

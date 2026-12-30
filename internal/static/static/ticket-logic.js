@@ -5748,11 +5748,19 @@
     return typeof entry.name === 'string' ? entry.name.trim() : '';
   }
 
-  function homeOptionNewChatButtonState(entry, homeOptionPending) {
+  function homeOptionChatButtonState(entry, homeOptionPending) {
     var path = entry && typeof entry === 'object' && typeof entry.absolutePath === 'string'
       ? entry.absolutePath.trim()
       : '';
     var visible = path !== '';
+    return {
+      visible: visible,
+      disabled: !visible || !!homeOptionPending
+    };
+  }
+
+  function homeOptionTicketButtonState(entry, homeOptionPending) {
+    var visible = !!entry && typeof entry === 'object';
     return {
       visible: visible,
       disabled: !visible || !!homeOptionPending
@@ -7022,7 +7030,8 @@
     homeOptionAbsolutePath: homeOptionAbsolutePath,
     homeOptionExtraPrompt: homeOptionExtraPrompt,
     homeOptionRowKey: homeOptionRowKey,
-    homeOptionNewChatButtonState: homeOptionNewChatButtonState,
+    homeOptionChatButtonState: homeOptionChatButtonState,
+    homeOptionTicketButtonState: homeOptionTicketButtonState,
     homeOptionCopyPrefill: homeOptionCopyPrefill,
     homeAutocompleteUrl: homeAutocompleteUrl,
     homeAutocompleteSuggestions: homeAutocompleteSuggestions,

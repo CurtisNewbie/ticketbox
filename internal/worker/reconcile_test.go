@@ -46,11 +46,7 @@ func TestWorkerReconcileNotifiesWorkersChangedOnBlockedRenameQueueAndRemoval(t *
 	}
 	expectWorkerChanged(t, changes)
 
-	if _, err := homeoption.Update(rail, db, homeoption.UpdateParam{
-		RecordId: opt.RecordId, Name: "renamed", AbsolutePath: "",
-	}); err != nil {
-		t.Fatalf("block Home Option: %v", err)
-	}
+	setHomeOptionPath(t, db, opt.RecordId, "")
 	if err := svc.Reconcile(rail, db); err != nil {
 		t.Fatalf("Reconcile blocked: %v", err)
 	}

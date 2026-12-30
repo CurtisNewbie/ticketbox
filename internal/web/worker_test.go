@@ -49,7 +49,7 @@ func TestWorkerEndpointsListStartStopValidationAndDraining(t *testing.T) {
 	withSpawnAgentRig(t, launcher, &fakeTerminal{})
 	workDir := t.TempDir()
 	usable := createSpawnHomeOption(t, engine, "ticketbox", workDir, "")
-	blocked := createSpawnHomeOption(t, engine, "blocked", "", "")
+	blocked := createLegacyHomeOption(t, "blocked", "", "")
 	if blocked.ID == "" || usable.ID == "" {
 		t.Fatal("home options not created")
 	}
@@ -252,12 +252,11 @@ func TestWorkerStartRejectsConcurrentNonGitHome(t *testing.T) {
 	if !resp.Error || resp.ErrorCode != worker.ErrCodeWorkerHomeNotGit {
 		t.Fatalf("start concurrent non-Git = %+v, want %s", resp, worker.ErrCodeWorkerHomeNotGit)
 	}
-	missing := decodeResp[homeOptionEntryData](t, serve(t, engine, http.MethodPost, "/home-option/create",
-		`{"name":"concurrent-missing","absolutePath":"","maxWorkers":2}`))
-	if missing.Error || missing.Data.ID == "" {
-		t.Fatalf("create missing concurrent Home Option = %+v", missing)
+	missing := createLegacyHomeOption(t, "concurrent-missing", "", "")
+	if missing.ID == "" {
+		t.Fatal("legacy missing concurrent Home Option not inserted")
 	}
-	missingResp := postWorkerAction(t, engine, "/ticket/workers/start", missing.Data.ID)
+	missingResp := postWorkerAction(t, engine, "/ticket/workers/start", missing.ID)
 	if !missingResp.Error || missingResp.ErrorCode != worker.ErrCodeWorkerHomePathMissing {
 		t.Fatalf("start consecutive missing path = %+v, want %s", missingResp, worker.ErrCodeWorkerHomePathMissing)
 	}
@@ -360,7 +359,7 @@ func TestTicketEventsEmitWorkersChangedOnHomeOptionChanges(t *testing.T) {
 	postExpectOK(t, srv.URL, "/home-option/create", `{"name":"ticketbox","absolutePath":"/tmp"}`)
 	expectWorkersChanged(t, sub)
 	opt := listHomeOptionId(t, engine, "ticketbox")
-	postExpectOK(t, srv.URL, "/home-option/update", fmt.Sprintf(`{"id":%q,"name":"renamed"}`, opt))
+	postExpectOK(t, srv.URL, "/home-option/update", fmt.Sprintf(`{"id":%q,"name":"renamed","absolutePath":"/tmp"}`, opt))
 	expectWorkersChanged(t, sub)
 	postExpectOK(t, srv.URL, "/home-option/delete", fmt.Sprintf(`{"id":%q}`, opt))
 	expectWorkersChanged(t, sub)

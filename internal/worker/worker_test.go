@@ -54,13 +54,21 @@ func createWorkerHomeOption(t *testing.T, rail miso.Rail, db *gorm.DB, name, pat
 	return opt
 }
 
+func setHomeOptionPath(t *testing.T, db *gorm.DB, recordId, path string) {
+	t.Helper()
+	if err := db.Exec("UPDATE "+homeoption.TableHomeOption+" SET absolute_path = ? WHERE record_id = ?", path, recordId).Error; err != nil {
+		t.Fatalf("set home option path %q: %v", path, err)
+	}
+}
+
 func TestWorkerListCoversActiveHomeOptionsWithBlockedStateAndOrder(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
 	svc := NewService(nil, nil)
 	usable := t.TempDir()
 	createWorkerHomeOption(t, rail, db, "first", usable)
-	blocked := createWorkerHomeOption(t, rail, db, "second", "")
+	blocked := createWorkerHomeOption(t, rail, db, "second", t.TempDir())
+	setHomeOptionPath(t, db, blocked.RecordId, "")
 
 	res, err := svc.List(rail, db, 0, 0)
 	if err != nil {
@@ -220,7 +228,8 @@ func TestWorkerStartAndStopValidationAndBlockedPath(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
 	svc := NewService(nil, nil)
-	blocked := createWorkerHomeOption(t, rail, db, "blocked", "")
+	blocked := createWorkerHomeOption(t, rail, db, "blocked", t.TempDir())
+	setHomeOptionPath(t, db, blocked.RecordId, "")
 	usable := createWorkerHomeOption(t, rail, db, "usable", t.TempDir())
 
 	if _, err := svc.Start(rail, db, "   "); workerErrorCode(err) != ErrCodeValidationFailed {
@@ -264,11 +273,7 @@ func TestWorkerStartAlreadyStartedIsIdempotentWhenHomePathBecameUnusable(t *test
 	if err != nil || !started.Started || started.State != StateIdle {
 		t.Fatalf("first Start = %+v, %v; want started idle", started, err)
 	}
-	if _, err := homeoption.Update(rail, db, homeoption.UpdateParam{
-		RecordId: opt.RecordId, Name: "ticketbox", AbsolutePath: "",
-	}); err != nil {
-		t.Fatalf("make Home Option path unusable: %v", err)
-	}
+	setHomeOptionPath(t, db, opt.RecordId, "")
 	again, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
 		t.Fatalf("Start already started Worker with unusable path = %v, want idempotent entry", err)
@@ -286,11 +291,7 @@ func TestWorkerBlockedHomeWithUnfinishedSessionShowsSessionStateAndDraining(t *t
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
 	svc, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, status)
-	if _, err := homeoption.Update(rail, db, homeoption.UpdateParam{
-		RecordId: opt.RecordId, Name: "ticketbox", AbsolutePath: "",
-	}); err != nil {
-		t.Fatalf("make Home Option path unusable: %v", err)
-	}
+	setHomeOptionPath(t, db, opt.RecordId, "")
 	status.set(sessionId, spawn.SessionStatusWorking)
 	list, err := svc.List(rail, db, 0, 0)
 	if err != nil || len(list.Workers) != 1 {

@@ -6463,11 +6463,11 @@ test('Homes table becomes stacked labeled cards at the 48rem breakpoint while de
   const rowActions = index.match(/\n  \.row-actions\s*\{([^}]*)\}/);
   assert.ok(rowActions, 'missing .row-actions rule');
   assert.match(rowActions[1], /gap:\s*8px/);
-  assert.match(index, /#home-option-table \{ min-width: 52rem; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 32%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 19%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(3\), #home-option-table td:nth-child\(3\) \{ width: 19%; \}/);
-  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 30%; \}/);
+  assert.match(index, /#home-option-table \{ min-width: 60rem; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(1\), #home-option-table td:nth-child\(1\) \{ width: 28%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(2\), #home-option-table td:nth-child\(2\) \{ width: 18%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(3\), #home-option-table td:nth-child\(3\) \{ width: 18%; \}/);
+  assert.match(index, /#home-option-table th:nth-child\(4\), #home-option-table td:nth-child\(4\) \{ width: 36%; \}/);
   const renderHomeOptionTableBody = extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {');
   ['Name', 'Created At', 'Updated At', 'Actions'].forEach((label) => {
     assert.match(renderHomeOptionTableBody, new RegExp("setAttribute\\('data-label', '" + label + "'\\)"));
@@ -6689,7 +6689,7 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
     openHomeOptionDialog() {
       recordAction('openHomeOptionDialog', Array.prototype.slice.call(arguments));
     },
-    syncHomeOptionNewChatButtons() {},
+    syncHomeOptionRowButtons() {},
     homeOptionPending: false
   };
   vm.createContext(sandbox);
@@ -6771,19 +6771,20 @@ test('embedded Homes tab Home Option Actions menu opens, closes, restores focus 
   assert.equal(menu.children.every((item) => item.disabled === false), true);
 });
 
-test('embedded Homes tab New Chat button uses compact sizing scoped to Home Option entries', () => {
+test('embedded Homes tab row action buttons use compact sizing scoped to Home Option entries', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const rule = index.match(/#home-option-table \.home-new-chat-button \{([^}]*)\}/);
-  assert.ok(rule, 'missing Home Option New Chat compact sizing rule');
+  const rule = index.match(/#home-option-table \.home-option-row-button \{([^}]*)\}/);
+  assert.ok(rule, 'missing Home Option row action compact sizing rule');
   assert.match(rule[1], /padding:\s*2px 8px/);
   assert.match(rule[1], /font-size:\s*12px/);
-  assert.equal(index.match(/\.home-new-chat-button\s*\{/g).length, 1, 'only the scoped Home Option New Chat rule may size the button');
+  assert.equal(index.match(/\.home-option-row-button\s*\{/g).length, 1, 'only the scoped Home Option row action rule may size the buttons');
 });
 
-test('embedded Homes tab renders labeled card cells with New Chat and an actions trigger and keeps the empty state', () => {
+test('embedded Homes tab renders labeled card cells with Chat, Ticket and an actions trigger and keeps the empty state', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const source = [
     extractEmbeddedFunction(index, 'function renderHomeOptionTable(entries) {'),
+    extractEmbeddedFunction(index, 'function homeOptionRowButton(entry, label, action, state, onSelect) {'),
     extractEmbeddedFunction(index, 'function homeOptionActionsCell(entry) {'),
     extractEmbeddedFunction(index, 'function cutCell(text, tooltip) {'),
     extractEmbeddedFunction(index, 'function timeCell(value) {')
@@ -6803,7 +6804,8 @@ test('embedded Homes tab renders labeled card cells with New Chat and an actions
     closeHomeOptionMenu() {},
     openHomeOptionDialog() {},
     deleteHomeOption() {},
-    newHomeOptionChat() {}
+    newHomeOptionChat() {},
+    newHomeOptionTicket() {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#home-options-list' });
@@ -6826,12 +6828,18 @@ test('embedded Homes tab renders labeled card cells with New Chat and an actions
   assert.equal(actionsCell.children[0].className, 'row-actions');
   const firstButtons = flattenFakeDom(actionsCell).filter((node) => node.tagName === 'BUTTON');
   assert.equal(firstButtons.some((button) => ['Copy', 'Edit', 'Delete'].includes(button.textContent)), false);
-  const newChatButton = firstButtons.find((button) => button.textContent === 'New Chat');
-  assert.ok(newChatButton, 'missing New Chat button for entry with an absolute path');
-  assert.equal(newChatButton.className, 'home-new-chat-button');
-  assert.equal(newChatButton.disabled, false);
+  const chatButton = firstButtons.find((button) => button.textContent === 'Chat');
+  assert.ok(chatButton, 'missing Chat button for entry with an absolute path');
+  assert.equal(chatButton.className, 'home-option-row-button');
+  assert.equal(chatButton.disabled, false);
+  const ticketButton = firstButtons.find((button) => button.textContent === 'Ticket');
+  assert.ok(ticketButton, 'missing Ticket button for entry with an absolute path');
+  assert.equal(ticketButton.className, 'home-option-row-button');
+  assert.equal(ticketButton.disabled, false);
   const firstTrigger = firstButtons.find((button) => button.getAttribute('aria-label') === 'Home Option Actions');
   assert.ok(firstTrigger, 'missing Home Option Actions trigger');
+  assert.ok(firstButtons.indexOf(chatButton) < firstButtons.indexOf(ticketButton), 'Chat must render before Ticket');
+  assert.ok(firstButtons.indexOf(ticketButton) < firstButtons.indexOf(firstTrigger), 'Ticket must render before the actions trigger');
   assert.equal(firstTrigger.className, 'copy-icon-button home-option-actions-toggle');
   assert.equal(firstTrigger.title, 'Home Option Actions');
   assert.equal(firstTrigger.getAttribute('aria-label'), 'Home Option Actions');
@@ -6840,13 +6848,15 @@ test('embedded Homes tab renders labeled card cells with New Chat and an actions
   assert.equal(firstTrigger.disabled, false);
 
   const secondButtons = flattenFakeDom(tbody.children[1]).filter((node) => node.tagName === 'BUTTON');
-  assert.deepEqual(secondButtons.map((button) => button.textContent), ['']);
-  assert.equal(secondButtons[0].getAttribute('aria-label'), 'Home Option Actions');
+  assert.deepEqual(secondButtons.map((button) => button.textContent), ['Ticket', '']);
+  assert.equal(secondButtons[0].className, 'home-option-row-button');
+  assert.equal(secondButtons[0].disabled, false);
+  assert.equal(secondButtons[1].getAttribute('aria-label'), 'Home Option Actions');
 
   sandbox.homeOptionPending = true;
   sandbox.renderHomeOptionTable([{ id: 'h1', name: 'Alpha home', absolutePath: '/Users/me/alpha', createdAt: 1700000000000, updatedAt: 1700000001000 }]);
   const pendingButtons = flattenFakeDom(tbody.children[0].children[3]).filter((node) => node.tagName === 'BUTTON');
-  assert.equal(pendingButtons.length, 2);
+  assert.equal(pendingButtons.length, 3);
   assert.equal(pendingButtons.every((button) => button.disabled === true), true);
 
   sandbox.homeOptionPending = false;
@@ -11438,7 +11448,7 @@ function makeHomeOptionDialogHarness(indexSource, options) {
       return Promise.resolve();
     },
     closeHomeOptionMenu() {},
-    syncHomeOptionNewChatButtons() {}
+    syncHomeOptionRowButtons() {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#home-option-dialog' });
@@ -23645,15 +23655,15 @@ test('embedded Agent Chat hides suggestions while a staged image upload disables
   assert.deepEqual(harness.host.children.map((node) => node.textContent), ['/compact', 'compact and impl', 'impl without compact']);
 });
 
-test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed absolute path and disables only while Home Option edits are pending', () => {
-  assert.deepEqual(logic.homeOptionNewChatButtonState(null, false), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({}, false), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: '   ' }, false), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ absolutePath: 42 }, false), { visible: false, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, false), { visible: true, disabled: false });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, true), { visible: true, disabled: true });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'b', absolutePath: '/tmp' }, false), { visible: true, disabled: false });
-  assert.deepEqual(logic.homeOptionNewChatButtonState({ id: 'a', absolutePath: '   ', }, true), { visible: false, disabled: true });
+test('homeOptionChatButtonState shows Chat only for a non-empty trimmed absolute path and disables only while Home Option edits are pending', () => {
+  assert.deepEqual(logic.homeOptionChatButtonState(null, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionChatButtonState({}, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionChatButtonState({ absolutePath: '   ' }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionChatButtonState({ absolutePath: 42 }, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionChatButtonState({ id: 'a', absolutePath: '  /Users/me/ticketbox  ' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionChatButtonState({ id: 'b', absolutePath: '/tmp' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionChatButtonState({ id: 'a', absolutePath: '   ', }, true), { visible: false, disabled: true });
   assert.equal(logic.homeOptionRowKey({ id: '  home-1  ', name: 'ticketbox' }), 'home-1');
   assert.equal(logic.homeOptionRowKey({ name: '  ticketbox  ' }), 'ticketbox');
   assert.equal(logic.homeOptionRowKey({ id: '   ', name: '' }), '');
@@ -23661,23 +23671,237 @@ test('homeOptionNewChatButtonState shows New Chat only for a non-empty trimmed a
   assert.equal(logic.homeOptionRowKey({}), '');
 });
 
-test('embedded Homes New Chat opens a fresh draft for the Home without a backend request or pending row state', () => {
+test('homeOptionTicketButtonState shows Ticket for pathless and pathed entries and disables only while Home Option edits are pending', () => {
+  assert.deepEqual(logic.homeOptionTicketButtonState(null, false), { visible: false, disabled: true });
+  assert.deepEqual(logic.homeOptionTicketButtonState({}, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionTicketButtonState({ absolutePath: '   ' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionTicketButtonState({ id: 'a', absolutePath: '/Users/me/ticketbox' }, false), { visible: true, disabled: false });
+  assert.deepEqual(logic.homeOptionTicketButtonState({ id: 'a', absolutePath: '/Users/me/ticketbox' }, true), { visible: true, disabled: true });
+  assert.deepEqual(logic.homeOptionTicketButtonState({}, true), { visible: true, disabled: true });
+});
+
+test('embedded Homes Chat opens a fresh draft for the Home without a backend request or pending row state', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.equal(index.includes('homeOptionNewChatPendingKeys'), false, 'obsolete per-row New Chat pending keys must be removed');
-  assert.equal(index.includes('setHomeOptionNewChatPending'), false, 'obsolete per-row New Chat pending setter must be removed');
-  assert.match(index, /var newChatState = TicketboxTicketLogic\.homeOptionNewChatButtonState\(entry, homeOptionPending\);/);
-  assert.match(index, /newChatButton\.homeOptionEntry = entry;/);
-  const syncFn = index.match(/function syncHomeOptionNewChatButtons\(\) \{[\s\S]*?\n  \}/);
-  assert.ok(syncFn, 'missing syncHomeOptionNewChatButtons');
-  assert.match(syncFn[0], /homeOptionNewChatButtonState\(button\.homeOptionEntry, homeOptionPending\)/);
-  assert.match(syncFn[0], /button\.disabled = state\.disabled;/);
-  assert.match(index, /function setHomeOptionPending\(pending\) \{[\s\S]*?syncHomeOptionNewChatButtons\(\);/);
+  assert.equal(index.includes('homeOptionNewChatPendingKeys'), false, 'obsolete per-row Chat pending keys must be removed');
+  assert.equal(index.includes('setHomeOptionNewChatPending'), false, 'obsolete per-row Chat pending setter must be removed');
+  assert.match(index, /var chatState = TicketboxTicketLogic\.homeOptionChatButtonState\(entry, homeOptionPending\);/);
+  assert.match(index, /var ticketState = TicketboxTicketLogic\.homeOptionTicketButtonState\(entry, homeOptionPending\);/);
+  assert.match(index, /var chatButton = homeOptionRowButton\(entry, 'Chat', 'chat', chatState, newHomeOptionChat\);/);
+  assert.match(index, /var ticketButton = homeOptionRowButton\(entry, 'Ticket', 'ticket', ticketState, newHomeOptionTicket\);/);
+  const rowButtonFn = extractEmbeddedFunction(index, 'function homeOptionRowButton(entry, label, action, state, onSelect) {');
+  assert.match(rowButtonFn, /button\.className = 'home-option-row-button';/);
+  assert.match(rowButtonFn, /button\.textContent = label;/);
+  assert.match(rowButtonFn, /button\.homeOptionEntry = entry;/);
+  assert.match(rowButtonFn, /button\.homeOptionAction = action;/);
   const newChatFn = extractEmbeddedFunction(index, 'function newHomeOptionChat(entry) {');
-  assert.match(newChatFn, /homeOptionNewChatButtonState\(entry, homeOptionPending\)/);
+  assert.match(newChatFn, /homeOptionChatButtonState\(entry, homeOptionPending\)/);
   assert.match(newChatFn, /openAgentChatDraft\(entry\.name\)/);
-  assert.equal(newChatFn.includes('postJson'), false, 'New Chat click must not call the backend');
-  assert.equal(newChatFn.includes('/ticket/agent-chats/new'), false, 'New Chat click must not call the first-message endpoint');
-  assert.equal(newChatFn.includes('setHomeOptionNewChatPending'), false, 'New Chat must not keep per-row pending state');
+  assert.equal(newChatFn.includes('postJson'), false, 'Chat click must not call the backend');
+  assert.equal(newChatFn.includes('/ticket/agent-chats/new'), false, 'Chat click must not call the first-message endpoint');
+  assert.equal(newChatFn.includes('setHomeOptionNewChatPending'), false, 'Chat must not keep per-row pending state');
+});
+
+test('embedded Homes row action buttons stay disabled while Home Option edits are pending through sync', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    extractEmbeddedFunction(index, 'function syncHomeOptionRowButtons() {'),
+    extractEmbeddedFunction(index, 'function setHomeOptionPending(pending) {')
+  ].join('\n\n');
+  const entry = { id: 'h1', name: 'Alpha home', absolutePath: '/Users/me/alpha' };
+  const buttons = [
+    { homeOptionEntry: entry, homeOptionAction: 'chat', disabled: false },
+    { homeOptionEntry: entry, homeOptionAction: 'ticket', disabled: false },
+    { homeOptionEntry: { id: 'h2', name: 'Beta home' }, homeOptionAction: 'ticket', disabled: false }
+  ];
+  const elements = {};
+  ['home-option-add', 'home-option-cancel', 'home-option-save', 'home-option-delete', 'home-option-menu'].forEach((id) => {
+    elements[id] = { disabled: false, hidden: false, setAttribute() {} };
+  });
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    homeOptionPending: false,
+    homeOptionMenuTrigger: null,
+    closeHomeOptionMenu() {},
+    byId(id) { return elements[id] || null; },
+    document: {
+      querySelectorAll(selector) {
+        if (selector === '#home-options .home-option-row-button') {
+          return buttons;
+        }
+        return [];
+      }
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#home-option-action-sync' });
+  sandbox.syncHomeOptionRowButtons();
+  sandbox.setHomeOptionPending(true);
+  assert.equal(buttons.every((button) => button.disabled === true), true);
+  assert.equal(index.includes('syncHomeOptionRowButtons();'), true);
+  sandbox.setHomeOptionPending(false);
+  assert.equal(buttons.every((button) => button.disabled === false), true);
+});
+
+test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled, Title focused, filters kept and tabs switched', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    'var newTicketEditTimer = null;',
+    'var createNewEditId = null;',
+    'var keywordTimer = null;',
+    'var homeKeywordTimer = null;',
+    'var spawnSelection = [];',
+    'var agentChatDiffSeq = 0;',
+    'var diffState = {};',
+    'var openedAgentChatSessionId = "";',
+    'var agentAutoOpenDesktopPending = false;',
+    'var agentSummary = null;',
+    'var agentSummarySeq = 0;',
+    'var agentPage = { page: 1 };',
+    'var workerPage = { page: 1 };',
+    'var homeAutocompletes = { create: {} };',
+    extractEmbeddedFunction(index, 'function showError(id, message) {'),
+    extractEmbeddedFunction(index, 'async function switchTab(tab) {'),
+    extractEmbeddedFunction(index, 'function openDialog() {'),
+    extractEmbeddedFunction(index, 'function newHomeOptionTicket(entry) {')
+  ].join('\n\n');
+  const elements = {};
+  const focusOrder = [];
+  const resetCalls = [];
+  function makeEl(id, tag) {
+    return {
+      id,
+      tagName: String(tag || 'div').toUpperCase(),
+      value: '',
+      textContent: '',
+      hidden: false,
+      open: false,
+      focused: false,
+      disabled: false,
+      reset() {
+        resetCalls.push(id);
+      },
+      focus() {
+        this.focused = true;
+        focusOrder.push(id);
+      }
+    };
+  }
+  [
+    ['create-dialog', 'dialog'],
+    ['create-form', 'form'],
+    ['form-error', 'p'],
+    ['page-error', 'p'],
+    ['f-home', 'input'],
+    ['f-title', 'input'],
+    ['f-description', 'textarea'],
+    ['filter-q', 'input'],
+    ['filter-home', 'select']
+  ].forEach(([id, tag]) => {
+    elements[id] = makeEl(id, tag);
+  });
+  elements['create-dialog'].open = true;
+  elements['create-form'].reset = function () {
+    resetCalls.push('create-form');
+    elements['f-home'].value = '';
+    elements['f-title'].value = '';
+    elements['f-description'].value = '';
+  };
+  elements['filter-q'].value = 'needle';
+  elements['filter-home'].value = 'Alpha home';
+  const checkedStatuses = [{ value: 'ready', checked: true }, { value: 'draft', checked: false }];
+  const records = { closeMenu: 0, renderTab: 0, loadList: [], showDialog: [], chips: 0, autoGrow: [] };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = makeEl(id);
+      }
+      return elements[id];
+    },
+    state: {
+      tab: logic.TAB_HOMES,
+      page: 3,
+      statusesLoaded: true,
+      statuses: [{ value: 'ready', label: 'Ready' }, { value: 'draft', label: 'Draft' }]
+    },
+    homeOptionPending: false,
+    window: { clearTimeout() {}, setTimeout() { return 0; } },
+    closeAgentRowMenu() {},
+    closeHomeOptionMenu() { records.closeMenu++; },
+    stopRemoteTab() {},
+    renderTab() { records.renderTab++; },
+    loadList(page) { records.loadList.push(page); return Promise.resolve(); },
+    openAgentChatDraft() {},
+    loadRemoteTab() { return Promise.resolve(); },
+    loadHomeOptions() { return Promise.resolve(); },
+    resetAgentSplitPages() {},
+    refreshAgentChats() { return Promise.resolve(true); },
+    maybeAutoOpenActiveAgentChat() {},
+    loadAgentChat() {},
+    refreshWorkers() { return Promise.resolve(); },
+    startAgentChatDiffLoads() { return Promise.resolve(); },
+    newAgentChatDiffState() { return {}; },
+    closeHomeAutocomplete() {},
+    renderStatusOptions() {},
+    createImageFlow: { reset() {} },
+    resetCreateFollowUpReference() {},
+    renderNewTicketChip() { records.chips++; },
+    showDialog(dialog) {
+      records.showDialog.push(dialog.id);
+      dialog.open = true;
+    },
+    autoGrowDescription(id) { records.autoGrow.push(id); },
+    document: {
+      querySelectorAll(selector) {
+        if (selector === '#status-menu input:checked') {
+          return checkedStatuses.filter((box) => box.checked);
+        }
+        return [];
+      }
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#home-option-ticket' });
+  elements['f-title'].value = 'Unsaved draft';
+  elements['f-description'].value = 'Unsaved description';
+  elements['f-home'].value = 'Old home';
+  sandbox.createNewEditId = 'draft-id';
+
+  await sandbox.newHomeOptionTicket({ name: 'Alpha home', absolutePath: '/Users/me/alpha' });
+
+  assert.equal(records.closeMenu >= 1, true, 'Ticket must close any open Home Option menu');
+  assert.equal(sandbox.state.tab, logic.TAB_TICKETS);
+  assert.equal(elements['filter-q'].value, 'needle');
+  assert.equal(elements['filter-home'].value, 'Alpha home');
+  assert.deepEqual(checkedStatuses.filter((box) => box.checked).map((box) => box.value), ['ready']);
+  assert.deepEqual(records.loadList, [1]);
+  assert.equal(sandbox.createNewEditId, null, 'Ticket must start a fresh dialog and discard the current new-ticket edit');
+  assert.equal(resetCalls.includes('create-form'), true);
+  assert.deepEqual(records.showDialog, ['create-dialog']);
+  assert.equal(elements['create-dialog'].open, true);
+  assert.equal(elements['f-home'].value, 'Alpha home');
+  assert.equal(elements['f-title'].value, '');
+  assert.equal(elements['f-description'].value, '');
+  assert.equal(elements['f-title'].focused, true);
+  assert.equal(focusOrder[focusOrder.length - 1], 'f-title');
+});
+
+test('embedded Homes tab Home Option form requires Absolute Path with tilde support and shows server validation errors', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const label = index.match(/<label>Absolute Path\s*<input\b[^>]*id="home-option-absolute-path"[^>]*>[\s\S]*?<\/label>/);
+  assert.ok(label, 'missing Absolute Path field label');
+  assert.match(label[0], /\brequired\b/);
+  assert.match(label[0], /~\/\.\.\.|~\/~/);
+  assert.match(label[0], /absolute/i);
+  const harness = makeHomeOptionDialogHarness(index, { postError: new Error('Absolute Path is required') });
+  harness.sandbox.openHomeOptionDialog(null);
+  harness.elements['home-option-name'].value = 'Beta';
+  harness.elements['home-option-absolute-path'].value = 'relative';
+  await harness.sandbox.submitHomeOption({ preventDefault() {} });
+  assert.equal(harness.elements['home-option-dialog'].open, true);
+  assert.equal(harness.elements['home-option-form-error'].hidden, false);
+  assert.equal(harness.elements['home-option-form-error'].textContent, 'Absolute Path is required');
+  assert.equal(harness.elements['home-option-absolute-path'].disabled, false);
 });
 
 test('agentChatView combines the Home snapshot with ticket homes and shows Home in Attached when home-attached', () => {
