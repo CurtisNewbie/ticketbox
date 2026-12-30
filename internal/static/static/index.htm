@@ -5575,6 +5575,18 @@
 
   function copyTextFallback(text) {
     var previous = document.activeElement;
+    var selection = window.getSelection ? window.getSelection() : null;
+    var inputStart = previous && typeof previous.selectionStart === 'number' ? previous.selectionStart : null;
+    var inputEnd = previous && typeof previous.selectionEnd === 'number' ? previous.selectionEnd : null;
+    var ranges = [];
+    if (selection && typeof selection.getRangeAt === 'function' && selection.rangeCount > 0) {
+      for (var i = 0; i < selection.rangeCount; i++) {
+        var range = selection.getRangeAt(i);
+        if (range && typeof range.cloneRange === 'function') {
+          ranges.push(range.cloneRange());
+        }
+      }
+    }
     var area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
@@ -5591,6 +5603,16 @@
     document.body.removeChild(area);
     if (previous && typeof previous.focus === 'function') {
       previous.focus({ preventScroll: true });
+    }
+    if (inputStart !== null && previous && typeof previous.setSelectionRange === 'function') {
+      previous.setSelectionRange(inputStart, inputEnd);
+    }
+    if (ranges.length > 0 && selection && typeof selection.removeAllRanges === 'function' &&
+        typeof selection.addRange === 'function') {
+      selection.removeAllRanges();
+      for (var j = 0; j < ranges.length; j++) {
+        selection.addRange(ranges[j]);
+      }
     }
     return copied;
   }
@@ -5615,16 +5637,6 @@
     return Promise.resolve();
   }
 
-  function clearSelectionAfterCopy(activeElement, selection) {
-    if (activeElement && typeof activeElement.setSelectionRange === 'function' &&
-        typeof activeElement.selectionEnd === 'number') {
-      activeElement.setSelectionRange(activeElement.selectionEnd, activeElement.selectionEnd);
-    }
-    if (selection && typeof selection.removeAllRanges === 'function') {
-      selection.removeAllRanges();
-    }
-  }
-
   function copySelectionOnMouseUp(event) {
     if (event && event.button !== 0) {
       return;
@@ -5638,7 +5650,6 @@
     if (text === '') {
       return;
     }
-    clearSelectionAfterCopy(activeElement, selection);
     return writeSelectionClipboard(text).then(function () {
       showCopyToast('Copied to clipboard');
     }, function (err) {

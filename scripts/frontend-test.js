@@ -35886,7 +35886,6 @@ function makeCopySelectionHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function copyTextFallback(text) {'),
     extractEmbeddedFunction(indexSource, 'function writeSelectionClipboard(text) {'),
     extractEmbeddedFunction(indexSource, 'function fallbackClipboardWrite(text) {'),
-    extractEmbeddedFunction(indexSource, 'function clearSelectionAfterCopy(activeElement, selection) {'),
     extractEmbeddedFunction(indexSource, 'function copySelectionOnMouseUp(event) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatNarrow() {')
   ].join('\n\n');
@@ -35894,13 +35893,13 @@ function makeCopySelectionHarness(indexSource, options) {
   return { sandbox, calls, toast, selection, tempArea, bodyChildren, document, dialogHost, dialogNodes };
 }
 
-test('embedded wide-layout mouseup copies selected DOM text, shows toast and clears selection', async () => {
+test('embedded wide-layout mouseup copies selected DOM text, shows toast and keeps selection', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeCopySelectionHarness(index);
   harness.selection.text = 'hello clipboard';
   await harness.sandbox.copySelectionOnMouseUp({ button: 0 });
   assert.deepEqual(harness.calls.clipboard, ['hello clipboard']);
-  assert.equal(harness.selection.removed, 1);
+  assert.equal(harness.selection.removed, 0);
   assert.equal(harness.toast.textContent, 'Copied to clipboard');
   assert.equal(harness.toast.hidden, false);
   assert.equal(harness.calls.timers.length, 1);
@@ -35930,7 +35929,7 @@ test('embedded copy-on-select is disabled in narrow layout and for empty selecti
   assert.equal(secondary.selection.removed, 0);
 });
 
-test('embedded copy-on-select copies input selection, collapses it and hosts toast in the open dialog', async () => {
+test('embedded copy-on-select copies input selection, keeps it and hosts toast in the open dialog', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const input = {
     tagName: 'TEXTAREA',
@@ -35944,8 +35943,8 @@ test('embedded copy-on-select copies input selection, collapses it and hosts toa
   harness.selection.text = 'stale page selection';
   await harness.sandbox.copySelectionOnMouseUp({ button: 0 });
   assert.deepEqual(harness.calls.clipboard, ['bcd']);
-  assert.deepEqual(input.range, [4, 4]);
-  assert.equal(harness.selection.removed, 1);
+  assert.equal(input.range, null);
+  assert.equal(harness.selection.removed, 0);
   assert.equal(harness.toast.textContent, 'Copied to clipboard');
   assert.equal(harness.toast.parentNode, harness.dialogHost);
   assert.ok(harness.dialogNodes.includes(harness.toast));
@@ -35954,8 +35953,22 @@ test('embedded copy-on-select copies input selection, collapses it and hosts toa
 test('embedded copy-on-select falls back to execCommand and reports failure', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
 
-  const fallback = makeCopySelectionHarness(index, { clipboard: null, execResult: true });
-  fallback.selection.text = 'fallback text';
+  const clonedRange = { cloned: true };
+  const restoredRanges = [];
+  const domSelection = {
+    text: 'fallback text',
+    removed: 0,
+    rangeCount: 1,
+    toString() { return this.text; },
+    getRangeAt() { return { cloneRange() { return clonedRange; } }; },
+    removeAllRanges() { this.removed += 1; },
+    addRange(range) { restoredRanges.push(range); }
+  };
+  const fallback = makeCopySelectionHarness(index, {
+    clipboard: null,
+    execResult: true,
+    selection: domSelection
+  });
   const previous = fallback.document.activeElement;
   previous.focused = null;
   previous.focus = function (options) { previous.focused = options; };
@@ -35970,7 +35983,28 @@ test('embedded copy-on-select falls back to execCommand and reports failure', as
   assert.equal(fallback.bodyChildren.includes(fallback.tempArea), false);
   assert.equal(fallback.toast.parentNode, fallback.document.body);
   assert.equal(previous.focused.preventScroll, true);
+  assert.equal(domSelection.removed, 1);
+  assert.deepEqual(restoredRanges, [clonedRange]);
   assert.equal(fallback.toast.textContent, 'Copied to clipboard');
+
+  const input = {
+    tagName: 'TEXTAREA',
+    value: 'abcdef',
+    selectionStart: 1,
+    selectionEnd: 4,
+    range: null,
+    setSelectionRange(start, end) { input.range = [start, end]; }
+  };
+  const inputFallback = makeCopySelectionHarness(index, {
+    clipboard: null,
+    execResult: true,
+    activeElement: input
+  });
+  inputFallback.selection.text = 'ignored';
+  await inputFallback.sandbox.copySelectionOnMouseUp({ button: 0 });
+  assert.deepEqual(inputFallback.calls.clipboard, []);
+  assert.equal(inputFallback.calls.execCommand, 'copy');
+  assert.deepEqual(input.range, [1, 4]);
 
   const rejected = makeCopySelectionHarness(index, {
     clipboardError: new Error('denied'),
@@ -35980,6 +36014,7 @@ test('embedded copy-on-select falls back to execCommand and reports failure', as
   await rejected.sandbox.copySelectionOnMouseUp({ button: 0 });
   assert.deepEqual(rejected.calls.clipboard, ['retry text']);
   assert.equal(rejected.calls.execCommand, 'copy');
+  assert.equal(rejected.selection.removed, 0);
   assert.equal(rejected.toast.textContent, 'Copied to clipboard');
 
   const failed = makeCopySelectionHarness(index, {
@@ -35990,7 +36025,7 @@ test('embedded copy-on-select falls back to execCommand and reports failure', as
   await failed.sandbox.copySelectionOnMouseUp({ button: 0 });
   assert.equal(failed.toast.textContent, 'Copy failed');
   assert.equal(failed.toast.hidden, false);
-  assert.equal(failed.selection.removed, 1);
+  assert.equal(failed.selection.removed, 0);
 });
 
 test('embedded page wires copy-to-select markup, styles and mouseup listener', () => {
