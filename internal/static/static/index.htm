@@ -1090,6 +1090,7 @@
       overflow-wrap: normal;
     }
     #agents-view .agents-filters { display: none; }
+    .agents-list-panel > .pager { display: none; }
     #workers-view.worker-focused #workers-list-panel { display: none; }
     .worker-session-time { flex-basis: 100%; text-align: left; }
   }
@@ -2340,6 +2341,47 @@
   }
   .narrow-group-head[aria-expanded="false"] .narrow-group-chevron { transform: rotate(-90deg); }
   .narrow-group-rows { margin: 0; padding: 0; list-style: none; overflow: hidden; border-radius: 0 0 10px 10px; }
+  .narrow-group-head.narrow-agent-group-head {
+    min-width: 0;
+    gap: 6px;
+    padding: 4px 6px 4px 4px;
+  }
+  .narrow-group-toggle {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 6px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .narrow-group-toggle:hover { background: var(--surface-alt); }
+  .narrow-group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .narrow-group-toggle[aria-expanded="false"] .narrow-group-chevron { transform: rotate(-90deg); }
+  .narrow-agent-group.is-collapsed .narrow-group-head { border-bottom: none; border-radius: 10px; }
+  .agents-split-sections.agents-narrow-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .narrow-agent-group .agent-chats-section-table {
+    width: 100%;
+    min-width: 0;
+  }
+  .narrow-agent-group .agent-chats-section-table tbody { gap: 0; }
+  .narrow-agent-group .agent-chats-section-table tbody tr {
+    border: none;
+    border-radius: 0;
+    background: transparent;
+  }
+  .narrow-agent-group .agent-chats-section-table tbody tr + tr { border-top: 1px solid var(--border-inner); }
   .narrow-row {
     display: flex;
     align-items: flex-start;
@@ -3492,6 +3534,7 @@
     return 0;
   });
   var agentSplitShown = false;
+  var collapsedAgentGroups = Object.create(null);
   var agentChatPagePending = false;
   var agentChatRemovePending = false;
   var agentChatClosePending = false;
@@ -3509,6 +3552,7 @@
   var agentAutoOpenConsumed = false;
   var agentAutoOpenDesktopPending = false;
   var agentListLoads = 0;
+  var agentListReloadPending = false;
   var openedAgentChatContextUsage = null;
   var openedAgentChatLastResponse = null;
   var openedAgentChatSessionUsage = null;
@@ -3647,8 +3691,16 @@
     return TicketboxTicketLogic.agentChatPresentation(openedAgentChatSessionId, agentChatDraftHome, agentChatNarrow());
   }
 
+  function agentsNarrowGroupsActive() {
+    return agentChatNarrow() && agentChatActiveTab() === TicketboxTicketLogic.TAB_AGENTS;
+  }
+
   function agentsSplitLayoutActive() {
     return agentChatSplitVisible(currentAgentChatPresentation());
+  }
+
+  function agentsGroupedLayoutActive() {
+    return agentsSplitLayoutActive() || agentsNarrowGroupsActive();
   }
 
   function clearAgentSplitChats() {
@@ -3698,6 +3750,7 @@
         typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
         typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
       ) !== '';
+    var grouped = split || agentsNarrowGroupsActive();
     var panel = byId('agent-chat-panel');
     if (panel) {
       panel.hidden = !split;
@@ -3712,23 +3765,23 @@
     }
     var splitSections = byId('agents-split-sections');
     if (splitSections) {
-      splitSections.hidden = !split;
+      splitSections.hidden = !grouped;
     }
     var chatsTable = byId('agent-chats-table');
     var chatsTableWrap = chatsTable && chatsTable.parentNode ? chatsTable.parentNode : null;
     if (chatsTableWrap) {
       chatsTableWrap.hidden = split;
     }
-    if (split && !agentSplitShown) {
+    if (grouped && !agentSplitShown) {
       clearAgentSplitChats();
       agentChatsSeq++;
-    } else if (!split && agentSplitShown) {
+    } else if (!grouped && agentSplitShown) {
       TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (definition) {
         agentSplitSeq[definition.key]++;
         agentSplitPending[definition.key] = false;
       });
     }
-    agentSplitShown = split;
+    agentSplitShown = grouped;
     var dialog = byId('agent-chat-dialog');
     if (split) {
       if (panel) {
@@ -3773,7 +3826,18 @@
     }
     var presentation = currentAgentChatPresentation();
     if (!dialog.open) {
+      var wasGrouped = agentSplitShown;
       renderAgentsSplitLayout();
+      if (agentChats !== null) {
+        renderAgentChats();
+      }
+      if (wasGrouped !== agentSplitShown && agentChatActiveTab() === TicketboxTicketLogic.TAB_AGENTS) {
+        if (agentListLoads > 0) {
+          agentListReloadPending = true;
+        } else {
+          refreshAgentChats(true);
+        }
+      }
       return;
     }
     if (presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT) {
@@ -5466,12 +5530,14 @@
   function renderAgentChats() {
     closeAgentRowMenu();
     renderAgentChatPager();
-    if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
+    if (typeof agentsGroupedLayoutActive === 'function' && agentsGroupedLayoutActive()) {
       renderAgentSplitSections();
     }
+    var host = byId('agents-split-sections');
+    var narrowEmpty = !!(typeof agentsNarrowGroupsActive === 'function' && agentsNarrowGroupsActive() && host && host.hidden);
     var readTab = agentChatActiveTab();
     var selectedActive = agentChatSplitVisible(currentAgentChatPresentation());
-    var views = TicketboxTicketLogic.agentChatListView(agentChats);
+    var views = narrowEmpty ? [] : TicketboxTicketLogic.agentChatListView(agentChats);
     var tbody = byId('agent-chats');
     tbody.textContent = '';
     if (views.length === 0) {
@@ -5644,7 +5710,7 @@
   }
 
   async function loadAgentChats(quiet, page) {
-    if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
+    if (typeof agentsGroupedLayoutActive === 'function' && agentsGroupedLayoutActive()) {
       return loadAgentSplitChats(quiet);
     }
     var target = typeof page === 'number' && page > 0 ? page : agentPage.page;
@@ -5720,7 +5786,119 @@
         renderAgentChatPager();
       }
       agentListLoads--;
+      if (agentListLoads === 0 && agentListReloadPending) {
+        agentListReloadPending = false;
+        refreshAgentChats(true);
+      }
     }
+  }
+
+  function agentSectionPagerNode(key, label, section, pending) {
+    var pager = TicketboxTicketLogic.agentChatSectionPager(label, section.page, section.size, section.total);
+    var pagerWrap = document.createElement('div');
+    pagerWrap.className = 'agent-split-section-pager';
+    pagerWrap.setAttribute('role', 'group');
+    pagerWrap.setAttribute('aria-label', pager.groupLabel);
+    var prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'agent-split-pager-button';
+    prev.textContent = '\u2039';
+    prev.disabled = pager.prevDisabled || pending;
+    prev.setAttribute('aria-label', pager.prevAriaLabel);
+    prev.title = pager.prevTitle;
+    prev.addEventListener('click', function () {
+      requestAgentSplitSectionPage(key, pager.page - 1);
+    });
+    var info = document.createElement('span');
+    info.className = 'agent-split-pager-info';
+    info.textContent = pager.label;
+    info.title = pager.description;
+    info.setAttribute('aria-label', pager.description);
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'agent-split-pager-button';
+    next.textContent = '\u203a';
+    next.disabled = pager.nextDisabled || pending;
+    next.setAttribute('aria-label', pager.nextAriaLabel);
+    next.title = pager.nextTitle;
+    next.addEventListener('click', function () {
+      requestAgentSplitSectionPage(key, pager.page + 1);
+    });
+    pagerWrap.appendChild(prev);
+    pagerWrap.appendChild(info);
+    pagerWrap.appendChild(next);
+    return pagerWrap;
+  }
+
+  function showAgentSplitSections(host, chatsTableWrap, hostVisible, tableVisible) {
+    host.hidden = !hostVisible;
+    if (chatsTableWrap) {
+      chatsTableWrap.hidden = !tableVisible;
+    }
+  }
+
+  function renderNarrowAgentGroup(definition, section, readTab, selectedActive) {
+    var key = definition.key;
+    var label = definition.label;
+    var collapsed = collapsedAgentGroups[key] === true;
+    var sectionNode = document.createElement('section');
+    sectionNode.className = 'narrow-group narrow-agent-group narrow-agent-group-' + key;
+    sectionNode.classList.toggle('is-collapsed', collapsed);
+    sectionNode.setAttribute('aria-label', label + ' Agent Chats');
+    var head = document.createElement('div');
+    head.className = 'narrow-group-head narrow-agent-group-head';
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'narrow-group-toggle';
+    toggle.id = 'narrow-agent-group-toggle-' + key;
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-controls', 'narrow-agent-group-rows-' + key);
+    var badge = document.createElement('span');
+    badge.className = 'agent-split-section-badge agent-split-section-badge-' + key;
+    badge.textContent = label;
+    toggle.appendChild(badge);
+    var count = document.createElement('span');
+    count.className = 'narrow-group-count';
+    count.textContent = section.total + (section.total === 1 ? ' chat' : ' chats');
+    toggle.appendChild(count);
+    var chevron = document.createElement('span');
+    chevron.className = 'narrow-group-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.textContent = '\u25be';
+    toggle.appendChild(chevron);
+    var rows = document.createElement('div');
+    rows.className = 'narrow-group-rows narrow-agent-group-rows';
+    rows.id = 'narrow-agent-group-rows-' + key;
+    rows.hidden = collapsed;
+    var table = document.createElement('table');
+    table.className = 'agent-chats-section-table narrow-agent-group-table';
+    var tbody = document.createElement('tbody');
+    TicketboxTicketLogic.agentChatListView(section.data).forEach(function (view) {
+      tbody.appendChild(createAgentChatRow(view, selectedActive, readTab));
+    });
+    table.appendChild(tbody);
+    rows.appendChild(table);
+    var pagerNode = agentSectionPagerNode(key, label, section, agentSplitPending[key] === true);
+    var toggleGroup = function () {
+      var nowCollapsed = !(collapsedAgentGroups[key] === true);
+      collapsedAgentGroups[key] = nowCollapsed;
+      toggle.setAttribute('aria-expanded', String(!nowCollapsed));
+      rows.hidden = nowCollapsed;
+      sectionNode.classList.toggle('is-collapsed', nowCollapsed);
+    };
+    toggle.addEventListener('click', toggleGroup);
+    head.addEventListener('click', function (event) {
+      var target = event && event.target ? event.target : null;
+      if (target && (toggle.contains(target) || pagerNode.contains(target))) {
+        return;
+      }
+      toggleGroup();
+    });
+    head.appendChild(toggle);
+    head.appendChild(pagerNode);
+    sectionNode.appendChild(head);
+    sectionNode.appendChild(rows);
+    return sectionNode;
   }
 
   function renderAgentSplitSections() {
@@ -5743,21 +5921,36 @@
         total += section.total;
       }
     });
-    if (!anyData) {
-      if (chatsTableWrap) {
-        chatsTableWrap.hidden = true;
+    if (agentsNarrowGroupsActive()) {
+      host.className = 'agents-split-sections narrow-list agents-narrow-groups';
+      var rendered = 0;
+      if (anyData && total > 0) {
+        definitions.forEach(function (definition) {
+          var section = agentSplitPages[definition.key];
+          if (section.data === null || section.total <= 0) {
+            return;
+          }
+          host.appendChild(renderNarrowAgentGroup(definition, section, readTab, selectedActive));
+          rendered++;
+        });
       }
+      if (rendered === 0) {
+        showAgentSplitSections(host, chatsTableWrap, false, true);
+      } else {
+        showAgentSplitSections(host, chatsTableWrap, true, false);
+      }
+      return;
+    }
+    host.className = 'agents-split-sections';
+    if (!anyData) {
+      showAgentSplitSections(host, chatsTableWrap, true, false);
       return;
     }
     if (total === 0) {
-      if (chatsTableWrap) {
-        chatsTableWrap.hidden = false;
-      }
+      showAgentSplitSections(host, chatsTableWrap, true, true);
       return;
     }
-    if (chatsTableWrap) {
-      chatsTableWrap.hidden = true;
-    }
+    showAgentSplitSections(host, chatsTableWrap, true, false);
     definitions.forEach(function (definition) {
       var key = definition.key;
       var label = definition.label;
@@ -5783,41 +5976,12 @@
       count.textContent = '(' + section.total + ')';
       title.appendChild(count);
       head.appendChild(title);
-      var pager = TicketboxTicketLogic.agentChatSectionPager(label, section.page, section.size, section.total);
-      var pending = agentSplitPending[key] === true;
-      var pagerWrap = document.createElement('div');
-      pagerWrap.className = 'agent-split-section-pager';
-      pagerWrap.setAttribute('role', 'group');
-      pagerWrap.setAttribute('aria-label', pager.groupLabel);
-      var prev = document.createElement('button');
-      prev.type = 'button';
-      prev.className = 'agent-split-pager-button';
-      prev.textContent = '\u2039';
-      prev.disabled = pager.prevDisabled || pending;
-      prev.setAttribute('aria-label', pager.prevAriaLabel);
-      prev.title = pager.prevTitle;
-      prev.addEventListener('click', function () {
-        requestAgentSplitSectionPage(key, pager.page - 1);
-      });
-      var info = document.createElement('span');
-      info.className = 'agent-split-pager-info';
-      info.textContent = pager.label;
-      info.title = pager.description;
-      info.setAttribute('aria-label', pager.description);
-      var next = document.createElement('button');
-      next.type = 'button';
-      next.className = 'agent-split-pager-button';
-      next.textContent = '\u203a';
-      next.disabled = pager.nextDisabled || pending;
-      next.setAttribute('aria-label', pager.nextAriaLabel);
-      next.title = pager.nextTitle;
-      next.addEventListener('click', function () {
-        requestAgentSplitSectionPage(key, pager.page + 1);
-      });
-      pagerWrap.appendChild(prev);
-      pagerWrap.appendChild(info);
-      pagerWrap.appendChild(next);
-      head.appendChild(pagerWrap);
+      head.appendChild(agentSectionPagerNode(
+        key,
+        label,
+        section,
+        agentSplitPending[key] === true
+      ));
       node.appendChild(head);
       var body = document.createElement('div');
       body.className = 'agent-split-section-body';
@@ -5896,7 +6060,7 @@
         TicketboxTicketLogic.agentChatLoadPage(attachedPage, attachedSize, fetchFor('attached', attachedSeq), home, true),
         TicketboxTicketLogic.agentChatLoadPage(detachedPage, detachedSize, fetchFor('detached', detachedSeq), home, false)
       ]);
-      if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || !agentsSplitLayoutActive()) {
+      if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || !agentsGroupedLayoutActive()) {
         return false;
       }
       applyAgentSplitSectionData('attached', results[0]);
@@ -5904,7 +6068,7 @@
       applyAgentSplitMergedChats();
       return true;
     } catch (err) {
-      if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || quiet || !agentsSplitLayoutActive()) {
+      if (attachedSeq !== agentSplitSeq.attached || detachedSeq !== agentSplitSeq.detached || quiet || !agentsGroupedLayoutActive()) {
         return false;
       }
       throw err;
@@ -5938,13 +6102,13 @@
     };
     try {
       var data = await TicketboxTicketLogic.agentChatLoadPage(target, size, fetchPage, home, attached);
-      if (seq !== agentSplitSeq[key] || !agentsSplitLayoutActive()) {
+      if (seq !== agentSplitSeq[key] || !agentsGroupedLayoutActive()) {
         return;
       }
       applyAgentSplitSectionData(key, data);
       applyAgentSplitMergedChats();
     } catch (err) {
-      if (seq !== agentSplitSeq[key] || quiet || !agentsSplitLayoutActive()) {
+      if (seq !== agentSplitSeq[key] || quiet || !agentsGroupedLayoutActive()) {
         return;
       }
       throw err;

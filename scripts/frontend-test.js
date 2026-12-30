@@ -10848,6 +10848,10 @@ function extractEmbeddedFunction(indexSource, signature) {
   return indexSource.slice(start, end + 4);
 }
 
+function extractOptionalEmbeddedFunction(indexSource, signature) {
+  return indexSource.includes(signature) ? extractEmbeddedFunction(indexSource, signature) : '';
+}
+
 function extractAgentChatDraftHelpers(indexSource) {
   return [
     extractEmbeddedFunction(indexSource, 'function readAgentChatDraft(key) {'),
@@ -15145,7 +15149,7 @@ test('embedded Agents pager disables both buttons and ignores clicks while a pag
   const refreshFnBody = index.slice(refreshFnStart, refreshFnEnd);
   assert.match(refreshFnBody, /if \(pagerPending && agentChatPagePending\) \{\s*return false;\s*\}/);
   assert.match(refreshFnBody, /if \(pagerPending\) \{\s*agentChatPagePending = true;\s*renderAgentChatPager\(\);\s*\}/);
-  assert.match(refreshFnBody, /finally \{\s*if \(pagerPending\) \{\s*agentChatPagePending = false;\s*renderAgentChatPager\(\);\s*\}\s*agentListLoads--;\s*\}/);
+  assert.match(refreshFnBody, /finally \{\s*if \(pagerPending\) \{\s*agentChatPagePending = false;\s*renderAgentChatPager\(\);\s*\}\s*agentListLoads--;\s*if \(agentListLoads === 0 && agentListReloadPending\) \{\s*agentListReloadPending = false;\s*refreshAgentChats\(true\);\s*\}\s*\}/);
 });
 
 test('embedded Agent Chat header status uses single-entry lookup for off-page sessions and clears when not found', () => {
@@ -20130,6 +20134,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
     agentChats: config.agentChats || null,
     agentChatsSeq: 0,
     agentListLoads: 0,
+    agentListReloadPending: false,
     agentChatPagePending: false,
     openedAgentChatSessionId: '',
     agentChatDraftHome: '',
@@ -20345,6 +20350,16 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
       closest() {
         return null;
       },
+      contains(target) {
+        let current = target;
+        while (current) {
+          if (current === node) {
+            return true;
+          }
+          current = current.parentNode;
+        }
+        return false;
+      },
       focus() {},
       show() {
         node.open = true;
@@ -20453,6 +20468,7 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     agentChats: config.agentChats || null,
     agentChatsSeq: 0,
     agentListLoads: 0,
+    agentListReloadPending: false,
     agentSplitPages: {
       attached: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null },
       detached: { page: 1, size: logic.DEFAULT_LIST_PAGE_SIZE, total: 0, data: null }
@@ -20460,6 +20476,7 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     agentSplitPending: { attached: false, detached: false },
     agentSplitSeq: { attached: 0, detached: 0 },
     agentSplitShown: false,
+    collapsedAgentGroups: Object.create(null),
     agentChatPagePending: false,
     agentChatClosePending: false,
     agentChatRemovePending: false,
@@ -20491,6 +20508,8 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     },
     closeAgentRowTmux() {},
     removeAgentChat() {},
+    applyNarrowLayout() { return false; },
+    renderAgentChatContextUsage() {},
     requestData(url) {
       requests.push(url);
       if (config.requestData) {
@@ -20505,14 +20524,20 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
+    extractOptionalEmbeddedFunction(indexSource, 'function agentsNarrowGroupsActive() {'),
     extractEmbeddedFunction(indexSource, 'function agentsSplitLayoutActive() {'),
+    extractOptionalEmbeddedFunction(indexSource, 'function agentsGroupedLayoutActive() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentSplitChats() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentSplitPages() {'),
     extractEmbeddedFunction(indexSource, 'function moveAgentChatDialog(host) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentsSplitLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function transferAgentChatOnBreakpoint() {'),
+    extractEmbeddedFunction(indexSource, 'function onNarrowMediaChange() {'),
     extractEmbeddedFunction(indexSource, 'function showError(id, message) {'),
     extractEmbeddedFunction(indexSource, 'function cancelAgentRowLongPress() {'),
     extractEmbeddedFunction(indexSource, 'function closeAgentRowMenu() {'),
+    extractEmbeddedFunction(indexSource, 'function agentSessionIconNode(status) {'),
+    extractEmbeddedFunction(indexSource, 'function agentSessionPillNode(status) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatPager() {'),
@@ -20521,6 +20546,9 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function resetAgentHomeFilter() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
     extractEmbeddedFunction(indexSource, 'function createAgentChatRow(view, selectedActive, readTab) {'),
+    extractEmbeddedFunction(indexSource, 'function agentSectionPagerNode(key, label, section, pending) {'),
+    extractEmbeddedFunction(indexSource, 'function renderNarrowAgentGroup(definition, section, readTab, selectedActive) {'),
+    extractEmbeddedFunction(indexSource, 'function showAgentSplitSections(host, chatsTableWrap, hostVisible, tableVisible) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentSplitSections() {'),
     extractEmbeddedFunction(indexSource, 'function applyAgentSplitSectionData(key, data) {'),
     extractEmbeddedFunction(indexSource, 'function applyAgentSplitMergedChats() {'),
@@ -20566,6 +20594,22 @@ function splitPagerButton(section, ariaLabel) {
   return flattenSplitNodes(section).find((node) =>
     node.tagName === 'BUTTON' && node.getAttribute('aria-label') === ariaLabel
   );
+}
+
+function narrowGroupToggle(section) {
+  return flattenSplitNodes(section).find((node) =>
+    String(node.className || '').split(/\s+/).includes('narrow-group-toggle')
+  );
+}
+
+function narrowGroupRows(section) {
+  return flattenSplitNodes(section).find((node) =>
+    String(node.className || '').split(/\s+/).includes('narrow-group-rows')
+  );
+}
+
+function hasClass(node, name) {
+  return String(node.className || '').split(/\s+/).includes(name);
 }
 
 test('expanded split list fetches independent Attached and Detached pages and renders badge sections with compact pagers', async () => {
@@ -20809,7 +20853,7 @@ test('expanded split Home filter and Reset refetch both sections from page 1 and
   assert.equal(emptyRow.children[0].textContent, 'No agent chats yet.');
 });
 
-test('standalone Agents view and narrow layout stay single unfiltered paged lists outside the expanded split', async () => {
+test('desktop standalone Agents view stays a single unfiltered paged list with the Attached column', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const standalone = makeAgentSplitSectionsHarness(index, {
     agentPage: { page: 2, size: 10, total: 25 },
@@ -20831,28 +20875,728 @@ test('standalone Agents view and narrow layout stay single unfiltered paged list
   assert.equal(standalone.elements['agent-chats'].children.length, 1);
   assert.equal(standalone.elements['agents-page-info'].textContent, 'Page 2 of 3 \u00b7 25 agent chats');
   assert.equal(standalone.elements['agents-page-info'].textContent.includes('Attached'), false);
+  assert.equal(standalone.elements['agent-chats-table'].classList.contains('agents-card-table'), false);
+  assert.equal(standalone.elements['agent-chats-list-wrap'].hidden, false);
   assert.equal(standalone.elements['agents-split-sections'].children.length, 0);
+  const attachedCell = flattenSplitNodes(standalone.elements['agent-chats'].children[0]).find((node) => node.getAttribute('data-label') === 'Attached');
+  assert.ok(attachedCell, 'desktop standalone table must keep the Attached column');
+});
 
-  const narrow = makeAgentSplitSectionsHarness(index, {
-    openedAgentChatSessionId: 'ses_attached_1',
+test('narrow Agents list fetches Attached and Detached groups in order and renders badge, count, pager and divided chat rows', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
     narrow: true,
-    agentPage: { page: 1, size: 10, total: 1 },
     requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached');
+      const page = Number(parsed.searchParams.get('page'));
+      if (attached === 'true' && page === 1) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 21,
+          chats: [
+            {
+              sessionId: 'ses_attached_1',
+              sessionName: 'Attached Worker',
+              unread: true,
+              running: true,
+              sessionStatus: 'working',
+              createdByWorker: true,
+              workerState: 'active',
+              home: 'ticketbox',
+              attachedTicketIds: ['t1'],
+              attachedTickets: [{ id: 't1', title: 'First Ticket' }]
+            },
+            {
+              sessionId: 'ses_attached_2',
+              sessionName: 'Attached Two',
+              home: 'ticketbox',
+              attachedTicketIds: ['t2']
+            }
+          ]
+        });
+      }
+      if (attached === 'false' && page === 1) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 1,
+          chats: [
+            { sessionId: 'ses_detached_1', sessionName: 'Detached One', home: 'miso', attachedTicketIds: [] }
+          ]
+        });
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  assert.deepEqual(harness.requests, [
+    '/ticket/agent-chats?page=1&size=10&attached=true',
+    '/ticket/agent-chats?page=1&size=10&attached=false'
+  ]);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  const host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, false);
+  assert.equal(harness.elements['agent-chats-list-wrap'].hidden, true);
+  assert.equal(host.children.length, 2);
+  const attachedSection = host.children[0];
+  const detachedSection = host.children[1];
+  assert.ok(hasClass(attachedSection, 'narrow-group'));
+  assert.ok(hasClass(attachedSection, 'narrow-agent-group-attached'));
+  assert.equal(attachedSection.getAttribute('aria-label'), 'Attached Agent Chats');
+  assert.ok(hasClass(detachedSection, 'narrow-agent-group-detached'));
+  assert.equal(detachedSection.getAttribute('aria-label'), 'Detached Agent Chats');
+
+  const attachedToggle = narrowGroupToggle(attachedSection);
+  assert.ok(attachedToggle, 'missing Attached group toggle');
+  assert.equal(attachedToggle.tagName, 'BUTTON');
+  assert.equal(attachedToggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(attachedToggle.getAttribute('aria-controls'));
+  const attachedBadge = flattenSplitNodes(attachedSection).find((node) => hasClass(node, 'agent-split-section-badge-attached'));
+  assert.ok(attachedBadge, 'missing Attached group badge');
+  assert.equal(attachedBadge.textContent, 'Attached');
+  const attachedCount = flattenSplitNodes(attachedSection).find((node) => hasClass(node, 'narrow-group-count'));
+  assert.equal(attachedCount.textContent, '21 chats');
+  const attachedChevron = flattenSplitNodes(attachedSection).find((node) => hasClass(node, 'narrow-group-chevron'));
+  assert.equal(attachedChevron.getAttribute('aria-hidden'), 'true');
+  const detachedBadge = flattenSplitNodes(detachedSection).find((node) => hasClass(node, 'agent-split-section-badge-detached'));
+  assert.ok(detachedBadge, 'missing Detached group badge');
+  assert.equal(detachedBadge.textContent, 'Detached');
+  const detachedCount = flattenSplitNodes(detachedSection).find((node) => hasClass(node, 'narrow-group-count'));
+  assert.equal(detachedCount.textContent, '1 chat');
+
+  const attachedPager = flattenSplitNodes(attachedSection).find((node) => hasClass(node, 'agent-split-section-pager'));
+  assert.equal(attachedPager.getAttribute('role'), 'group');
+  assert.equal(attachedPager.getAttribute('aria-label'), 'Attached Chats Pager');
+  const attachedInfo = flattenSplitNodes(attachedSection).find((node) => hasClass(node, 'agent-split-pager-info'));
+  assert.equal(attachedInfo.textContent, '1 / 3');
+  assert.equal(attachedInfo.title, 'Page 1 of 3 \u00b7 21 agent chats');
+  assert.equal(splitPagerButton(attachedSection, 'Previous Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(attachedSection, 'Next Attached Chats Page').disabled, false);
+  assert.equal(splitPagerButton(detachedSection, 'Previous Detached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(detachedSection, 'Next Detached Chats Page').disabled, true);
+
+  const attachedRows = flattenSplitNodes(attachedSection).filter((node) => node.tagName === 'TR');
+  assert.equal(attachedRows.length, 2);
+  assert.ok(hasClass(attachedRows[0], 'agent-chat-row'));
+  assert.ok(flattenSplitNodes(attachedRows[0]).some((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Agent Chat ses_attached_1'));
+  assert.ok(flattenSplitNodes(attachedRows[0]).some((node) => hasClass(node, 'agent-chat-worker-badge')));
+  assert.ok(flattenSplitNodes(attachedRows[0]).some((node) => hasClass(node, 'agent-chat-unread-dot')));
+  assert.ok(flattenSplitNodes(attachedRows[0]).some((node) => node.getAttribute('data-label') === 'Home'));
+  assert.ok(flattenSplitNodes(attachedRows[0]).some((node) => hasClass(node, 'session-pill')));
+  assert.ok(flattenSplitNodes(attachedRows[0]).some((node) => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Ticket First Ticket'));
+  assert.equal(typeof attachedRows[0].listeners.contextmenu, 'function');
+  assert.equal(typeof attachedRows[0].listeners.keydown, 'function');
+  assert.equal(typeof attachedRows[0].listeners.touchstart, 'function');
+  attachedRows[0].listeners.click({ target: attachedRows[0], preventDefault() {}, stopPropagation() {} });
+  assert.deepEqual(harness.openCalls, ['ses_attached_1']);
+});
+
+test('narrow Agents group headers toggle rows, aria-expanded and keep collapse state across re-renders', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
       return Promise.resolve({
         page: 1,
         size: 10,
         total: 1,
-        chats: [{ sessionId: 'ses_attached_1', sessionName: 'Narrow Chat', attachedTicketIds: ['t1'] }]
+        chats: [{ sessionId: attached ? 'ses_attached' : 'ses_detached', sessionName: attached ? 'Attached' : 'Detached', attachedTicketIds: attached ? ['t1'] : [] }]
       });
     }
   });
-  narrow.sandbox.renderAgentsSplitLayout();
-  assert.equal(narrow.elements['agents-split-sections'].hidden, true);
-  assert.equal(narrow.elements['app-main'].classList.contains('agents-split'), false);
-  await narrow.sandbox.refreshAgentChats(false);
-  assert.deepEqual(narrow.requests, ['/ticket/agent-chats?page=1&size=10']);
-  assert.equal(narrow.elements['agent-chats'].children.length, 1);
-  assert.equal(narrow.elements['agents-split-sections'].children.length, 0);
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  let host = harness.elements['agents-split-sections'];
+  let attachedSection = host.children[0];
+  let toggle = narrowGroupToggle(attachedSection);
+  let rows = narrowGroupRows(attachedSection);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(rows.hidden, false);
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(rows.hidden, true);
+  assert.equal(attachedSection.classList.contains('is-collapsed'), true);
+  assert.equal(narrowGroupToggle(host.children[1]).getAttribute('aria-expanded'), 'true');
+
+  harness.sandbox.renderAgentChats();
+  host = harness.elements['agents-split-sections'];
+  attachedSection = host.children[0];
+  toggle = narrowGroupToggle(attachedSection);
+  rows = narrowGroupRows(attachedSection);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(rows.hidden, true);
+  assert.equal(attachedSection.classList.contains('is-collapsed'), true);
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(rows.hidden, false);
+  assert.equal(attachedSection.classList.contains('is-collapsed'), false);
+});
+
+test('narrow Agents clicking the group header outside the pager toggles rows and aria-expanded', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: 1,
+        chats: [{ sessionId: attached ? 'ses_attached' : 'ses_detached', sessionName: attached ? 'Attached' : 'Detached', attachedTicketIds: attached ? ['t1'] : [] }]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  const host = harness.elements['agents-split-sections'];
+  const attachedSection = host.children[0];
+  const head = flattenSplitNodes(attachedSection).find((node) => hasClass(node, 'narrow-agent-group-head'));
+  assert.ok(head, 'missing narrow group header');
+  const pagerButton = splitPagerButton(attachedSection, 'Next Attached Chats Page');
+  assert.ok(pagerButton, 'missing narrow group pager button');
+  assert.equal(narrowGroupToggle(attachedSection).getAttribute('aria-expanded'), 'true');
+  head.listeners.click({ target: head, preventDefault() {}, stopPropagation() {} });
+  assert.equal(narrowGroupToggle(attachedSection).getAttribute('aria-expanded'), 'false');
+  assert.equal(narrowGroupRows(attachedSection).hidden, true);
+  assert.equal(attachedSection.classList.contains('is-collapsed'), true);
+
+  head.listeners.click({ target: pagerButton, preventDefault() {}, stopPropagation() {} });
+  assert.equal(narrowGroupToggle(attachedSection).getAttribute('aria-expanded'), 'false', 'pager clicks must not toggle the group');
+  assert.equal(narrowGroupRows(attachedSection).hidden, true);
+
+  head.listeners.click({ target: head, preventDefault() {}, stopPropagation() {} });
+  assert.equal(narrowGroupToggle(attachedSection).getAttribute('aria-expanded'), 'true');
+  assert.equal(narrowGroupRows(attachedSection).hidden, false);
+  assert.equal(attachedSection.classList.contains('is-collapsed'), false);
+});
+
+test('narrow Agents group pager pages only its own section and disables that pager while pending', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let resolveAttachedPage2;
+  const attachedPage2 = new Promise((resolve) => {
+    resolveAttachedPage2 = resolve;
+  });
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached');
+      const page = Number(parsed.searchParams.get('page'));
+      if (attached === 'true' && page === 1) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 21,
+          chats: [{ sessionId: 'ses_a1', sessionName: 'Attached One', attachedTicketIds: ['t1'] }]
+        });
+      }
+      if (attached === 'false' && page === 1) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 11,
+          chats: [{ sessionId: 'ses_d1', sessionName: 'Detached One', attachedTicketIds: [] }]
+        });
+      }
+      if (attached === 'true' && page === 2) {
+        return attachedPage2;
+      }
+      if (attached === 'false' && page === 2) {
+        return Promise.resolve({
+          page: 2,
+          size: 10,
+          total: 11,
+          chats: [{ sessionId: 'ses_d2', sessionName: 'Detached Two', attachedTicketIds: [] }]
+        });
+      }
+      return Promise.reject(new Error('unexpected request ' + url));
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  let host = harness.elements['agents-split-sections'];
+  const requestsBeforeAttached = harness.requests.length;
+  splitPagerButton(host.children[0], 'Next Attached Chats Page').click();
+  assert.equal(harness.requests[requestsBeforeAttached], '/ticket/agent-chats?page=2&size=10&attached=true');
+  const pendingAttached = host.children[0];
+  const pendingDetached = host.children[1];
+  assert.equal(splitPagerButton(pendingAttached, 'Next Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingAttached, 'Previous Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingDetached, 'Next Detached Chats Page').disabled, false, 'pending Attached must not disable the Detached pager');
+  resolveAttachedPage2({
+    page: 2,
+    size: 10,
+    total: 21,
+    chats: [{ sessionId: 'ses_a2', sessionName: 'Attached Two', attachedTicketIds: ['t1'] }]
+  });
+  await harness.settle();
+  assert.equal(harness.requests.length, requestsBeforeAttached + 1);
+  host = harness.elements['agents-split-sections'];
+  const attachedInfo = flattenSplitNodes(host.children[0]).find((node) => hasClass(node, 'agent-split-pager-info'));
+  assert.equal(attachedInfo.textContent, '2 / 3');
+  assert.ok(flattenSplitNodes(host.children[0]).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_a2'));
+  assert.ok(flattenSplitNodes(host.children[1]).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_d1'));
+  assert.deepEqual(harness.sandbox.agentChats.chats.map((chat) => chat.sessionId), ['ses_a2', 'ses_d1']);
+
+  const requestsBeforeDetached = harness.requests.length;
+  splitPagerButton(host.children[1], 'Next Detached Chats Page').click();
+  assert.equal(harness.requests[requestsBeforeDetached], '/ticket/agent-chats?page=2&size=10&attached=false');
+  await harness.settle();
+  assert.equal(harness.requests.length, requestsBeforeDetached + 1);
+  host = harness.elements['agents-split-sections'];
+  assert.ok(flattenSplitNodes(host.children[1]).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_d2'));
+  assert.deepEqual(harness.sandbox.agentChats.chats.map((chat) => chat.sessionId), ['ses_a2', 'ses_d2']);
+});
+
+test('narrow Agents Home filter and Reset refetch both groups from page 1 and ignore stale responses', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let mode = 'initial';
+  const pendingRequests = [];
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      const home = parsed.searchParams.get('home') || '';
+      const page = Number(parsed.searchParams.get('page'));
+      if (mode === 'initial') {
+        return Promise.resolve({
+          page,
+          size: 10,
+          total: attached ? 12 : 11,
+          chats: attached
+            ? [{ sessionId: 'ses_initial_a', sessionName: 'Initial Attached', attachedTicketIds: ['t1'] }]
+            : [{ sessionId: 'ses_initial_d', sessionName: 'Initial Detached', attachedTicketIds: [] }]
+        });
+      }
+      return new Promise((resolve, reject) => {
+        pendingRequests.push({ url, attached, home, page, resolve, reject });
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  harness.sandbox.agentSplitPages.attached.page = 2;
+  harness.sandbox.agentSplitPages.detached.page = 2;
+  mode = 'pending';
+  const requestsBeforeFilter = harness.requests.length;
+  const select = harness.elements['agents-filter-home'];
+  select.value = 'ticketbox';
+  const filterPromise = harness.sandbox.applyAgentHomeFilter();
+  assert.equal(harness.sandbox.agentSplitPages.attached.page, 1);
+  assert.equal(harness.sandbox.agentSplitPages.detached.page, 1);
+  assert.deepEqual(harness.requests.slice(requestsBeforeFilter), [
+    '/ticket/agent-chats?page=1&size=10&home=ticketbox&attached=true',
+    '/ticket/agent-chats?page=1&size=10&home=ticketbox&attached=false'
+  ]);
+  const pendingSections = harness.elements['agents-split-sections'].children;
+  assert.equal(pendingSections.length, 2);
+  assert.equal(splitPagerButton(pendingSections[0], 'Next Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingSections[0], 'Previous Attached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingSections[1], 'Next Detached Chats Page').disabled, true);
+  assert.equal(splitPagerButton(pendingSections[1], 'Previous Detached Chats Page').disabled, true);
+
+  const resetPromise = harness.sandbox.resetAgentHomeFilter();
+  assert.equal(select.value, '');
+  assert.deepEqual(harness.requests.slice(requestsBeforeFilter + 2), [
+    '/ticket/agent-chats?page=1&size=10&attached=true',
+    '/ticket/agent-chats?page=1&size=10&attached=false'
+  ]);
+  const generationA = pendingRequests.slice(0, 2);
+  const generationB = pendingRequests.slice(2, 4);
+  assert.ok(generationA.every((entry) => entry.home === 'ticketbox'));
+  assert.ok(generationB.every((entry) => entry.home === ''));
+  generationA.forEach((entry) => {
+    entry.resolve({
+      page: 1,
+      size: 10,
+      total: 99,
+      chats: [{ sessionId: entry.attached ? 'ses_stale_a' : 'ses_stale_d', sessionName: 'Stale', attachedTicketIds: [] }]
+    });
+  });
+  await harness.settle();
+  let host = harness.elements['agents-split-sections'];
+  assert.equal(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_stale_a'), false);
+  assert.ok(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_initial_a'));
+  generationB.forEach((entry) => {
+    entry.resolve(entry.attached
+      ? { page: 1, size: 10, total: 0, chats: [] }
+      : { page: 1, size: 10, total: 1, chats: [{ sessionId: 'ses_current_d', sessionName: 'Current Detached', attachedTicketIds: [] }] });
+  });
+  await Promise.all([filterPromise, resetPromise]);
+  await harness.settle();
+  host = harness.elements['agents-split-sections'];
+  assert.equal(host.children.length, 1, 'zero-total Attached group must be hidden');
+  assert.ok(hasClass(host.children[0], 'narrow-agent-group-detached'));
+  assert.equal(flattenSplitNodes(host.children[0]).find((node) => hasClass(node, 'narrow-group-count')).textContent, '1 chat');
+  assert.ok(flattenSplitNodes(host.children[0]).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_current_d'));
+  assert.equal(harness.errors['agents-error'] || '', '');
+});
+
+test('narrow Agents hides zero-total groups and shows the existing empty state before load and when both groups are empty', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let mode = 'initial';
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      if (mode === 'bothEmpty') {
+        return Promise.resolve({ page: 1, size: 10, total: 0, chats: [] });
+      }
+      if (mode === 'detachedEmpty') {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: attached ? 2 : 0,
+          chats: attached ? [{ sessionId: 'ses_a', sessionName: 'Attached', attachedTicketIds: ['t1'] }] : []
+        });
+      }
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: attached ? 0 : 1,
+        chats: attached ? [] : [{ sessionId: 'ses_d', sessionName: 'Detached', attachedTicketIds: [] }]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  harness.sandbox.renderAgentChats();
+  assert.equal(harness.elements['agents-split-sections'].hidden, true);
+  assert.equal(harness.elements['agent-chats-list-wrap'].hidden, false);
+  assert.equal(harness.elements['agent-chats'].children.length, 1);
+  assert.equal(harness.elements['agent-chats'].children[0].children[0].textContent, 'No agent chats yet.');
+
+  mode = 'detachedEmpty';
+  await harness.sandbox.refreshAgentChats(false);
+  let host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, false);
+  assert.equal(host.children.length, 1);
+  assert.ok(hasClass(host.children[0], 'narrow-agent-group-attached'));
+  assert.equal(harness.elements['agent-chats-list-wrap'].hidden, true);
+
+  mode = 'bothEmpty';
+  await harness.sandbox.refreshAgentChats(false);
+  host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, true);
+  assert.equal(host.children.length, 0);
+  assert.equal(harness.elements['agent-chats-list-wrap'].hidden, false);
+  assert.equal(harness.elements['agent-chats'].children[0].children[0].textContent, 'No agent chats yet.');
+
+  mode = 'initial';
+  await harness.sandbox.refreshAgentChats(false);
+  host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, false);
+  assert.equal(host.children.length, 1);
+  assert.ok(hasClass(host.children[0], 'narrow-agent-group-detached'));
+  assert.equal(flattenSplitNodes(host.children[0]).find((node) => hasClass(node, 'narrow-group-count')).textContent, '1 chat');
+});
+
+test('wide to narrow Agents breakpoint hides stale flat rows and shows the empty state until narrow groups load', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: false,
+    requestData(url) {
+      if (url.indexOf('attached=') !== -1) {
+        const attached = url.indexOf('attached=true') !== -1;
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: attached ? 0 : 1,
+          chats: attached ? [] : [{ sessionId: 'ses_narrow_detached', sessionName: 'Narrow Detached', attachedTicketIds: [] }]
+        });
+      }
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: 1,
+        chats: [{ sessionId: 'ses_wide_flat', sessionName: 'Wide Flat', attachedTicketIds: [] }]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  assert.ok(
+    flattenSplitNodes(harness.elements['agent-chats']).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_wide_flat'),
+    'wide standalone list must render its flat row first'
+  );
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.renderAgentsSplitLayout();
+  harness.sandbox.renderAgentChats();
+  const host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, true);
+  assert.equal(harness.elements['agent-chats-list-wrap'].hidden, false);
+  const tbody = harness.elements['agent-chats'];
+  assert.equal(tbody.children.length, 1);
+  assert.equal(tbody.children[0].children[0].textContent, 'No agent chats yet.');
+  assert.equal(
+    flattenSplitNodes(tbody).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_wide_flat'),
+    false,
+    'stale wide flat rows must not leak into the narrow empty state'
+  );
+});
+
+test('wide Agents list request in flight during wide to narrow breakpoint reloads narrow sections once and clears pending reload', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let resolveWide;
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: false,
+    requestData(url) {
+      if (url.indexOf('attached=') !== -1) {
+        const attached = url.indexOf('attached=true') !== -1;
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: attached ? 1 : 0,
+          chats: attached
+            ? [{ sessionId: 'ses_narrow_attached', sessionName: 'Narrow Attached', attachedTicketIds: ['t1'] }]
+            : []
+        });
+      }
+      return new Promise((resolve) => {
+        resolveWide = resolve;
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  const widePromise = harness.sandbox.refreshAgentChats(false);
+  assert.equal(harness.sandbox.agentListLoads, 1);
+  assert.equal(harness.requests[0], '/ticket/agent-chats?page=1&size=10');
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.onNarrowMediaChange();
+  assert.equal(harness.sandbox.agentListReloadPending, true);
+  assert.equal(harness.requests.length, 1, 'narrow reload must wait for the in-flight wide list request');
+  resolveWide({
+    page: 1,
+    size: 10,
+    total: 1,
+    chats: [{ sessionId: 'ses_wide_stale', sessionName: 'Wide Stale', attachedTicketIds: [] }]
+  });
+  await widePromise;
+  for (let i = 0; i < 3; i++) {
+    await harness.settle();
+  }
+  assert.equal(harness.sandbox.agentListReloadPending, false);
+  assert.deepEqual(harness.requests.slice(1), [
+    '/ticket/agent-chats?page=1&size=10&attached=true',
+    '/ticket/agent-chats?page=1&size=10&attached=false'
+  ]);
+  const host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, false);
+  assert.ok(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_narrow_attached'));
+  assert.equal(
+    flattenSplitNodes(harness.elements['agent-chats']).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_wide_stale'),
+    false
+  );
+  const requestsAfterReload = harness.requests.length;
+  for (let i = 0; i < 3; i++) {
+    await harness.settle();
+  }
+  assert.equal(harness.requests.length, requestsAfterReload, 'no extra refresh after narrow reload completes');
+});
+
+test('narrow Agents grouping stays grouped while opening and closing an Agent Chat dialog', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatSplitHarness(index, { narrow: true });
+  harness.sandbox.renderAgentsSplitLayout();
+  harness.sandbox.agentSplitPages.attached = {
+    page: 1,
+    size: 10,
+    total: 1,
+    data: { page: 1, size: 10, total: 1, chats: [{ sessionId: 'ses_a', sessionName: 'Chat A', attachedTicketIds: ['t1'] }] }
+  };
+  harness.sandbox.agentSplitPages.detached = {
+    page: 1,
+    size: 10,
+    total: 1,
+    data: { page: 1, size: 10, total: 1, chats: [{ sessionId: 'ses_b', sessionName: 'Chat B', attachedTicketIds: [] }] }
+  };
+  harness.sandbox.agentChats = logic.agentChatMergeSections(
+    harness.sandbox.agentSplitPages.attached.data,
+    harness.sandbox.agentSplitPages.detached.data
+  );
+  harness.sandbox.openAgentChat('ses_a');
+  assert.equal(harness.dialog.open, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+  let host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, false);
+  assert.equal(host.children.length, 2);
+  assert.ok(hasClass(host.children[0], 'narrow-agent-group-attached'));
+  const toggle = narrowGroupToggle(host.children[0]);
+  toggle.dispatchEvent({ type: 'click' });
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+
+  harness.sandbox.closeAgentChat();
+  await harness.settle();
+  assert.equal(harness.dialog.open, false);
+  host = harness.elements['agents-split-sections'];
+  assert.equal(host.children.length, 2);
+  assert.equal(narrowGroupToggle(host.children[0]).getAttribute('aria-expanded'), 'false');
+});
+
+test('narrow Agents grouping keeps collapse state across breakpoint transfer to desktop and back', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: 1,
+        chats: [{ sessionId: attached ? 'ses_a' : 'ses_d', sessionName: attached ? 'Attached' : 'Detached', attachedTicketIds: attached ? ['t1'] : [] }]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  let host = harness.elements['agents-split-sections'];
+  narrowGroupToggle(host.children[0]).click();
+  assert.equal(harness.sandbox.collapsedAgentGroups.attached, true);
+
+  harness.sandbox.narrowMedia.matches = false;
+  harness.sandbox.renderAgentsSplitLayout();
+  assert.equal(harness.elements['agents-split-sections'].hidden, true);
+  assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
+
+  harness.sandbox.narrowMedia.matches = true;
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  host = harness.elements['agents-split-sections'];
+  assert.equal(host.hidden, false);
+  assert.equal(host.children.length, 2);
+  const toggle = narrowGroupToggle(host.children[0]);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(narrowGroupRows(host.children[0]).hidden, true);
+  assert.equal(narrowGroupToggle(host.children[1]).getAttribute('aria-expanded'), 'true');
+});
+
+test('narrow Agents list errors use the existing error row and keep previous groups while stale responses are ignored', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let mode = 'initial';
+  const deferredRequests = [];
+  const harness = makeAgentSplitSectionsHarness(index, {
+    narrow: true,
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      if (mode === 'initial') {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: attached ? 1 : 1,
+          chats: attached
+            ? [{ sessionId: 'ses_a', sessionName: 'Attached', attachedTicketIds: ['t1'] }]
+            : [{ sessionId: 'ses_d', sessionName: 'Detached', attachedTicketIds: [] }]
+        });
+      }
+      if (mode === 'fail') {
+        return Promise.reject(new Error('offline'));
+      }
+      return new Promise((resolve, reject) => {
+        deferredRequests.push({ url, attached, resolve, reject });
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  let host = harness.elements['agents-split-sections'];
+  assert.equal(host.children.length, 2);
+
+  mode = 'fail';
+  assert.equal(await harness.sandbox.refreshAgentChats(false), false);
+  assert.equal(harness.errors['agents-error'], 'offline');
+  assert.equal(host.children.length, 2, 'failed refresh must keep previous groups');
+
+  mode = 'deferred';
+  const stalePromise = harness.sandbox.refreshAgentChats(false);
+  const staleRequests = deferredRequests.splice(0, 2);
+  const freshPromise = harness.sandbox.refreshAgentChats(false);
+  const freshRequests = deferredRequests.splice(0, 2);
+  staleRequests.forEach((entry) => {
+    entry.resolve({
+      page: 1,
+      size: 10,
+      total: 5,
+      chats: [{ sessionId: entry.attached ? 'ses_stale_a' : 'ses_stale_d', sessionName: 'Stale', attachedTicketIds: [] }]
+    });
+  });
+  await harness.settle();
+  host = harness.elements['agents-split-sections'];
+  assert.equal(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_stale_a'), false);
+  assert.ok(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_a'));
+  freshRequests.forEach((entry) => {
+    entry.resolve({
+      page: 1,
+      size: 10,
+      total: 1,
+      chats: [{ sessionId: entry.attached ? 'ses_fresh_a' : 'ses_fresh_d', sessionName: 'Fresh', attachedTicketIds: [] }]
+    });
+  });
+  await Promise.all([stalePromise, freshPromise]);
+  await harness.settle();
+  host = harness.elements['agents-split-sections'];
+  assert.ok(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_fresh_a'));
+  assert.ok(flattenSplitNodes(host).some((node) => node.getAttribute('aria-label') === 'Open Agent Chat ses_fresh_d'));
+  assert.equal(harness.errors['agents-error'] || '', '');
+  assert.equal(harness.sandbox.agentSplitPending.attached, false);
+  assert.equal(harness.sandbox.agentSplitPending.detached, false);
+});
+
+test('narrow Agents group CSS reuses narrow group chrome, removes inner card borders and keeps headers within the narrow viewport', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const groupRule = indexCssRule(index, '.narrow-group');
+  assert.match(groupRule, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(groupRule, /border-radius:\s*10px/);
+  assert.match(groupRule, /background:\s*var\(--surface\)/);
+  const headRule = indexCssRule(index, '.narrow-group-head');
+  assert.match(headRule, /position:\s*sticky/);
+  assert.match(headRule, /top:\s*0/);
+  const agentHead = indexCssRule(index, '.narrow-group-head.narrow-agent-group-head');
+  assert.match(agentHead, /min-width:\s*0/);
+  assert.match(agentHead, /gap:\s*6px/);
+  const toggle = indexCssRule(index, '.narrow-group-toggle');
+  assert.match(toggle, /flex:\s*1 1 auto/);
+  assert.match(toggle, /min-width:\s*0/);
+  assert.match(toggle, /min-height:\s*36px/);
+  assert.match(toggle, /border:\s*none/);
+  assert.match(toggle, /background:\s*transparent/);
+  assert.match(
+    indexCssRule(index, '.narrow-group-toggle[aria-expanded="false"] .narrow-group-chevron'),
+    /transform:\s*rotate\(-90deg\)/
+  );
+  assert.match(
+    indexCssRule(index, '.narrow-agent-group.is-collapsed .narrow-group-head'),
+    /border-bottom:\s*none/
+  );
+  const groupHost = indexCssRule(index, '.agents-split-sections.agents-narrow-groups');
+  assert.match(groupHost, /display:\s*flex/);
+  assert.match(groupHost, /flex-direction:\s*column/);
+  assert.match(groupHost, /gap:\s*12px/);
+  assert.match(groupHost, /min-width:\s*0/);
+  const groupTable = indexCssRule(index, '.narrow-agent-group .agent-chats-section-table');
+  assert.match(groupTable, /width:\s*100%/);
+  assert.match(groupTable, /min-width:\s*0/);
+  assert.match(indexCssRule(index, '.narrow-agent-group .agent-chats-section-table tbody'), /gap:\s*0/);
+  const rowRule = indexCssRule(index, '.narrow-agent-group .agent-chats-section-table tbody tr');
+  assert.match(rowRule, /border:\s*none/);
+  assert.match(rowRule, /border-radius:\s*0/);
+  assert.match(rowRule, /background:\s*transparent/);
+  assert.match(
+    indexCssRule(index, '.narrow-agent-group .agent-chats-section-table tbody tr + tr'),
+    /border-top:\s*1px solid var\(--border-inner\)/
+  );
+  const pager = indexCssRule(index, '.agent-split-section-pager');
+  assert.match(pager, /flex:\s*0 0 auto/);
+  assert.match(pager, /min-width:\s*0/);
+  assert.match(narrowCss(index), /\.agents-list-panel > \.pager\s*\{[^}]*display:\s*none/);
 });
 
 test('closing the expanded split chat restores the standalone list with its existing page', async () => {
@@ -26986,6 +27730,16 @@ function makeAgentChatSplitHarness(indexSource, options) {
       },
       getBoundingClientRect() {
         return { left: 0, top: 0, bottom: 0, right: 0 };
+      },
+      contains(target) {
+        let current = target;
+        while (current) {
+          if (current === element) {
+            return true;
+          }
+          current = current.parentNode;
+        }
+        return false;
       }
     };
     Object.defineProperty(element, 'textContent', {
@@ -27144,7 +27898,9 @@ function makeAgentChatSplitHarness(indexSource, options) {
     agentSplitPending: { attached: false, detached: false },
     agentSplitSeq: { attached: 0, detached: 0 },
     agentSplitShown: false,
+    collapsedAgentGroups: Object.create(null),
     agentPagePending: false,
+    agentListReloadPending: false,
     agentChatPagePending: false,
     agentChatClosePending: false,
     agentChatRemovePending: false,
@@ -27263,7 +28019,9 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatSplitVisible(presentation) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatDocumentVisible() {'),
     extractEmbeddedFunction(indexSource, 'function currentAgentChatPresentation() {'),
+    extractOptionalEmbeddedFunction(indexSource, 'function agentsNarrowGroupsActive() {'),
     extractEmbeddedFunction(indexSource, 'function agentsSplitLayoutActive() {'),
+    extractOptionalEmbeddedFunction(indexSource, 'function agentsGroupedLayoutActive() {'),
     extractEmbeddedFunction(indexSource, 'function clearAgentSplitChats() {'),
     extractEmbeddedFunction(indexSource, 'function resetAgentSplitPages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
@@ -27283,6 +28041,9 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
     extractEmbeddedFunction(indexSource, 'function createAgentChatRow(view, selectedActive, readTab) {'),
+    extractEmbeddedFunction(indexSource, 'function agentSectionPagerNode(key, label, section, pending) {'),
+    extractEmbeddedFunction(indexSource, 'function renderNarrowAgentGroup(definition, section, readTab, selectedActive) {'),
+    extractEmbeddedFunction(indexSource, 'function showAgentSplitSections(host, chatsTableWrap, hostVisible, tableVisible) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentSplitSections() {'),
     extractEmbeddedFunction(indexSource, 'function applyAgentSplitSectionData(key, data) {'),
     extractEmbeddedFunction(indexSource, 'function applyAgentSplitMergedChats() {'),
@@ -27689,8 +28450,11 @@ test('crossing the 48rem breakpoint keeps the selected desktop session in the na
   assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
   assert.equal(harness.dialog.parentNode, harness.body);
   assert.equal(harness.dialog.open, true);
-  assert.equal(harness.elements['agent-chats'].children[0].className, 'agent-chat-row');
-  assert.equal(harness.elements['agent-chats'].children[0].getAttribute('aria-current'), null);
+  assert.equal(harness.elements['agent-chats'].children[0].children[0].className, 'empty');
+  assert.equal(
+    harness.elements['agent-chats'].children.some((row) => String(row.className).includes('selected')),
+    false
+  );
   assert.deepEqual(harness.showDialogCalls, ['agent-chat-dialog'], 'narrow layout must show the existing full-screen dialog');
   assert.deepEqual(harness.reads, ['ses_a'], 'breakpoint transfer must not reopen or clear the selected chat');
 
@@ -28069,8 +28833,11 @@ test('narrow Agents keeps the stacked cards and opens Agent Chat in the existing
   assert.equal(harness.elements['agent-chat-panel'].hidden, true);
   assert.equal(harness.elements['app-main'].classList.contains('agents-split'), false);
   assert.equal(harness.dialog.showCalls, 0, 'narrow must not open the non-modal desktop panel');
-  assert.equal(harness.elements['agent-chats'].children[0].className, 'agent-chat-row');
-  assert.equal(harness.elements['agent-chats'].children[0].getAttribute('aria-current'), null);
+  assert.equal(harness.elements['agent-chats'].children[0].children[0].className, 'empty');
+  assert.equal(
+    harness.elements['agent-chats'].children.some((row) => String(row.className).includes('selected')),
+    false
+  );
   assert.equal(harness.elements['agent-chats-table'].classList.contains('agents-card-table'), true);
 
   harness.sandbox.closeAgentChat();
