@@ -14511,7 +14511,7 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
   assert.match(refreshButton[0], /title="Refresh"/);
   assert.match(refreshButton[1], /<svg\b/);
   assert.equal(refreshButton[1].replace(/<[^>]*>/g, '').trim(), '', 'header Refresh must be icon-only');
-  assert.match(index, /#refresh, #theme-toggle, #agents-discover, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; \}/);
+  assert.equal(/#refresh, #theme-toggle, #agents-discover, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; \}/.test(index), false, 'old header action padding rule must be removed');
   assert.match(index, /#refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg \{ width: 16px; height: 16px; \}/);
 
   const ticketsView = index.match(/<section id="tickets-view">[\s\S]*?<\/section>/)[0];
@@ -14572,6 +14572,63 @@ test('top bar holds an icon-only Refresh button left of the theme toggle that re
     ['agents', false],
     ['diff']
   ]);
+});
+
+test('header action buttons use a borderless 32px ghost fill with 4px and 2px action gaps', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const lightRoot = index.match(/:root \{([\s\S]*?)\n  \}/);
+  assert.ok(lightRoot, 'missing light theme root block');
+  assert.match(lightRoot[1], /--act-press:\s*#e9edf2;/, 'light theme must define the pressed action tint');
+  const darkRoot = index.match(/:root\[data-theme="dark"\] \{([\s\S]*?)\n  \}/);
+  assert.ok(darkRoot, 'missing dark theme root block');
+  assert.match(darkRoot[1], /--act-press:\s*#2a313a;/, 'dark theme must define the pressed action tint');
+
+  const actionRule = index.match(/#refresh, #theme-toggle, #agents-discover, #remote-sign-out\s*\{([^}]*)\}/);
+  assert.ok(actionRule, 'missing shared header action button rule');
+  const body = actionRule[1];
+  assert.match(body, /display:\s*inline-flex/);
+  assert.match(body, /align-items:\s*center/);
+  assert.match(body, /justify-content:\s*center/);
+  assert.match(body, /width:\s*32px/);
+  assert.match(body, /height:\s*32px/);
+  assert.match(body, /padding:\s*0/);
+  assert.match(body, /border:\s*0/);
+  assert.match(body, /border-radius:\s*8px/);
+  assert.match(body, /background:\s*transparent/);
+  assert.match(body, /color:\s*var\(--text-muted\)/);
+  assert.match(body, /transition:\s*background-color\s+\.12s\s+ease,\s*color\s+\.12s\s+ease/);
+  assert.equal(/padding:\s*6px/.test(body), false, 'header actions must not keep the old 6px padding');
+  assert.equal(/#refresh, #theme-toggle, #agents-discover, #remote-sign-out \{ display: inline-flex; align-items: center; justify-content: center; padding: 6px; \}/.test(index), false, 'old 6px header action padding rule must be removed');
+
+  const actionsRule = index.match(/\n  \.main-actions\s*\{([^}]*)\}/);
+  assert.ok(actionsRule, 'missing .main-actions rule');
+  assert.match(actionsRule[1], /gap:\s*4px/);
+  const narrowActions = narrowCss(index).match(/\n\s*\.main-actions\s*\{([^}]*)\}/);
+  assert.ok(narrowActions, 'missing narrow .main-actions rule');
+  assert.match(narrowActions[1], /gap:\s*2px/);
+  assert.equal(
+    narrowRules(index).some((rule) => rule.selectors.some((selector) => /#(?:refresh|theme-toggle|agents-discover|remote-sign-out)\b/.test(selector))),
+    false,
+    'narrow screens must keep the 32px header action sizing'
+  );
+});
+
+test('header action buttons show hover, pressed and keyboard focus states', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const hoverRule = index.match(/#refresh:hover,\s*#theme-toggle:hover,\s*#agents-discover:hover,\s*#remote-sign-out:hover\s*\{([^}]*)\}/);
+  assert.ok(hoverRule, 'missing header action hover rule');
+  assert.match(hoverRule[1], /background:\s*var\(--surface-alt\)/);
+  assert.match(hoverRule[1], /color:\s*var\(--text\)/);
+  assert.equal(/border:/.test(hoverRule[1]), false, 'hover must not add a border');
+  const activeRule = index.match(/#refresh:active,\s*#theme-toggle:active,\s*#agents-discover:active,\s*#remote-sign-out:active\s*\{([^}]*)\}/);
+  assert.ok(activeRule, 'missing header action pressed rule');
+  assert.match(activeRule[1], /background:\s*var\(--act-press\)/);
+  assert.match(activeRule[1], /color:\s*var\(--text\)/);
+  assert.equal(/border:/.test(activeRule[1]), false, 'pressed state must not add a border');
+  const focusRule = index.match(/#refresh:focus-visible,\s*#theme-toggle:focus-visible,\s*#agents-discover:focus-visible,\s*#remote-sign-out:focus-visible\s*\{([^}]*)\}/);
+  assert.ok(focusRule, 'missing header action focus-visible rule');
+  assert.match(focusRule[1], /outline:\s*2px solid var\(--accent\)/);
+  assert.match(focusRule[1], /outline-offset:\s*2px/);
 });
 
 test('theme toggle initial icon and label follow the stored theme before main init', () => {
