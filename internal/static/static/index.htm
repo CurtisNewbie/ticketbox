@@ -162,12 +162,13 @@
   .remote-banner-message { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
   .remote-banner-error { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
   .remote-banner-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
-  .main-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
+  .main-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; border-bottom: 1px solid var(--border-soft); min-width: 0; }
   .main-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
-  .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tabs { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: 20px; min-width: 0; margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tabs button { flex: 0 0 auto; border-radius: 6px 6px 0 0; border-bottom-color: transparent; white-space: nowrap; }
-  .tabs button[aria-selected="true"] { background: var(--accent-bg-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .tabs button { flex: 0 0 auto; padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
   #refresh, #theme-toggle, #agents-discover, #remote-sign-out { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
   #refresh svg, #theme-toggle svg, #agents-discover svg, #remote-sign-out svg { width: 16px; height: 16px; }
   #theme-toggle .theme-icon { display: none; }
@@ -2567,7 +2568,12 @@
     #edit-dialog .dialog-footer {
       padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
     }
-    .tabs button { padding-left: 8px; padding-right: 8px; }
+    .tabs { gap: 16px; }
+    .tabs.tabs-fade-right {
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    }
+    .tabs button { padding: 8px 0; font-size: 13px; }
     html,
     body { touch-action: manipulation; }
     dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -4396,6 +4402,7 @@
     if (signOut) {
       signOut.hidden = !TicketboxTicketLogic.remoteSignOutVisible(status);
     }
+    updateTabFade();
     return view;
   }
 
@@ -10646,11 +10653,24 @@
       (state.tab === TicketboxTicketLogic.TAB_TICKETS || state.tab === TicketboxTicketLogic.TAB_DELETED);
   }
 
+  function updateTabFade() {
+    var tabs = document.querySelector('.tabs');
+    if (!tabs) {
+      return;
+    }
+    var moreRight = narrowMedia.matches === true &&
+      tabs.clientWidth > 0 &&
+      tabs.scrollWidth > tabs.clientWidth &&
+      tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1;
+    tabs.classList.toggle('tabs-fade-right', moreRight);
+  }
+
   function applyNarrowLayout() {
     var narrow = narrowModeActive();
     document.documentElement.classList.toggle('narrow-list-mode', narrow);
     byId('ticket-table-wrap').hidden = narrow;
     byId('narrow-ticket-list').hidden = !narrow;
+    updateTabFade();
     return narrow;
   }
 
@@ -16067,6 +16087,11 @@
     });
     document.addEventListener('mouseup', copySelectionOnMouseUp);
     window.addEventListener('resize', autoGrowOpenFields);
+    window.addEventListener('resize', updateTabFade);
+    var tabRail = document.querySelector('.tabs');
+    if (tabRail) {
+      tabRail.addEventListener('scroll', updateTabFade);
+    }
     if (narrowMedia.addEventListener) {
       narrowMedia.addEventListener('change', onNarrowMediaChange);
     } else if (narrowMedia.addListener) {

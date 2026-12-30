@@ -11548,6 +11548,7 @@ function makeRemoteQrHarness(indexSource, options) {
     renderRemoteSessions() {},
     updateRemoteCountdown() {},
     scheduleRemoteRefresh() {},
+    updateTabFade() {},
     scheduleRemoteRetry(seq) {
       retryCalls.push(seq);
     },
@@ -13772,21 +13773,350 @@ function assertFullScreenGeometry(body, label) {
   assert.match(body, /overflow:\s*hidden/, label + ' overflow');
 }
 
-test('tab strip scrolls horizontally without wrapping and narrow screens tighten tab button horizontal padding to 8px', () => {
+function makeTabFadeHarness(indexSource) {
+  const elements = {};
+  function makeClassList() {
+    const classes = new Set();
+    return {
+      add(name) { classes.add(name); },
+      remove(name) { classes.delete(name); },
+      contains(name) { return classes.has(name); },
+      toggle(name, force) {
+        const on = force === undefined ? !classes.has(name) : !!force;
+        if (on) {
+          classes.add(name);
+        } else {
+          classes.delete(name);
+        }
+        return on;
+      }
+    };
+  }
+  function makeEl(tag, id) {
+    const listeners = {};
+    const classes = makeClassList();
+    const element = {
+      id: id || '',
+      tagName: String(tag || 'div').toUpperCase(),
+      hidden: false,
+      attributes: {},
+      classList: classes,
+      clientWidth: 0,
+      scrollWidth: 0,
+      scrollLeft: 0,
+      addEventListener(type, handler) {
+        if (!listeners[type]) {
+          listeners[type] = [];
+        }
+        listeners[type].push(handler);
+      },
+      dispatchEvent(event) {
+        (listeners[event.type] || []).forEach((handler) => handler(event));
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(element.attributes, name) ? element.attributes[name] : null;
+      }
+    };
+    return element;
+  }
+  const byId = (id) => {
+    if (!elements[id]) {
+      elements[id] = makeEl('div', id);
+    }
+    return elements[id];
+  };
+  const tabs = makeEl('div', 'tabs');
+  tabs.classList.add('tabs');
+  const documentElement = makeEl('html');
+  documentElement.classList = makeClassList();
+  const windowListeners = {};
+  const windowRef = {
+    addEventListener(type, handler) {
+      if (!windowListeners[type]) {
+        windowListeners[type] = [];
+      }
+      windowListeners[type].push(handler);
+    },
+    dispatchEvent(event) {
+      (windowListeners[event.type] || []).forEach((handler) => handler(event));
+    },
+    setTimeout() { return 0; },
+    clearTimeout() {}
+  };
+  const narrowListeners = {};
+  const narrowMedia = {
+    matches: false,
+    addEventListener(type, handler) {
+      if (!narrowListeners[type]) {
+        narrowListeners[type] = [];
+      }
+      narrowListeners[type].push(handler);
+    },
+    dispatchEvent(event) {
+      (narrowListeners[event.type] || []).forEach((handler) => handler(event));
+    }
+  };
+  const state = { tab: logic.TAB_TICKETS, page: 1 };
+  const notice = {};
+  const source = [
+    'var spawnSelection = [];',
+    'var agentSummary = null;',
+    'var agentSummarySeq = 0;',
+    'var agentChatDiffSeq = 0;',
+    'var diffState = {};',
+    'var agentListLoads = 0;',
+    'var agentAutoOpenDesktopPending = false;',
+    'var currentTickets = [];',
+    'var homeKeywordTimer = null;',
+    'var keywordTimer = null;',
+    extractEmbeddedFunction(indexSource, 'function updateTabFade() {'),
+    extractEmbeddedFunction(indexSource, 'function narrowModeActive() {'),
+    extractEmbeddedFunction(indexSource, 'function applyNarrowLayout() {'),
+    extractEmbeddedFunction(indexSource, 'function renderRemoteTabVisibility(status) {'),
+    extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'function onNarrowMediaChange() {'),
+    extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {')
+  ];
+  const scrollWiring = indexSource.match(/var tabRail = document\.querySelector\('\.tabs'\);\s*if \(tabRail\) \{\s*tabRail\.addEventListener\('scroll', updateTabFade\);\s*\}/);
+  assert.ok(scrollWiring, 'missing tab rail scroll fade wiring');
+  source.push(scrollWiring[0]);
+  const resizeWiring = indexSource.match(/window\.addEventListener\('resize', updateTabFade\);/);
+  assert.ok(resizeWiring, 'missing tab rail resize fade wiring');
+  source.push(resizeWiring[0]);
+  const narrowWiring = indexSource.match(/if \(narrowMedia\.addEventListener\) \{\s*narrowMedia\.addEventListener\('change', onNarrowMediaChange\);\s*\} else if \(narrowMedia\.addListener\) \{\s*narrowMedia\.addListener\(onNarrowMediaChange\);\s*\}/);
+  assert.ok(narrowWiring, 'missing narrow breakpoint fade wiring');
+  source.push(narrowWiring[0]);
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId,
+    document: {
+      documentElement,
+      querySelector(selector) {
+        return selector === '.tabs' ? tabs : null;
+      },
+      getElementById(id) {
+        return byId(id);
+      },
+      createElement(tag) {
+        return makeEl(tag);
+      }
+    },
+    window: windowRef,
+    console: { warn() {} },
+    state,
+    narrowMedia,
+    agentChatNarrow() { return narrowMedia.matches === true; },
+    currentTickets: [],
+    spawnSelection: [],
+    homeKeywordTimer: null,
+    keywordTimer: null,
+    closeAgentRowMenu() {},
+    closeHomeOptionMenu() {},
+    stopRemoteTab() {},
+    showError(id, message) { notice[id] = message; },
+    renderNarrowList() {},
+    transferAgentChatOnBreakpoint() {},
+    maybeAutoOpenActiveAgentChat() {},
+    renderAgentChatContextUsage() {},
+    renderAgentChatDiffContent() {},
+    renderCreateAction() {},
+    renderAgentsSplitLayout() {},
+    renderWorkersSplitLayout() {},
+    renderAgentSummary() {},
+    renderAgentChatDiffPage() {},
+    loadList() { return Promise.resolve(); },
+    loadAgentsTab() { return Promise.resolve(); },
+    loadHomeOptions() { return Promise.resolve(); },
+    refreshWorkers() { return Promise.resolve(); },
+    startAgentChatDiffLoads() { return Promise.resolve(); }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source.join('\n\n'), sandbox, { filename: 'index.htm#tab-fade' });
+  return {
+    sandbox,
+    tabs,
+    narrowMedia,
+    window: windowRef,
+    elements,
+    byId
+  };
+}
+
+test('narrow tab rail fade shows only while more tabs remain to the right', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeTabFadeHarness(index);
+  harness.narrowMedia.matches = true;
+  harness.tabs.clientWidth = 300;
+  harness.tabs.scrollWidth = 500;
+  harness.tabs.scrollLeft = 0;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), true, 'narrow overflowing rail must show the right-edge fade');
+
+  harness.tabs.scrollLeft = 200;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'fade must disappear when scrolled to the end');
+
+  harness.tabs.scrollLeft = 0;
+  harness.tabs.scrollWidth = 300;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'fade must stay off when the tabs fit');
+
+  harness.tabs.scrollWidth = 500;
+  harness.narrowMedia.matches = false;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'fade must stay off on wide layouts');
+
+  harness.narrowMedia.matches = true;
+  harness.tabs.clientWidth = 0;
+  harness.tabs.scrollWidth = 0;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'fade must stay off when layout metrics are unavailable');
+});
+
+test('tab rail fade updates on scroll, resize and breakpoint changes', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeTabFadeHarness(index);
+  harness.narrowMedia.matches = true;
+  harness.tabs.clientWidth = 300;
+  harness.tabs.scrollWidth = 500;
+  harness.tabs.scrollLeft = 0;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), true);
+
+  harness.tabs.scrollLeft = 200;
+  harness.tabs.dispatchEvent({ type: 'scroll' });
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'scrolling to the end must clear the fade');
+
+  harness.tabs.scrollLeft = 0;
+  harness.tabs.dispatchEvent({ type: 'scroll' });
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), true, 'scrolling back must restore the fade');
+
+  harness.tabs.clientWidth = 500;
+  harness.tabs.scrollWidth = 500;
+  harness.window.dispatchEvent({ type: 'resize' });
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'resize to fit must clear the fade');
+
+  harness.tabs.clientWidth = 300;
+  harness.tabs.scrollWidth = 500;
+  harness.narrowMedia.matches = false;
+  harness.narrowMedia.dispatchEvent({ type: 'change' });
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'leaving the narrow breakpoint must clear the fade');
+
+  harness.narrowMedia.matches = true;
+  harness.narrowMedia.dispatchEvent({ type: 'change' });
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), true, 'entering the narrow breakpoint must recompute the fade');
+});
+
+test('tab switch and Remote visibility recompute the fade and keep tab selection semantics', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeTabFadeHarness(index);
+  harness.narrowMedia.matches = true;
+  harness.tabs.clientWidth = 300;
+  harness.tabs.scrollWidth = 500;
+  harness.tabs.scrollLeft = 0;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), true);
+
+  harness.tabs.scrollWidth = 300;
+  await harness.sandbox.switchTab(logic.TAB_AGENTS);
+  assert.equal(harness.sandbox.state.tab, logic.TAB_AGENTS);
+  assert.equal(harness.byId('tab-agents').getAttribute('aria-selected'), 'true');
+  assert.equal(harness.byId('tab-tickets').getAttribute('aria-selected'), 'false');
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'tab switch must recompute the fade');
+
+  harness.byId('tab-remote').hidden = true;
+  harness.tabs.scrollWidth = 300;
+  harness.sandbox.renderTab();
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false);
+  harness.tabs.scrollWidth = 500;
+  harness.sandbox.renderRemoteTabVisibility({
+    local: true,
+    remoteListening: true,
+    enabled: true,
+    candidates: ['https://192.168.1.20:7788']
+  });
+  assert.equal(harness.byId('tab-remote').hidden, false, 'Remote tab visibility must still toggle');
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), true, 'showing Remote must recompute the fade');
+
+  harness.tabs.scrollWidth = 300;
+  harness.sandbox.renderRemoteTabVisibility(null);
+  assert.equal(harness.byId('tab-remote').hidden, true, 'Remote tab must still hide without status');
+  assert.equal(harness.tabs.classList.contains('tabs-fade-right'), false, 'hiding Remote must recompute the fade');
+});
+
+test('tab strip scrolls one row without wrapping, uses a 20px gap and text-only underline tabs', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const tabsRule = index.match(/\n  \.tabs\s*\{([^}]*)\}/);
   assert.ok(tabsRule, 'missing .tabs rule');
+  assert.match(tabsRule[1], /display:\s*flex/);
+  assert.match(tabsRule[1], /flex:\s*1 1 auto/);
+  assert.match(tabsRule[1], /min-width:\s*0/);
   assert.match(tabsRule[1], /flex-wrap:\s*nowrap/);
   assert.equal(/flex-wrap:\s*wrap/.test(tabsRule[1]), false, 'tabs must never wrap');
   assert.match(tabsRule[1], /overflow-x:\s*auto/);
+  assert.match(tabsRule[1], /gap:\s*20px/);
+  assert.match(tabsRule[1], /margin-bottom:\s*-1px/);
   const baseTabsButton = index.match(/\.tabs button\s*\{([^}]*)\}/);
   assert.ok(baseTabsButton, 'missing .tabs button rule');
-  assert.equal(/padding-(?:left|right):\s*8px/.test(baseTabsButton[1]), false);
+  assert.match(baseTabsButton[1], /flex:\s*0 0 auto/);
+  assert.match(baseTabsButton[1], /white-space:\s*nowrap/);
+  assert.match(baseTabsButton[1], /padding:\s*8px 2px/);
+  assert.equal(/margin-bottom:/.test(baseTabsButton[1]), false, 'the underline overlap must sit on the .tabs scroll container, not the tab button');
+  assert.match(baseTabsButton[1], /border:\s*0/);
+  assert.match(baseTabsButton[1], /border-bottom:\s*2px solid transparent/);
+  assert.match(baseTabsButton[1], /border-radius:\s*0/);
+  assert.match(baseTabsButton[1], /background:\s*transparent/);
+  assert.match(baseTabsButton[1], /color:\s*var\(--text-muted\)/);
+  assert.match(baseTabsButton[1], /font-weight:\s*500/);
+  assert.equal(/outline:/.test(baseTabsButton[1]), false, 'tab buttons must keep their focus treatment');
+  assert.equal(/\.tabs button[^{]*\{[^}]*outline:\s*(?:none|0)/.test(index), false, 'tab styles must not remove focus visibility');
+  const hover = index.match(/\.tabs button:hover\s*\{([^}]*)\}/);
+  assert.ok(hover, 'missing .tabs button:hover rule');
+  assert.match(hover[1], /color:\s*var\(--text\)/);
+  assert.equal(/background:/.test(hover[1]), false, 'hover must not add a fill');
+  const active = index.match(/\.tabs button\[aria-selected="true"\]\s*\{([^}]*)\}/);
+  assert.ok(active, 'missing active tab rule');
+  assert.match(active[1], /border-bottom-color:\s*var\(--accent\)/);
+  assert.match(active[1], /color:\s*var\(--text\)/);
+  assert.match(active[1], /font-weight:\s*600/);
+  assert.equal(/background:/.test(active[1]), false, 'active tab must not keep the old soft accent fill');
+  assert.equal(/border-color:/.test(active[1]), false, 'active tab must not keep the old accent border box');
+});
+
+test('narrow screens tighten tab rail gap to 16px and tab padding and type to fit more tabs', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const narrow = narrowCss(index);
-  const narrowTabs = narrow.match(/\n\s*\.tabs button\s*\{([^}]*)\}/);
-  assert.ok(narrowTabs, 'missing narrow .tabs button rule');
-  assert.match(narrowTabs[1], /padding-left:\s*8px/);
-  assert.match(narrowTabs[1], /padding-right:\s*8px/);
+  const narrowTabs = narrow.match(/\n\s*\.tabs\s*\{([^}]*)\}/);
+  assert.ok(narrowTabs, 'missing narrow .tabs rule');
+  assert.match(narrowTabs[1], /gap:\s*16px/);
+  const narrowTabsButton = narrow.match(/\n\s*\.tabs button\s*\{([^}]*)\}/);
+  assert.ok(narrowTabsButton, 'missing narrow .tabs button rule');
+  assert.match(narrowTabsButton[1], /padding:\s*8px 0/);
+  assert.match(narrowTabsButton[1], /font-size:\s*13px/);
+  assert.equal(/padding-(?:left|right):\s*8px/.test(narrowTabsButton[1]), false, 'narrow tab buttons must drop the old 8px horizontal padding');
+});
+
+test('main header carries a hairline divider under the single-row tab rail', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const headerRule = index.match(/\n  \.main-header\s*\{([^}]*)\}/);
+  assert.ok(headerRule, 'missing .main-header rule');
+  assert.match(headerRule[1], /display:\s*flex/);
+  assert.match(headerRule[1], /align-items:\s*center/);
+  assert.match(headerRule[1], /border-bottom:\s*1px solid var\(--border-soft\)/);
+  assert.equal(/flex-wrap:\s*wrap/.test(headerRule[1]), false, 'top bar must stay one row');
+});
+
+test('narrow tab rail applies a right-edge fade mask only through the fade class', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const narrow = narrowCss(index);
+  const fadeRule = narrow.match(/\n\s*\.tabs\.tabs-fade-right\s*\{([^}]*)\}/);
+  assert.ok(fadeRule, 'missing narrow fade mask rule');
+  assert.match(fadeRule[1], /-webkit-mask-image:\s*linear-gradient\(to right, #000 calc\(100% - 24px\), transparent\)/);
+  assert.match(fadeRule[1], /mask-image:\s*linear-gradient\(to right, #000 calc\(100% - 24px\), transparent\)/);
+  assert.equal(desktopCss(index).includes('.tabs-fade-right'), false, 'fade mask must only apply on narrow screens');
 });
 
 test('tab strip hides its horizontal scrollbar while remaining scrollable', () => {
@@ -24425,7 +24755,9 @@ test('standard buttons restore pre-compact base sizing and variant sizes', () =>
 
   assert.equal(/padding:|font-size:/.test(indexCssRule(index, 'button.primary')), false, 'primary buttons must use base button sizing');
   assert.equal(/padding:|font-size:/.test(indexCssRule(index, 'button.danger')), false, 'danger buttons must use base button sizing');
-  assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.tabs button')), false, 'tab buttons must use base button sizing');
+  const tabsButton = indexCssRule(index, '.tabs button');
+  assert.match(tabsButton, /padding:\s*8px 2px/, 'tab buttons use underline-rail padding');
+  assert.equal(/font-size:/.test(tabsButton), false, 'desktop tab buttons keep the base font size');
   assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.context-menu button')), false, 'context-menu buttons must use base button sizing');
 
   const diffToggle = indexCssRule(index, '#t-diff-toggle');
