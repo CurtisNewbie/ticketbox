@@ -6268,6 +6268,7 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(index, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
   ].join('\n\n');
   function interactiveElement(tag) {
@@ -6442,7 +6443,7 @@ test('Agents columns show Session, Home, Status, Attached, Tickets with titles, 
   assert.match(index, /tr\.appendChild\(sessionCell\);[\s\S]*?var homeCell = document\.createElement\('td'\);[\s\S]*?homeCell\.setAttribute\('data-label', 'Home'\);[\s\S]*?homeCell\.textContent = view\.home;[\s\S]*?tr\.appendChild\(homeCell\);[\s\S]*?var statusCell = document\.createElement\('td'\);/);
   assert.match(index, /var attachedCell = document\.createElement\('td'\);[\s\S]*?view\.attachedLabel[\s\S]*?tr\.appendChild\(attachedCell\);[\s\S]*?var ticketsCell = document\.createElement\('td'\);[\s\S]*?view\.attachedTickets[\s\S]*?ticketsCell\.title = view\.attachedTickets;[\s\S]*?tr\.appendChild\(ticketsCell\);/);
   assert.match(index, /ticketsCell\.className = 'cut agent-chat-ticket-titles';/);
-  assert.equal(/agent-chat-tickets/.test(index), false);
+  assert.equal(/ticketsCell\.id\s*=/.test(index), false);
   assert.equal(/agent-chat-home/.test(extractEmbeddedFunction(index, 'function renderAgentChats() {')), false);
   assert.equal(/actionCell/.test(index), false);
   assert.equal(/data-label', 'Actions'/.test(extractEmbeddedFunction(index, 'function renderAgentChats() {')), false);
@@ -6469,6 +6470,7 @@ test('embedded Agents tab renders the unread dot beside only the unread Session 
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(index, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
   ].join('\n\n');
   const tbody = fakeDomElement('tbody');
@@ -6564,6 +6566,7 @@ test('embedded Agent Chat card ticket titles are buttons that fetch the ticket, 
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'async function openTicketFromAgentChat(ticketId) {'),
+    extractEmbeddedFunction(index, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {'),
     index.slice(closeStart, closeEnd)
   ].join('\n\n');
@@ -9638,6 +9641,7 @@ function makeAgentChatCommandsHarness(indexSource, options) {
     },
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
+    renderAgentChatTickets() {},
     renderAgentChatStatus() {},
     renderAgentChatSubagentBadge() {},
     resetAgentChatContextUsage() {},
@@ -10589,6 +10593,7 @@ function makeAgentChatImageHarness(indexSource, options) {
     agentChatKeepAtBottom() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
+    renderAgentChatTickets() {},
     renderAgentChatStatus() {},
     renderAgentChatSubagentBadge() {},
     resetAgentChatContextUsage() {},
@@ -12104,6 +12109,8 @@ function makeAgentChatOpenHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatTitle(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatHome(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatTickets(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSubagentPopover(sessionId, badge) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatSubagentBadge(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function toggleAgentChatSubagentPopover(sessionId) {'),
@@ -12120,6 +12127,22 @@ function makeAgentChatOpenHarness(indexSource, options) {
   const composer = { value: config.composerValue || '', disabled: false };
   const session = { textContent: '' };
   const home = { textContent: '', title: '', hidden: true };
+  const tickets = {
+    hidden: true,
+    title: '',
+    children: [],
+    _textContent: '',
+    get textContent() { return this._textContent; },
+    set textContent(value) {
+      this._textContent = String(value);
+      if (this._textContent === '') {
+        this.children = [];
+      }
+    },
+    appendChild(child) {
+      this.children.push(child);
+    }
+  };
   const badge = {
     hidden: true,
     title: '',
@@ -12145,16 +12168,30 @@ function makeAgentChatOpenHarness(indexSource, options) {
   };
   const fakeDocument = {
     createElement(tag) {
-      return {
+      const element = {
         tagName: String(tag).toUpperCase(),
         className: '',
         title: '',
         textContent: '',
+        type: '',
+        disabled: false,
         children: [],
+        attributes: {},
+        listeners: {},
         appendChild(child) {
           this.children.push(child);
+        },
+        setAttribute(name, value) {
+          this.attributes[name] = String(value);
+        },
+        getAttribute(name) {
+          return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null;
+        },
+        addEventListener(type, listener) {
+          this.listeners[type] = listener;
         }
       };
+      return element;
     }
   };
   const dialog = { id: 'agent-chat-dialog' };
@@ -12175,6 +12212,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     'agent-chat-input': composer,
     'agent-chat-session': session,
     'agent-chat-home': home,
+    'agent-chat-tickets': tickets,
     'agent-chat-subagent-count': badge,
     'agent-chat-subagent-name': badgeName,
     'agent-chat-subagent-more': badgeMore,
@@ -12305,6 +12343,7 @@ function makeAgentChatOpenHarness(indexSource, options) {
     composer,
     session,
     home,
+    tickets,
     badge,
     badgeName,
     badgeMore,
@@ -12460,6 +12499,148 @@ test('embedded Agent Chat header shows the session Home chip after the title, hi
   assert.equal(loaded.home.hidden, false);
   assert.equal(loaded.home.textContent, 'home-a, home-b');
   assert.equal(loaded.home.title, 'home-a, home-b');
+});
+
+test('embedded Agent Chat header carries a hidden ticket line shown only in the desktop split layout', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const dialog = index.match(/<dialog id="agent-chat-dialog">([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'missing agent-chat-dialog markup');
+  assert.match(
+    dialog[1],
+    /<div id="agent-chat-subagent-popover"[\s\S]*?<\/div>\s*<div id="agent-chat-tickets" class="agent-chat-header-tickets" hidden><\/div>\s*<\/header>/
+  );
+  const baseRule = index.match(/\.agent-chat-header-tickets\s*\{([^}]*)\}/);
+  assert.ok(baseRule, 'missing base .agent-chat-header-tickets rule');
+  assert.match(baseRule[1], /display:\s*none/);
+  const hiddenRule = index.match(/\.agent-chat-header-tickets\[hidden\]\s*\{([^}]*)\}/);
+  assert.ok(hiddenRule, 'missing [hidden] guard for .agent-chat-header-tickets');
+  assert.match(hiddenRule[1], /display:\s*none\s*!important/);
+  assert.match(index, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  assert.match(index, /ticketsCell\.appendChild\(agentChatTicketLinksNode\(ticketItems\)\);/);
+  assert.match(index, /host\.appendChild\(agentChatTicketLinksNode\(items\)\);/);
+
+  const split = desktopSplitCss(index);
+  const rules = parseCssRules(split);
+  const headerRule = rules.find((rule) =>
+    rule.selectors.includes('main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-header') &&
+    /flex-wrap:\s*wrap/.test(rule.body)
+  );
+  assert.ok(headerRule, 'desktop split Agent Chat header must wrap to a second line');
+  const ticketRule = rules.find((rule) =>
+    rule.selectors.includes('main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-header #agent-chat-tickets')
+  );
+  assert.ok(ticketRule, 'missing desktop split header ticket line rule');
+  assert.match(ticketRule.body, /display:\s*flex/);
+  assert.match(ticketRule.body, /order:\s*2/);
+  assert.match(ticketRule.body, /flex:\s*0 0 100%/);
+  assert.match(ticketRule.body, /flex-wrap:\s*wrap/);
+  assert.match(ticketRule.body, /font-size:\s*12px/);
+  assert.match(ticketRule.body, /color:\s*var\(--text-muted\)/);
+  assert.equal(/agent-chat-header-tickets/.test(narrowCss(index)), false, 'narrow layout must not style the header ticket line');
+  const outsideSplit = styleCss(index).replace(split, '');
+  assert.equal(/#agent-chat-tickets/.test(outsideSplit), false, 'header ticket line geometry must stay inside the desktop split block');
+});
+
+test('embedded Agent Chat header renders attached ticket links and hides them without tickets, during a draft or without an open chat', async () => {
+  const indexSource = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.equal(
+    (indexSource.match(/renderAgentChatHome\([^)]*\);/g) || []).length,
+    (indexSource.match(/renderAgentChatTickets\([^)]*\);/g) || []).length,
+    'header ticket rendering must refresh wherever the header Home refreshes'
+  );
+  const openedTicket = [];
+  const harness = makeAgentChatOpenHarness(indexSource, {
+    agentChats: {
+      page: 1,
+      size: 10,
+      total: 2,
+      chats: [
+        {
+          sessionId: 'ses_links',
+          sessionName: 'Links chat',
+          running: false,
+          attachedTicketIds: ['t1', 't2'],
+          attachedTickets: [
+            { id: 't1', title: 'First Ticket', home: 'ticketbox' },
+            { id: 't2', title: 'Second Ticket', home: 'ticketbox' }
+          ]
+        },
+        { sessionId: 'ses_empty', sessionName: 'Empty chat', running: false, attachedTicketIds: [] }
+      ]
+    }
+  });
+  harness.sandbox.openTicketFromAgentChat = function (ticketId) {
+    openedTicket.push(ticketId);
+    return Promise.resolve();
+  };
+  harness.sandbox.openAgentChat('ses_links');
+  assert.equal(harness.tickets.hidden, false);
+  assert.deepEqual(
+    harness.tickets.children.map((node) => node.className),
+    ['agent-chat-header-tickets-label', 'agent-chat-ticket-links']
+  );
+  assert.equal(harness.tickets.children[0].textContent, 'Tickets');
+  const links = harness.tickets.children[1];
+  assert.deepEqual(links.children.map((node) => node.textContent), ['First Ticket', ', ', 'Second Ticket']);
+  const buttons = links.children.filter((node) => node.tagName === 'BUTTON');
+  assert.equal(buttons.length, 2);
+  assert.ok(buttons.every((button) => button.className === 'agent-chat-ticket-button'));
+  assert.deepEqual(buttons.map((button) => button.title), ['First Ticket', 'Second Ticket']);
+  assert.deepEqual(
+    buttons.map((button) => button.getAttribute('aria-label')),
+    ['Open Ticket First Ticket', 'Open Ticket Second Ticket']
+  );
+  let stopped = false;
+  buttons[1].listeners.click({
+    stopPropagation() { stopped = true; }
+  });
+  assert.equal(stopped, true);
+  assert.equal(buttons[1].disabled, true);
+  assert.deepEqual(openedTicket, ['t2']);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(buttons[1].disabled, false);
+
+  harness.sandbox.openAgentChat('ses_empty');
+  assert.equal(harness.tickets.hidden, true);
+  assert.deepEqual(harness.tickets.children, []);
+
+  harness.sandbox.agentChatDraftHome = 'ticketbox';
+  harness.sandbox.renderAgentChatTickets('ses_links');
+  assert.equal(harness.tickets.hidden, true);
+  assert.deepEqual(harness.tickets.children, []);
+
+  harness.sandbox.agentChatDraftHome = '';
+  harness.sandbox.renderAgentChatTickets('');
+  assert.equal(harness.tickets.hidden, true);
+  assert.deepEqual(harness.tickets.children, []);
+
+  harness.sandbox.renderAgentChatTickets('ses_links');
+  assert.equal(harness.tickets.hidden, false);
+  assert.equal(harness.tickets.children.length, 2);
+
+  const pending = deferredPromise();
+  const loaded = makeAgentChatOpenHarness(indexSource, {
+    agentChats: { page: 1, size: 10, total: 0, chats: [] },
+    requestData() {
+      return pending.promise;
+    }
+  });
+  loaded.sandbox.openAgentChat('ses_off');
+  assert.equal(loaded.tickets.hidden, true);
+  pending.resolve({
+    chat: {
+      sessionId: 'ses_off',
+      sessionName: 'Off page chat',
+      running: false,
+      attachedTicketIds: ['t1'],
+      attachedTickets: [{ id: 't1', title: 'Off Ticket', home: 'ticketbox' }]
+    }
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(loaded.tickets.hidden, false);
+  assert.deepEqual(loaded.tickets.children.map((node) => node.className), ['agent-chat-header-tickets-label', 'agent-chat-ticket-links']);
+  const loadedButtons = loaded.tickets.children[1].children.filter((node) => node.tagName === 'BUTTON');
+  assert.deepEqual(loadedButtons.map((button) => button.textContent), ['Off Ticket']);
 });
 
 test('embedded Agent Chat header updates when the Agents list refreshes', async () => {
@@ -17217,6 +17398,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       sb.resetAgentChatContextUsage = function () {};
       sb.renderAgentChatTitle = function () {};
       sb.renderAgentChatHome = function () {};
+      sb.renderAgentChatTickets = function () {};
       sb.renderAgentChatStatus = function () {};
       sb.renderAgentChatSubagentBadge = function () {};
       sb.renderAgentChats = function () {};
@@ -21618,6 +21800,7 @@ function makeAgentsHomeFilterHarness(indexSource, options) {
     renderAgentChatPager() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
+    renderAgentChatTickets() {},
     renderAgentChatStatus() {},
     renderAgentChatSubagentBadge() {},
     loadOpenedAgentChatEntry() {
@@ -21993,6 +22176,7 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     renderAgentChatHome(id) {
       headerCalls.push('home:' + id);
     },
+    renderAgentChatTickets() {},
     renderAgentChatStatus(id) {
       headerCalls.push('status:' + id);
     },
@@ -22045,6 +22229,7 @@ function makeAgentSplitSectionsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function renderAgentChatPager() {'),
     extractEmbeddedFunction(indexSource, 'function applyAgentHomeFilter() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(indexSource, 'function createAgentChatRow(view, selectedActive, readTab) {'),
     extractEmbeddedFunction(indexSource, 'function agentSectionPagerNode(key, label, section, pending) {'),
     extractEmbeddedFunction(indexSource, 'function renderNarrowAgentGroup(definition, section, readTab, selectedActive) {'),
@@ -24426,6 +24611,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     resetAgentChatContextUsage() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
+    renderAgentChatTickets() {},
     renderAgentChatSubagentBadge() {},
     renderAgentChats() {},
     renderAgentChatErrorRow() {},
@@ -26100,6 +26286,7 @@ function makeAgentChatDraftHarness(indexSource, options) {
     resetAgentChatCompletions() {},
     renderAgentChatTitle(sessionId) { titleRenders.push(sessionId); sandbox.renderCalls.push('title:' + sessionId); },
     renderAgentChatHome(sessionId) { homeRenders.push(sessionId); sandbox.renderCalls.push('home:' + sessionId); },
+    renderAgentChatTickets() {},
     renderAgentChatStatus(sessionId) { sandbox.renderCalls.push('status:' + sessionId); },
     renderAgentChatSubagentBadge(sessionId) { sandbox.renderCalls.push('subagent:' + sessionId); },
     resetAgentChatContextUsage() {},
@@ -30043,6 +30230,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     openAgentRowMenu() { return false; },
     renderAgentChatTitle(sessionId) { renderCalls.push('title:' + sessionId); },
     renderAgentChatHome(sessionId) { renderCalls.push('home:' + sessionId); },
+    renderAgentChatTickets() {},
     renderAgentChatStatus(sessionId) { renderCalls.push('status:' + sessionId); },
     renderAgentChatSubagentBadge(sessionId) { renderCalls.push('subagent:' + sessionId); },
     resetAgentChatContextUsage() {
@@ -30133,6 +30321,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(indexSource, 'function createAgentChatRow(view, selectedActive, readTab) {'),
     extractEmbeddedFunction(indexSource, 'function agentSectionPagerNode(key, label, section, pending) {'),
     extractEmbeddedFunction(indexSource, 'function renderNarrowAgentGroup(definition, section, readTab, selectedActive) {'),
@@ -34849,6 +35038,7 @@ test('embedded Agents list and Agent Chat header render Worker markers from crea
     extractEmbeddedFunction(index, 'function agentChatStatusNode(view) {'),
     extractEmbeddedFunction(index, 'function agentChatUnreadDotNode(view) {'),
     extractEmbeddedFunction(index, 'function renderAgentChats() {'),
+    extractEmbeddedFunction(index, 'function agentChatTicketLinksNode(ticketItems) {'),
     extractEmbeddedFunction(index, 'function createAgentChatRow(view, selectedActive, readTab) {')
   ].join('\n\n');
   const tbody = fakeDomElement('tbody');
@@ -37513,6 +37703,7 @@ function makeAgentChatModelPickerHarness(indexSource, options) {
     renderAgentChatError() {},
     renderAgentChatTitle() {},
     renderAgentChatHome() {},
+    renderAgentChatTickets() {},
     renderAgentChatStatus() {},
     renderAgentChatSubagentBadge() {},
     renderAgentChatWorkerBadge() {},

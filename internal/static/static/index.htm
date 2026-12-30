@@ -533,6 +533,8 @@
   }
   .agent-chat-session-button:hover { text-decoration: underline; }
   .agent-chat-ticket-links { min-width: 0; }
+  .agent-chat-header-tickets { display: none; }
+  .agent-chat-header-tickets[hidden] { display: none !important; }
   .agent-chat-ticket-button {
     display: inline;
     padding: 0;
@@ -1255,6 +1257,20 @@
     }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-header,
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-footer { flex: 0 0 auto; }
+    main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-header { flex-wrap: wrap; }
+    main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-header #agent-chat-tickets {
+      display: flex;
+      order: 2;
+      flex: 0 0 100%;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 6px;
+      min-width: 0;
+      color: var(--text-muted);
+      font-size: 12px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body {
       flex: 1 1 auto;
       min-height: 0;
@@ -3407,6 +3423,7 @@
       <div class="agent-chat-subagent-popover-heading">Running Subagents</div>
       <div id="agent-chat-subagent-popover-list" class="agent-chat-subagent-popover-list"></div>
     </div>
+    <div id="agent-chat-tickets" class="agent-chat-header-tickets" hidden></div>
   </header>
   <div class="dialog-body">
     <div id="agent-chat-error-row" class="agent-chat-error-row" hidden>
@@ -6331,6 +6348,44 @@
     });
   }
 
+  function agentChatTicketLinksNode(ticketItems) {
+    var ticketLinks = document.createElement('span');
+    ticketLinks.className = 'agent-chat-ticket-links';
+    ticketItems.forEach(function (item, index) {
+      if (index > 0) {
+        var separator = document.createElement('span');
+        separator.textContent = ', ';
+        ticketLinks.appendChild(separator);
+      }
+      if (item && item.id) {
+        var ticketButton = document.createElement('button');
+        ticketButton.type = 'button';
+        ticketButton.className = 'agent-chat-ticket-button';
+        ticketButton.textContent = item.title;
+        ticketButton.title = item.title;
+        ticketButton.setAttribute('aria-label', 'Open Ticket ' + item.title);
+        ticketButton.addEventListener('click', function (event) {
+          event.stopPropagation();
+          if (ticketButton.disabled) {
+            return;
+          }
+          ticketButton.disabled = true;
+          openTicketFromAgentChat(item.id).catch(function (err) {
+            console.warn('Failed to open ticket ' + item.id, err);
+          }).finally(function () {
+            ticketButton.disabled = false;
+          });
+        });
+        ticketLinks.appendChild(ticketButton);
+      } else {
+        var ticketText = document.createElement('span');
+        ticketText.textContent = item.title;
+        ticketLinks.appendChild(ticketText);
+      }
+    });
+    return ticketLinks;
+  }
+
   function createAgentChatRow(view, selectedActive, readTab) {
     var tr = document.createElement('tr');
     var selected = selectedActive && TicketboxTicketLogic.agentChatSessionSelected(openedAgentChatSessionId, view.sessionId);
@@ -6446,41 +6501,7 @@
     var ticketItems = Array.isArray(view.attachedTicketItems) ? view.attachedTicketItems : [];
     if (ticketItems.length > 0) {
       ticketsCell.textContent = '';
-      var ticketLinks = document.createElement('span');
-      ticketLinks.className = 'agent-chat-ticket-links';
-      ticketItems.forEach(function (item, index) {
-        if (index > 0) {
-          var separator = document.createElement('span');
-          separator.textContent = ', ';
-          ticketLinks.appendChild(separator);
-        }
-        if (item && item.id) {
-          var ticketButton = document.createElement('button');
-          ticketButton.type = 'button';
-          ticketButton.className = 'agent-chat-ticket-button';
-          ticketButton.textContent = item.title;
-          ticketButton.title = item.title;
-          ticketButton.setAttribute('aria-label', 'Open Ticket ' + item.title);
-          ticketButton.addEventListener('click', function (event) {
-            event.stopPropagation();
-            if (ticketButton.disabled) {
-              return;
-            }
-            ticketButton.disabled = true;
-            openTicketFromAgentChat(item.id).catch(function (err) {
-              console.warn('Failed to open ticket ' + item.id, err);
-            }).finally(function () {
-              ticketButton.disabled = false;
-            });
-          });
-          ticketLinks.appendChild(ticketButton);
-        } else {
-          var ticketText = document.createElement('span');
-          ticketText.textContent = item.title;
-          ticketLinks.appendChild(ticketText);
-        }
-      });
-      ticketsCell.appendChild(ticketLinks);
+      ticketsCell.appendChild(agentChatTicketLinksNode(ticketItems));
     }
     tr.appendChild(ticketsCell);
     return tr;
@@ -6521,6 +6542,7 @@
       if (openedAgentChatSessionId !== '') {
         renderAgentChatTitle(openedAgentChatSessionId);
         renderAgentChatHome(openedAgentChatSessionId);
+        renderAgentChatTickets(openedAgentChatSessionId);
         renderAgentChatStatus(openedAgentChatSessionId);
         renderAgentChatSubagentBadge(openedAgentChatSessionId);
         if (typeof renderAgentChatWorkerBadge === 'function') {
@@ -6795,6 +6817,7 @@
     if (openedAgentChatSessionId !== '') {
       renderAgentChatTitle(openedAgentChatSessionId);
       renderAgentChatHome(openedAgentChatSessionId);
+      renderAgentChatTickets(openedAgentChatSessionId);
       renderAgentChatStatus(openedAgentChatSessionId);
       renderAgentChatSubagentBadge(openedAgentChatSessionId);
       if (typeof renderAgentChatWorkerBadge === 'function') {
@@ -7205,6 +7228,7 @@
       renderAgentChatContextUsage();
       renderAgentChatTitle(id);
       renderAgentChatHome(id);
+      renderAgentChatTickets(id);
       renderAgentChatStatus(id);
       renderAgentChatSubagentBadge(id);
       if (typeof renderAgentChatWorkerBadge === 'function') {
@@ -7233,6 +7257,7 @@
       );
       renderAgentChatContextUsage();
       renderAgentChatHome(id);
+      renderAgentChatTickets(id);
       renderAgentChatStatus(id);
       renderAgentChatSubagentBadge(id);
       if (typeof renderAgentChatWorkerBadge === 'function') {
@@ -7409,6 +7434,24 @@
     host.hidden = home === '';
     host.textContent = home;
     host.title = home;
+  }
+
+  function renderAgentChatTickets(sessionId) {
+    var host = byId('agent-chat-tickets');
+    var id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    var draft = currentAgentChatDraft();
+    var view = draft.draft || id === '' ? null : agentChatEntryView(id);
+    var items = view && Array.isArray(view.attachedTicketItems) ? view.attachedTicketItems : [];
+    host.textContent = '';
+    host.hidden = items.length === 0;
+    if (items.length === 0) {
+      return;
+    }
+    var label = document.createElement('span');
+    label.className = 'agent-chat-header-tickets-label';
+    label.textContent = 'Tickets';
+    host.appendChild(label);
+    host.appendChild(agentChatTicketLinksNode(items));
   }
 
   function renderAgentChatSubagentPopover(sessionId, badge) {
@@ -10027,6 +10070,7 @@
     resetAgentChatContextUsage();
     renderAgentChatTitle('');
     renderAgentChatHome('');
+    renderAgentChatTickets('');
     renderAgentChatStatus('');
     renderAgentChatSubagentBadge('');
     if (typeof renderAgentChatWorkerBadge === 'function') {
@@ -10115,6 +10159,7 @@
     resetAgentChatContextUsage();
     renderAgentChatTitle(id);
     renderAgentChatHome(id);
+    renderAgentChatTickets(id);
     renderAgentChatStatus(id);
     renderAgentChatSubagentBadge(id);
     if (typeof renderAgentChatWorkerBadge === 'function') {
@@ -17581,6 +17626,7 @@
       resetAgentChatCompletions(false);
       renderAgentChatTitle('');
       renderAgentChatHome('');
+      renderAgentChatTickets('');
       renderAgentChatStatus('');
       renderAgentChatSubagentBadge('');
       if (typeof renderAgentChatWorkerBadge === 'function') {
