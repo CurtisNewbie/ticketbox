@@ -2742,8 +2742,8 @@
 <main id="app-main">
   <header class="main-header">
     <div class="tabs" role="tablist">
-      <button id="tab-tickets" type="button" role="tab" aria-selected="true">Tickets</button>
-      <button id="tab-agents" type="button" role="tab" aria-selected="false">Agents</button>
+      <button id="tab-agents" type="button" role="tab" aria-selected="true">Agents</button>
+      <button id="tab-tickets" type="button" role="tab" aria-selected="false">Tickets</button>
       <button id="tab-workers" type="button" role="tab" aria-selected="false">Workers</button>
       <button id="tab-homes" type="button" role="tab" aria-selected="false">Homes</button>
       <button id="tab-remote" type="button" role="tab" aria-selected="false" hidden>Remote</button>
@@ -3475,7 +3475,7 @@
   }
 
   var state = {
-    tab: 'tickets',
+    tab: 'agents',
     page: 1,
     size: TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE,
     total: 0,
@@ -5335,25 +5335,7 @@
       return;
     }
     if (tab === TicketboxTicketLogic.TAB_AGENTS) {
-      window.clearTimeout(keywordTimer);
-      keywordTimer = null;
-      window.clearTimeout(homeKeywordTimer);
-      homeKeywordTimer = null;
-      agentPage.page = 1;
-      if (typeof resetAgentSplitPages === 'function') {
-        resetAgentSplitPages();
-      }
-      var autoOpenActive = options && options.autoOpenActive === true;
-      var reloadId = openedAgentChatSessionId;
-      var listLoaded = (await refreshAgentChats(false)) === true;
-      if (autoOpenActive || agentAutoOpenDesktopPending) {
-        maybeAutoOpenActiveAgentChat(listLoaded);
-      }
-      if ((!options || options.skipAgentChatReload !== true) &&
-        reloadId !== '' && openedAgentChatSessionId === reloadId) {
-        loadAgentChat(reloadId, false);
-      }
-      return;
+      return loadAgentsTab(options);
     }
     if (tab === TicketboxTicketLogic.TAB_WORKERS) {
       window.clearTimeout(keywordTimer);
@@ -5378,6 +5360,27 @@
       await loadList(1);
     } catch (err) {
       showError('page-error', err.message);
+    }
+  }
+
+  async function loadAgentsTab(options) {
+    window.clearTimeout(keywordTimer);
+    keywordTimer = null;
+    window.clearTimeout(homeKeywordTimer);
+    homeKeywordTimer = null;
+    agentPage.page = 1;
+    if (typeof resetAgentSplitPages === 'function') {
+      resetAgentSplitPages();
+    }
+    var autoOpenActive = options && options.autoOpenActive === true;
+    var reloadId = openedAgentChatSessionId;
+    var listLoaded = (await refreshAgentChats(false)) === true;
+    if (autoOpenActive || agentAutoOpenDesktopPending) {
+      maybeAutoOpenActiveAgentChat(listLoaded);
+    }
+    if ((!options || options.skipAgentChatReload !== true) &&
+      reloadId !== '' && openedAgentChatSessionId === reloadId) {
+      loadAgentChat(reloadId, false);
     }
   }
 
@@ -16330,7 +16333,8 @@
     openTicketEvents();
     loadRemoteStatusVisibility();
     appliedKeyword = byId('filter-q').value;
-    refresh(1);
+    renderTab();
+    loadAgentsTab({ autoOpenActive: true });
   }
 
   function openTicketEvents() {

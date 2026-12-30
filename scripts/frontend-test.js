@@ -2381,7 +2381,6 @@ test('embedded bulk spawn keeps selection across pages and clears it on filter o
   const spawnView = index.match(/async function spawnTicket\(\) \{[\s\S]*?\n  \}/);
   assert.ok(spawnView, 'missing View spawn handler');
   assert.equal(spawnView[0].includes('clearSpawnSelection'), false);
-  assert.match(index, /loadRemoteStatusVisibility\(\);\s*appliedKeyword = byId\('filter-q'\)\.value;\s*refresh\(1\);/);
   assert.match(
     index,
     /function clearSpawnSelection\(\) \{[\s\S]*?showError\('bulk-spawn-error', ''\);[\s\S]*?if \(spawnSelection\.length === 0\) \{\s*return;\s*\}[\s\S]*?spawnSelection = \[\];[\s\S]*?renderTable\(currentTickets\);\s*\}/
@@ -13843,17 +13842,32 @@ test('top bar is one row holding the scrolling tab list and icon-only theme and 
   assert.match(index, /function applyTheme\(theme\) \{[\s\S]*?setAttribute\('data-theme-icon', TicketboxTicketLogic\.themeIcon\(resolved\)\)[\s\S]*?setAttribute\('aria-label', label\)[\s\S]*?\.title = label;/);
 });
 
-test('top tab strip orders Tickets, Agents, Workers, Homes, Remote, Deleted', () => {
+test('top tab strip orders Agents, Tickets, Workers, Homes, Remote, Deleted and starts on Agents', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const header = index.match(/<header class="main-header">([\s\S]*?)<\/header>/);
   assert.ok(header, 'missing main-header top bar');
   const tabs = header[1].match(/<div class="tabs" role="tablist">([\s\S]*?)<\/div>/);
   assert.ok(tabs, 'missing tab list inside the top bar');
   const order = [...tabs[1].matchAll(/<button id="(tab-[^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(order, ['tab-tickets', 'tab-agents', 'tab-workers', 'tab-homes', 'tab-remote', 'tab-deleted']);
+  assert.deepEqual(order, ['tab-agents', 'tab-tickets', 'tab-workers', 'tab-homes', 'tab-remote', 'tab-deleted']);
+  const agents = tabs[1].match(/<button[^>]*id="tab-agents"[^>]*>/);
+  assert.ok(agents, 'missing Agents tab');
+  assert.match(agents[0], /aria-selected="true"/, 'Agents must be initially selected');
+  const tickets = tabs[1].match(/<button[^>]*id="tab-tickets"[^>]*>/);
+  assert.ok(tickets, 'missing Tickets tab');
+  assert.match(tickets[0], /aria-selected="false"/, 'Tickets must start unselected');
   const remote = tabs[1].match(/<button[^>]*id="tab-remote"[^>]*>/);
   assert.ok(remote, 'missing Remote tab');
   assert.match(remote[0], /\bhidden\b/, 'Remote must stay hidden until Remote access status makes it visible');
+});
+
+test('embedded app starts on the Agents tab and loads agent chats on startup', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /var state = \{\s*tab: 'agents',/);
+  assert.match(
+    index,
+    /loadRemoteStatusVisibility\(\);\s*appliedKeyword = byId\('filter-q'\)\.value;\s*renderTab\(\);\s*loadAgentsTab\(\{ autoOpenActive: true \}\);\s*\}/
+  );
 });
 
 test('top bar holds an icon-only Refresh button left of the theme toggle that refreshes the active tab and hides on Remote', () => {
@@ -15514,7 +15528,11 @@ test('embedded Agents tab pages through Agent Chats with the shared pager and pr
   const switchEnd = index.indexOf('function statusLabel(', switchStart);
   assert.ok(switchStart !== -1 && switchEnd !== -1, 'missing switchTab');
   const switchBody = index.slice(switchStart, switchEnd);
-  assert.match(switchBody, /if \(tab === TicketboxTicketLogic\.TAB_AGENTS\) \{[\s\S]*?agentPage\.page = 1;[\s\S]*?refreshAgentChats\(false\);/);
+  assert.match(switchBody, /if \(tab === TicketboxTicketLogic\.TAB_AGENTS\) \{\s*return loadAgentsTab\(options\);/);
+  const agentsTabStart = index.indexOf('async function loadAgentsTab(options)');
+  const agentsTabEnd = index.indexOf('function agentsTabClicked()', agentsTabStart);
+  assert.ok(agentsTabStart !== -1 && agentsTabEnd !== -1, 'missing loadAgentsTab');
+  assert.match(index.slice(agentsTabStart, agentsTabEnd), /agentPage\.page = 1;[\s\S]*?refreshAgentChats\(false\)/);
 
   assert.match(index, /byId\('refresh'\)\.addEventListener\('click', refreshActiveTab\);/);
   assert.match(index, /byId\('agents-prev'\)\.addEventListener\('click', function \(\) \{[\s\S]*?refreshAgentChats\(false, agentPage\.page - 1\);/);
@@ -26320,6 +26338,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function openAgentChatDiff(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function backFromAgentChatDiff() {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentsTab(options) {'),
     extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {')
   ];
   const wiringPatterns = [
@@ -28464,6 +28483,7 @@ function makeAgentChatSplitHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function loadAgentSplitChats(quiet) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChats(quiet, page) {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentsTab(options) {'),
     extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {'),
     extractEmbeddedFunction(indexSource, 'function agentsTabClicked() {'),
     extractEmbeddedFunction(indexSource, 'function maybeAutoOpenActiveAgentChat(listReady) {'),
@@ -32693,6 +32713,7 @@ function makeWorkersHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function refreshWorkers(quiet, page) {'),
     extractEmbeddedFunction(indexSource, 'async function runWorkerAction(homeOptionId, action) {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentsTab(options) {'),
     extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {'),
     extractEmbeddedFunction(indexSource, 'function refreshActiveTab() {')
   ].join('\n\n');
