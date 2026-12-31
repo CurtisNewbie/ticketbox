@@ -55,8 +55,9 @@ full-screen Agent Chat dialog.
     close behaviour stays the same.
 13. As a desktop user, I want the Agents list to keep showing session title, Home, status, unread
     and Worker markers, so that the remaining compact list keeps its current information.
-14. As a desktop user, I want Attached and Tickets columns to be gone with the table view, so that
-    the retired table does not linger in the layout.
+14. As a desktop user, I want Attached and Tickets columns to be gone from desktop compact rows
+    with the table view, so that the retired table does not linger in the layout; narrow cards keep
+    Tickets unchanged.
 15. As a Workers or Tickets user, I want other tabs and their splits to stay unchanged, so that
     this change stays limited to the Agents tab.
 16. As a developer, I want the retired table presentation and its table-only rendering removed, so
@@ -84,7 +85,9 @@ full-screen Agent Chat dialog.
   first waiting or working chat once per page load, at ticketbox startup and on the first Agents
   tab visit; it does not run on narrow/mobile or on programmatic tab switches; an existing
   selection or draft is never replaced; a visit with no active chat consumes the check. With no
-  candidate, no chat is selected and the right panel is empty.
+  candidate, no chat is selected and the right panel is empty. The auto-open candidate rule is
+  waiting before working, then newest `createdAt`, then session id ascending, applied across the
+  merged Attached/Detached split sections so the auto-open target stays as shipped.
 - Closing the open chat by Close or Escape clears the selection and returns to the empty right
   panel, not to a table. The once-per-page-load auto-open guard still prevents reopening.
 - Narrow/mobile behaviour is unchanged: the grouped card list stays, a selected chat or draft opens
@@ -92,8 +95,8 @@ full-screen Agent Chat dialog.
   table view exists on narrow/mobile either.
 - Row content, selection highlight, context menu, long-press actions, discover flow, unread
   markers, Worker markers, live pulse, section grouping, pagers and list loading/error/empty states
-  keep their current behaviour; the compact list no longer carries the retired table's Attached and
-  Tickets columns (already hidden in the focused layout).
+  keep their current behaviour; desktop compact rows drop the retired table's Attached and Tickets
+  cells, while narrow cards keep Tickets unchanged.
 - Escape handling for Agent Chat stays tied to the visible Agent Chat presentation: when no chat is
   open, Escape does nothing to the empty right panel; closing an open chat keeps the existing
   selection-clearing behaviour. Other dialogs keep their existing Escape priority.
