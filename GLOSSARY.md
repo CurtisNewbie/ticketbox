@@ -235,6 +235,13 @@ An opencode session summary recorded when the user runs `/compact`; shown in its
 read-only card with the summary.
 _Avoid_: Compact card, summary message, compressed chat
 
+**Loaded Skills**:
+The skill ids an **Agent Chat**'s primary agent has loaded through completed skill tool calls since
+the last **Compaction**, shown as a `Skills: id, id` line under the desktop composer. Repeated loads
+keep first-loaded order; a **Compaction** clears the line; it is hidden when empty or in the narrow
+layout.
+_Avoid_: Active skills, skill list, skills bar
+
 **Command**:
 A message in **Agent Chat** whose leading token starts with `/` and is optionally followed by
 arguments; it invokes an action instead of being sent to the agent as plain prompt text. `/compact`
