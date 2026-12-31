@@ -15015,7 +15015,7 @@ function matchesSimpleSelector(element, compound) {
   const mustBeEmpty = /:empty\b/.test(compound);
   const mustBeFirstChild = /:first-child\b/.test(compound);
   let text = compound
-    .replace(/::(?:before|after)\b/g, '')
+    .replace(/::(?:before|after|-webkit-scrollbar)\b/g, '')
     .replace(/:empty\b/g, '')
     .replace(/:first-child\b/g, '')
     .replace(/:(?:focus-visible|focus-within|hover|focus|active)\b/g, '');
@@ -15575,6 +15575,17 @@ test('tab strip hides its horizontal scrollbar while remaining scrollable', () =
   const webkitScrollbar = index.match(/\n  \.tabs::-webkit-scrollbar\s*\{([^}]*)\}/);
   assert.ok(webkitScrollbar, 'missing .tabs::-webkit-scrollbar rule');
   assert.match(webkitScrollbar[1], /display:\s*none/, 'tab strip must hide its WebKit scrollbar');
+});
+
+test('agents split left list hides its vertical scrollbar while remaining scrollable', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const listRule = index.match(/\n    main\.agents-split #agents-list-panel \.agents-split-sections\s*\{([^}]*)\}/);
+  assert.ok(listRule, 'missing agents split left list rule');
+  assert.match(listRule[1], /overflow-y:\s*auto/, 'left list must stay vertically scrollable');
+  assert.match(listRule[1], /scrollbar-width:\s*none/, 'left list must hide its standard scrollbar');
+  const webkitScrollbar = index.match(/\n    main\.agents-split #agents-list-panel \.agents-split-sections::-webkit-scrollbar\s*\{([^}]*)\}/);
+  assert.ok(webkitScrollbar, 'missing agents split left list ::-webkit-scrollbar rule');
+  assert.match(webkitScrollbar[1], /display:\s*none/, 'left list must hide its WebKit scrollbar');
 });
 
 test('narrow screens apply 12px main padding to every tab independently of narrow-list-mode', () => {
