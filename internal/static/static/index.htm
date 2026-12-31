@@ -291,9 +291,9 @@
     z-index: 30;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    min-width: 10rem;
-    padding: 4px;
+    gap: 2px;
+    width: max-content;
+    padding: 3px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -302,7 +302,7 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
-  .context-menu button { text-align: left; }
+  .context-menu button { text-align: left; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
   #home-option-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button {
     font: inherit;
@@ -17577,6 +17577,13 @@
     renderTicketTableHead();
     applyNarrowLayout();
     initAgentSplitHandle();
+    document.addEventListener('contextmenu', function (event) {
+      var target = event.target;
+      if (target && target.closest && target.closest('input, textarea, [contenteditable="true"]')) {
+        return;
+      }
+      event.preventDefault();
+    });
     homeAutocompletes.create = setupHomeAutocomplete('f-home', 'f-home-suggestions');
     homeAutocompletes.edit = setupHomeAutocomplete('t-edit-home', 't-edit-home-suggestions');
     setupCreateStatusDropdown();

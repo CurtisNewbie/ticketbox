@@ -26247,6 +26247,11 @@ test('embedded Agent Chat older-page load prunes matched pending sends and keeps
   );
 });
 
+test('embedded page suppresses the native context menu outside editable fields', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /document\.addEventListener\('contextmenu', function \(event\) \{\s*var target = event\.target;\s*if \(target && target\.closest && target\.closest\('input, textarea, \[contenteditable="true"\]'\)\) \{\s*return;\s*\}\s*event\.preventDefault\(\);\s*\}\);/);
+});
+
 test('standard buttons restore pre-compact base sizing and variant sizes', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const base = index.match(/\n  button \{([^}]*)\}/);
@@ -26260,7 +26265,13 @@ test('standard buttons restore pre-compact base sizing and variant sizes', () =>
   const tabsButton = indexCssRule(index, '.tabs button');
   assert.match(tabsButton, /padding:\s*8px 2px/, 'tab buttons use underline-rail padding');
   assert.equal(/font-size:/.test(tabsButton), false, 'desktop tab buttons keep the base font size');
-  assert.equal(/padding:|font-size:/.test(indexCssRule(index, '.context-menu button')), false, 'context-menu buttons must use base button sizing');
+  const contextMenuButton = indexCssRule(index, '.context-menu button');
+  assert.match(contextMenuButton, /padding:\s*4px 8px/, 'context-menu buttons use compact padding');
+  assert.match(contextMenuButton, /font-size:\s*12px/, 'context-menu buttons use compact font size');
+  assert.match(contextMenuButton, /white-space:\s*nowrap/, 'context-menu labels stay on one line');
+  const contextMenuRule = indexCssRule(index, '.context-menu');
+  assert.equal(/min-width:/.test(contextMenuRule), false, 'context menu sizes to content');
+  assert.match(contextMenuRule, /width:\s*max-content/, 'context menu sizes to content');
 
   const diffToggle = indexCssRule(index, '#t-diff-toggle');
   assert.match(diffToggle, /padding:\s*4px 10px/);
