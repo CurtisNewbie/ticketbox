@@ -14372,7 +14372,6 @@
     if (!instance) {
       return;
     }
-    instance.focusClickPending = false;
     window.clearTimeout(instance.timer);
     instance.timer = null;
     instance.seq++;
@@ -14659,21 +14658,15 @@
       suggestions: [],
       activeIndex: -1,
       selecting: false,
-      focusClickPending: false,
       topThree: topThree
     };
     instance.input.addEventListener('focus', function () {
       if (instance.selecting) {
         return;
       }
-      instance.focusClickPending = true;
       scheduleHomeAutocomplete(instance);
     });
     instance.input.addEventListener('click', function () {
-      if (instance.focusClickPending) {
-        instance.focusClickPending = false;
-        return;
-      }
       if (instance.list.hidden) {
         scheduleHomeAutocomplete(instance);
       }
