@@ -14757,6 +14757,7 @@ function buildSplitDomTree(index) {
   agentsView.parent = main;
   main.children.push(agentsView);
   findMarkupById(agentsView, 'agents-split').classes.push('agents-split-rail');
+  findMarkupById(agentsView, 'agents-split').classes.push('agents-split-narrow-compact');
   const table = findMarkupById(agentsView, 'agent-chats-table');
   table.classes.push('agents-card-table');
   const tbody = findMarkupById(agentsView, 'agent-chats');
@@ -29947,7 +29948,7 @@ test('agentChatPresentation selects the table, desktop split and narrow dialog m
 test('agentSplit width logic parses stored widths, snaps between rail and compact bounds and steps with keyboard keys', () => {
   assert.equal(logic.AGENT_SPLIT_WIDTH_KEY, 'ticketbox.agents-split-width');
   assert.equal(logic.AGENT_SPLIT_DEFAULT_WIDTH_PX, 352);
-  assert.equal(logic.AGENT_SPLIT_MIN_LEFT_PX, 256);
+  assert.equal(logic.AGENT_SPLIT_MIN_LEFT_PX, 112);
   assert.equal(logic.AGENT_SPLIT_RAIL_WIDTH_PX, 36);
   assert.equal(logic.AGENT_SPLIT_RAIL_RELEASE_PX, 6);
   assert.equal(logic.AGENT_SPLIT_MIN_RIGHT_PX, 320);
@@ -29974,17 +29975,21 @@ test('agentSplit width logic parses stored widths, snaps between rail and compac
   assert.equal(logic.agentSplitStoredWidth(' 400 '), 400);
   assert.equal(logic.agentSplitStoredWidth(420), 420);
   assert.equal(logic.agentSplitStoredWidth('36'), 36);
+  assert.equal(logic.agentSplitStoredWidth('112'), 112);
   ['', '   ', 'abc', '0', '-5', 'Infinity', 'NaN', NaN, null, undefined].forEach((raw) => {
     assert.equal(logic.agentSplitStoredWidth(raw), 352, 'stored width ' + String(raw));
   });
-  assert.deepEqual(logic.agentSplitWidthBounds(1200), { min: 256, max: 868 });
-  assert.deepEqual(logic.agentSplitWidthBounds(700), { min: 256, max: 368 });
-  assert.deepEqual(logic.agentSplitWidthBounds(500), { min: 256, max: 256 });
-  assert.deepEqual(logic.agentSplitWidthBounds(0), { min: 256, max: 256 });
+  assert.deepEqual(logic.agentSplitWidthBounds(1200), { min: 112, max: 868 });
+  assert.deepEqual(logic.agentSplitWidthBounds(700), { min: 112, max: 368 });
+  assert.deepEqual(logic.agentSplitWidthBounds(500), { min: 112, max: 168 });
+  assert.deepEqual(logic.agentSplitWidthBounds(400), { min: 112, max: 112 });
+  assert.deepEqual(logic.agentSplitWidthBounds(0), { min: 112, max: 112 });
   assert.equal(logic.agentSplitIsRail(36), true);
   assert.equal(logic.agentSplitIsRail(100), true);
-  assert.equal(logic.agentSplitIsRail(255), true);
+  assert.equal(logic.agentSplitIsRail(111), true);
   assert.equal(logic.agentSplitIsRail('36'), true);
+  assert.equal(logic.agentSplitIsRail(112), false);
+  assert.equal(logic.agentSplitIsRail(255), false);
   assert.equal(logic.agentSplitIsRail(256), false);
   assert.equal(logic.agentSplitIsRail(352), false);
   assert.equal(logic.agentSplitIsRail(0), false);
@@ -29995,24 +30000,29 @@ test('agentSplit width logic parses stored widths, snaps between rail and compac
   assert.equal(logic.agentSplitIsRail(undefined), false);
   assert.equal(logic.agentSplitClampWidth(352, 1200), 352);
   assert.equal(logic.agentSplitClampWidth(100, 1200), 36);
+  assert.equal(logic.agentSplitClampWidth(111, 1200), 36);
+  assert.equal(logic.agentSplitClampWidth(112, 1200), 112);
   assert.equal(logic.agentSplitClampWidth(36, 1200), 36);
-  assert.equal(logic.agentSplitClampWidth(255, 1200), 36);
+  assert.equal(logic.agentSplitClampWidth(255, 1200), 255);
   assert.equal(logic.agentSplitClampWidth(256, 1200), 256);
   assert.equal(logic.agentSplitClampWidth(1000, 1200), 868);
   assert.equal(logic.agentSplitClampWidth(480, 600), 268);
   assert.equal(logic.agentSplitClampWidth(400, 700), 368);
+  assert.equal(logic.agentSplitClampWidth(300, 500), 168);
   assert.equal(logic.agentSplitClampWidth('bad', 1200), 352);
   assert.equal(logic.agentSplitClampWidth(0, 1200), 352);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'ArrowLeft', 1200), 336);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'ArrowRight', 1200), 368);
   assert.equal(logic.agentSplitKeyboardWidth(272, 'ArrowLeft', 1200), 256);
-  assert.equal(logic.agentSplitKeyboardWidth(256, 'ArrowLeft', 1200), 36);
+  assert.equal(logic.agentSplitKeyboardWidth(128, 'ArrowLeft', 1200), 112);
+  assert.equal(logic.agentSplitKeyboardWidth(112, 'ArrowLeft', 1200), 36);
   assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowLeft', 1200), 36);
-  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 1200), 256);
-  assert.equal(logic.agentSplitKeyboardWidth(100, 'ArrowRight', 1200), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 1200), 112);
+  assert.equal(logic.agentSplitKeyboardWidth(100, 'ArrowRight', 1200), 112);
+  assert.equal(logic.agentSplitKeyboardWidth(112, 'ArrowRight', 1200), 128);
   assert.equal(logic.agentSplitKeyboardWidth(256, 'ArrowRight', 1200), 272);
   assert.equal(logic.agentSplitKeyboardWidth(868, 'ArrowRight', 1200), 868);
-  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 500), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 500), 112);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'Enter', 1200), 352);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'Tab', 1200), 352);
 });
@@ -30195,6 +30205,7 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(stored.attrs['aria-valuemax'], '868');
   assert.equal(stored.attrs['aria-valuenow'], '500');
   assert.equal(stored.split.classList.contains('agents-split-rail'), false);
+  assert.equal(stored.split.classList.contains('agents-split-narrow-compact'), false);
 
   const down = stored.fire('pointerdown', { button: 0, pointerId: 7, clientX: 500 });
   assert.equal(down.defaultPrevented, undefined);
@@ -30232,18 +30243,21 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(keyboard.storage['ticketbox.agents-split-width'], '36');
   assert.equal(keyboard.attrs['aria-valuenow'], '36');
   assert.equal(keyboard.split.classList.contains('agents-split-rail'), true);
+  assert.equal(keyboard.split.classList.contains('agents-split-narrow-compact'), false);
   keyboard.fire('keydown', { key: 'ArrowLeft' });
   assert.equal(keyboard.properties['--agents-split-left-width'], '36px');
   assert.equal(keyboard.storage['ticketbox.agents-split-width'], '36');
   keyboard.fire('keydown', { key: 'ArrowRight' });
-  assert.equal(keyboard.properties['--agents-split-left-width'], '256px');
-  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '256');
+  assert.equal(keyboard.properties['--agents-split-left-width'], '112px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '112');
   assert.equal(keyboard.split.classList.contains('agents-split-rail'), false);
+  assert.equal(keyboard.split.classList.contains('agents-split-narrow-compact'), true);
   for (let i = 0; i < 60; i++) {
     keyboard.fire('keydown', { key: 'ArrowRight' });
   }
   assert.equal(keyboard.properties['--agents-split-left-width'], '868px');
   assert.equal(keyboard.storage['ticketbox.agents-split-width'], '868');
+  assert.equal(keyboard.split.classList.contains('agents-split-narrow-compact'), false);
   const ignored = keyboard.fire('keydown', { key: 'Enter' });
   assert.equal(ignored.defaultPrevented, undefined);
   assert.equal(keyboard.storage['ticketbox.agents-split-width'], '868');
@@ -30253,6 +30267,7 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(keyboard.properties['--agents-split-left-width'], '352px');
   assert.equal(keyboard.attrs['aria-valuenow'], '352');
   assert.equal(keyboard.split.classList.contains('agents-split-rail'), false);
+  assert.equal(keyboard.split.classList.contains('agents-split-narrow-compact'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(keyboard.storage, 'ticketbox.agents-split-width'), false);
 
   const railStored = makeAgentSplitHandleHarness(index, {
@@ -30264,6 +30279,49 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(railStored.attrs['aria-valuemax'], '868');
   assert.equal(railStored.attrs['aria-valuenow'], '36');
   assert.equal(railStored.split.classList.contains('agents-split-rail'), true);
+  assert.equal(railStored.split.classList.contains('agents-split-narrow-compact'), false);
+
+  const storedRailBelowMin = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '100' }
+  });
+  storedRailBelowMin.sandbox.initAgentSplitHandle();
+  assert.equal(storedRailBelowMin.properties['--agents-split-left-width'], '36px');
+  assert.equal(storedRailBelowMin.attrs['aria-valuenow'], '36');
+  assert.equal(storedRailBelowMin.split.classList.contains('agents-split-rail'), true);
+  assert.equal(storedRailBelowMin.split.classList.contains('agents-split-narrow-compact'), false);
+
+  const storedCompactMin = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '112' }
+  });
+  storedCompactMin.sandbox.initAgentSplitHandle();
+  assert.equal(storedCompactMin.properties['--agents-split-left-width'], '112px');
+  assert.equal(storedCompactMin.attrs['aria-valuenow'], '112');
+  assert.equal(storedCompactMin.split.classList.contains('agents-split-rail'), false);
+  assert.equal(storedCompactMin.split.classList.contains('agents-split-narrow-compact'), true);
+
+  const narrowCompact = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '240' }
+  });
+  narrowCompact.sandbox.initAgentSplitHandle();
+  assert.equal(narrowCompact.properties['--agents-split-left-width'], '240px');
+  assert.equal(narrowCompact.split.classList.contains('agents-split-rail'), false);
+  assert.equal(narrowCompact.split.classList.contains('agents-split-narrow-compact'), true);
+  narrowCompact.sandbox.setAgentSplitPreferredWidth(256, true);
+  assert.equal(narrowCompact.properties['--agents-split-left-width'], '256px');
+  assert.equal(narrowCompact.storage['ticketbox.agents-split-width'], '256');
+  assert.equal(narrowCompact.split.classList.contains('agents-split-narrow-compact'), false);
+  narrowCompact.sandbox.setAgentSplitPreferredWidth(240, true);
+  assert.equal(narrowCompact.properties['--agents-split-left-width'], '240px');
+  assert.equal(narrowCompact.split.classList.contains('agents-split-narrow-compact'), true);
+  narrowCompact.sandbox.setAgentSplitPreferredWidth(36, true);
+  assert.equal(narrowCompact.properties['--agents-split-left-width'], '36px');
+  assert.equal(narrowCompact.split.classList.contains('agents-split-rail'), true);
+  assert.equal(narrowCompact.split.classList.contains('agents-split-narrow-compact'), false);
+  narrowCompact.sandbox.resetAgentSplitWidth();
+  assert.equal(narrowCompact.properties['--agents-split-left-width'], '352px');
+  assert.equal(narrowCompact.split.classList.contains('agents-split-rail'), false);
+  assert.equal(narrowCompact.split.classList.contains('agents-split-narrow-compact'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(narrowCompact.storage, 'ticketbox.agents-split-width'), false);
 
   const resized = makeAgentSplitHandleHarness(index, {
     storage: { 'ticketbox.agents-split-width': '600' }
@@ -30276,6 +30334,7 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(resized.attrs['aria-valuemax'], '368');
   assert.equal(resized.storage['ticketbox.agents-split-width'], '600');
   assert.equal(resized.split.classList.contains('agents-split-rail'), false);
+  assert.equal(resized.split.classList.contains('agents-split-narrow-compact'), false);
   resized.fire('pointerdown', { button: 0, pointerId: 9, clientX: 368 });
   resized.fire('pointermove', { pointerId: 9, clientX: 368 });
   resized.fire('pointerup', { pointerId: 9, clientX: 368 });
@@ -30305,6 +30364,7 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(fallback.attrs['aria-valuenow'], '352');
   assert.equal(fallback.attrs['aria-valuemin'], '36');
   assert.equal(fallback.split.classList.contains('agents-split-rail'), false);
+  assert.equal(fallback.split.classList.contains('agents-split-narrow-compact'), false);
 
   const hidden = makeAgentSplitHandleHarness(index, {
     containerWidth: 0,
@@ -30318,6 +30378,7 @@ test('desktop Agent Chat split handle applies stored width, snaps rail/compact, 
   assert.equal(hidden.properties['--agents-split-left-width'], '500px');
   assert.equal(hidden.attrs['aria-valuenow'], '500');
   assert.equal(hidden.split.classList.contains('agents-split-rail'), false);
+  assert.equal(hidden.split.classList.contains('agents-split-narrow-compact'), false);
 });
 
 test('desktop Agent Chat split pointer drag snaps directly between the icon rail and compact minimum', () => {
@@ -30328,14 +30389,15 @@ test('desktop Agent Chat split pointer drag snaps directly between the icon rail
   });
   compact.sandbox.initAgentSplitHandle();
   compact.fire('pointerdown', { button: 0, pointerId: 11, clientX: 500 });
-  compact.fire('pointermove', { pointerId: 11, clientX: 250 });
+  compact.fire('pointermove', { pointerId: 11, clientX: 50 });
   assert.equal(compact.properties['--agents-split-left-width'], '36px');
   assert.equal(compact.attrs['aria-valuenow'], '36');
   assert.equal(compact.split.classList.contains('agents-split-rail'), true);
+  assert.equal(compact.split.classList.contains('agents-split-narrow-compact'), false);
   assert.equal(compact.storage['ticketbox.agents-split-width'], '500');
-  compact.fire('pointermove', { pointerId: 11, clientX: 240 });
+  compact.fire('pointermove', { pointerId: 11, clientX: 40 });
   assert.equal(compact.properties['--agents-split-left-width'], '36px');
-  compact.fire('pointerup', { pointerId: 11, clientX: 240 });
+  compact.fire('pointerup', { pointerId: 11, clientX: 40 });
   assert.equal(compact.storage['ticketbox.agents-split-width'], '36');
 
   const near = makeAgentSplitHandleHarness(index, {
@@ -30343,10 +30405,19 @@ test('desktop Agent Chat split pointer drag snaps directly between the icon rail
   });
   near.sandbox.initAgentSplitHandle();
   near.fire('pointerdown', { button: 0, pointerId: 13, clientX: 300 });
-  near.fire('pointermove', { pointerId: 13, clientX: 255 });
+  near.fire('pointermove', { pointerId: 13, clientX: 112 });
+  assert.equal(near.properties['--agents-split-left-width'], '112px');
+  assert.equal(near.attrs['aria-valuenow'], '112');
+  assert.equal(near.split.classList.contains('agents-split-rail'), false);
+  assert.equal(near.split.classList.contains('agents-split-narrow-compact'), true);
+  assert.equal(near.storage['ticketbox.agents-split-width'], '300');
+  near.fire('pointermove', { pointerId: 13, clientX: 111 });
   assert.equal(near.properties['--agents-split-left-width'], '36px');
+  assert.equal(near.attrs['aria-valuenow'], '36');
   assert.equal(near.split.classList.contains('agents-split-rail'), true);
-  near.fire('pointerup', { pointerId: 13, clientX: 255 });
+  assert.equal(near.split.classList.contains('agents-split-narrow-compact'), false);
+  assert.equal(near.storage['ticketbox.agents-split-width'], '300');
+  near.fire('pointerup', { pointerId: 13, clientX: 111 });
   assert.equal(near.storage['ticketbox.agents-split-width'], '36');
 
   const rail = makeAgentSplitHandleHarness(index, {
@@ -30364,17 +30435,19 @@ test('desktop Agent Chat split pointer drag snaps directly between the icon rail
   assert.equal(rail.properties['--agents-split-left-width'], '36px');
   assert.equal(rail.split.classList.contains('agents-split-rail'), true);
   rail.fire('pointermove', { pointerId: 12, clientX: 107 });
-  assert.equal(rail.properties['--agents-split-left-width'], '256px');
-  assert.equal(rail.attrs['aria-valuenow'], '256');
+  assert.equal(rail.properties['--agents-split-left-width'], '112px');
+  assert.equal(rail.attrs['aria-valuenow'], '112');
   assert.equal(rail.split.classList.contains('agents-split-rail'), false);
+  assert.equal(rail.split.classList.contains('agents-split-narrow-compact'), true);
   assert.equal(rail.storage['ticketbox.agents-split-width'], '36');
   rail.fire('pointermove', { pointerId: 12, clientX: 120 });
-  assert.equal(rail.properties['--agents-split-left-width'], '269px');
-  assert.equal(rail.attrs['aria-valuenow'], '269');
+  assert.equal(rail.properties['--agents-split-left-width'], '125px');
+  assert.equal(rail.attrs['aria-valuenow'], '125');
   assert.equal(rail.split.classList.contains('agents-split-rail'), false);
+  assert.equal(rail.split.classList.contains('agents-split-narrow-compact'), true);
   assert.equal(rail.storage['ticketbox.agents-split-width'], '36');
   rail.fire('pointerup', { pointerId: 12, clientX: 120 });
-  assert.equal(rail.storage['ticketbox.agents-split-width'], '269');
+  assert.equal(rail.storage['ticketbox.agents-split-width'], '125');
   assert.equal(rail.releasedPointer(), 12);
 });
 
@@ -30482,6 +30555,60 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
     'compact split selectors must stay inside the desktop split media query'
   );
   assert.match(index, /homeCell\.className = 'cut agent-chat-home-cell';/);
+});
+
+test('desktop Agent Chat split narrow compact rows keep header controls inside the 112px minimum', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const splitCss = desktopSplitCss(index);
+  const rules = parseCssRules(splitCss);
+  const prefix = 'main.agents-split #agents-split.agents-split-narrow-compact';
+  function rule(selector) {
+    const found = rules.filter((candidate) => candidate.selectors.includes(selector));
+    assert.ok(found.length > 0, 'missing desktop split narrow compact CSS rule for ' + selector);
+    return found.map((candidate) => candidate.body).join('\n');
+  }
+  assert.match(index, /split\.classList\.toggle\('agents-split-narrow-compact', !rail && width < 256\)/);
+  rules.forEach((candidate) => {
+    candidate.selectors.forEach((selector) => {
+      if (selector.includes('agents-split-narrow-compact')) {
+        assert.match(selector, /^main\.agents-split #agents-split\.agents-split-narrow-compact\b/, 'narrow compact selector must be scoped: ' + selector);
+      }
+    });
+  });
+  assert.equal(styleCss(index).replace(splitCss, '').includes('agents-split-narrow-compact'), false, 'narrow compact CSS must stay inside the desktop split media query');
+  assert.match(rule(prefix), /min-width:\s*0/);
+  assert.match(rule(prefix), /max-width:\s*100%/);
+  const head = rule(prefix + ' .agent-split-section-head');
+  assert.match(head, /gap:\s*2px/);
+  assert.match(head, /min-width:\s*0/);
+  const title = rule(prefix + ' .agent-split-section-title');
+  assert.match(title, /flex:\s*1 1 auto/);
+  assert.match(title, /min-width:\s*0/);
+  assert.match(title, /overflow:\s*hidden/);
+  const badge = rule(prefix + ' .agent-split-section-badge');
+  assert.match(badge, /flex:\s*0 1 auto/);
+  assert.match(badge, /min-width:\s*0/);
+  assert.match(badge, /overflow:\s*hidden/);
+  assert.match(badge, /text-overflow:\s*ellipsis/);
+  assert.match(rule(prefix + ' .agent-split-section-count'), /display:\s*none/);
+  const pager = rule(prefix + ' .agent-split-section-pager');
+  assert.match(pager, /flex:\s*0 0 auto/);
+  assert.match(pager, /gap:\s*0/);
+  assert.match(pager, /min-width:\s*0/);
+  assert.match(rule(prefix + ' .agent-split-section-pager.is-single-page'), /display:\s*none/);
+  const pagerButton = rule(prefix + ' .agent-split-pager-button');
+  assert.match(pagerButton, /width:\s*14px/);
+  assert.match(pagerButton, /height:\s*14px/);
+  assert.match(pagerButton, /padding:\s*0/);
+  assert.match(pagerButton, /font-size:\s*12px/);
+  assert.match(rule(prefix + ' .agent-split-pager-info'), /display:\s*none/);
+  assert.match(rule(prefix + ' .agent-chats-section-table td.agent-chat-home-cell'), /margin-left:\s*0/);
+  const status = rule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell');
+  assert.match(status, /max-width:\s*60%/);
+  assert.match(status, /min-width:\s*0/);
+  assert.match(rule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-pill-label'), /text-overflow:\s*ellipsis/);
+  assert.match(rule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .agent-attached'), /text-overflow:\s*ellipsis/);
+  assert.match(rule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-button'), /text-overflow:\s*ellipsis/);
 });
 
 test('desktop Agent Chat split icon rail uses scoped variant C CSS with overlaid status marker, unread dot and compact pager', () => {

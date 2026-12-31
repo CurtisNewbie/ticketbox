@@ -1347,6 +1347,21 @@
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before { content: attr(data-kind); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; border: 1px solid var(--kind-border); border-radius: 5px; background: var(--kind-bg); color: var(--kind-text); font-size: 10px; font-weight: 700; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-button { flex: 1 1 auto; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-worker-badge { display: none; }
+    main.agents-split #agents-split.agents-split-narrow-compact,
+    main.agents-split #agents-split.agents-split-narrow-compact #agents-list-panel,
+    main.agents-split #agents-split.agents-split-narrow-compact .agents-split-sections,
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section,
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-body,
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-chats-section-table { min-width: 0; max-width: 100%; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-head { gap: 2px; min-width: 0; padding: 0 1px; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-title { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-badge { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-count { display: none; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-pager { flex: 0 0 auto; gap: 0; min-width: 0; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-section-pager.is-single-page { display: none; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-pager-button { width: 14px; height: 14px; padding: 0; font-size: 12px; line-height: 1; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-split-pager-info { display: none; }
+    main.agents-split #agents-split.agents-split-narrow-compact .agent-chats-section-table td.agent-chat-home-cell { margin-left: 0; }
     main.agents-split #agents-split.agents-split-rail,
     main.agents-split #agents-split.agents-split-rail #agents-list-panel,
     main.agents-split #agents-split.agents-split-rail .agents-split-sections,
@@ -4059,7 +4074,9 @@
     }
     var bounds = TicketboxTicketLogic.agentSplitWidthBounds(containerWidth);
     if (split && split.classList && typeof split.classList.toggle === 'function') {
-      split.classList.toggle('agents-split-rail', TicketboxTicketLogic.agentSplitIsRail(width));
+      var rail = TicketboxTicketLogic.agentSplitIsRail(width);
+      split.classList.toggle('agents-split-rail', rail);
+      split.classList.toggle('agents-split-narrow-compact', !rail && width < 256);
     }
     if (split && split.style && typeof split.style.setProperty === 'function') {
       split.style.setProperty('--agents-split-left-width', width + 'px');

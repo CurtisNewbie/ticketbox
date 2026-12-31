@@ -15,31 +15,34 @@ already detached; detached rows with a real status pill still show that pill.
 ## Design
 
 The left session list in the desktop Agents split has two states and no intermediate widths:
-the fixed 36px icon rail or the compact two-line list from 256px up to the maximum clamp.
-Nothing renders between 37px and 255px. A stored width below 256px snaps to the rail (36px),
-including a stored 36px when reopened. `AGENT_SPLIT_RAIL_WIDTH_PX` is 36 and
-`AGENT_SPLIT_MIN_LEFT_PX` remains the 256px compact minimum; `agentSplitWidthBounds` keeps
-returning the compact bounds `{min: 256, max}`. `agentSplitClampWidth` maps invalid or
-non-positive values to the 352px default, values below 256px to 36px, and values from 256px
+the fixed 36px icon rail or the compact two-line list from 112px (7rem, the red-line compact
+minimum) up to the maximum clamp. Nothing renders between 37px and 111px. A stored width below
+112px snaps to the rail (36px), including a stored 36px when reopened and stored 100 or 111px;
+a stored 112px opens compact at 112px. `AGENT_SPLIT_RAIL_WIDTH_PX` is 36 and
+`AGENT_SPLIT_MIN_LEFT_PX` is 112; `agentSplitWidthBounds` returns the compact bounds
+`{min: 112, max: max(112, total - 12 - 320)}`. `agentSplitClampWidth` maps invalid or
+non-positive values to the 352px default, values below 112px to 36px, and values from 112px
 onward into the compact bounds. `agentSplitIsRail(width)` is true for numeric values greater
-than 0 and less than 256px.
+than 0 and less than 112px.
 
 Keyboard arrows snap straight between the two states. ArrowLeft steps compact width down by
-16px and snaps to the rail 36px when the result falls below 256px; ArrowLeft from the rail stays
-at 36px; ArrowRight from the rail snaps straight to the compact minimum 256px clamped;
-ArrowRight from compact steps +16px within the compact clamp. During pointer drag from compact,
-a raw width below 256px snaps immediately to 36px and rebases the drag start so further dragging
-behaves from the rail. During pointer drag from the rail, left or small right movement stays at
-36px; right movement beyond the `AGENT_SPLIT_RAIL_RELEASE_PX` 6px dead zone snaps straight to
-the compact minimum 256px and rebases the drag start so continued right drag widens the compact
-list smoothly. The snapped width is persisted on pointerup. `applyAgentSplitWidth` toggles the
-`agents-split-rail` class on `#agents-split`, sets the CSS left-width variable, and sets handle
-aria attributes: `aria-valuemin` is 36, `aria-valuemax` is the compact maximum and
-`aria-valuenow` is the current width. A stored 36px reopens the rail; double-click reset
-returns to 352px compact and removes the rail class. Resize and all width helpers use the same
+16px and snaps to the rail 36px when the result falls below 112px (128px steps to 112px
+compact; 112px steps to the rail 36px); ArrowLeft from the rail stays at 36px; ArrowRight from
+the rail snaps straight to the compact minimum 112px clamped; ArrowRight from compact steps
++16px within the compact clamp. During pointer drag from compact, a raw width below 112px
+snaps immediately to 36px and rebases the drag start so further dragging behaves from the rail.
+During pointer drag from the rail, left or small right movement stays at 36px; right movement
+beyond the `AGENT_SPLIT_RAIL_RELEASE_PX` 6px dead zone snaps straight to the compact minimum
+112px and rebases the drag start so continued right drag widens the compact list smoothly. The
+snapped width is persisted on pointerup. `applyAgentSplitWidth` toggles the `agents-split-rail`
+class on `#agents-split` for rail widths and the `agents-split-narrow-compact` class when
+compact and width is below 256px (112..255px, never in rail), sets the CSS left-width variable,
+and sets handle aria attributes: `aria-valuemin` is 36, `aria-valuemax` is the compact maximum
+and `aria-valuenow` is the current width. A stored 36px reopens the rail; double-click reset
+returns to 352px compact and removes both classes. Resize and all width helpers use the same
 clamp and class projection.
 
-At compact widths the left session list always uses the two-line layout from the 256px minimum
+At compact widths the left session list always uses the two-line layout from the 112px minimum
 up to the maximum clamp. Rows lose their card border and background (transparent, `4px 6px`
 padding, hover background, selected keeps the accent row highlight). Each row is two lines:
 line one shows a kind tile drawn by a CSS `::before` from the session title's `data-kind`,
@@ -61,7 +64,13 @@ with ellipsis. Detached section rows hide the status cell when the view has no s
 example Not Running); detached rows with a real status pill (Idle, Working, Waiting, Error)
 still show it. The worker badge, Tickets row and field labels are hidden. Section badge text
 becomes small plain uppercase text without the pill background; the section pager stays usable
-in a compact form.
+in a compact form. In the narrow compact range (112..255px, `agents-split-narrow-compact`), the
+section header hides the count, shrinks its gap and padding, lets the badge/title ellipsise,
+hides pager info, shrinks pager buttons to 14px and hides single-page pagers through
+`is-single-page`, while multi-page prev/next controls remain usable. The Home cell drops its
+23px left indent so line two fits at 112px; the status cell keeps its 60% maximum and pill or
+muted state labels ellipsise cleanly, and line-one title truncation stays on the button
+ellipsis.
 
 At the 36px rail width, rows keep only the centered 18px fixed-colour W/T/C kind tile
 (`::before`, `[data-kind]` colours preserved) with the status marker overlaid on the tile
@@ -103,31 +112,35 @@ split layout (narrow/mobile and full-width table unchanged) and is appended insi
 as an `aria-hidden` decoration with no layout impact.
 
 The styling applies only inside the desktop split layout (`@media (min-width: 48.0625rem)`
-under `main.agents-split`), with rail rules scoped under
+under `main.agents-split`), with narrow compact rules scoped under
+`main.agents-split #agents-split.agents-split-narrow-compact` and rail rules scoped under
 `main.agents-split #agents-split.agents-split-rail`. The narrow/mobile layout and the full-width
 Agents table are unchanged.
 
 ## Acceptance Criteria
 
 - [x] The desktop split left session list has the two-state width model: rail at 36px or
-      compact from 256px to the compact maximum, with no 37..255px intermediate widths, no
+      compact from 112px to the compact maximum, with no 37..111px intermediate widths, no
       full-card mode, no width threshold constant and no list-mode helper.
 - [x] `AGENT_SPLIT_RAIL_WIDTH_PX` is 36 and `AGENT_SPLIT_RAIL_RELEASE_PX` is 6;
-      `AGENT_SPLIT_MIN_LEFT_PX` stays 256 and `agentSplitWidthBounds` returns compact bounds.
-      `agentSplitClampWidth` maps invalid values to 352, values below 256 to 36 and compact
-      values into the compact bounds; `agentSplitIsRail` detects rail widths.
-- [x] `agentSplitKeyboardWidth` steps compact by 16px per arrow, snaps compact-left below 256px
-      to 36px, keeps ArrowLeft at 36px, snaps ArrowRight from 36px to the compact minimum and
-      clamps compact rights at the maximum; unknown keys leave width unchanged.
-- [x] Pointer drag snaps a compact raw width below 256px to 36px with drag rebase, holds the
-      rail through left and at most 6px right movement, snaps straight to 256px beyond the
+      `AGENT_SPLIT_MIN_LEFT_PX` is 112 and `agentSplitWidthBounds` returns compact bounds
+      `{min: 112, max}`. `agentSplitClampWidth` maps invalid values to 352, values below 112 to
+      36 and compact values into the compact bounds; `agentSplitIsRail` detects rail widths
+      below 112px, and stored 100/111 -> 36, stored 112 opens compact at 112.
+- [x] `agentSplitKeyboardWidth` steps compact by 16px per arrow, snaps compact-left below 112px
+      to 36px (128 -> 112, 112 -> 36), keeps ArrowLeft at 36px, snaps ArrowRight from 36px to
+      the compact minimum 112px and clamps compact rights at the maximum; unknown keys leave
+      width unchanged.
+- [x] Pointer drag snaps a compact raw width below 112px to 36px with drag rebase, holds the
+      rail through left and at most 6px right movement, snaps straight to 112px beyond the
       dead zone with drag rebase, continues widening smoothly and persists the snapped width
       on pointerup while keeping pointer capture guards.
-- [x] `applyAgentSplitWidth` toggles `agents-split-rail` on `#agents-split`, sets only the
-      CSS left width and handle aria bounds (`aria-valuemin` 36, compact `aria-valuemax`,
-      `aria-valuenow` current width); stored 36px reopens the rail, reset returns to 352px
-      compact without the rail class, and resize and keyboard use the same clamp and class
-      projection.
+- [x] `applyAgentSplitWidth` toggles `agents-split-rail` and `agents-split-narrow-compact`
+      (compact 112..255px only) on `#agents-split`, sets only the CSS left width and handle
+      aria bounds (`aria-valuemin` 36, compact `aria-valuemax`, `aria-valuenow` current width);
+      stored 36px reopens the rail, stored 100px clamps to 36px, stored 112px opens compact,
+      reset returns to 352px compact without either class, and resize and keyboard use the
+      same clamp and class projection.
 - [x] The session title carries `data-kind` with a single kind letter (`W` Worker, `T`
       attached ticket, `C` plain chat, priority W > T > C, no `WT` dual badge) and a session
       tone class; `sessionButton.title` remains the session name.
@@ -147,6 +160,12 @@ Agents table are unchanged.
       section badge, compact section pager; the first session cell keeps `overflow: visible`
       so tile overhangs (Worker live dot and rail unread dot) render unclipped while the
       session title still truncates through existing min-width/max-width and button ellipsis.
+- [x] Narrow compact CSS (112..255px, scoped under the desktop split narrow compact class):
+      rows stay in the compact two-line layout with no horizontal overflow at 112px; section
+      header hides count, shrinks gap/padding, ellipsises badge/title, hides pager info,
+      shrinks pager buttons to 14px and hides single-page pagers while multi-page controls
+      remain usable; Home cell removes the 23px indent; status cell keeps max-width 60% and
+      pill/state labels ellipsise; title truncates through button ellipsis.
 - [x] Icon rail CSS (variant C, scoped under the desktop split rail class): centered transparent
       borderless row with 30px minimum height, 5px 4px padding, 7px radius, hover surface-alt
       with inset border ring, selected accent highlight, `tr:focus-within` accent outline,
@@ -178,11 +197,12 @@ Agents table are unchanged.
       (fixed kind tile colours, rail variant C overlay marker, unread dot, hidden text, pager),
       rail tooltips and single-page pager marking in rendered split rows, Worker live dot
       helper cases and rendered active/finishing/finished/paused/T/C rows, Worker live dot CSS
-      pulse/reduced-motion/scoping and rail unread bottom-left placement, status pill rendering
-      and detached non-pill suppression, unchanged narrow and full-width status cells, the
-      split width clamp, rail detection, keyboard snapping, pointer compact-to-rail snap, rail
-      dead zone, rail-to-compact snap, continued widening, persistence, reset, resize and
-      storage 36px reopen behavior.
+      pulse/reduced-motion/scoping and rail unread bottom-left placement, narrow compact CSS
+      header/truncation contract and class toggling, status pill rendering and detached
+      non-pill suppression, unchanged narrow and full-width status cells, the 112px compact
+      width clamp, rail detection, keyboard snapping (128 -> 112 -> 36 and 36 -> 112), pointer
+      compact-to-rail snap below 112px, rail dead zone, rail-to-compact snap to 112px,
+      continued widening, persistence, reset, resize and stored 36/100/112 behavior.
 - [x] `PATH="/Users/photon/sdk/go1.26.5/bin:$PATH" ./scripts/check.sh` passes.
 
 ## Out of Scope
