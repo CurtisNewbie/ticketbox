@@ -10,11 +10,13 @@ import (
 )
 
 const (
-	prototypeHintLine       = "\nHint: use the ticketbox skill for prototyping."
-	prototypeSuggestionLine = "\nSuggestion: use the ticketbox skill for prototyping."
+	prototypeHintText       = "> Hint: use the ticketbox skill for prototyping."
+	prototypeSuggestionText = "> Suggestion: use the ticketbox skill for prototyping."
+	prototypeHintLine       = "\n\n" + prototypeHintText
+	prototypeSuggestionLine = "\n\n" + prototypeSuggestionText
 )
 
-var prototypeSuggestionPrompt = strings.TrimPrefix(prototypeSuggestionLine, "\n")
+var prototypeSuggestionPrompt = prototypeSuggestionText
 
 var prototypeKeywords = []string{
 	"prototype",

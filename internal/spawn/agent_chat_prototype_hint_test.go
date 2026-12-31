@@ -88,7 +88,7 @@ func TestSendAgentChatMessageAppendsHintForUserKeywordAndMarksHinted(t *testing.
 	}
 
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "Make a Prototype please\nHint: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != "Make a Prototype please\n\n> Hint: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want trimmed prompt with Hint line", texts)
 	}
 	if !prototypeHintSent(t, db, "ses_hint") {
@@ -114,7 +114,7 @@ func TestSendAgentChatMessageAppendsSuggestionWhenAssistantMatchedKeywordAndRepl
 		t.Fatalf("SendAgentChatMessage: %v", err)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "yes, make a demo please\nSuggestion: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != "yes, make a demo please\n\n> Suggestion: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want Suggestion line", texts)
 	}
 	if !prototypeHintSent(t, db, "ses_suggest") {
@@ -164,7 +164,7 @@ func TestReplyAgentChatFormSendsFormReplyThenSuggestionFollowUpAndMarksHinted(t 
 	if err := json.Unmarshal(requests[promptIdx].Body, &payload); err != nil {
 		t.Fatalf("decode follow-up prompt %q: %v", string(requests[promptIdx].Body), err)
 	}
-	if payload["text"] != "Suggestion: use the ticketbox skill for prototyping." || payload["delivery"] != "steer" || payload["resume"] != true {
+	if payload["text"] != "> Suggestion: use the ticketbox skill for prototyping." || payload["delivery"] != "steer" || payload["resume"] != true {
 		t.Fatalf("follow-up payload = %#v", payload)
 	}
 	if _, hasID := payload["id"]; hasID {
@@ -198,7 +198,7 @@ func TestNewChatFirstMessageKeywordAppendsHintAndMarksHinted(t *testing.T) {
 	if err := json.Unmarshal([]byte(prompt.Body), &payload); err != nil {
 		t.Fatalf("decode prompt: %v", err)
 	}
-	want := wantBuiltinTicketboxPrompt + "\n\nextra spawn prompt\n\nBuild a prototype\nHint: use the ticketbox skill for prototyping."
+	want := wantBuiltinTicketboxPrompt + "\n\nextra spawn prompt\n\nBuild a prototype\n\n> Hint: use the ticketbox skill for prototyping."
 	if payload.Text != want {
 		t.Fatalf("prompt text = %q, want %q", payload.Text, want)
 	}
@@ -254,7 +254,7 @@ func TestSendAgentChatMessageFailedDeliveryLeavesHintForRetry(t *testing.T) {
 		t.Fatalf("retry send: %v", err)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 2 || texts[1] != "make a demo\nHint: use the ticketbox skill for prototyping." {
+	if len(texts) != 2 || texts[1] != "make a demo\n\n> Hint: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want retry with Hint line", texts)
 	}
 	if !prototypeHintSent(t, db, "ses_hint_retry") {
@@ -298,7 +298,7 @@ func TestSendAgentChatMessagePrototypeKeywordWholeWordAndCaseMatching(t *testing
 			}
 			wantText := c.text
 			if c.want {
-				wantText += "\nHint: use the ticketbox skill for prototyping."
+				wantText += "\n\n> Hint: use the ticketbox skill for prototyping."
 			}
 			if texts[0] != wantText {
 				t.Fatalf("prompt text = %q, want %q", texts[0], wantText)
@@ -322,7 +322,7 @@ func TestSendAgentChatMessageImagePromptsWithAndWithoutKeyword(t *testing.T) {
 		t.Fatalf("image keyword send: %v", err)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "show a demo\nHint: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != "show a demo\n\n> Hint: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want Hint with image prompt", texts)
 	}
 	if !prototypeHintSent(t, db, "ses_img") {
@@ -477,7 +477,7 @@ func TestSendAgentChatMessageDetectsQuestionToolInputAndPendingFormFields(t *tes
 			texts := prototypeHintPromptTexts(t, oc)
 			wantText := "ok"
 			if c.wantHint {
-				wantText += "\nSuggestion: use the ticketbox skill for prototyping."
+				wantText += "\n\n> Suggestion: use the ticketbox skill for prototyping."
 			}
 			if len(texts) != 1 || texts[0] != wantText {
 				t.Fatalf("prompt texts = %q, want %q", texts, wantText)
@@ -521,7 +521,7 @@ func TestSendAgentChatMessageEvidenceReadFailureDoesNotBlockSendAndUserKeywordSt
 		t.Fatalf("SendAgentChatMessage: %v", err)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "make a demo\nHint: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != "make a demo\n\n> Hint: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want Hint despite read failures", texts)
 	}
 	if !prototypeHintSent(t, db, "ses_read_fail") {
@@ -620,7 +620,7 @@ func TestReplyAgentChatFormFollowUpFailureKeepsReplySuccessAndMarksHinted(t *tes
 	if res.SessionId != "ses_form_followup_fail" || res.FormId != "frm_1" {
 		t.Fatalf("result = %+v, want echo", res)
 	}
-	if texts := prototypeHintPromptTexts(t, oc); len(texts) != 1 || texts[0] != "Suggestion: use the ticketbox skill for prototyping." {
+	if texts := prototypeHintPromptTexts(t, oc); len(texts) != 1 || texts[0] != "> Suggestion: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want one suggestion follow-up attempt", texts)
 	}
 	if !prototypeHintSent(t, db, "ses_form_followup_fail") {
@@ -692,7 +692,7 @@ func TestReplyAgentChatFormDetectsAssistantMessageKeyword(t *testing.T) {
 		t.Fatalf("ReplyAgentChatForm: %v", err)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "Suggestion: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != "> Suggestion: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want suggestion follow-up", texts)
 	}
 }
@@ -800,7 +800,7 @@ func TestSendAgentChatMessageAssistantEvidenceSpansMessagePages(t *testing.T) {
 			texts := prototypeHintPromptTexts(t, oc)
 			wantText := "ok"
 			if c.wantHint {
-				wantText += "\nSuggestion: use the ticketbox skill for prototyping."
+				wantText += "\n\n> Suggestion: use the ticketbox skill for prototyping."
 			}
 			if len(texts) != 1 || texts[0] != wantText {
 				t.Fatalf("prompt texts = %q, want %q", texts, wantText)
@@ -844,7 +844,7 @@ func TestReplyAgentChatFormFollowUpCommitsActiveRevertThroughNormalPromptPath(t 
 		t.Fatalf("requests = %+v, want revert commit before suggestion follow-up prompt", requests)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "Suggestion: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != "> Suggestion: use the ticketbox skill for prototyping." {
 		t.Fatalf("prompt texts = %q, want suggestion follow-up", texts)
 	}
 }

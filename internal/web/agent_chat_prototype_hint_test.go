@@ -50,7 +50,7 @@ func TestAgentChatSendEndpointCarriesPrototypeHintAndKeepsResponseShape(t *testi
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["text"] != "make a prototype\nHint: use the ticketbox skill for prototyping." || len(payload) != 3 {
+	if payload["text"] != "make a prototype\n\n> Hint: use the ticketbox skill for prototyping." || len(payload) != 3 {
 		t.Fatalf("prompt payload = %#v, want trimmed text with Hint line and no extra fields", payload)
 	}
 	row, found, err := ticket.FindAgentChatRow(miso.EmptyRail(), testDB, "ses_web_hint")
@@ -101,7 +101,7 @@ func TestAgentChatFormReplyEndpointSendsPrototypeSuggestionFollowUp(t *testing.T
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode follow-up payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["text"] != "Suggestion: use the ticketbox skill for prototyping." || payload["delivery"] != "steer" || payload["resume"] != true {
+	if payload["text"] != "> Suggestion: use the ticketbox skill for prototyping." || payload["delivery"] != "steer" || payload["resume"] != true {
 		t.Fatalf("follow-up payload = %#v", payload)
 	}
 	if _, hasID := payload["id"]; hasID {
@@ -146,7 +146,7 @@ func TestAgentChatNewEndpointFirstMessageCarriesPrototypeHint(t *testing.T) {
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	want := wantBuiltinTicketboxPrompt + "\n\nbuild a demo\nHint: use the ticketbox skill for prototyping."
+	want := wantBuiltinTicketboxPrompt + "\n\nbuild a demo\n\n> Hint: use the ticketbox skill for prototyping."
 	if payload.Text != want {
 		t.Fatalf("prompt text = %q, want %q", payload.Text, want)
 	}
