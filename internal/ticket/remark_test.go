@@ -173,7 +173,7 @@ func TestRemarkRejectedForOtherTargets(t *testing.T) {
 }
 
 func TestTicketEntryCarriesEmptyRemarks(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	created, err := Create(rail, db, CreateParam{Title: "t", Home: "h", Description: "d", Status: StatusDraft})

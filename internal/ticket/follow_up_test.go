@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
 )
@@ -16,7 +17,7 @@ import (
 const unknownTicketId = "20123456789ABCDEFGHJKMNPQR0"
 
 func TestCreateFollowUpTicketStoresReferenceAndEntryExposesIDOnly(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "next-repo", "previous-repo", "repo")
 	rail := miso.EmptyRail()
 
 	previous, err := Create(rail, db, CreateParam{
@@ -95,7 +96,7 @@ func TestCreateFollowUpTicketStoresReferenceAndEntryExposesIDOnly(t *testing.T) 
 }
 
 func TestCreateFollowUpTicketRejectsMissingDeletedAndInvalidPrevious(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "repo")
 	rail := miso.EmptyRail()
 
 	previous, err := Create(rail, db, CreateParam{
@@ -160,7 +161,7 @@ func TestCreateFollowUpTicketRejectsMissingDeletedAndInvalidPrevious(t *testing.
 }
 
 func TestFollowUpReferenceSurvivesUpdateStatusDeleteRestoreAndAllowsManyAndChains(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "repo", "repo2")
 	rail := miso.EmptyRail()
 
 	previous, err := Create(rail, db, CreateParam{
@@ -268,7 +269,7 @@ func TestFollowUpReferenceSurvivesUpdateStatusDeleteRestoreAndAllowsManyAndChain
 }
 
 func TestGetTicketReturnsNonDeletedAndDeletedEntriesAndValidatesID(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "repo", "repo2")
 	rail := miso.EmptyRail()
 
 	previous, err := Create(rail, db, CreateParam{
@@ -372,6 +373,10 @@ func TestAutoMigrateAddsFollowUpOfToExistingRows(t *testing.T) {
 	if err := AutoMigrate(db); err != nil {
 		t.Fatalf("second migrate legacy table: %v", err)
 	}
+	if err := homeoption.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate home options: %v", err)
+	}
+	seedHomeOption(t, db, "repo")
 	var followUpOf string
 	if err := db.Raw(`SELECT follow_up_of FROM ticket WHERE record_id = ?`, legacyId).Scan(&followUpOf).Error; err != nil {
 		t.Fatalf("select legacy follow_up_of: %v", err)

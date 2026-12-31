@@ -264,7 +264,8 @@ func TestTicketEntryResponsesOmitCommentsAndSearchIgnoresThem(t *testing.T) {
 		}
 	}
 
-	createRec := serve(t, engine, http.MethodPost, "/ticket/create", `{"title":"Alpha","home":"ticketbox","description":"d","status":"draft"}`)
+	home := ensureWebHomeOption(t, "ticketbox")
+	createRec := serve(t, engine, http.MethodPost, "/ticket/create", fmt.Sprintf(`{"title":"Alpha","home":%q,"description":"d","status":"draft"}`, home))
 	createResp := decodeResp[ticket.Entry](t, createRec)
 	if createResp.Error {
 		t.Fatalf("create: %+v", createResp)
@@ -278,7 +279,7 @@ func TestTicketEntryResponsesOmitCommentsAndSearchIgnoresThem(t *testing.T) {
 	}
 
 	checkEntry("list", http.MethodGet, "/ticket/list", "")
-	checkEntry("update", http.MethodPost, "/ticket/update", fmt.Sprintf(`{"id":%q,"title":"Beta","home":"ticketbox","description":"d"}`, id))
+	checkEntry("update", http.MethodPost, "/ticket/update", fmt.Sprintf(`{"id":%q,"title":"Beta","home":%q,"description":"d"}`, id, home))
 	checkEntry("status", http.MethodPost, "/ticket/status", fmt.Sprintf(`{"id":%q,"status":"ready","remark":""}`, id))
 	checkEntry("delete", http.MethodPost, "/ticket/delete", fmt.Sprintf(`{"id":%q}`, id))
 	checkEntry("deleted list", http.MethodGet, "/ticket/deleted", "")

@@ -46,7 +46,8 @@ func recurrenceWindow() (int64, int64) {
 
 func postCreateRecurring(t *testing.T, engine *gin.Engine, status, recurrence string, start, end int64) miso.GnResp[recurrenceEntryJSON] {
 	t.Helper()
-	body := fmt.Sprintf(`{"title":"Recurring","home":"ticketbox","description":"d","status":%q,"recurrence":%q,"recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, status, recurrence, start, end)
+	home := ensureWebHomeOption(t, "ticketbox")
+	body := fmt.Sprintf(`{"title":"Recurring","home":%q,"description":"d","status":%q,"recurrence":%q,"recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, home, status, recurrence, start, end)
 	return decodeResp[recurrenceEntryJSON](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 }
 

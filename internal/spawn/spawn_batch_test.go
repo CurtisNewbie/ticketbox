@@ -91,7 +91,7 @@ func setupBatchSpawn(t *testing.T) (miso.Rail, *gorm.DB, *recordingLauncher, str
 
 func createReadyTicket(t *testing.T, rail miso.Rail, db *gorm.DB, home, title string) ticket.Entry {
 	t.Helper()
-	created, err := ticket.Create(rail, db, ticket.CreateParam{
+	created, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: title, Home: home, Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -199,7 +199,7 @@ func TestSpawnBatchRejectsInvalidTicketsBeforeLaunching(t *testing.T) {
 	rail, db, launcher, _ := setupBatchSpawn(t)
 	ready := createReadyTicket(t, rail, db, "ticketbox", "t")
 	otherHome := createReadyTicket(t, rail, db, "other", "t")
-	draft, err := ticket.Create(rail, db, ticket.CreateParam{
+	draft, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "d", Home: "ticketbox", Description: "d", Status: ticket.StatusDraft,
 	})
 	if err != nil {

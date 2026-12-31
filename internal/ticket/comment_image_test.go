@@ -73,7 +73,7 @@ func TestAppendCommentBindsOrderedImagesInImageOnlyComment(t *testing.T) {
 }
 
 func TestAppendCommentImageValidationFailuresAreAtomic(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	target := seedTicket(t, db, StatusReady)
 
@@ -189,7 +189,7 @@ func assertCommentStateUnchanged(t *testing.T, rail miso.Rail, db *gorm.DB, tick
 }
 
 func TestCommentImagesCannotBecomeDescriptionOrUnsavedEditImages(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	target := seedTicket(t, db, StatusDraft)
 	img := uploadDomainImage(t, rail, db, "comment.png", imageTestPNG())

@@ -26,7 +26,7 @@ func ticketThroughList(t *testing.T, rail miso.Rail, db *gorm.DB, id string) Ent
 }
 
 func TestUpdatePersistsEachField(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "Portal")
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusDraft)
 	time.Sleep(10 * time.Millisecond)
@@ -34,7 +34,7 @@ func TestUpdatePersistsEachField(t *testing.T) {
 	entry, err := Update(rail, db, UpdateParam{
 		RecordId:    seeded.RecordId,
 		Title:       "  Edited title  ",
-		Home:        "  portal  ",
+		Home:        "  Portal  ",
 		Description: "  Edited description  ",
 	})
 	if err != nil {
@@ -43,8 +43,8 @@ func TestUpdatePersistsEachField(t *testing.T) {
 	if entry.Title != "Edited title" {
 		t.Fatalf("title = %q, want trimmed %q", entry.Title, "Edited title")
 	}
-	if entry.Home != "portal" {
-		t.Fatalf("home = %q, want trimmed %q", entry.Home, "portal")
+	if entry.Home != "Portal" {
+		t.Fatalf("home = %q, want trimmed %q", entry.Home, "Portal")
 	}
 	if entry.Description != "Edited description" {
 		t.Fatalf("description = %q, want trimmed %q", entry.Description, "Edited description")
@@ -54,7 +54,7 @@ func TestUpdatePersistsEachField(t *testing.T) {
 	}
 
 	stored := ticketThroughList(t, rail, db, seeded.RecordId)
-	if stored.Title != "Edited title" || stored.Home != "portal" || stored.Description != "Edited description" {
+	if stored.Title != "Edited title" || stored.Home != "Portal" || stored.Description != "Edited description" {
 		t.Fatalf("stored ticket = %+v, want the edited title, home and description", stored)
 	}
 	if stored.Status != StatusDraft {
@@ -63,7 +63,7 @@ func TestUpdatePersistsEachField(t *testing.T) {
 }
 
 func TestUpdateRejectsBlankTitleAndHome(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusDraft)
 
@@ -86,10 +86,11 @@ func TestUpdateRejectsBlankTitleAndHome(t *testing.T) {
 }
 
 func TestUpdateRejectsOverlongTitleAndHome(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	atLimit := strings.Repeat("x", MaxTitleLen)
+	seedHomeOption(t, db, atLimit)
 	if _, err := Update(rail, db, UpdateParam{
 		RecordId: seedTicket(t, db, StatusDraft).RecordId, Title: atLimit, Home: atLimit, Description: "d",
 	}); err != nil {
@@ -110,7 +111,7 @@ func TestUpdateRejectsOverlongTitleAndHome(t *testing.T) {
 }
 
 func TestUpdateAcceptsClearedDescription(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusReady)
 
@@ -127,7 +128,7 @@ func TestUpdateAcceptsClearedDescription(t *testing.T) {
 }
 
 func TestUpdateRejectsReadOnlyTickets(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "edited")
 	rail := miso.EmptyRail()
 
 	done := seedTicket(t, db, StatusDone)
@@ -159,7 +160,7 @@ func TestUpdateRejectsReadOnlyTickets(t *testing.T) {
 }
 
 func TestUpdateUnknownId(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	_, err := Update(rail, db, UpdateParam{RecordId: "424242", Title: "t", Home: "h", Description: "d"})
@@ -169,7 +170,7 @@ func TestUpdateUnknownId(t *testing.T) {
 }
 
 func TestUpdateValidatesBeforeLookup(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	_, err := Update(rail, db, UpdateParam{RecordId: "424242", Title: " ", Home: "h", Description: "d"})
@@ -179,7 +180,7 @@ func TestUpdateValidatesBeforeLookup(t *testing.T) {
 }
 
 func TestUpdateReadOnlyPrecedesImageIdsValidation(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusDone)
 

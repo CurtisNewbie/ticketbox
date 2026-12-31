@@ -268,6 +268,7 @@ func TestCommentEventSkipsTicketWithoutCurrentAttachment(t *testing.T) {
 	engine := newRouter()
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
+	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
 	tk := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 
 	before := postCommentWithImages(t, engine, map[string]any{
@@ -281,7 +282,6 @@ func TestCommentEventSkipsTicketWithoutCurrentAttachment(t *testing.T) {
 
 	launcher := newFakeLauncher()
 	withSpawnLauncher(t, launcher)
-	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
 	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
 	launcher.windowId = "@7"
 	spawnResp := spawnResult(t, engine, tk.RecordId)

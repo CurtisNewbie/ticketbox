@@ -277,10 +277,10 @@ func requireEmptyImages(t *testing.T, label string, images []imageMetaResp) {
 func TestTicketEntriesIncludeEmptyImagesArray(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
 
-	created := decodeEntryImages(t, serve(t, engine, http.MethodPost, "/ticket/create", `{
-		"title":"t","home":"ticketbox","description":"d","status":"ready"
-	}`))
+	body := fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"ready"}`, home)
+	created := decodeEntryImages(t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 	requireEmptyImages(t, "create", created.Images)
 
 	listed := decodeResp[ticketListImagesData](t, serve(t, engine, http.MethodGet, "/ticket/list", ""))
@@ -540,9 +540,10 @@ func TestUpdateTicketEndpointReadOnlyAndDeletedRejectImageChanges(t *testing.T) 
 
 func createTicketWithImages(t *testing.T, engine *gin.Engine, status string, imageIds []string) miso.GnResp[ticketEntryImagesResp] {
 	t.Helper()
+	home := ensureWebHomeOption(t, "ticketbox")
 	body, err := json.Marshal(map[string]any{
 		"title":       "Ticket with images",
-		"home":        "ticketbox",
+		"home":        home,
 		"description": "describe",
 		"status":      status,
 		"imageIds":    imageIds,

@@ -10,7 +10,7 @@ import (
 )
 
 func TestAppendCommentIncrementsUnreadAndMarkReadResetsIt(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	created, err := Create(rail, db, CreateParam{
 		Title: "Ticket", Home: "ticketbox", Description: "desc", Status: StatusReady,
@@ -54,7 +54,7 @@ func TestAppendCommentIncrementsUnreadAndMarkReadResetsIt(t *testing.T) {
 }
 
 func TestUserAppendAdvancesTotalAndLastReadKeepingUnreadUnchanged(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	created, err := Create(rail, db, CreateParam{
 		Title: "Ticket", Home: "ticketbox", Description: "desc", Status: StatusReady,

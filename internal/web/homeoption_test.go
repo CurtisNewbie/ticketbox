@@ -13,6 +13,7 @@ import (
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/idutil"
 	"github.com/gin-gonic/gin"
 )
 
@@ -402,13 +403,13 @@ func TestHomeOptionMutationsLeaveTicketsUnchanged(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 
-	ticketRec := serve(t, engine, http.MethodPost, "/ticket/create", `{"title":"t","home":"ticketbox","description":"d","status":"draft"}`)
-	if ticketRec.Code != http.StatusOK {
-		t.Fatalf("create ticket: %d %s", ticketRec.Code, ticketRec.Body.String())
-	}
 	created := postHomeOptionCreate(t, engine, "ticketbox")
 	if created.Error {
 		t.Fatalf("create home option: %+v", created)
+	}
+	ticketRec := serve(t, engine, http.MethodPost, "/ticket/create", `{"title":"t","home":"ticketbox","description":"d","status":"draft"}`)
+	if ticketRec.Code != http.StatusOK {
+		t.Fatalf("create ticket: %d %s", ticketRec.Code, ticketRec.Body.String())
 	}
 	if resp := postHomeOptionUpdate(t, engine, created.Data.ID, "portal"); resp.Error {
 		t.Fatalf("rename home option: %+v", resp)
@@ -592,14 +593,35 @@ func TestHomeOptionCreateAndUpdateValidateAndExpandAbsolutePath(t *testing.T) {
 	}
 }
 
-func createTicketWithHomeEndpoint(t *testing.T, engine *gin.Engine, home string) ticket.Entry {
+func createTicketWithActiveHomeEndpoint(t *testing.T, engine *gin.Engine, home string) ticket.Entry {
 	t.Helper()
 	body := fmt.Sprintf(`{"title":%q,"home":%q,"description":"d","status":"draft"}`, "Ticket "+home, home)
 	resp := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 	if resp.Error {
 		t.Fatalf("create ticket home %q: %+v", home, resp)
 	}
+	if resp.Data.Home != home {
+		t.Fatalf("created ticket home = %q, want %q", resp.Data.Home, home)
+	}
 	return resp.Data
+}
+
+func seedHistoricalWebTicket(t *testing.T, home string) ticket.Entry {
+	t.Helper()
+	zero := 0
+	tk := ticket.Ticket{
+		RecordId:             idutil.New(),
+		Title:                "Historical " + home,
+		Home:                 home,
+		Description:          "d",
+		Status:               ticket.StatusDraft,
+		CommentCount:         &zero,
+		LastReadCommentCount: &zero,
+	}
+	if err := testDB.Create(&tk).Error; err != nil {
+		t.Fatalf("seed historical ticket home %q: %v", home, err)
+	}
+	return ticket.Entry{RecordId: tk.RecordId, Title: tk.Title, Home: tk.Home, Description: tk.Description, Status: tk.Status}
 }
 
 func TestHomeOptionListEndpointRanksByNonDeletedTicketCount(t *testing.T) {
@@ -613,10 +635,10 @@ func TestHomeOptionListEndpointRanksByNonDeletedTicketCount(t *testing.T) {
 		t.Fatalf("create options: %+v / %+v / %+v", other, ticketbox, portal)
 	}
 
-	createTicketWithHomeEndpoint(t, engine, "TICKETBOX")
-	createTicketWithHomeEndpoint(t, engine, "ticketbox")
-	createTicketWithHomeEndpoint(t, engine, "portal")
-	portalDeleted := createTicketWithHomeEndpoint(t, engine, "Portal")
+	seedHistoricalWebTicket(t, "TICKETBOX")
+	createTicketWithActiveHomeEndpoint(t, engine, "ticketbox")
+	createTicketWithActiveHomeEndpoint(t, engine, "portal")
+	portalDeleted := seedHistoricalWebTicket(t, "Portal")
 	if rec := serve(t, engine, http.MethodPost, "/ticket/delete", fmt.Sprintf(`{"id":%q}`, portalDeleted.RecordId)); rec.Code != http.StatusOK {
 		t.Fatalf("delete ticket: %d %s", rec.Code, rec.Body.String())
 	}

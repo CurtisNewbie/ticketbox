@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/editdraft"
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
@@ -38,6 +39,9 @@ func newServerTestDB(t *testing.T) *gorm.DB {
 	}
 	if err := editdraft.AutoMigrate(db); err != nil {
 		t.Fatalf("migrate editdraft: %v", err)
+	}
+	if err := homeoption.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate home option: %v", err)
 	}
 	return db
 }

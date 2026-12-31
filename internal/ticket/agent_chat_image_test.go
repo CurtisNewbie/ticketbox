@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoadAgentChatImagesReturnsUnboundInOrderAndRejectsInvalidIds(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.jpg", imageTestJPEG())
@@ -95,7 +95,7 @@ func TestLoadAgentChatImagesReturnsUnboundInOrderAndRejectsInvalidIds(t *testing
 }
 
 func TestDeleteUnboundImagesForAgentChatLeavesAttachedUntouched(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	staged := uploadDomainImage(t, rail, db, "staged.png", imageTestPNG())
 	descImg := uploadDomainImage(t, rail, db, "desc.png", imageTestPNG())

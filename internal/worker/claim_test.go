@@ -14,6 +14,7 @@ import (
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
+	"github.com/curtisnewbie/miso/util/idutil"
 	"gorm.io/gorm"
 )
 
@@ -162,13 +163,35 @@ func (f *fakeWorkerLauncher) lastWindow(t *testing.T) spawn.WindowRequest {
 
 func createWorkerTicket(t *testing.T, rail miso.Rail, db *gorm.DB, home, title, status string) ticket.Entry {
 	t.Helper()
-	entry, err := ticket.Create(rail, db, ticket.CreateParam{
-		Title: title, Home: home, Description: "d", Status: status,
-	})
+	trimmedHome := strings.TrimSpace(home)
+	opt, found, err := homeoption.FindActiveByName(rail, db, trimmedHome)
 	if err != nil {
-		t.Fatalf("create ticket %q: %v", title, err)
+		t.Fatalf("find home option for home %q: %v", home, err)
 	}
-	return entry
+	if found {
+		entry, err := ticket.Create(rail, db, ticket.CreateParam{
+			Title: title, Home: opt.Name, Description: "d", Status: status,
+		})
+		if err != nil {
+			t.Fatalf("create ticket %q: %v", title, err)
+		}
+		if trimmedHome != opt.Name {
+			if err := db.Exec("UPDATE "+ticket.TableTicket+" SET home = ? WHERE record_id = ?", trimmedHome, entry.RecordId).Error; err != nil {
+				t.Fatalf("set historical ticket home %q: %v", trimmedHome, err)
+			}
+			entry.Home = trimmedHome
+		}
+		return entry
+	}
+	zero := 0
+	tk := ticket.Ticket{
+		RecordId: idutil.New(), Title: title, Home: trimmedHome, Description: "d", Status: status,
+		CommentCount: &zero, LastReadCommentCount: &zero,
+	}
+	if err := db.Create(&tk).Error; err != nil {
+		t.Fatalf("seed historical ticket %q: %v", title, err)
+	}
+	return ticket.Entry{RecordId: tk.RecordId, Title: tk.Title, Home: tk.Home, Description: tk.Description, Status: tk.Status}
 }
 
 func settleTickets() {

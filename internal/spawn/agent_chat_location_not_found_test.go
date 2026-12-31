@@ -43,7 +43,7 @@ func seedAgentChatWithHome(t *testing.T, db *gorm.DB, sessionId, home string) {
 
 func attachTicketHomeToSession(t *testing.T, rail miso.Rail, db *gorm.DB, sessionId, home string) {
 	t.Helper()
-	created, err := ticket.Create(rail, db, ticket.CreateParam{
+	created, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Attached ticket", Home: home, Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {

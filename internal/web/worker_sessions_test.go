@@ -84,8 +84,9 @@ func TestWorkerSessionsEndpointValidationAndHomeOptionNotFound(t *testing.T) {
 
 func createTitledTicket(t *testing.T, engine *gin.Engine, title, home string) ticket.Entry {
 	t.Helper()
+	activeHome := ensureWebHomeOption(t, home)
 	body, err := json.Marshal(map[string]string{
-		"title": title, "home": home, "description": "d", "status": ticket.StatusReady,
+		"title": title, "home": activeHome, "description": "d", "status": ticket.StatusReady,
 	})
 	if err != nil {
 		t.Fatalf("marshal ticket: %v", err)
@@ -293,15 +294,15 @@ func TestWorkerSessionsEndpointReturnsContractFieldsNewestFirstAndDeletedTicketH
 	prepare(t)
 	engine := newRouter()
 	opt := createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "")
-	active := createTitledTicket(t, engine, "Active ticket", "ticketbox")
+	active := createTitledTicket(t, engine, "Active ticket", "Ticketbox")
 	if resp := postStatusRemark(t, engine, active.RecordId, ticket.StatusFollowed, "session=ses_active"); resp.Error {
 		t.Fatalf("follow active ticket: %+v", resp)
 	}
-	finished := createTitledTicket(t, engine, "Finished ticket", "ticketbox")
+	finished := createTitledTicket(t, engine, "Finished ticket", "Ticketbox")
 	if resp := postStatus(t, engine, finished.RecordId, ticket.StatusClosed); resp.Error {
 		t.Fatalf("close finished ticket: %+v", resp)
 	}
-	deleted := createTitledTicket(t, engine, "Deleted ticket", "ticketbox")
+	deleted := createTitledTicket(t, engine, "Deleted ticket", "Ticketbox")
 	if resp := postID(t, engine, "/ticket/delete", deleted.RecordId); resp.Error {
 		t.Fatalf("delete ticket: %+v", resp)
 	}

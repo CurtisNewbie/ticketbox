@@ -288,9 +288,11 @@ creates nothing.
 The request fields are:
 
 - `title` — required; non-empty after trimming, at most 512 characters.
-- `home` — required; non-empty after trimming, at most 512 characters. It is the repo or place the
-  work belongs to. When unsure which home to use, call `GET /home-option/list`, show the active
-  Home Option names to the user, and ask which one to use; do not guess. Home stays free text.
+- `home` — required; non-empty after trimming, at most 512 characters. It must be the exact name of
+  an active Home Option. It is the repo or place the work belongs to. To find candidates, call
+  `GET /home-option/list`; when unsure which home to use, show the active Home Option names to the
+  user and ask which one to use; do not guess. A name that differs by case, is unknown, or belongs
+  to a deleted Home Option is rejected with `VALIDATION_FAILED`.
 - `description` — optional; trimmed, may be empty, and has no length cap. It is the approach
   already decided. Include references to the source docs or specs to read, for example when each
   split ticket should read different docs.
@@ -412,8 +414,10 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
 
 - `VALIDATION_FAILED` — `/ticket/list`: negative `page` or `size`, `size` above 200, a `status` that is
   not one of the five; `/home-option/list` has the same paging validation. `/ticket/create`: a blank
-  or over-512-character `title` or `home`, a missing `status`, or a `status` other than `draft` or
-  `ready`. `/ticket/status`: an unknown target status, or a remark on a move that takes
+  or over-512-character `title` or `home`, a `home` that is not an exact active Home Option name, a
+  missing `status`, or a `status` other than `draft` or `ready`. `/ticket/update`: a blank or
+  over-512-character `title` or `home`, or a changed `home` that is not an exact active Home Option
+  name (an unchanged historical `home` is accepted). `/ticket/status`: an unknown target status, or a remark on a move that takes
   none. `/ticket/comments`, `/ticket/comment`, `/ticket/comment/update` and `/ticket/comment/delete`:
   a blank ticket id. `/ticket/comment`: empty content with no images or a `source` other than `agent`
   or `user`. `/ticket/comment/update`: blank comment id or empty content with no resulting images.

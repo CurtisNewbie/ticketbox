@@ -261,7 +261,7 @@ func TestDeleteClearsAgentAttachmentAndRestoreLeavesNone(t *testing.T) {
 }
 
 func TestRecordAgentAttachmentsDoesNotChangeTicketFieldsOrUpdatedAt(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	created, err := Create(rail, db, CreateParam{
 		Title: "Title", Home: "ticketbox", Description: "desc", Status: StatusReady,

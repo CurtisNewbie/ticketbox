@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/paging"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
@@ -421,6 +422,9 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 	if err := validateNewTicket(t); err != nil {
 		return Entry{}, err
 	}
+	if err := validateActiveHome(rail, db, t.Home); err != nil {
+		return Entry{}, err
+	}
 	if len(p.ImageIds) > 0 {
 		unlockImages := LockImageLifecycle()
 		defer unlockImages()
@@ -677,6 +681,11 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 		recurrence.WindowStart != t.RecurrenceWindowStart ||
 		recurrence.WindowEnd != t.RecurrenceWindowEnd) {
 		return Entry{}, readOnlyErr(t)
+	}
+	if home != t.Home {
+		if err := validateActiveHome(rail, db, home); err != nil {
+			return Entry{}, err
+		}
 	}
 	if p.ImageIds != nil {
 		if err := validateImageIds(p.ImageIds); err != nil {
@@ -1115,6 +1124,17 @@ func validateFields(title, home string) error {
 	}
 	if utf8.RuneCountInString(home) > MaxHomeLen {
 		return validationErr("Home must be at most %d characters", MaxHomeLen)
+	}
+	return nil
+}
+
+func validateActiveHome(rail miso.Rail, db *gorm.DB, home string) error {
+	_, found, err := homeoption.FindActiveByExactName(rail, db, home)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return validationErr("Home must be an active Home Option")
 	}
 	return nil
 }

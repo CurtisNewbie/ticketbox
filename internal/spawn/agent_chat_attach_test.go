@@ -788,7 +788,7 @@ func TestAttachAgentChatTmuxUsesChatHomeBeforeAttachedTicketHome(t *testing.T) {
 	if _, err := createFixtureHomeOption(t, rail, db, "ticket-home", ticketDir); err != nil {
 		t.Fatalf("create ticket home option: %v", err)
 	}
-	tk, err := ticket.Create(rail, db, ticket.CreateParam{
+	tk, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Ticket home", Home: "ticket-home", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {

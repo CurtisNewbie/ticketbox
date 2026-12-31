@@ -19,7 +19,7 @@ import (
 
 func createPagingHomeTicket(t *testing.T, rail miso.Rail, db *gorm.DB, title, home string) ticket.Entry {
 	t.Helper()
-	created, err := ticket.Create(rail, db, ticket.CreateParam{
+	created, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: title, Home: home, Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {

@@ -13,13 +13,13 @@ import (
 
 func TestListAgentChatsIncludesAttachedTicketDetailsInAttachedIdOrderAndEmptyForDetached(t *testing.T) {
 	rail, db, _, _, _ := newSessionStatusFixture(t)
-	first, err := ticket.Create(rail, db, ticket.CreateParam{
+	first, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Bravo ticket", Home: "home-b", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
 		t.Fatalf("create first ticket: %v", err)
 	}
-	second, err := ticket.Create(rail, db, ticket.CreateParam{
+	second, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Alpha ticket", Home: "home-a", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -74,7 +74,7 @@ func TestListAgentChatsIncludesAttachedTicketDetailsInAttachedIdOrderAndEmptyFor
 
 func TestListAgentChatsSessionNamePrefersTrimmedOpencodeTitleOverTmuxWindow(t *testing.T) {
 	rail, db, _, checker, oc := newSessionStatusFixture(t)
-	tk, err := ticket.Create(rail, db, ticket.CreateParam{
+	tk, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Titled", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -105,13 +105,13 @@ func TestListAgentChatsSessionNamePrefersTrimmedOpencodeTitleOverTmuxWindow(t *t
 
 func TestListAgentChatsSessionNameFallsBackToTmuxWindowRemarkWindowThenSessionId(t *testing.T) {
 	rail, db, launcher, checker, _ := newSessionStatusFixture(t)
-	oldTicket, err := ticket.Create(rail, db, ticket.CreateParam{
+	oldTicket, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Old", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
 		t.Fatalf("create old ticket: %v", err)
 	}
-	newTicket, err := ticket.Create(rail, db, ticket.CreateParam{
+	newTicket, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "New", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -129,7 +129,7 @@ func TestListAgentChatsSessionNameFallsBackToTmuxWindowRemarkWindowThenSessionId
 	}); err != nil {
 		t.Fatalf("record new attachment: %v", err)
 	}
-	fallbackTicket, err := ticket.Create(rail, db, ticket.CreateParam{
+	fallbackTicket, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Fallback", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -141,7 +141,7 @@ func TestListAgentChatsSessionNameFallsBackToTmuxWindowRemarkWindowThenSessionId
 	}); err != nil {
 		t.Fatalf("record fallback attachment: %v", err)
 	}
-	remarkTicket, err := ticket.Create(rail, db, ticket.CreateParam{
+	remarkTicket, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Remark", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -186,7 +186,7 @@ func TestListAgentChatsSessionNameFallsBackToTmuxWindowRemarkWindowThenSessionId
 
 func TestListAgentChatsTicketSpawnWithoutSpawnStatusKeepsEmptySessionStatus(t *testing.T) {
 	rail, db, launcher, checker, oc := newSessionStatusFixture(t)
-	spawnTicket, err := ticket.Create(rail, db, ticket.CreateParam{
+	spawnTicket, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Spawn without status", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -240,7 +240,7 @@ func TestListAgentChatsTicketSpawnWithoutSpawnStatusKeepsEmptySessionStatus(t *t
 func TestListAgentChatsSucceedsWhenOpencodeUnavailableWithFallbackSessionName(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	rail, db, _, _ := newAgentSpawnFixture(t)
-	tk, err := ticket.Create(rail, db, ticket.CreateParam{
+	tk, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "Unavailable", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {

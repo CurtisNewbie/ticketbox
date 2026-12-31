@@ -318,7 +318,7 @@ func TestNewChatFirstMessageValidationFailuresCreateNothingAndKeepStagedImages(t
 		}},
 		{"attached description image", ErrCodeValidationFailed, func(t *testing.T, rail miso.Rail, db *gorm.DB, fresh ticket.TicketImage) NewChatParam {
 			img := uploadAgentChatSendImage(t, rail, db, "desc.png", append([]byte("\x89PNG\r\n\x1a\n"), []byte("desc")...))
-			if _, err := ticket.Create(rail, db, ticket.CreateParam{
+			if _, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 				Title: "owner", Home: "h", Description: "d", Status: ticket.StatusDraft, ImageIds: []string{img.RecordId},
 			}); err != nil {
 				t.Fatalf("Create owner: %v", err)
@@ -327,7 +327,7 @@ func TestNewChatFirstMessageValidationFailuresCreateNothingAndKeepStagedImages(t
 		}},
 		{"attached comment image", ErrCodeValidationFailed, func(t *testing.T, rail miso.Rail, db *gorm.DB, fresh ticket.TicketImage) NewChatParam {
 			img := uploadAgentChatSendImage(t, rail, db, "comment.png", append([]byte("\x89PNG\r\n\x1a\n"), []byte("comment")...))
-			owner, err := ticket.Create(rail, db, ticket.CreateParam{
+			owner, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 				Title: "owner", Home: "h", Description: "d", Status: ticket.StatusDraft,
 			})
 			if err != nil {

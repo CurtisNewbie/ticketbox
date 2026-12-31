@@ -166,7 +166,7 @@ func TestDownloadImageMissingIdAndUnknownId(t *testing.T) {
 }
 
 func TestCreateAttachesImagesInOrder(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.jpg", imageTestJPEG())
@@ -208,7 +208,7 @@ func assertImageOrder(t *testing.T, label string, got []TicketImage, want []Tick
 }
 
 func TestCreateImageValidationLeavesTicketAndImagesUnchanged(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -269,7 +269,7 @@ func TestCreateImageValidationLeavesTicketAndImagesUnchanged(t *testing.T) {
 }
 
 func TestDescriptionImageLimitErrorMessageIsUnchanged(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	_, err := Create(rail, db, CreateParam{
@@ -286,7 +286,7 @@ func TestDescriptionImageLimitErrorMessageIsUnchanged(t *testing.T) {
 }
 
 func TestCreateRollsBackTicketWhenImageAttachFails(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -324,7 +324,7 @@ func TestCreateRollsBackTicketWhenImageAttachFails(t *testing.T) {
 }
 
 func TestUpdateImageIdsOmittedPreservesAndEmptyRemovesAll(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -364,7 +364,7 @@ func TestUpdateImageIdsOmittedPreservesAndEmptyRemovesAll(t *testing.T) {
 }
 
 func TestUpdatePreservesImageUpdatedAtWhenImageUnchanged(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -422,7 +422,7 @@ func TestUpdatePreservesImageUpdatedAtWhenImageUnchanged(t *testing.T) {
 }
 
 func TestUpdateReplacesImageSetInOrderAndKeepsContiguousPositions(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -469,7 +469,7 @@ func TestUpdateReplacesImageSetInOrderAndKeepsContiguousPositions(t *testing.T) 
 }
 
 func TestUpdateRejectsInvalidImageIdsWithoutChangingTicketOrImages(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "edited", "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -529,7 +529,7 @@ func TestUpdateRejectsInvalidImageIdsWithoutChangingTicketOrImages(t *testing.T)
 }
 
 func TestUpdateRejectsImageChangesOnReadOnlyTickets(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	paths := []struct {
@@ -601,7 +601,7 @@ func TestUpdateRejectsImageChangesOnReadOnlyTickets(t *testing.T) {
 }
 
 func TestUpdateRollsBackFieldsAndImagesOnFailure(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "edited", "h")
 	rail := miso.EmptyRail()
 	a := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	b := uploadDomainImage(t, rail, db, "b.png", imageTestPNG())
@@ -673,7 +673,7 @@ func TestUpdateRollsBackFieldsAndImagesOnFailure(t *testing.T) {
 }
 
 func TestDeleteRestoreKeepImagesAndDownload(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	img := uploadDomainImage(t, rail, db, "kept.png", imageTestPNG())
 

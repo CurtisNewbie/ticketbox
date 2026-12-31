@@ -22,8 +22,9 @@ const (
 
 func postCreateTicket(t *testing.T, engine *gin.Engine, title, home, description, status, followUpOf string) miso.GnResp[ticket.Entry] {
 	t.Helper()
+	activeHome := ensureWebHomeOption(t, home)
 	body := fmt.Sprintf(`{"title":%q,"home":%q,"description":%q,"status":%q,"followUpOf":%q}`,
-		title, home, description, status, followUpOf)
+		title, activeHome, description, status, followUpOf)
 	return decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 }
 
@@ -35,6 +36,7 @@ func getTicket(t *testing.T, engine *gin.Engine, id string) miso.GnResp[ticket.E
 func TestCreateTicketEndpointFollowUpReference(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	nextHome := ensureWebHomeOption(t, "next-repo")
 
 	previous := postCreateTicket(t, engine, "Previous Secret Title", "previous-repo", "previous secret description", ticket.StatusReady, "")
 	if previous.Error {
@@ -42,8 +44,8 @@ func TestCreateTicketEndpointFollowUpReference(t *testing.T) {
 	}
 
 	rec := serve(t, engine, http.MethodPost, "/ticket/create", fmt.Sprintf(
-		`{"title":"Follow-up","home":"next-repo","description":"follow-up desc","status":"draft","followUpOf":%q}`,
-		previous.Data.RecordId,
+		`{"title":"Follow-up","home":%q,"description":"follow-up desc","status":"draft","followUpOf":%q}`,
+		nextHome, previous.Data.RecordId,
 	))
 	followUp := decodeResp[ticket.Entry](t, rec)
 	if followUp.Error {
@@ -68,7 +70,7 @@ func TestCreateTicketEndpointFollowUpReference(t *testing.T) {
 		t.Fatalf("plain followUpOf = %q, want empty", plain.Data.FollowUpOf)
 	}
 
-	updated := postUpdate(t, engine, followUp.Data.RecordId, "Edited", "next-repo", "edited")
+	updated := postUpdate(t, engine, followUp.Data.RecordId, "Edited", nextHome, "edited")
 	if updated.Error {
 		t.Fatalf("update follow-up: %+v", updated)
 	}
@@ -76,8 +78,8 @@ func TestCreateTicketEndpointFollowUpReference(t *testing.T) {
 		t.Fatalf("updated followUpOf = %q, want %q", updated.Data.FollowUpOf, previous.Data.RecordId)
 	}
 	changeAttempt := serve(t, engine, http.MethodPost, "/ticket/update", fmt.Sprintf(
-		`{"id":%q,"title":"Edited twice","home":"next-repo","description":"edited","followUpOf":%q}`,
-		followUp.Data.RecordId, webUnknownTicketId,
+		`{"id":%q,"title":"Edited twice","home":%q,"description":"edited","followUpOf":%q}`,
+		followUp.Data.RecordId, nextHome, webUnknownTicketId,
 	))
 	attemptResp := decodeResp[ticket.Entry](t, changeAttempt)
 	if attemptResp.Error {

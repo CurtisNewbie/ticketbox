@@ -21,7 +21,7 @@ func createOne(t *testing.T, db *gorm.DB, rail miso.Rail) Entry {
 }
 
 func TestCreatedTicketCarriesA27CharacterRecordId(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	entry := createOne(t, db, rail)
@@ -31,7 +31,7 @@ func TestCreatedTicketCarriesA27CharacterRecordId(t *testing.T) {
 }
 
 func TestCreatedTicketsCarryDistinctRecordIds(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	seen := make(map[string]bool)
@@ -45,7 +45,7 @@ func TestCreatedTicketsCarryDistinctRecordIds(t *testing.T) {
 }
 
 func TestRecordIdSurvivesUpdateStatusDeleteAndRestore(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	created := createOne(t, db, rail)
@@ -96,7 +96,7 @@ func TestRecordIdSurvivesUpdateStatusDeleteAndRestore(t *testing.T) {
 }
 
 func TestUnknownRecordIdIsNotFound(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	if _, err := Transition(rail, db, "nosuchticket", StatusReady, ""); errorCode(err) != ErrCodeTicketNotFound {

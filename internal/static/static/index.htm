@@ -1821,6 +1821,7 @@
   }
   textarea { resize: vertical; }
   .home-field { position: relative; z-index: 30; }
+  .home-field-error { display: block; margin: 4px 0 0; }
   .home-autocomplete { position: relative; display: flex; }
   .home-autocomplete input { flex: 1; min-width: 0; }
   .home-suggestions {
@@ -3386,6 +3387,7 @@
           <input id="f-home" name="home" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="f-home-suggestions">
           <span id="f-home-suggestions" class="home-suggestions home-suggestions-ranked" role="listbox" aria-label="Home Options" hidden></span>
         </span>
+        <span id="f-home-error" class="error home-field-error" hidden></span>
       </label>
       <label>Title
         <input id="f-title" name="title" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
@@ -3681,6 +3683,7 @@
           <input id="t-edit-home" name="home" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="t-edit-home-suggestions">
           <span id="t-edit-home-suggestions" class="home-suggestions" role="listbox" aria-label="Home Options" hidden></span>
         </span>
+        <span id="t-edit-home-error" class="error home-field-error" hidden></span>
       </label>
       <label>Description
         <textarea id="t-edit-description" name="description" rows="1" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
@@ -14171,8 +14174,8 @@
       if (!byId('create-dialog').open) {
         return;
       }
-      byId('f-home').value = entry.name;
       byId('f-title').focus();
+      return prefillCreateHomeActive(entry.name);
     });
   }
 
@@ -14284,6 +14287,167 @@
     hideHomeAutocompleteList(instance);
   }
 
+  function setHomeFieldError(instance, message) {
+    if (!instance || !instance.input) {
+      return;
+    }
+    showError(instance.input.id + '-error', message);
+  }
+
+  function resetHomePickInstance(instance, inputValue) {
+    if (!instance) {
+      return;
+    }
+    instance.committed = '';
+    instance.editCurrentHome = '';
+    instance.zeroActive = false;
+    instance.homeCheckPending = false;
+    instance.prefillSeq = (instance.prefillSeq || 0) + 1;
+    instance.homeStateSeq = (instance.homeStateSeq || 0) + 1;
+    if (instance.input) {
+      instance.input.value = typeof inputValue === 'string' ? inputValue : '';
+    }
+    closeHomeAutocomplete(instance);
+    setHomeFieldError(instance, '');
+  }
+
+  function applyCreateHomePick(picked) {
+    var instance = homeAutocompletes.create;
+    if (!instance) {
+      return;
+    }
+    var value = typeof picked === 'string' ? picked : '';
+    if (value !== '') {
+      instance.zeroActive = false;
+    }
+    instance.committed = value;
+    if (instance.input) {
+      instance.input.value = value;
+    }
+    closeHomeAutocomplete(instance);
+    setHomeFieldError(instance, '');
+    if (instance.zeroActive && value === '') {
+      showHomeAutocompleteNote(instance, TicketboxTicketLogic.HOME_SELECT_ADD_FIRST_MESSAGE);
+    }
+    syncCreateSaveState();
+  }
+
+  function clearCreateHomePick(instance) {
+    if (!instance) {
+      return;
+    }
+    instance.committed = '';
+    if (instance.input) {
+      instance.input.value = '';
+    }
+    setHomeFieldError(instance, '');
+    syncCreateSaveState();
+  }
+
+  function showCreateHomeLoadError(instance) {
+    if (!instance) {
+      return;
+    }
+    instance.zeroActive = false;
+    instance.homeCheckPending = false;
+    showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_TOP, true));
+    syncCreateSaveState();
+  }
+
+  function applyEditHomePick(committed, inputValue, currentHome) {
+    var instance = homeAutocompletes.edit;
+    if (!instance) {
+      return null;
+    }
+    instance.editCurrentHome = typeof currentHome === 'string' ? currentHome : '';
+    instance.prefillSeq = (instance.prefillSeq || 0) + 1;
+    instance.committed = typeof committed === 'string' ? committed : '';
+    if (instance.input) {
+      instance.input.value = typeof inputValue === 'string' ? inputValue : '';
+    }
+    closeHomeAutocomplete(instance);
+    setHomeFieldError(instance, '');
+    return instance;
+  }
+
+  function updateEditCurrentHome(currentHome) {
+    var instance = homeAutocompletes.edit;
+    if (!instance) {
+      return;
+    }
+    instance.editCurrentHome = typeof currentHome === 'string' ? currentHome : '';
+    instance.prefillSeq = (instance.prefillSeq || 0) + 1;
+    closeHomeAutocomplete(instance);
+    setHomeFieldError(instance, '');
+  }
+
+  function findActiveHomeOptionName(home, isCurrent) {
+    var value = TicketboxTicketLogic.homePickEditPrefill(home);
+    if (value === '') {
+      return Promise.resolve('');
+    }
+    function loadPage(page) {
+      if (isCurrent && !isCurrent()) {
+        return Promise.resolve('');
+      }
+      var url = TicketboxTicketLogic.homeOptionListUrl(page, TicketboxTicketLogic.HOME_AUTOCOMPLETE_PAGE_SIZE, value);
+      return requestData(url).then(function (data) {
+        if (isCurrent && !isCurrent()) {
+          return '';
+        }
+        var names = TicketboxTicketLogic.homeAutocompleteSuggestions(data);
+        var match = TicketboxTicketLogic.homePickPrefill(value, names);
+        if (match !== '') {
+          return match;
+        }
+        var next = TicketboxTicketLogic.homeOptionNextPage(data);
+        if (next === 0) {
+          return '';
+        }
+        return loadPage(next);
+      });
+    }
+    return loadPage(1);
+  }
+
+  function applyCreateHomeTopResult(instance, data, renderTopSuggestions) {
+    if (!instance) {
+      return;
+    }
+    instance.homeCheckPending = false;
+    instance.zeroActive = TicketboxTicketLogic.homePickZeroActive(TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_TOP, data);
+    if (instance.zeroActive) {
+      showHomeAutocompleteNote(instance, TicketboxTicketLogic.HOME_SELECT_ADD_FIRST_MESSAGE);
+    } else if (renderTopSuggestions) {
+      renderHomeAutocompleteSuggestions(instance, data, TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_TOP);
+    }
+    syncCreateSaveState();
+  }
+
+  function refreshCreateHomeState(renderTopSuggestions) {
+    var instance = homeAutocompletes.create;
+    if (!instance) {
+      return;
+    }
+    var seq = (instance.homeStateSeq || 0) + 1;
+    instance.homeStateSeq = seq;
+    instance.homeCheckPending = true;
+    instance.zeroActive = false;
+    syncCreateSaveState();
+    requestData(TicketboxTicketLogic.homeAutocompleteTopUrl()).then(function (data) {
+      if (seq !== instance.homeStateSeq) {
+        return;
+      }
+      applyCreateHomeTopResult(instance, data, renderTopSuggestions);
+    }).catch(function (err) {
+      if (seq !== instance.homeStateSeq) {
+        return;
+      }
+      console.warn('Failed to load Home Options', err);
+      showCreateHomeLoadError(instance);
+    });
+  }
+
   function hideHomeAutocompleteList(instance) {
     instance.suggestions = [];
     instance.activeIndex = -1;
@@ -14367,7 +14531,7 @@
   }
 
   function renderHomeAutocompleteSuggestions(instance, data, mode) {
-    var names = TicketboxTicketLogic.homeAutocompleteSuggestions(data);
+    var names = TicketboxTicketLogic.homePickSuggestions(data, instance.editCurrentHome);
     if (names.length === 0) {
       showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false));
       return;
@@ -14430,9 +14594,12 @@
     }
     instance.selecting = true;
     try {
+      instance.prefillSeq = (instance.prefillSeq || 0) + 1;
+      instance.committed = TicketboxTicketLogic.homePickSelect(name);
       instance.input.value = name;
       instance.input.dispatchEvent(new Event('input', { bubbles: true }));
       closeHomeAutocomplete(instance);
+      setHomeFieldError(instance, '');
       instance.input.focus();
     } finally {
       instance.selecting = false;
@@ -14447,10 +14614,18 @@
       if (seq !== instance.seq) {
         return;
       }
-      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, true));
+      if (mode === TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_TOP) {
+        showCreateHomeLoadError(instance);
+      } else {
+        showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, true));
+      }
       return;
     }
     if (seq !== instance.seq) {
+      return;
+    }
+    if (mode === TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_TOP) {
+      applyCreateHomeTopResult(instance, data, true);
       return;
     }
     renderHomeAutocompleteSuggestions(instance, data, mode);
@@ -14478,9 +14653,12 @@
   }
 
   function onHomeAutocompleteInput(instance) {
+    instance.committed = TicketboxTicketLogic.homePickAfterInput(instance.committed, instance.selecting);
     if (instance.selecting) {
       return;
     }
+    instance.prefillSeq = (instance.prefillSeq || 0) + 1;
+    setHomeFieldError(instance, '');
     scheduleHomeAutocomplete(instance);
   }
 
@@ -14535,13 +14713,22 @@
       list: byId(listId),
       timer: null,
       seq: 0,
+      prefillSeq: 0,
+      homeStateSeq: 0,
       suggestions: [],
       activeIndex: -1,
       selecting: false,
-      topThree: topThree
+      topThree: topThree,
+      committed: '',
+      editCurrentHome: '',
+      zeroActive: false,
+      homeCheckPending: false
     };
     instance.input.addEventListener('focus', function () {
       if (instance.selecting) {
+        return;
+      }
+      if (instance.topThree && instance.homeCheckPending) {
         return;
       }
       scheduleHomeAutocomplete(instance);
@@ -14567,6 +14754,32 @@
       }
     });
     return instance;
+  }
+
+  function prefillCreateHomeActive(home) {
+    var instance = homeAutocompletes.create;
+    if (!instance) {
+      return Promise.resolve();
+    }
+    var seq = (instance.prefillSeq || 0) + 1;
+    instance.prefillSeq = seq;
+    var value = TicketboxTicketLogic.homePickEditPrefill(home);
+    if (value === '') {
+      applyCreateHomePick('');
+      return Promise.resolve();
+    }
+    return findActiveHomeOptionName(value, function () { return seq === instance.prefillSeq; }).then(function (picked) {
+      if (seq !== instance.prefillSeq) {
+        return;
+      }
+      applyCreateHomePick(picked);
+    }).catch(function (err) {
+      if (seq !== instance.prefillSeq) {
+        return;
+      }
+      console.warn('Failed to resolve active Home Option ' + value, err);
+      clearCreateHomePick(instance);
+    });
   }
 
   function createCreatableStatuses() {
@@ -14810,14 +15023,8 @@
     if (!state.statusesLoaded || state.tab === 'deleted') {
       return;
     }
-    window.clearTimeout(newTicketEditTimer);
-    createNewEditId = null;
-    closeHomeAutocomplete(homeAutocompletes.create);
-    byId('create-form').reset();
-    byId('form-error').hidden = true;
-    renderStatusOptions();
-    resetCreateRecurrenceControls();
-    createImageFlow.reset([]);
+    resetCreateFormFields();
+    refreshCreateHomeState(true);
     resetCreateFollowUpReference();
     renderNewTicketChip();
     byId('page-error').hidden = true;
@@ -14835,8 +15042,9 @@
       return;
     }
     resetCreateFormFields();
+    refreshCreateHomeState(false);
     createFollowUpSeq++;
-    byId('f-home').value = followUp.home;
+    prefillCreateHomeActive(followUp.home);
     autoGrowDescription('f-description');
     setCreateFollowUpReference(followUp.followUpOf, previous);
     renderNewTicketChip();
@@ -15528,7 +15736,10 @@
       return;
     }
     byId('t-edit-title').value = edit.title || '';
-    byId('t-edit-home').value = edit.home || '';
+    var currentHome = typeof openedTicket.home === 'string' ? openedTicket.home : '';
+    var committedHome = TicketboxTicketLogic.homePickEditDraftCommitted(edit.home, currentHome);
+    var inputValue = committedHome !== '' ? committedHome : (edit.home || '');
+    applyEditHomePick(committedHome, inputValue, currentHome);
     byId('t-edit-description').value = edit.description || '';
     byId('t-edit-prioritized').checked = !!edit.prioritized;
     var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
@@ -15538,7 +15749,6 @@
     syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
-    closeHomeAutocomplete(homeAutocompletes.edit);
     syncTicketDiffAvailability();
     syncSaveVisibility();
     refreshTicketDiffIfOn();
@@ -15548,8 +15758,9 @@
 
   function resetTicketEditFields() {
     var base = ticketEditBaseline();
+    var committedHome = TicketboxTicketLogic.homePickEditPrefill(base.home);
+    applyEditHomePick(committedHome, committedHome, base.home);
     byId('t-edit-title').value = base.title;
-    byId('t-edit-home').value = base.home;
     byId('t-edit-description').value = base.description;
     byId('t-edit-prioritized').checked = base.prioritized;
     var recurrence = TicketboxTicketLogic.recurrenceFormValues(base);
@@ -15559,7 +15770,6 @@
     syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(ticketEditImageBaseline());
-    closeHomeAutocomplete(homeAutocompletes.edit);
     syncTicketDiffAvailability();
     syncSaveVisibility();
   }
@@ -16128,7 +16338,8 @@
       return;
     }
     byId('f-title').value = edit.title || '';
-    byId('f-home').value = edit.home || '';
+    resetHomePickInstance(homeAutocompletes.create, edit.home || '');
+    refreshCreateHomeState(false);
     byId('f-description').value = edit.description || '';
     var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
     byId('f-recurrence').value = recurrence.preset;
@@ -16138,10 +16349,9 @@
     applyCreateStatus(edit.status);
     syncCreateRecurrenceState(false);
     createImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
-    closeHomeAutocomplete(homeAutocompletes.create);
     createNewEditId = edit.recordId;
     restoreCreateFollowUpReference(edit.followUpOf);
-    byId('form-error').hidden = true;
+    showError('form-error', '');
     closeDialogElement(byId('new-picker-dialog'));
     renderNewTicketChip();
   }
@@ -16185,13 +16395,14 @@
   function resetCreateFormFields() {
     window.clearTimeout(newTicketEditTimer);
     createNewEditId = null;
-    closeHomeAutocomplete(homeAutocompletes.create);
     byId('create-form').reset();
+    resetHomePickInstance(homeAutocompletes.create, '');
     autoGrowDescription('f-description');
     createImageFlow.reset([]);
     showError('form-error', '');
     renderStatusOptions();
     resetCreateRecurrenceControls();
+    syncCreateSaveState();
   }
 
   async function discardSelectedNewTicketEdit() {
@@ -16962,7 +17173,6 @@
 
   function renderEditTicket(ticket, preserveFields) {
     openedTicket = ticket;
-    closeHomeAutocomplete(homeAutocompletes.edit);
     byId('t-dialog-title').textContent = 'Edit Ticket';
     var editable = !!ticket.editable;
     byId('t-edit-title').disabled = !editable;
@@ -16971,13 +17181,15 @@
     byId('t-edit-prioritized').disabled = !editable;
     renderEditRecurrence(ticket, preserveFields);
     if (!preserveFields) {
+      var committedHome = TicketboxTicketLogic.homePickEditPrefill(ticket.home);
+      applyEditHomePick(committedHome, committedHome, ticket.home);
       byId('t-edit-title').value = ticket.title;
-      byId('t-edit-home').value = ticket.home;
       byId('t-edit-description').value = ticket.description;
       byId('t-edit-prioritized').checked = !!ticket.prioritized;
       autoGrowDescription('t-edit-description');
       editImageFlow.reset(ticket.images);
     } else {
+      updateEditCurrentHome(ticket.home);
       renderEditImages();
     }
     byId('t-delete').hidden = !ticket.deletable;
@@ -17299,6 +17511,13 @@
       showError('t-error', 'Wait for image uploads to finish.');
       return;
     }
+    var homeState = TicketboxTicketLogic.homePickSubmitState(homeAutocompletes.edit ? homeAutocompletes.edit.committed : '');
+    if (homeState.blocked) {
+      showError('t-error', '');
+      setHomeFieldError(homeAutocompletes.edit, homeState.message);
+      return;
+    }
+    setHomeFieldError(homeAutocompletes.edit, '');
     var action = TicketboxTicketLogic.saveAction(ticketReviewOn, ticketEditHasChanges(), ticketSavePending);
     if (action === 'noop' || action === 'ignore') {
       return;
@@ -17317,7 +17536,7 @@
       var payload = {
         id: ticket.id,
         title: byId('t-edit-title').value,
-        home: byId('t-edit-home').value,
+        home: homeState.value,
         description: TicketboxTicketLogic.wrapDescription(byId('t-edit-description').value),
         imageIds: TicketboxTicketLogic.stagedImageIds(editImages),
         prioritized: byId('t-edit-prioritized').checked,
@@ -17930,11 +18149,21 @@
     syncCreateImageControls();
   }
 
+  function createHomePickState() {
+    var instance = homeAutocompletes.create;
+    return TicketboxTicketLogic.homePickCreateState(
+      !!(instance && instance.zeroActive),
+      instance ? instance.committed : ''
+    );
+  }
+
   function syncCreateSaveState() {
     syncCreateImageControls();
     var button = byId('create-submit');
     if (button) {
-      button.disabled = !TicketboxTicketLogic.saveEligible(createImageState.pending, createSubmitPending);
+      var instance = homeAutocompletes.create;
+      var homeState = createHomePickState();
+      button.disabled = !!(instance && instance.homeCheckPending) || homeState.submitDisabled || !TicketboxTicketLogic.saveEligible(createImageState.pending, createSubmitPending);
     }
   }
 
@@ -18171,6 +18400,13 @@
       showError('form-error', 'Wait for image uploads to finish.');
       return;
     }
+    var homeState = createHomePickState();
+    if (homeState.blocked) {
+      showError('form-error', '');
+      setHomeFieldError(homeAutocompletes.create, homeState.message);
+      return;
+    }
+    setHomeFieldError(homeAutocompletes.create, '');
     createSubmitPending = true;
     syncCreateSaveState();
     var wasFollowUp = TicketboxTicketLogic.normalizeFollowUpOf(createFollowUpOf) !== '';
@@ -18186,7 +18422,7 @@
       );
       var payload = {
         title: byId('f-title').value,
-        home: byId('f-home').value,
+        home: homeState.value,
         description: TicketboxTicketLogic.wrapDescription(byId('f-description').value),
         status: byId('f-status').value,
         imageIds: TicketboxTicketLogic.stagedImageIds(createImages),

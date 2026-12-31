@@ -107,6 +107,33 @@ func prepare(t *testing.T) *gorm.DB {
 	return testDB
 }
 
+func ensureWebHomeOption(t *testing.T, name string) string {
+	t.Helper()
+	rail := miso.EmptyRail()
+	if row, found, err := homeoption.FindActiveByExactName(rail, testDB, name); err != nil {
+		t.Fatalf("find home option %q: %v", name, err)
+	} else if found {
+		return row.Name
+	}
+	if row, found, err := homeoption.FindActiveByName(rail, testDB, name); err != nil {
+		t.Fatalf("find home option %q folded: %v", name, err)
+	} else if found {
+		return row.Name
+	}
+	created, err := homeoption.Create(rail, testDB, homeoption.CreateParam{Name: name, AbsolutePath: "/work/home"})
+	if err != nil {
+		t.Fatalf("ensure home option %q: %v", name, err)
+	}
+	return created.Name
+}
+
+func setWebTicketHome(t *testing.T, id, home string) {
+	t.Helper()
+	if err := testDB.Exec("UPDATE "+ticket.TableTicket+" SET home = ? WHERE record_id = ?", home, id).Error; err != nil {
+		t.Fatalf("set ticket home %q: %v", home, err)
+	}
+}
+
 var registerApiOnce sync.Once
 
 func newRouter() *gin.Engine {
@@ -138,13 +165,10 @@ func decodeResp[T any](t *testing.T, rec *httptest.ResponseRecorder) miso.GnResp
 func TestCreateTicketEndpoint(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
 
-	rec := serve(t, engine, http.MethodPost, "/ticket/create", `{
-		"title": "Ship the box",
-		"home": "ticketbox",
-		"description": "The box lists tickets.",
-		"status": "ready"
-	}`)
+	body := fmt.Sprintf(`{"title":"Ship the box","home":%q,"description":"The box lists tickets.","status":"ready"}`, home)
+	rec := serve(t, engine, http.MethodPost, "/ticket/create", body)
 
 	resp := decodeResp[ticket.Entry](t, rec)
 	if resp.Error {
@@ -196,13 +220,10 @@ func decodePrioritizedEntry(t *testing.T, rec *httptest.ResponseRecorder) priori
 func TestCreateTicketEndpointDefaultsPrioritizedFalseAndExposesField(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
 
-	rec := serve(t, engine, http.MethodPost, "/ticket/create", `{
-		"title": "Ship the box",
-		"home": "ticketbox",
-		"description": "The box lists tickets.",
-		"status": "ready"
-	}`)
+	body := fmt.Sprintf(`{"title":"Ship the box","home":%q,"description":"The box lists tickets.","status":"ready"}`, home)
+	rec := serve(t, engine, http.MethodPost, "/ticket/create", body)
 	resp := decodePrioritizedEntry(t, rec)
 	if resp.Error {
 		t.Fatalf("error response: %+v", resp)
@@ -269,10 +290,11 @@ func TestCreateTicketEndpointRejectsInvalidRequest(t *testing.T) {
 func TestCreateTicketEndpointAllowsEmptyDescription(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
 
 	for _, body := range []string{
-		`{"title":"t","home":"ticketbox","status":"ready"}`,
-		`{"title":"t","home":"ticketbox","description":"   ","status":"draft"}`,
+		fmt.Sprintf(`{"title":"t","home":%q,"status":"ready"}`, home),
+		fmt.Sprintf(`{"title":"t","home":%q,"description":"   ","status":"draft"}`, home),
 	} {
 		resp := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 		if resp.Error {
@@ -317,9 +339,10 @@ func TestTicketListStatusesCarryDefaultFlag(t *testing.T) {
 func TestListTicketsEndpoint(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
 
 	for _, title := range []string{"older", "newer"} {
-		body := `{"title":"` + title + `","home":"ticketbox","description":"d","status":"draft"}`
+		body := fmt.Sprintf(`{"title":%q,"home":%q,"description":"d","status":"draft"}`, title, home)
 		if rec := serve(t, engine, http.MethodPost, "/ticket/create", body); rec.Code != http.StatusOK {
 			t.Fatalf("create %q: %d %s", title, rec.Code, rec.Body.String())
 		}
@@ -363,7 +386,8 @@ func TestListTicketsEndpoint(t *testing.T) {
 
 func createTicket(t *testing.T, engine *gin.Engine, status string) ticket.Entry {
 	t.Helper()
-	body := `{"title":"t","home":"ticketbox","description":"d","status":"` + status + `"}`
+	home := ensureWebHomeOption(t, "ticketbox")
+	body := `{"title":"t","home":"` + home + `","description":"d","status":"` + status + `"}`
 	resp := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 	if resp.Error {
 		t.Fatalf("create %q: %+v", status, resp)
@@ -590,17 +614,18 @@ func listTicket(t *testing.T, engine *gin.Engine, id string) ticket.Entry {
 func TestUpdateTicketEndpointReturnsUpdatedEntry(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
+	portal := ensureWebHomeOption(t, "portal")
 
 	created := createTicket(t, engine, ticket.StatusDraft)
 
-	resp := postUpdate(t, engine, created.RecordId, "Edited title", "portal", "Edited description")
+	resp := postUpdate(t, engine, created.RecordId, "Edited title", portal, "Edited description")
 	if resp.Error {
 		t.Fatalf("update: %+v", resp)
 	}
 	if resp.Data.RecordId != created.RecordId {
 		t.Fatalf("id = %q, want %q", resp.Data.RecordId, created.RecordId)
 	}
-	if resp.Data.Title != "Edited title" || resp.Data.Home != "portal" || resp.Data.Description != "Edited description" {
+	if resp.Data.Title != "Edited title" || resp.Data.Home != portal || resp.Data.Description != "Edited description" {
 		t.Fatalf("entry fields = %+v", resp.Data)
 	}
 	if resp.Data.Status != ticket.StatusDraft {
@@ -828,14 +853,16 @@ func TestUpdateTicketEndpointErrorCodes(t *testing.T) {
 func TestListTicketsEndpointFilters(t *testing.T) {
 	db := prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
+	otherRepo := ensureWebHomeOption(t, "OtherRepo")
 
 	bodies := []string{
-		`{"title":"Alpha draft","home":"ticketbox","description":"d","status":"draft"}`,
-		`{"title":"Alpha ready","home":"ticketbox","description":"d","status":"ready"}`,
-		`{"title":"Beta ready","home":"ticketbox","description":"d","status":"ready"}`,
-		`{"title":"Gamma done","home":"ticketbox","description":"d","status":"ready"}`,
-		`{"title":"Delta followed","home":"ticketbox","description":"d","status":"ready"}`,
-		`{"title":"Epsilon closed","home":"OtherRepo","description":"d","status":"draft"}`,
+		fmt.Sprintf(`{"title":"Alpha draft","home":%q,"description":"d","status":"draft"}`, home),
+		fmt.Sprintf(`{"title":"Alpha ready","home":%q,"description":"d","status":"ready"}`, home),
+		fmt.Sprintf(`{"title":"Beta ready","home":%q,"description":"d","status":"ready"}`, home),
+		fmt.Sprintf(`{"title":"Gamma done","home":%q,"description":"d","status":"ready"}`, home),
+		fmt.Sprintf(`{"title":"Delta followed","home":%q,"description":"d","status":"ready"}`, home),
+		fmt.Sprintf(`{"title":"Epsilon closed","home":%q,"description":"d","status":"draft"}`, otherRepo),
 	}
 	for _, body := range bodies {
 		if rec := serve(t, engine, http.MethodPost, "/ticket/create", body); rec.Code != http.StatusOK {
@@ -998,6 +1025,7 @@ func TestDeleteAndRestoreEndpointsUnknownId(t *testing.T) {
 func TestDeletedTicketsEndpointFiltersAndPages(t *testing.T) {
 	db := prepare(t)
 	engine := newRouter()
+	home := ensureWebHomeOption(t, "ticketbox")
 
 	created := make(map[string]ticket.Entry)
 	for _, spec := range []struct{ title, status string }{
@@ -1006,7 +1034,7 @@ func TestDeletedTicketsEndpointFiltersAndPages(t *testing.T) {
 		{"other ready", ticket.StatusReady},
 		{"live needle", ticket.StatusDraft},
 	} {
-		body := `{"title":"` + spec.title + `","home":"ticketbox","description":"d","status":"` + spec.status + `"}`
+		body := fmt.Sprintf(`{"title":%q,"home":%q,"description":"d","status":%q}`, spec.title, home, spec.status)
 		resp := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 		if resp.Error {
 			t.Fatalf("create %q: %+v", spec.title, resp)

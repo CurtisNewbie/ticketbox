@@ -390,7 +390,7 @@ func TestUpdateCommentAcceptsEveryStatusAndRejectsDeletedTicket(t *testing.T) {
 }
 
 func TestUpdateCommentRejectsInvalidRequestsAtomically(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	target := seedTicket(t, db, StatusReady)
 	other := seedTicket(t, db, StatusReady)

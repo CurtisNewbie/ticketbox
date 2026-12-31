@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/CurtisNewbie/ticketbox/internal/paging"
-	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/miso"
@@ -19,6 +18,8 @@ import (
 )
 
 const TableHomeOption = "home_option"
+
+const tableTicket = "ticket"
 
 const (
 	MaxNameLen = 512
@@ -252,6 +253,21 @@ func FindActiveByName(rail miso.Rail, db *gorm.DB, name string) (HomeOption, boo
 	return row, true, nil
 }
 
+func FindActiveByExactName(rail miso.Rail, db *gorm.DB, name string) (HomeOption, bool, error) {
+	exact := strings.TrimSpace(name)
+	if exact == "" {
+		return HomeOption{}, false, nil
+	}
+	row, found, err := FindActiveByName(rail, db, exact)
+	if err != nil {
+		return HomeOption{}, false, err
+	}
+	if !found || row.Name != exact {
+		return HomeOption{}, false, nil
+	}
+	return row, true, nil
+}
+
 func FindActiveByAbsolutePath(rail miso.Rail, db *gorm.DB, absolutePath string) (HomeOption, bool, error) {
 	target := cleanAbsolutePath(absolutePath)
 	if target == "" {
@@ -373,7 +389,7 @@ func List(rail miso.Rail, db *gorm.DB, p ListParam) (ListResult, error) {
 	}
 	ticketCounts := make([]ticketHomeCount, 0)
 	if _, err := dbquery.NewQuery(rail, db).
-		Table(ticket.TableTicket).
+		Table(tableTicket).
 		Select("home, COUNT(*) AS c").
 		Eq("deleted", false).
 		Group("home").

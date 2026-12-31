@@ -94,8 +94,8 @@ func TestTicketAttachmentEndpointReturnsAttachmentOrNull(t *testing.T) {
 	launcher := newFakeLauncher()
 	terminal := &fakeTerminal{}
 	withSpawnAgentRig(t, launcher, terminal)
-	plain := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	attached := setUpSpawnedAgent(t, engine, launcher)
+	plain := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 
 	for _, path := range []string{"/ticket/attachment", "/ticket/attachment?id=%20%20"} {
 		resp := decodeResp[ticketAttachmentData](t, serve(t, engine, http.MethodGet, path, ""))
@@ -154,6 +154,7 @@ func TestTicketListIncludesAgentAttachmentOrNull(t *testing.T) {
 	terminal := &fakeTerminal{}
 	withSpawnAgentRig(t, launcher, terminal)
 
+	attachedTicket := setUpSpawnedAgent(t, engine, launcher)
 	plain := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	rawPlain := serve(t, engine, http.MethodGet, "/ticket/list", "")
 	if !strings.Contains(rawPlain.Body.String(), `"agentAttachment":null`) {
@@ -169,7 +170,6 @@ func TestTicketListIncludesAgentAttachmentOrNull(t *testing.T) {
 		}
 	}
 
-	attachedTicket := setUpSpawnedAgent(t, engine, launcher)
 	list := decodeResp[ListTicketRes](t, serve(t, engine, http.MethodGet, "/ticket/list", ""))
 	if list.Error {
 		t.Fatalf("list attached: %+v", list)

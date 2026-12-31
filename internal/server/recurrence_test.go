@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
 	"gorm.io/gorm"
@@ -14,6 +15,13 @@ import (
 
 func followServerTemplate(t *testing.T, rail miso.Rail, db *gorm.DB, title string, start, end int64) ticket.Entry {
 	t.Helper()
+	if _, found, err := homeoption.FindActiveByExactName(rail, db, "ticketbox"); err != nil {
+		t.Fatalf("find home option: %v", err)
+	} else if !found {
+		if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "ticketbox", AbsolutePath: "/work/home"}); err != nil {
+			t.Fatalf("create home option: %v", err)
+		}
+	}
 	entry, err := ticket.Create(rail, db, ticket.CreateParam{
 		Title: title, Home: "ticketbox", Description: "d", Status: ticket.StatusDraft,
 		Recurrence: ticket.RecurrenceDaily, RecurrenceWindowStart: start, RecurrenceWindowEnd: end,

@@ -3,6 +3,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -42,7 +43,8 @@ func TestTicketCommentAndAgentChatResponsesOmitArtifactFields(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
 
-	createRec := serve(t, engine, http.MethodPost, "/ticket/create", `{"title":"t","home":"ticketbox","description":"d","status":"ready"}`)
+	home := ensureWebHomeOption(t, "ticketbox")
+	createRec := serve(t, engine, http.MethodPost, "/ticket/create", fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"ready"}`, home))
 	assertNoArtifactFieldsInBody(t, "create ticket", createRec.Body.String())
 	created := decodeResp[ticket.Entry](t, createRec)
 	if created.Error {

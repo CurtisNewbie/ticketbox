@@ -1047,6 +1047,121 @@ test('homeAutocompleteSelected returns the suggestion name only for an active in
   assert.equal(logic.homeAutocompleteSelected(null, 0), '');
 });
 
+test('homePickSelect commits the exact suggestion name and rejects empty values', () => {
+  assert.equal(logic.homePickSelect('ticketbox'), 'ticketbox');
+  assert.equal(logic.homePickSelect('TicketBox'), 'TicketBox');
+  assert.equal(logic.homePickSelect(''), '');
+  assert.equal(logic.homePickSelect('   '), '');
+  assert.equal(logic.homePickSelect(null), '');
+  assert.equal(logic.homePickSelect(undefined), '');
+});
+
+test('homePickAfterInput clears committed Home on any real input edit while keeping pick dispatch', () => {
+  assert.equal(logic.homePickAfterInput('ticketbox', false), '');
+  assert.equal(logic.homePickAfterInput('', false), '');
+  assert.equal(logic.homePickAfterInput('ticketbox', true), 'ticketbox');
+  assert.equal(logic.homePickAfterInput(null, true), '');
+});
+
+test('homePickSubmitState blocks submit without committed Home and sends committed value only', () => {
+  assert.deepEqual(logic.homePickSubmitState('portal'), {
+    value: 'portal',
+    blocked: false,
+    message: ''
+  });
+  assert.deepEqual(logic.homePickSubmitState(''), {
+    value: '',
+    blocked: true,
+    message: 'Select a Home Option.'
+  });
+  assert.deepEqual(logic.homePickSubmitState('   '), {
+    value: '',
+    blocked: true,
+    message: 'Select a Home Option.'
+  });
+  assert.deepEqual(logic.homePickSubmitState(null), {
+    value: '',
+    blocked: true,
+    message: 'Select a Home Option.'
+  });
+});
+
+test('homePickPrefill accepts only an exact active Home Option name and leaves stale sources unset', () => {
+  assert.equal(logic.homePickPrefill('ticketbox', ['portal', 'ticketbox']), 'ticketbox');
+  assert.equal(logic.homePickPrefill('  ticketbox  ', ['portal', 'ticketbox']), 'ticketbox');
+  assert.equal(logic.homePickPrefill('ticketbox', ['Ticketbox']), '');
+  assert.equal(logic.homePickPrefill('stale', ['portal', 'ticketbox']), '');
+  assert.equal(logic.homePickPrefill('', ['ticketbox']), '');
+  assert.equal(logic.homePickPrefill('ticketbox', null), '');
+  assert.equal(logic.homePickPrefill('ticketbox', ['']), '');
+});
+
+test('homePickEditPrefill keeps active or stale current Home and homePickSuggestions exposes stale current Home', () => {
+  assert.equal(logic.homePickEditPrefill('ticketbox'), 'ticketbox');
+  assert.equal(logic.homePickEditPrefill('  Legacy Home  '), 'Legacy Home');
+  assert.equal(logic.homePickEditPrefill(''), '');
+  assert.equal(logic.homePickEditPrefill(null), '');
+
+  const data = { homeOptions: [{ name: 'portal' }, { name: 'ticketbox' }] };
+  assert.deepEqual(logic.homePickSuggestions(data, 'Legacy Home', 'legacy'), ['Legacy Home', 'portal', 'ticketbox']);
+  assert.deepEqual(logic.homePickSuggestions(data, 'Legacy Home', ''), ['Legacy Home', 'portal', 'ticketbox']);
+  assert.deepEqual(logic.homePickSuggestions(data, 'Legacy Home', 'portal'), ['Legacy Home', 'portal', 'ticketbox']);
+  assert.deepEqual(logic.homePickSuggestions(data, 'Legacy Home', 'zzz'), ['Legacy Home', 'portal', 'ticketbox']);
+  assert.deepEqual(logic.homePickSuggestions(data, 'ticketbox', 'ticket'), ['portal', 'ticketbox']);
+  assert.deepEqual(logic.homePickSuggestions(data, '', 'ticket'), ['portal', 'ticketbox']);
+  assert.deepEqual(logic.homePickSuggestions(null, 'Legacy Home', 'legacy'), ['Legacy Home']);
+  assert.deepEqual(logic.homePickSuggestions(data, 'Legacy Home', '  LEGACY  '), ['Legacy Home', 'portal', 'ticketbox']);
+});
+
+test('homePickEditDraftCommitted commits a draft Home only when it equals the current ticket Home', () => {
+  assert.equal(logic.homePickEditDraftCommitted('ticketbox', 'ticketbox'), 'ticketbox');
+  assert.equal(logic.homePickEditDraftCommitted('  Legacy  ', 'Legacy'), 'Legacy');
+  assert.equal(logic.homePickEditDraftCommitted('portal', 'ticketbox'), '');
+  assert.equal(logic.homePickEditDraftCommitted('', 'ticketbox'), '');
+  assert.equal(logic.homePickEditDraftCommitted(null, 'ticketbox'), '');
+  assert.equal(logic.homePickEditDraftCommitted('ticketbox', ''), '');
+});
+
+test('homeOptionNextPage walks response paging until active option pages are exhausted', () => {
+  assert.equal(logic.HOME_AUTOCOMPLETE_PAGE_SIZE, 10);
+  assert.equal(logic.homeOptionNextPage({ page: 1, size: 10, total: 25, homeOptions: [{ name: 'a' }] }), 2);
+  assert.equal(logic.homeOptionNextPage({ page: 2, size: 10, total: 25, homeOptions: [{ name: 'a' }] }), 3);
+  assert.equal(logic.homeOptionNextPage({ page: 3, size: 10, total: 25, homeOptions: [{ name: 'a' }] }), 0);
+  assert.equal(logic.homeOptionNextPage({ page: 1, size: 10, total: 0, homeOptions: [] }), 0);
+  assert.equal(logic.homeOptionNextPage({ page: 1, total: 3, homeOptions: [{ name: 'a' }] }), 0);
+  assert.equal(logic.homeOptionNextPage({ page: 1, total: 15, homeOptions: [{ name: 'a' }] }), 2);
+  assert.equal(logic.homeOptionNextPage(null), 0);
+});
+
+test('homePickZeroActive and homePickCreateState block zero active Home Options and unset submit', () => {
+  assert.equal(logic.homePickZeroActive('top', { total: 0, homeOptions: [] }), true);
+  assert.equal(logic.homePickZeroActive('top', { total: 2, homeOptions: [{ name: 'a' }] }), false);
+  assert.equal(logic.homePickZeroActive('search', { total: 0, homeOptions: [] }), false);
+  assert.equal(logic.homePickZeroActive('hint', { total: 0, homeOptions: [] }), false);
+
+  assert.deepEqual(logic.homePickCreateState(true, ''), {
+    zeroActive: true,
+    value: '',
+    submitDisabled: true,
+    blocked: true,
+    message: 'Add a Home Option first.'
+  });
+  assert.deepEqual(logic.homePickCreateState(false, ''), {
+    zeroActive: false,
+    value: '',
+    submitDisabled: false,
+    blocked: true,
+    message: 'Select a Home Option.'
+  });
+  assert.deepEqual(logic.homePickCreateState(false, 'ticketbox'), {
+    zeroActive: false,
+    value: 'ticketbox',
+    submitDisabled: false,
+    blocked: false,
+    message: ''
+  });
+});
+
 test('homeAutocompleteRequest selects top-three, keyword search and Edit Ticket hint with the right debounce', () => {
   assert.deepEqual(logic.homeAutocompleteRequest(true, ''), {
     mode: 'top',
@@ -1081,7 +1196,7 @@ test('homeAutocompleteRequest selects top-three, keyword search and Edit Ticket 
 });
 
 test('homeAutocompleteNote returns exact empty, no-match, hint and failure wording', () => {
-  assert.equal(logic.homeAutocompleteNote('top', false), 'No Home Options yet.');
+  assert.equal(logic.homeAutocompleteNote('top', false), 'Add a Home Option first.');
   assert.equal(logic.homeAutocompleteNote('search', false), 'No matching Home Options.');
   assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_HINT, false), 'Type to see Home Options.');
   assert.equal(logic.homeAutocompleteNote('top', true), 'Could not load Home Options.');
@@ -2881,6 +2996,90 @@ test('Home suggestion clicks cancel label activation and genuine input clicks re
   assert.ok(setup, 'missing setupHomeAutocomplete');
   assert.match(setup[0], /instance\.input\.addEventListener\('focus'[\s\S]*?if \(instance\.selecting\) \{[\s\S]*?return;[\s\S]*?scheduleHomeAutocomplete\(instance\)/);
   assert.match(setup[0], /instance\.input\.addEventListener\('click'[\s\S]*?instance\.list\.hidden[\s\S]*?scheduleHomeAutocomplete\(instance\)/);
+});
+
+test('Home combos show a field error for missing committed Home while server rejections stay in the form error', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
+  assert.match(createDialog, /id="f-home-error"[^>]*class="[^"]*\berror\b[^"]*"[^>]*hidden/);
+  assert.match(editDialog, /id="t-edit-home-error"[^>]*class="[^"]*\berror\b[^"]*"[^>]*hidden/);
+  assert.match(createDialog, /id="f-home-suggestions"[\s\S]*?id="f-home-error"[\s\S]*?<\/label>/);
+  assert.match(editDialog, /id="t-edit-home-suggestions"[\s\S]*?id="t-edit-home-error"[\s\S]*?<\/label>/);
+  assert.match(index, /function setHomeFieldError\(instance, message\) \{[\s\S]*?showError\(instance\.input\.id \+ '-error', message\);/);
+
+  const submitStart = index.indexOf('async function submitCreate(event) {');
+  const submitEnd = index.indexOf('\n  function init() {', submitStart);
+  const submit = index.slice(submitStart, submitEnd);
+  assert.match(submit, /var homeState = createHomePickState\(\);/);
+  assert.match(submit, /showError\('form-error', ''\);\s*setHomeFieldError\(homeAutocompletes\.create, homeState\.message\);/);
+  assert.match(submit, /catch \(err\) \{\s*showError\('form-error', err\.message\);/);
+  assert.match(submit, /home: homeState\.value/);
+
+  const saveStart = index.indexOf('async function saveTicket(ticket) {');
+  const saveEnd = index.indexOf('function showError(id, message) {', saveStart);
+  const save = index.slice(saveStart, saveEnd);
+  assert.match(save, /var homeState = TicketboxTicketLogic\.homePickSubmitState\(homeAutocompletes\.edit \? homeAutocompletes\.edit\.committed : ''\);/);
+  assert.match(save, /showError\('t-error', ''\);\s*setHomeFieldError\(homeAutocompletes\.edit, homeState\.message\);/);
+  assert.match(save, /catch \(err\) \{[\s\S]*?showError\('t-error', err\.message\);/);
+  assert.match(save, /home: homeState\.value/);
+});
+
+test('embedded Home picker refreshes create state on every dialog open and verifies active Home names through paged lookups', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const resetCreate = extractEmbeddedFunction(index, 'function resetCreateFormFields() {');
+  assert.match(resetCreate, /resetHomePickInstance\(homeAutocompletes\.create, ''\)/);
+  assert.equal(/refreshCreateHomeState/.test(resetCreate), false, 'resetCreateFormFields must not fetch Home Options by itself');
+  const openDialog = extractEmbeddedFunction(index, 'function openDialog() {');
+  assert.match(openDialog, /resetCreateFormFields\(\);/);
+  assert.match(openDialog, /refreshCreateHomeState\(true\);/);
+  const setup = extractEmbeddedFunction(index, 'function setupHomeAutocomplete(inputId, listId, options) {');
+  assert.match(setup, /instance\.input\.addEventListener\('focus'[\s\S]*?homeCheckPending[\s\S]*?return;[\s\S]*?scheduleHomeAutocomplete\(instance\)/);
+  assert.equal(/skipFocus/.test(index), false, 'focus scheduling must rely on pending Home state rather than a skipFocus flag');
+  const openFollowUp = extractEmbeddedFunction(index, 'function openFollowUpDialog(previous) {');
+  assert.match(openFollowUp, /resetCreateFormFields\(\);/);
+  assert.match(openFollowUp, /refreshCreateHomeState\(false\);/);
+  assert.match(openFollowUp, /prefillCreateHomeActive\(followUp\.home\)/);
+  const discard = extractEmbeddedFunction(index, 'async function discardSelectedNewTicketEdit() {');
+  assert.match(discard, /resetCreateFormFields\(\);/);
+  assert.equal(/refreshCreateHomeState/.test(discard), false, 'discard with the create dialog closed must not request Home Options');
+  const resumeNew = extractEmbeddedFunction(index, 'function resumeNewTicketEdit() {');
+  assert.match(resumeNew, /resetHomePickInstance\(homeAutocompletes\.create, edit\.home \|\| ''\)/);
+  assert.match(resumeNew, /refreshCreateHomeState\(false\)/);
+  const newTicket = extractEmbeddedFunction(index, 'function newHomeOptionTicket(entry) {');
+  assert.match(newTicket, /prefillCreateHomeActive\(entry\.name\)/);
+  assert.equal(/\[entry\.name\]/.test(newTicket), false, 'Home Option action must verify the Home with the server instead of trusting the entry');
+
+  const refresh = extractEmbeddedFunction(index, 'function refreshCreateHomeState(renderTopSuggestions) {');
+  assert.match(refresh, /instance\.homeCheckPending = true/);
+  assert.match(refresh, /applyCreateHomeTopResult\(instance, data, renderTopSuggestions\)/);
+  assert.match(refresh, /showCreateHomeLoadError\(instance\)/);
+  const topResult = extractEmbeddedFunction(index, 'function applyCreateHomeTopResult(instance, data, renderTopSuggestions) {');
+  assert.match(topResult, /instance\.homeCheckPending = false/);
+  assert.match(topResult, /homePickZeroActive/);
+  assert.match(topResult, /HOME_SELECT_ADD_FIRST_MESSAGE/);
+  assert.match(topResult, /renderHomeAutocompleteSuggestions\(instance, data, TicketboxTicketLogic\.HOME_AUTOCOMPLETE_MODE_TOP\)/);
+  assert.match(topResult, /syncCreateSaveState\(\)/);
+  const load = extractEmbeddedFunction(index, 'async function loadHomeAutocomplete(instance, mode, url, seq) {');
+  assert.match(load, /applyCreateHomeTopResult\(instance, data, true\)/);
+  const loadError = extractEmbeddedFunction(index, 'function showCreateHomeLoadError(instance) {');
+  assert.match(loadError, /homeAutocompleteNote\(TicketboxTicketLogic\.HOME_AUTOCOMPLETE_MODE_TOP, true\)/);
+  assert.match(loadError, /homeCheckPending = false/);
+  const prefill = extractEmbeddedFunction(index, 'function prefillCreateHomeActive(home) {');
+  assert.match(prefill, /clearCreateHomePick\(instance\)/);
+  const sync = extractEmbeddedFunction(index, 'function syncCreateSaveState() {');
+  assert.match(sync, /homeCheckPending/);
+  assert.match(sync, /createHomePickState\(\)/);
+  const find = extractEmbeddedFunction(index, 'function findActiveHomeOptionName(home, isCurrent) {');
+  assert.match(find, /HOME_AUTOCOMPLETE_PAGE_SIZE/);
+  assert.match(find, /homeOptionNextPage\(data\)/);
+  assert.equal(/200/.test(find), false, 'active prefill lookup must page instead of using a copied size=200');
+
+  const resumeEdit = extractEmbeddedFunction(index, 'function resumeTicketEdit() {');
+  assert.match(resumeEdit, /homePickEditDraftCommitted\(edit\.home, currentHome\)/);
+  assert.equal(/findActiveHomeOptionName/.test(resumeEdit), false, 'resume must not confirm and commit an unpicked draft Home');
+  assert.equal(/editHome\.committed = picked/.test(resumeEdit), false, 'resume must not commit a server-confirmed draft Home');
+  assert.equal(/var committedHome = TicketboxTicketLogic\.homePickEditPrefill\(edit\.home\)/.test(resumeEdit), false);
 });
 
 test('New Ticket uses a custom Status dropdown with a hidden value, while Edit Ticket keeps its native Status select', () => {
@@ -17445,7 +17644,7 @@ test('embedded Follow-Up dialog markup and wiring prefills Home, keeps read-only
   assert.match(followUpDd[1], /^<button\b[\s\S]*<\/button>$/, 'Follow-Up Of value cell must not carry whitespace preserved by detail dd pre-wrap');
 
   assert.match(index, /function syncViewFollowUpButton\(ticket\) \{\s*var state = TicketboxTicketLogic\.followUpButtonState\(ticket, viewActionPending\);\s*var button = byId\('v-follow-up'\);\s*button\.hidden = !state\.visible;\s*button\.disabled = state\.disabled;\s*\}/);
-  assert.match(index, /function openFollowUpDialog\(previous\) \{[\s\S]*?TicketboxTicketLogic\.followUpCreateDialogState\(previous\)[\s\S]*?resetCreateFormFields\(\)[\s\S]*?byId\('f-home'\)\.value = followUp\.home;[\s\S]*?setCreateFollowUpReference\(followUp\.followUpOf, previous\);[\s\S]*?showDialog\(byId\('create-dialog'\)\);[\s\S]*?byId\('f-title'\)\.focus\(\);/);
+  assert.match(index, /function openFollowUpDialog\(previous\) \{[\s\S]*?TicketboxTicketLogic\.followUpCreateDialogState\(previous\)[\s\S]*?resetCreateFormFields\(\);[\s\S]*?refreshCreateHomeState\(false\);[\s\S]*?prefillCreateHomeActive\(followUp\.home\);[\s\S]*?setCreateFollowUpReference\(followUp\.followUpOf, previous\);[\s\S]*?showDialog\(byId\('create-dialog'\)\);[\s\S]*?byId\('f-title'\)\.focus\(\);/);
   const openFollowStart = index.indexOf('function openFollowUpDialog(previous) {');
   const openFollowEnd = index.indexOf('\n  function closeDialog() {', openFollowStart);
   assert.ok(openFollowStart !== -1 && openFollowEnd !== -1, 'missing openFollowUpDialog');
@@ -17503,7 +17702,7 @@ test('embedded new-ticket drafts keep followUpOf locally and on the server and r
   assert.match(syncBody, /followUpOf: TicketboxTicketLogic\.normalizeFollowUpOf\(sent\.followUpOf\)/);
 
   const resumeStart = index.indexOf('function resumeNewTicketEdit() {');
-  const resumeEnd = index.indexOf('function resetCreateFormFields()', resumeStart);
+  const resumeEnd = index.indexOf('function resetCreateFormFields(', resumeStart);
   const resumeBody = index.slice(resumeStart, resumeEnd);
   assert.match(resumeBody, /restoreCreateFollowUpReference\(edit\.followUpOf\)/);
 
@@ -25889,8 +26088,22 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
     'var workerPage = { page: 1 };',
     'var homeAutocompletes = { create: {} };',
     'var homeFilter = "Alpha home";',
+    'function syncCreateSaveState() {}',
+    'function closeHomeAutocomplete() {}',
+    'function showHomeAutocompleteNote() {}',
+    'function renderHomeAutocompleteSuggestions() {}',
     extractEmbeddedFunction(index, 'function showError(id, message) {'),
+    extractEmbeddedFunction(index, 'function setHomeFieldError(instance, message) {'),
     extractEmbeddedFunction(index, 'async function switchTab(tab) {'),
+    extractEmbeddedFunction(index, 'function resetHomePickInstance(instance, inputValue) {'),
+    extractEmbeddedFunction(index, 'function applyCreateHomePick(picked) {'),
+    extractEmbeddedFunction(index, 'function clearCreateHomePick(instance) {'),
+    extractEmbeddedFunction(index, 'function showCreateHomeLoadError(instance) {'),
+    extractEmbeddedFunction(index, 'function findActiveHomeOptionName(home, isCurrent) {'),
+    extractEmbeddedFunction(index, 'function applyCreateHomeTopResult(instance, data, renderTopSuggestions) {'),
+    extractEmbeddedFunction(index, 'function refreshCreateHomeState(renderTopSuggestions) {'),
+    extractEmbeddedFunction(index, 'function prefillCreateHomeActive(home) {'),
+    extractEmbeddedFunction(index, 'function resetCreateFormFields() {'),
     extractEmbeddedFunction(index, 'function openDialog() {'),
     extractEmbeddedFunction(index, 'function newHomeOptionTicket(entry) {')
   ].join('\n\n');
@@ -25937,7 +26150,8 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
   };
   elements['filter-q'].value = 'needle';
   const checkedStatuses = [{ value: 'ready', checked: true }, { value: 'draft', checked: false }];
-  const records = { closeMenu: 0, renderTab: 0, loadList: [], showDialog: [], chips: 0, autoGrow: [] };
+  const records = { closeMenu: 0, renderTab: 0, loadList: [], showDialog: [], chips: 0, autoGrow: [], homeRequests: [] };
+  let activeHomeNames = ['Alpha home'];
   const sandbox = {
     TicketboxTicketLogic: logic,
     byId(id) {
@@ -25945,6 +26159,11 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
         elements[id] = makeEl(id);
       }
       return elements[id];
+    },
+    requestData(url) {
+      records.homeRequests.push(url);
+      const options = activeHomeNames.map((name) => ({ name }));
+      return Promise.resolve({ page: 1, size: 10, total: options.length, homeOptions: options });
     },
     state: {
       tab: logic.TAB_HOMES,
@@ -25969,7 +26188,6 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
     refreshWorkers() { return Promise.resolve(); },
     startAgentChatDiffLoads() { return Promise.resolve(); },
     newAgentChatDiffState() { return {}; },
-    closeHomeAutocomplete() {},
     renderStatusOptions() {},
     resetCreateRecurrenceControls() {},
     createImageFlow: { reset() {} },
@@ -25991,6 +26209,8 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#home-option-ticket' });
+  sandbox.homeAutocompletes.create.input = elements['f-home'];
+  sandbox.homeAutocompletes.create.list = makeEl('f-home-suggestions', 'span');
   elements['f-title'].value = 'Unsaved draft';
   elements['f-description'].value = 'Unsaved description';
   elements['f-home'].value = 'Old home';
@@ -26009,10 +26229,182 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
   assert.deepEqual(records.showDialog, ['create-dialog']);
   assert.equal(elements['create-dialog'].open, true);
   assert.equal(elements['f-home'].value, 'Alpha home');
+  assert.equal(records.homeRequests.some((url) => url.includes('q=Alpha+home')), true, 'Home Option New Ticket action must verify the Home name with the server');
   assert.equal(elements['f-title'].value, '');
   assert.equal(elements['f-description'].value, '');
   assert.equal(elements['f-title'].focused, true);
   assert.equal(focusOrder[focusOrder.length - 1], 'f-title');
+});
+
+test('embedded New Ticket disables Create while Home Options resolve and on zero active options, including follow-up dialogs', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    'var homeAutocompletes = { create: {} };',
+    'var createImageState = { pending: 0 };',
+    'var createSubmitPending = false;',
+    'var createFollowUpSeq = 0;',
+    'var createFollowUpOf = "";',
+    'var newTicketEditTimer = null;',
+    'var createNewEditId = null;',
+    'var selectedNewEditId = null;',
+    'function syncCreateImageControls() {}',
+    'function closeHomeAutocomplete() {}',
+    'function renderHomeAutocompleteSuggestions(instance, data, mode) { __renders.push(mode); }',
+    'function scheduleHomeAutocomplete(instance) { __scheduleCalls++; }',
+    'function renderStatusOptions() {}',
+    'function resetCreateRecurrenceControls() {}',
+    extractEmbeddedFunction(index, 'function setupHomeAutocomplete(inputId, listId, options) {'),
+    extractEmbeddedFunction(index, 'function showError(id, message) {'),
+    extractEmbeddedFunction(index, 'function setHomeFieldError(instance, message) {'),
+    extractEmbeddedFunction(index, 'function resetHomePickInstance(instance, inputValue) {'),
+    extractEmbeddedFunction(index, 'function applyCreateHomePick(picked) {'),
+    extractEmbeddedFunction(index, 'function clearCreateHomePick(instance) {'),
+    extractEmbeddedFunction(index, 'function showCreateHomeLoadError(instance) {'),
+    extractEmbeddedFunction(index, 'function findActiveHomeOptionName(home, isCurrent) {'),
+    extractEmbeddedFunction(index, 'function applyCreateHomeTopResult(instance, data, renderTopSuggestions) {'),
+    extractEmbeddedFunction(index, 'function refreshCreateHomeState(renderTopSuggestions) {'),
+    extractEmbeddedFunction(index, 'function prefillCreateHomeActive(home) {'),
+    extractEmbeddedFunction(index, 'function resetCreateFormFields() {'),
+    extractEmbeddedFunction(index, 'function createHomePickState() {'),
+    extractEmbeddedFunction(index, 'function syncCreateSaveState() {'),
+    extractEmbeddedFunction(index, 'function openDialog() {'),
+    extractEmbeddedFunction(index, 'function openFollowUpDialog(previous) {'),
+    extractEmbeddedFunction(index, 'async function discardSelectedNewTicketEdit() {')
+  ].join('\n\n');
+  const elements = {};
+  const notes = [];
+  const requests = [];
+  const renders = [];
+  let scheduleCalls = 0;
+  function makeEl(id, tag) {
+    const listeners = {};
+    return {
+      id,
+      tagName: String(tag || 'div').toUpperCase(),
+      value: '',
+      textContent: '',
+      hidden: false,
+      open: false,
+      disabled: false,
+      reset() {},
+      focus() {
+        (listeners.focus || []).forEach((fn) => fn());
+      },
+      addEventListener(name, fn) {
+        listeners[name] = listeners[name] || [];
+        listeners[name].push(fn);
+      },
+      setAttribute() {},
+      removeAttribute() {},
+      querySelectorAll() { return []; }
+    };
+  }
+  [
+    ['create-dialog', 'dialog'],
+    ['create-form', 'form'],
+    ['create-submit', 'button'],
+    ['form-error', 'p'],
+    ['page-error', 'p'],
+    ['f-home', 'input'],
+    ['f-home-error', 'span'],
+    ['f-home-suggestions', 'span'],
+    ['f-title', 'input'],
+    ['f-description', 'textarea']
+  ].forEach(([id, tag]) => {
+    elements[id] = makeEl(id, tag);
+  });
+  let handler = () => Promise.resolve({ page: 1, size: 10, total: 0, maxNameLen: 512, homeOptions: [] });
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    __renders: renders,
+    get __scheduleCalls() { return scheduleCalls; },
+    set __scheduleCalls(value) { scheduleCalls = value; },
+    byId(id) {
+      if (!elements[id]) {
+        elements[id] = makeEl(id);
+      }
+      return elements[id];
+    },
+    requestData(url) {
+      requests.push(url);
+      return handler(url);
+    },
+    state: {
+      tab: logic.TAB_TICKETS,
+      page: 1,
+      statusesLoaded: true,
+      statuses: [{ value: 'ready', label: 'Ready' }, { value: 'draft', label: 'Draft' }]
+    },
+    window: { clearTimeout() {}, setTimeout() { return 0; } },
+    showHomeAutocompleteNote(instance, message) {
+      notes.push(message);
+    },
+    resetCreateFollowUpReference() {},
+    renderNewTicketChip() {},
+    showDialog(dialog) { dialog.open = true; },
+    autoGrowDescription() {},
+    setCreateFollowUpReference() {},
+    readStoredNewTicketEdit(recordId) {
+      return { recordId, title: 'Draft', home: 'ticketbox', description: '', status: 'draft', images: [] };
+    },
+    askConfirm() { return Promise.resolve(true); },
+    discardNewTicketEdit() {},
+    renderNewEditPicker() {},
+    createImageFlow: { reset() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#new-ticket-home-state' });
+  sandbox.homeAutocompletes.create = sandbox.setupHomeAutocomplete('f-home', 'f-home-suggestions', { topThree: true });
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+  };
+
+  let resolveTop;
+  handler = () => new Promise((resolve) => { resolveTop = resolve; });
+  sandbox.openDialog();
+  elements['f-home'].focus();
+  assert.equal(elements['create-submit'].disabled, true, 'Create must stay disabled while Home Options resolve');
+  assert.deepEqual(requests, ['/home-option/list?page=1&size=3']);
+  assert.equal(sandbox.__scheduleCalls, 0, 'focus must not schedule a duplicate top request while Home Options resolve');
+  resolveTop({ page: 1, size: 3, total: 1, maxNameLen: 512, homeOptions: [{ name: 'ticketbox' }] });
+  await settle();
+  assert.equal(elements['create-submit'].disabled, false, 'Create enables after active Home Options resolve');
+  assert.equal(sandbox.homeAutocompletes.create.zeroActive, false);
+  assert.deepEqual(renders, ['top'], 'resolved top options render the suggestion list');
+  elements['f-home'].focus();
+  assert.equal(sandbox.__scheduleCalls, 1, 'focus schedules top suggestions again once Home Options are loaded');
+
+  handler = () => Promise.resolve({ page: 1, size: 10, total: 0, maxNameLen: 512, homeOptions: [] });
+  notes.length = 0;
+  requests.length = 0;
+  await sandbox.openFollowUpDialog({ id: '20123456789ABCDEFGHJKMNPQR0', title: 'Previous', home: 'Legacy' });
+  await settle();
+  assert.equal(elements['create-submit'].disabled, true, 'Follow-up with zero active Home Options must disable Create');
+  assert.equal(sandbox.homeAutocompletes.create.zeroActive, true);
+  assert.equal(sandbox.homeAutocompletes.create.committed, '');
+  assert.equal(elements['f-home'].value, '');
+  assert.equal(notes.includes('Add a Home Option first.'), true, 'Follow-up with zero active Home Options must show the add-first message');
+  assert.equal(requests.some((url) => url.includes('q=Legacy')), true, 'Follow-up prefill must query the server for the active Home Option');
+
+  const beforeDiscard = requests.length;
+  sandbox.selectedNewEditId = 'edit-1';
+  sandbox.createNewEditId = 'edit-1';
+  await sandbox.discardSelectedNewTicketEdit();
+  await settle();
+  assert.equal(requests.length, beforeDiscard, 'discard with the create dialog closed must not request Home Options');
+  assert.equal(sandbox.createNewEditId, null);
+  assert.equal(sandbox.selectedNewEditId, null);
+
+  handler = (url) => Promise.resolve(url.includes('q=Legacy')
+    ? { page: 1, size: 10, total: 0, maxNameLen: 512, homeOptions: [] }
+    : { page: 1, size: 3, total: 1, maxNameLen: 512, homeOptions: [{ name: 'ticketbox' }] });
+  await sandbox.openFollowUpDialog({ id: '20123456789ABCDEFGHJKMNPQR1', title: 'Previous', home: 'Legacy' });
+  await settle();
+  assert.equal(elements['create-submit'].disabled, false);
+  assert.equal(sandbox.homeAutocompletes.create.committed, '', 'Stale follow-up Home must leave committed Home unset');
+  assert.equal(elements['f-home'].value, '');
 });
 
 test('embedded Homes tab Home Option form requires Absolute Path with tilde support and shows server validation errors', async () => {

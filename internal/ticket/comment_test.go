@@ -504,7 +504,7 @@ func TestAppendCommentOnlyChangesCommentsColumn(t *testing.T) {
 }
 
 func TestCommentsSurviveStatusUpdateDeleteAndRestore(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "home")
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusDraft)
 

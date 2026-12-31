@@ -36,7 +36,7 @@ func createRecurring(t *testing.T, rail miso.Rail, db *gorm.DB, recurrence strin
 }
 
 func TestCreateRecurringTicketStoresRecurrenceAndValidates(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start, end := recurringWindow()
 
@@ -98,7 +98,7 @@ func TestCreateRecurringTicketStoresRecurrenceAndValidates(t *testing.T) {
 }
 
 func TestUpdateRecurrenceDraftOnlyAndClearing(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start, end := recurringWindow()
 	draft := createRecurring(t, rail, db, "daily", start, end)
@@ -195,7 +195,7 @@ func TestUpdateRecurrenceDraftOnlyAndClearing(t *testing.T) {
 }
 
 func TestUpdateRecurrencePreservesMonthlyAnchorAfterClamp(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start := localMillis(2026, time.January, 31, 9, 0)
 	end := start + 60*60*1000
@@ -252,7 +252,7 @@ func TestUpdateRecurrencePreservesMonthlyAnchorAfterClamp(t *testing.T) {
 }
 
 func TestRecurringTemplateTransitionsAndNextStatuses(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start, end := recurringWindow()
 	entry := createRecurring(t, rail, db, "daily", start, end)
@@ -312,7 +312,7 @@ func TestRecurringTemplateTransitionsAndNextStatuses(t *testing.T) {
 }
 
 func TestRestoreRecurringTemplateReturnsToDraft(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start, end := recurringWindow()
 

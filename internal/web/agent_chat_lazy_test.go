@@ -75,8 +75,8 @@ func TestAgentChatRemovedDetachedSessionIsNotFoundWithoutRecreation(t *testing.T
 	engine := newRouter()
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
-	remarkTicket := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	createSpawnHomeOption(t, engine, "ticketbox", t.TempDir(), "")
+	remarkTicket := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	if resp := postStatusRemark(t, engine, remarkTicket.RecordId, ticket.StatusFollowed, "session=ses_lazy_removed"); resp.Error {
 		t.Fatalf("followed remark: %+v", resp)
 	}

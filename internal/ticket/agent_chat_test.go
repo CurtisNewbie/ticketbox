@@ -107,7 +107,7 @@ func TestAgentChatRegistryUpsertsUniqueSessionsAndKeepsDetachedRows(t *testing.T
 }
 
 func TestCreateHomeAndAttachedAgentChatTrimDefaultsAndRejectDuplicatesConsistently(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "Home", "Other")
 	rail := miso.EmptyRail()
 
 	if err := CreateHomeAgentChat(rail, db, CreateHomeAgentChatParam{

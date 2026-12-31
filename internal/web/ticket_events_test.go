@@ -185,7 +185,8 @@ func newTicketServer(t *testing.T) *httptest.Server {
 
 func createTicketViaHTTP(t *testing.T, baseURL, status string) ticket.Entry {
 	t.Helper()
-	body := fmt.Sprintf(`{"title":"t","home":"ticketbox","description":"d","status":%q}`, status)
+	home := ensureWebHomeOption(t, "ticketbox")
+	body := fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":%q}`, home, status)
 	statusCode, raw := postHTTP(t, baseURL, "/ticket/create", body)
 	if statusCode != http.StatusOK {
 		t.Fatalf("POST /ticket/create status = %d, body %q, want 200", statusCode, string(raw))
@@ -202,40 +203,27 @@ func createTicketViaHTTP(t *testing.T, baseURL, status string) ticket.Entry {
 
 func TestTicketEventsOpensStreamAndDeliversOnCreate(t *testing.T) {
 	prepare(t)
+	home := ensureWebHomeOption(t, "ticketbox")
 	srv := newTicketServer(t)
 
 	sub := openTicketEvents(t, srv.URL)
 	assertNoTicketEvent(t, sub, 100*time.Millisecond)
-	postExpectError(t, srv.URL, "/ticket/create", `{
-		"title": "Space",
-		"home": "ticketbox",
-		"description": "The box lists tickets.",
-		"status": "done"
-	}`)
+	postExpectError(t, srv.URL, "/ticket/create", fmt.Sprintf(`{"title":"Space","home":%q,"description":"The box lists tickets.","status":"done"}`, home))
 	assertNoTicketEvent(t, sub, 100*time.Millisecond)
 
-	postExpectOK(t, srv.URL, "/ticket/create", `{
-		"title": "Ship the box",
-		"home": "ticketbox",
-		"description": "The box lists tickets.",
-		"status": "ready"
-	}`)
+	postExpectOK(t, srv.URL, "/ticket/create", fmt.Sprintf(`{"title":"Ship the box","home":%q,"description":"The box lists tickets.","status":"ready"}`, home))
 	expectTicketsChanged(t, sub)
 	assertNoTicketEvent(t, sub, 50*time.Millisecond)
 }
 
 func TestTicketEventsDeliversToEverySubscriber(t *testing.T) {
 	prepare(t)
+	home := ensureWebHomeOption(t, "ticketbox")
 	srv := newTicketServer(t)
 
 	first := openTicketEvents(t, srv.URL)
 	second := openTicketEvents(t, srv.URL)
-	postExpectOK(t, srv.URL, "/ticket/create", `{
-		"title": "Ship the box",
-		"home": "ticketbox",
-		"description": "The box lists tickets.",
-		"status": "ready"
-	}`)
+	postExpectOK(t, srv.URL, "/ticket/create", fmt.Sprintf(`{"title":"Ship the box","home":%q,"description":"The box lists tickets.","status":"ready"}`, home))
 	expectTicketsChanged(t, first)
 	expectTicketsChanged(t, second)
 }
@@ -312,14 +300,16 @@ func TestTicketEventsSlowSubscriberDoesNotBlockMutation(t *testing.T) {
 
 func TestTicketEventsDeliversOnUpdateOnlyWhenSuccessful(t *testing.T) {
 	prepare(t)
+	home := ensureWebHomeOption(t, "ticketbox")
+	portal := ensureWebHomeOption(t, "portal")
 	srv := newTicketServer(t)
 
 	seeded := createTicketViaHTTP(t, srv.URL, ticket.StatusDraft)
 	sub := openTicketEvents(t, srv.URL)
-	postExpectError(t, srv.URL, "/ticket/update", fmt.Sprintf(`{"id":%q,"title":"   ","home":"ticketbox","description":"d"}`, seeded.RecordId))
+	postExpectError(t, srv.URL, "/ticket/update", fmt.Sprintf(`{"id":%q,"title":"   ","home":%q,"description":"d"}`, seeded.RecordId, home))
 	assertNoTicketEvent(t, sub, 100*time.Millisecond)
 
-	postExpectOK(t, srv.URL, "/ticket/update", fmt.Sprintf(`{"id":%q,"title":"Edited","home":"portal","description":"d"}`, seeded.RecordId))
+	postExpectOK(t, srv.URL, "/ticket/update", fmt.Sprintf(`{"id":%q,"title":"Edited","home":%q,"description":"d"}`, seeded.RecordId, portal))
 	expectTicketsChanged(t, sub)
 }
 

@@ -44,8 +44,9 @@ func TestUnknownAgentChatsEndpointReturnsEmptyArrayAndListsUnknownSessions(t *te
 		f.active = []string{"ses_web_unknown_work"}
 	})
 	seedPagedWebAgentChat(t, "ses_web_known_chat", time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC))
+	home := ensureWebHomeOption(t, "ticketbox")
 	linkTk, err := ticket.Create(miso.EmptyRail(), testDB, ticket.CreateParam{
-		Title: "Linked", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
+		Title: "Linked", Home: home, Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
 		t.Fatalf("create linked ticket: %v", err)

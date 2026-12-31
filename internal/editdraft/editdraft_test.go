@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
@@ -56,10 +57,17 @@ func newDB(t *testing.T) (*gorm.DB, miso.Rail) {
 	if err := ticket.AutoMigrate(db); err != nil {
 		t.Fatalf("migrate ticket: %v", err)
 	}
+	if err := homeoption.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate home options: %v", err)
+	}
+	rail := miso.EmptyRail()
+	if _, err := homeoption.Create(rail, db, homeoption.CreateParam{Name: "ticketbox", AbsolutePath: "/work/ticketbox"}); err != nil {
+		t.Fatalf("seed home option: %v", err)
+	}
 	if err := AutoMigrate(db); err != nil {
 		t.Fatalf("migrate editdraft: %v", err)
 	}
-	return db, miso.EmptyRail()
+	return db, rail
 }
 
 func seedTicketInStatus(t *testing.T, db *gorm.DB, status string) ticket.Entry {

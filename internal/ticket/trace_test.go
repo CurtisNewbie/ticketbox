@@ -10,7 +10,7 @@ import (
 )
 
 func TestTicketStatementsCarryTrace(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 
 	var traceIds []string
 	capture := func(d *gorm.DB) {

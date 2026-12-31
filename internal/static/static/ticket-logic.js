@@ -229,6 +229,8 @@
   var HOME_AUTOCOMPLETE_MODE_HINT = 'hint';
   var HOME_AUTOCOMPLETE_MODE_TOP = 'top';
   var HOME_AUTOCOMPLETE_MODE_SEARCH = 'search';
+  var HOME_SELECT_MESSAGE = 'Select a Home Option.';
+  var HOME_SELECT_ADD_FIRST_MESSAGE = 'Add a Home Option first.';
   var SPAWN_DEFAULT_AGENT = 'opencode';
   var IMAGE_PLACEHOLDER_PREFIX = '[image';
   var IMAGE_PLACEHOLDER_SUFFIX = ']';
@@ -6693,7 +6695,7 @@
       return 'Type to see Home Options.';
     }
     if (mode === HOME_AUTOCOMPLETE_MODE_TOP) {
-      return 'No Home Options yet.';
+      return HOME_SELECT_ADD_FIRST_MESSAGE;
     }
     return 'No matching Home Options.';
   }
@@ -6808,6 +6810,91 @@
       return '';
     }
     return typeof suggestions[activeIndex] === 'string' ? suggestions[activeIndex] : '';
+  }
+
+  function homePickSelect(name) {
+    return typeof name === 'string' && name.trim() !== '' ? name : '';
+  }
+
+  function homePickAfterInput(committed, selecting) {
+    if (selecting) {
+      return typeof committed === 'string' ? committed : '';
+    }
+    return '';
+  }
+
+  function homePickSubmitState(committed) {
+    var value = typeof committed === 'string' ? committed.trim() : '';
+    if (value === '') {
+      return { value: '', blocked: true, message: HOME_SELECT_MESSAGE };
+    }
+    return { value: value, blocked: false, message: '' };
+  }
+
+  function homePickPrefill(home, activeNames) {
+    var value = typeof home === 'string' ? home.trim() : '';
+    if (value === '' || !Array.isArray(activeNames)) {
+      return '';
+    }
+    for (var i = 0; i < activeNames.length; i++) {
+      if (activeNames[i] === value) {
+        return value;
+      }
+    }
+    return '';
+  }
+
+  function homePickEditPrefill(home) {
+    return typeof home === 'string' ? home.trim() : '';
+  }
+
+  function homePickSuggestions(data, currentHome) {
+    var names = homeAutocompleteSuggestions(data);
+    var current = typeof currentHome === 'string' ? currentHome.trim() : '';
+    if (current === '' || names.indexOf(current) !== -1) {
+      return names;
+    }
+    return [current].concat(names);
+  }
+
+  function homePickEditDraftCommitted(draftHome, currentHome) {
+    var draft = homePickEditPrefill(draftHome);
+    if (draft === '') {
+      return '';
+    }
+    return draft === homePickEditPrefill(currentHome) ? draft : '';
+  }
+
+  function homeOptionNextPage(data) {
+    var list = homeOptionListData(data);
+    if (list.total <= 0 || list.homeOptions.length === 0) {
+      return 0;
+    }
+    var size = list.size > 0 ? list.size : HOME_AUTOCOMPLETE_PAGE_SIZE;
+    if (list.page * size >= list.total) {
+      return 0;
+    }
+    return list.page + 1;
+  }
+
+  function homePickZeroActive(mode, data) {
+    if (mode !== HOME_AUTOCOMPLETE_MODE_TOP) {
+      return false;
+    }
+    var list = homeOptionListData(data);
+    return list.total === 0 && list.homeOptions.length === 0;
+  }
+
+  function homePickCreateState(zeroActive, committed) {
+    var zero = !!zeroActive;
+    var submit = homePickSubmitState(committed);
+    return {
+      zeroActive: zero,
+      value: submit.value,
+      submitDisabled: zero,
+      blocked: zero || submit.blocked,
+      message: zero ? HOME_SELECT_ADD_FIRST_MESSAGE : submit.message
+    };
   }
 
   function imageUrl(id) {
@@ -7995,10 +8082,12 @@
     homeOptionTicketButtonState: homeOptionTicketButtonState,
     homeOptionCopyPrefill: homeOptionCopyPrefill,
     homeAutocompleteUrl: homeAutocompleteUrl,
+    homeAutocompleteTopUrl: homeAutocompleteTopUrl,
     homeAutocompleteRequest: homeAutocompleteRequest,
     homeAutocompleteNote: homeAutocompleteNote,
     homeAutocompleteDisplayState: homeAutocompleteDisplayState,
     HOME_AUTOCOMPLETE_MODE_HINT: HOME_AUTOCOMPLETE_MODE_HINT,
+    HOME_AUTOCOMPLETE_MODE_TOP: HOME_AUTOCOMPLETE_MODE_TOP,
     homeAutocompleteSuggestions: homeAutocompleteSuggestions,
     homeFilterOptions: homeFilterOptions,
     reconcileHomeFilter: reconcileHomeFilter,
@@ -8008,6 +8097,19 @@
     homeAutocompleteKeyAction: homeAutocompleteKeyAction,
     homeAutocompleteIndex: homeAutocompleteIndex,
     homeAutocompleteSelected: homeAutocompleteSelected,
+    HOME_SELECT_MESSAGE: HOME_SELECT_MESSAGE,
+    HOME_SELECT_ADD_FIRST_MESSAGE: HOME_SELECT_ADD_FIRST_MESSAGE,
+    HOME_AUTOCOMPLETE_PAGE_SIZE: HOME_AUTOCOMPLETE_PAGE_SIZE,
+    homePickSelect: homePickSelect,
+    homePickAfterInput: homePickAfterInput,
+    homePickSubmitState: homePickSubmitState,
+    homePickPrefill: homePickPrefill,
+    homePickEditPrefill: homePickEditPrefill,
+    homePickEditDraftCommitted: homePickEditDraftCommitted,
+    homePickSuggestions: homePickSuggestions,
+    homeOptionNextPage: homeOptionNextPage,
+    homePickZeroActive: homePickZeroActive,
+    homePickCreateState: homePickCreateState,
     imageUrl: imageUrl,
     imagePlaceholder: imagePlaceholder,
     imagePlaceholderLabels: imagePlaceholderLabels,

@@ -10,7 +10,7 @@ import (
 )
 
 func TestConcurrentTransitionsOnOneTicketApplyOnce(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	entry, err := Create(rail, db, CreateParam{Title: "Racy", Home: "ticketbox", Description: "d", Status: StatusDraft})
 	if err != nil {
@@ -48,7 +48,7 @@ func TestConcurrentTransitionsOnOneTicketApplyOnce(t *testing.T) {
 }
 
 func TestImageMutationsWaitForImageLifecycleLock(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 	seeded := seedTicket(t, db, StatusDraft)
 	updateImg := uploadDomainImage(t, rail, db, "update.png", imageTestPNG())
@@ -104,7 +104,7 @@ func TestImageMutationsWaitForImageLifecycleLock(t *testing.T) {
 }
 
 func TestLockingOneTicketDoesNotBlockNonCollidingTicket(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	held, err := Create(rail, db, CreateParam{Title: "Held", Home: "ticketbox", Description: "d", Status: StatusDraft})
 	if err != nil {

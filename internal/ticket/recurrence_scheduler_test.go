@@ -44,7 +44,7 @@ func createFollowedTemplate(t *testing.T, rail miso.Rail, db *gorm.DB, title, pr
 }
 
 func TestRecurrenceSchedulerSpawnsReadyCopyAndAdvancesDaily(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start := localMillis(2026, time.January, 31, 9, 0)
 	end := start + 60*60*1000
@@ -168,7 +168,7 @@ func TestRecurrenceSchedulerSpawnsReadyCopyAndAdvancesDaily(t *testing.T) {
 }
 
 func TestRecurrenceSchedulerOnlySchedulesFollowedNonDeletedTemplates(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start := localMillis(2026, time.January, 15, 9, 0)
 	end := start + 60*60*1000
@@ -260,7 +260,7 @@ func TestRecurrenceSchedulerOnlySchedulesFollowedNonDeletedTemplates(t *testing.
 }
 
 func TestRecurrenceSchedulerSkipsMissedWindowsAndWeeklyAdvances(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	dailyStart := localMillis(2026, time.January, 31, 9, 0)
@@ -316,7 +316,7 @@ func TestRecurrenceSchedulerSkipsMissedWindowsAndWeeklyAdvances(t *testing.T) {
 }
 
 func TestRecurrenceSchedulerMonthlyClampsAndReturnsToAnchor(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start := localMillis(2026, time.January, 31, 9, 0)
 	template := createFollowedTemplate(t, rail, db, "Monthly", RecurrenceMonthly, start, start+60*60*1000)
@@ -346,7 +346,7 @@ func TestRecurrenceSchedulerMonthlyClampsAndReturnsToAnchor(t *testing.T) {
 }
 
 func TestRecurrenceSchedulerConcurrentRunsSpawnOncePerWindow(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start := localMillis(2026, time.January, 31, 9, 0)
 	end := start + 60*60*1000
@@ -401,7 +401,7 @@ func TestRecurrenceSchedulerConcurrentRunsSpawnOncePerWindow(t *testing.T) {
 }
 
 func TestRecurrenceSchedulerSpawnsAcrossMultipleWindowsInOrder(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	start := localMillis(2026, time.January, 31, 9, 0)
 	end := start + 60*60*1000

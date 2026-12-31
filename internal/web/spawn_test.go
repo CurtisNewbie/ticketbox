@@ -171,6 +171,9 @@ func withSpawnLauncher(t *testing.T, l spawn.Launcher) {
 
 func createSpawnTicket(t *testing.T, engine *gin.Engine, home, status string) ticket.Entry {
 	t.Helper()
+	if home == "ticketbox" {
+		home = ensureWebHomeOption(t, "ticketbox")
+	}
 	body := fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":%q}`, home, status)
 	resp := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 	if resp.Error {
@@ -228,6 +231,17 @@ func createLegacyHomeOption(t *testing.T, name, absolutePath, extraPrompt string
 		CreatedAt:    row.CreatedAt.UnixMilli(),
 		UpdatedAt:    row.UpdatedAt.UnixMilli(),
 	}
+}
+
+func seedHistoricalSpawnTicket(t *testing.T, home string) ticket.Entry {
+	t.Helper()
+	tk := ticket.Ticket{
+		RecordId: idutil.New(), Title: "t", Home: home, Description: "d", Status: ticket.StatusReady,
+	}
+	if err := testDB.Create(&tk).Error; err != nil {
+		t.Fatalf("seed historical ticket home %q: %v", home, err)
+	}
+	return ticket.Entry{RecordId: tk.RecordId, Title: tk.Title, Home: tk.Home, Description: tk.Description, Status: tk.Status}
 }
 
 func spawnBody(t *testing.T, engine *gin.Engine, id string) miso.GnResp[any] {
@@ -339,26 +353,28 @@ func TestSpawnEndpointRejectsHomeAndPathProblems(t *testing.T) {
 	}
 	missingDetail := statErr.Error()
 
-	noMatch := createSpawnTicket(t, engine, "nowhere", ticket.StatusReady)
+	noMatch := seedHistoricalSpawnTicket(t, "nowhere")
 	createSpawnHomeOption(t, engine, "other", dir, "")
 
-	gone := createSpawnTicket(t, engine, "gone", ticket.StatusReady)
 	goneOption := createSpawnHomeOption(t, engine, "gone", dir, "")
+	gone := createSpawnTicket(t, engine, "gone", ticket.StatusReady)
 	if resp := postHomeOptionDelete(t, engine, goneOption.ID); resp.Error {
 		t.Fatalf("delete home option: %+v", resp)
 	}
 
-	emptyPath := createSpawnTicket(t, engine, "emptypath", ticket.StatusReady)
 	createLegacyHomeOption(t, "EmptyPath", "   ", "")
+	emptyPath := createSpawnTicket(t, engine, "EmptyPath", ticket.StatusReady)
+	setWebTicketHome(t, emptyPath.RecordId, "emptypath")
 
-	relative := createSpawnTicket(t, engine, "RELATIVE", ticket.StatusReady)
 	createLegacyHomeOption(t, "relative", "relative/path", "")
+	relative := createSpawnTicket(t, engine, "relative", ticket.StatusReady)
+	setWebTicketHome(t, relative.RecordId, "RELATIVE")
 
-	missingDir := createSpawnTicket(t, engine, "missingdir", ticket.StatusReady)
 	createSpawnHomeOption(t, engine, "missingdir", missing, "")
+	missingDir := createSpawnTicket(t, engine, "missingdir", ticket.StatusReady)
 
-	fileHome := createSpawnTicket(t, engine, "filehome", ticket.StatusReady)
 	createSpawnHomeOption(t, engine, "filehome", file, "")
+	fileHome := createSpawnTicket(t, engine, "filehome", ticket.StatusReady)
 
 	cases := []struct {
 		name        string
@@ -503,7 +519,8 @@ func TestSpawnEndpointLaunchesAgentInMostRecentSession(t *testing.T) {
 	if err := db.Exec("UPDATE home_option SET extra_prompt = ? WHERE record_id = ?", storedExtra, option.ID).Error; err != nil {
 		t.Fatalf("store extra prompt: %v", err)
 	}
-	tk := createSpawnTicket(t, engine, "TICKETBOX", ticket.StatusReady)
+	tk := createSpawnTicket(t, engine, "Ticketbox", ticket.StatusReady)
+	setWebTicketHome(t, tk.RecordId, "TICKETBOX")
 	before := listTicket(t, engine, tk.RecordId)
 
 	launcher.sessions = []spawn.Session{
@@ -580,7 +597,8 @@ func TestSpawnEndpointLaunchesAgentInMostRecentSession(t *testing.T) {
 		}
 	}
 
-	second := createSpawnTicket(t, engine, "TICKETBOX", ticket.StatusReady)
+	second := createSpawnTicket(t, engine, "Ticketbox", ticket.StatusReady)
+	setWebTicketHome(t, second.RecordId, "TICKETBOX")
 	again := spawnResult(t, engine, second.RecordId)
 	if again.Error {
 		t.Fatalf("repeat spawn: %+v", again)
@@ -756,7 +774,8 @@ func TestSpawnEndpointAcceptsTicketIdsBatch(t *testing.T) {
 	workDir := t.TempDir()
 	createSpawnHomeOption(t, engine, "ticketbox", workDir, "extra")
 	first := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
-	second := createSpawnTicket(t, engine, "Ticketbox", ticket.StatusReady)
+	second := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
+	setWebTicketHome(t, second.RecordId, "Ticketbox")
 
 	resp := spawnIdsBody(t, engine, []string{second.RecordId, first.RecordId, first.RecordId}, "opencode")
 	if resp.Error {

@@ -22,7 +22,7 @@ func assertNoArtifactJSONFields(t *testing.T, label string, value any) {
 }
 
 func TestTicketAndCommentResponsesOmitArtifactFields(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	created, err := Create(rail, db, CreateParam{Title: "t", Home: "h", Description: "d", Status: StatusReady})

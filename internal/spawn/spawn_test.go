@@ -122,7 +122,7 @@ func TestSpawnChainsTicketLoadFailure(t *testing.T) {
 func TestSpawnChainsHomeOptionLoadFailure(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
-	created, err := ticket.Create(rail, db, ticket.CreateParam{
+	created, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 		Title: "t", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 	})
 	if err != nil {
@@ -175,7 +175,7 @@ func TestSpawnPathInvalidDistinguishesStatErrorFromNotDirectory(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("create home option: %v", err)
 			}
-			created, err := ticket.Create(rail, db, ticket.CreateParam{
+			created, err := createSpawnTestTicket(t, rail, db, ticket.CreateParam{
 				Title: "t", Home: "ticketbox", Description: "d", Status: ticket.StatusReady,
 			})
 			if err != nil {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/sqlite"
 	"github.com/curtisnewbie/miso/miso"
@@ -32,6 +33,13 @@ func errorMsg(err error) string {
 	return ""
 }
 
+func seedHomeOption(t *testing.T, db *gorm.DB, name string) {
+	t.Helper()
+	if _, err := homeoption.Create(miso.EmptyRail(), db, homeoption.CreateParam{Name: name, AbsolutePath: "/work/home"}); err != nil {
+		t.Fatalf("seed home option %q: %v", name, err)
+	}
+}
+
 func newDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "ticketbox.db")
@@ -43,11 +51,23 @@ func newDB(t *testing.T) *gorm.DB {
 	if err := AutoMigrate(db); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	if err := homeoption.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate home options: %v", err)
+	}
+	return db
+}
+
+func newDBWithHomes(t *testing.T, homes ...string) *gorm.DB {
+	t.Helper()
+	db := newDB(t)
+	for _, home := range homes {
+		seedHomeOption(t, db, home)
+	}
 	return db
 }
 
 func TestCreateTicket(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	entry, err := Create(rail, db, CreateParam{
@@ -81,7 +101,7 @@ func TestCreateTicket(t *testing.T) {
 }
 
 func TestCreateTicketRejectsBlankTitleAndHome(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	cases := map[string]CreateParam{
@@ -98,7 +118,7 @@ func TestCreateTicketRejectsBlankTitleAndHome(t *testing.T) {
 }
 
 func TestCreateTicketAllowsBlankDescription(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	for _, description := range []string{"", "  ", "\t\n"} {
@@ -118,7 +138,7 @@ func TestCreateTicketAllowsBlankDescription(t *testing.T) {
 }
 
 func TestCreateTicketRejectsUnknownStatus(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	for _, status := range []string{StatusDone, StatusClosed, "bogus", ""} {
@@ -137,10 +157,11 @@ func TestCreateTicketRejectsUnknownStatus(t *testing.T) {
 }
 
 func TestCreateTicketRejectsOverlongTitleAndHome(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	longest := strings.Repeat("x", MaxTitleLen)
+	seedHomeOption(t, db, longest)
 	if _, err := Create(rail, db, CreateParam{Title: longest, Home: longest, Description: "d", Status: StatusReady}); err != nil {
 		t.Fatalf("Create at %d characters: %v", MaxTitleLen, err)
 	}
@@ -174,7 +195,7 @@ func createTickets(t *testing.T, db *gorm.DB, n int) []Entry {
 }
 
 func TestListTicketsNewestFirst(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	entries := createTickets(t, db, 3)
 
@@ -244,7 +265,7 @@ func TestListTicketsOrdersByStatusThenUpdatedAtThenRecordId(t *testing.T) {
 }
 
 func TestListTicketsOrdersFilteredAndPagedResults(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	base := atom.Now()
 
@@ -281,7 +302,7 @@ func TestListTicketsOrdersFilteredAndPagedResults(t *testing.T) {
 
 func TestListTicketsReordersAfterUpdateAndTransition(t *testing.T) {
 	t.Run("update moves ticket ahead within status", func(t *testing.T) {
-		db := newDB(t)
+		db := newDBWithHomes(t, "ticketbox")
 		rail := miso.EmptyRail()
 		base := atom.Now()
 		seedListedTicket(t, db, "ready-stale", StatusReady, minutesAfter(base, -30), minutesAfter(base, -30))
@@ -299,7 +320,7 @@ func TestListTicketsReordersAfterUpdateAndTransition(t *testing.T) {
 	})
 
 	t.Run("transition moves ticket into priority status", func(t *testing.T) {
-		db := newDB(t)
+		db := newDBWithHomes(t, "ticketbox")
 		rail := miso.EmptyRail()
 		base := atom.Now()
 		seedListedTicket(t, db, "draft-old", StatusDraft, minutesAfter(base, -30), minutesAfter(base, -30))
@@ -341,7 +362,7 @@ func TestListDeletedKeepsCreationTimeOrder(t *testing.T) {
 }
 
 func TestListTicketsPaging(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	entries := createTickets(t, db, 5)
 
@@ -380,7 +401,7 @@ func TestListTicketsPaging(t *testing.T) {
 }
 
 func TestListTicketsExcludesDeleted(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 	entries := createTickets(t, db, 2)
 
@@ -401,7 +422,7 @@ func TestListTicketsExcludesDeleted(t *testing.T) {
 }
 
 func TestListTicketsKeywordMatchesTitleHomeAndDescription(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "Portal", "ticketbox")
 	rail := miso.EmptyRail()
 
 	byTitle, err := Create(rail, db, CreateParam{Title: "Alpha Feature", Home: "ticketbox", Description: "nothing", Status: StatusDraft})
@@ -446,7 +467,7 @@ func TestListTicketsKeywordMatchesTitleHomeAndDescription(t *testing.T) {
 }
 
 func TestListTicketsFiltersByHomeOnly(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "Portal-web", "ticketbox")
 	rail := miso.EmptyRail()
 
 	byHome, err := Create(rail, db, CreateParam{Title: "alpha", Home: "Portal-web", Description: "nothing", Status: StatusDraft})
@@ -489,7 +510,7 @@ func TestListTicketsFiltersByHomeOnly(t *testing.T) {
 }
 
 func TestListTicketsKeywordSkipsHomeUnderHomeFilter(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "Portal")
 	rail := miso.EmptyRail()
 
 	byHomeOnly, err := Create(rail, db, CreateParam{Title: "alpha", Home: "Portal", Description: "nothing", Status: StatusDraft})
@@ -528,7 +549,7 @@ func TestListTicketsKeywordSkipsHomeUnderHomeFilter(t *testing.T) {
 }
 
 func TestListTicketsKeywordTreatsWildcardsLiterally(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	percent, err := Create(rail, db, CreateParam{Title: "Save 100% now", Home: "ticketbox", Description: "d", Status: StatusDraft})
@@ -571,7 +592,7 @@ func TestListTicketsKeywordTreatsWildcardsLiterally(t *testing.T) {
 }
 
 func TestListTicketsKeywordFoldsLikeTheColumn(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	eclair, err := Create(rail, db, CreateParam{Title: "Éclair", Home: "ticketbox", Description: "d", Status: StatusDraft})
@@ -595,7 +616,7 @@ func TestListTicketsKeywordFoldsLikeTheColumn(t *testing.T) {
 }
 
 func TestListTicketsCombinesKeywordAndStatuses(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	if _, err := Create(rail, db, CreateParam{Title: "Alpha plan", Home: "ticketbox", Description: "d", Status: StatusDraft}); err != nil {
@@ -637,7 +658,7 @@ func TestListTicketsRejectsUnknownStatus(t *testing.T) {
 }
 
 func TestListTicketsFiltersByStatusSet(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	draft, err := Create(rail, db, CreateParam{Title: "d", Home: "h", Description: "d", Status: StatusDraft})
@@ -687,7 +708,7 @@ func TestListTicketsFiltersByStatusSet(t *testing.T) {
 }
 
 func TestListTicketsTotalCountsFilteredSet(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "h")
 	rail := miso.EmptyRail()
 
 	for i := 0; i < 25; i++ {
@@ -722,7 +743,7 @@ func TestListTicketsTotalCountsFilteredSet(t *testing.T) {
 }
 
 func TestDeleteTicketHidesItFromListAndKeepsStatus(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	ready, err := Create(rail, db, CreateParam{Title: "ready", Home: "ticketbox", Description: "d", Status: StatusReady})
@@ -808,7 +829,7 @@ func TestDeleteTicketWorksFromEveryStatus(t *testing.T) {
 }
 
 func TestListTicketsExcludesDeletedWithAnyFilter(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	deleted, err := Create(rail, db, CreateParam{Title: "Alpha needle", Home: "ticketbox", Description: "d", Status: StatusReady})
@@ -849,7 +870,7 @@ func TestDeleteTicketUnknownId(t *testing.T) {
 }
 
 func TestRestoreTicketReturnsWithPreviousStatus(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	ready, err := Create(rail, db, CreateParam{Title: "ready", Home: "ticketbox", Description: "d", Status: StatusReady})
@@ -892,7 +913,7 @@ func TestRestoreTicketReturnsWithPreviousStatus(t *testing.T) {
 }
 
 func TestDeleteAndRestoreAreNoOpsOnCurrentFlag(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	draft, err := Create(rail, db, CreateParam{Title: "draft", Home: "ticketbox", Description: "d", Status: StatusDraft})
@@ -957,7 +978,7 @@ func TestEntryCarriesDeleteFlagsAndHidesDeletedActions(t *testing.T) {
 }
 
 func TestListDeletedFiltersAndPages(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	makeTicket := func(title, status string) string {
@@ -1048,7 +1069,7 @@ func TestListTicketsDefaultsAndSizeLimit(t *testing.T) {
 }
 
 func TestListTicketsKeywordDoesNotLeakDeletedTickets(t *testing.T) {
-	db := newDB(t)
+	db := newDBWithHomes(t, "ticketbox")
 	rail := miso.EmptyRail()
 
 	live, err := Create(rail, db, CreateParam{Title: "Visible", Home: "ticketbox", Description: "needle", Status: StatusDraft})

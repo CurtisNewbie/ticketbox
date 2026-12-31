@@ -112,10 +112,12 @@ func TestListAgentChatsEndpointFiltersByHomeBeforePagingAndPreservesValidation(t
 	t.Setenv("HOME", t.TempDir())
 	withSpawnAgentRig(t, newFakeLauncher(), &fakeTerminal{})
 
+	portalHome := ensureWebHomeOption(t, "portal")
+	ticketboxExtraHome := ensureWebHomeOption(t, "ticketbox-extra")
 	tkHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	tkMultiHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
-	tkPortal := createSpawnTicket(t, engine, "portal", ticket.StatusReady)
-	tkPartial := createSpawnTicket(t, engine, "ticketbox-extra", ticket.StatusReady)
+	tkPortal := createSpawnTicket(t, engine, portalHome, ticket.StatusReady)
+	tkPartial := createSpawnTicket(t, engine, ticketboxExtraHome, ticket.StatusReady)
 	record := func(sessionId string, ticketIds ...string) {
 		t.Helper()
 		if err := ticket.RecordAgentAttachments(miso.EmptyRail(), testDB, ticket.RecordAgentAttachmentsParam{
@@ -182,9 +184,10 @@ func TestListAgentChatsEndpointFiltersAttachedAfterHomeBeforePagingAndRejectsInv
 	launcher := newFakeLauncher()
 	checker := withSpawnAgentRig(t, launcher, &fakeTerminal{})
 
+	portalHome := ensureWebHomeOption(t, "portal")
 	tkHome := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
 	tkHomeStopped := createSpawnTicket(t, engine, "ticketbox", ticket.StatusReady)
-	tkPortal := createSpawnTicket(t, engine, "portal", ticket.StatusReady)
+	tkPortal := createSpawnTicket(t, engine, portalHome, ticket.StatusReady)
 	record := func(sessionId string, ticketIds ...string) {
 		t.Helper()
 		if err := ticket.RecordAgentAttachments(miso.EmptyRail(), testDB, ticket.RecordAgentAttachmentsParam{
@@ -369,8 +372,9 @@ func TestGetAgentChatEntryEndpointReturnsEnrichedEntryValidatesAndNotFound(t *te
 	t.Setenv("HOME", t.TempDir())
 	withSpawnAgentRig(t, newFakeLauncher(), &fakeTerminal{})
 
+	home := ensureWebHomeOption(t, "ticketbox")
 	created := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create",
-		`{"title":"Entry Ticket","home":"ticketbox","description":"d","status":"ready"}`))
+		fmt.Sprintf(`{"title":"Entry Ticket","home":%q,"description":"d","status":"ready"}`, home)))
 	if created.Error {
 		t.Fatalf("create ticket: %+v", created)
 	}

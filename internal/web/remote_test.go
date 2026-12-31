@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -808,6 +809,7 @@ func TestRemoteSessionCanUseFullAppAndLinkEndpointsAreLocalOnly(t *testing.T) {
 	resetRemoteTest(t, "0.0.0.0", 17788, remoteTestBaseUrl)
 	engine := newRouter()
 	cookie := remoteSessionCookie(t, engine)
+	home := ensureWebHomeOption(t, "ticketbox")
 
 	for _, req := range []struct{ method, path string }{
 		{http.MethodGet, "/remote/link/qr"},
@@ -849,7 +851,7 @@ func TestRemoteSessionCanUseFullAppAndLinkEndpointsAreLocalOnly(t *testing.T) {
 		t.Fatalf("remote GET /ticket/list = %d body %q, want 200", res.StatusCode, string(body))
 	}
 
-	createBody := `{"title":"Remote ticket","home":"ticketbox","description":"created remotely","status":"ready"}`
+	createBody := fmt.Sprintf(`{"title":"Remote ticket","home":%q,"description":"created remotely","status":"ready"}`, home)
 	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/ticket/create", strings.NewReader(createBody))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", cookie)
