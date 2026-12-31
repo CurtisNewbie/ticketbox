@@ -34,6 +34,7 @@ func newAppWebView() webview.WebView {
 	w := webview.New(enableDevTools)
 	setupWebViewFilePicker(w.Window())
 	setupWebViewCertificateTrust(w.Window())
+	installKeyMuteGuard(w.Window())
 	return w
 }
 
