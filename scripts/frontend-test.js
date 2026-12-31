@@ -12565,22 +12565,21 @@ test('embedded Agent Chat has a hidden loaded-skills line under the input, muted
   assert.match(index, /\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
 
   const messagesFunction = extractEmbeddedFunction(index, 'function renderAgentChatMessages() {');
-  assert.match(messagesFunction, /renderAgentChatSkills\(messages\);/);
+  assert.equal(/renderAgentChatSkills/.test(messagesFunction), false, 'message rendering must not derive loaded skills');
   const narrowFunction = extractEmbeddedFunction(index, 'function onNarrowMediaChange() {');
   assert.match(narrowFunction, /renderAgentChatSkills\(\);/);
   const closeStart = index.indexOf("byId('agent-chat-dialog').addEventListener('close'");
   const closeEnd = index.indexOf("byId('discover-dialog').addEventListener('close'", closeStart);
   assert.ok(closeStart !== -1 && closeEnd !== -1, 'missing agent-chat-dialog close handler');
   assert.match(index.slice(closeStart, closeEnd), /renderAgentChatSkills\(\);/);
-  const resetStart = index.indexOf('function loadAgentChat(sessionId, reset) {');
-  const resetEnd = index.indexOf('async function loadOlderAgentChat()', resetStart);
-  assert.ok(resetStart !== -1 && resetEnd !== -1, 'missing loadAgentChat reset path');
-  assert.match(index.slice(resetStart, resetEnd), /if \(reset\) \{[\s\S]*?renderAgentChatMessages\(\);/);
+  const entryFunction = extractEmbeddedFunction(index, 'async function loadOpenedAgentChatEntry(sessionId) {');
+  assert.ok((entryFunction.match(/renderAgentChatSkills\(\);/g) || []).length >= 3, 'entry load, error and clear paths must refresh the skills line');
+  const openStart = index.indexOf('function openAgentChat(sessionId) {');
+  const openEnd = index.indexOf('async function loadAgentChat(', openStart);
+  assert.ok(openStart !== -1 && openEnd !== -1, 'missing openAgentChat');
+  assert.match(index.slice(openStart, openEnd), /renderAgentChatSkills\(\);/);
 
-  const source = [
-    extractEmbeddedFunction(index, 'function agentChatMergedMessages() {'),
-    extractEmbeddedFunction(index, 'function renderAgentChatSkills(messages) {')
-  ].join('\n\n');
+  const source = extractEmbeddedFunction(index, 'function renderAgentChatSkills() {');
   const host = {
     hidden: true,
     textContent: '',
@@ -12592,42 +12591,45 @@ test('embedded Agent Chat has a hidden loaded-skills line under the input, muted
   let narrow = false;
   const sandbox = {
     TicketboxTicketLogic: logic,
-    agentChatState: { messages: [], live: {}, settledForms: [], revert: null },
+    openedAgentChatEntry: null,
     agentChatNarrow() { return narrow; },
     byId(id) { return id === 'agent-chat-skills' ? host : null; }
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-skills' });
-  const completed = (id) => ({
-    id: 'm-' + id,
-    role: 'assistant',
-    text: '',
-    parts: [{ type: 'tool', id: 'part-' + id, name: 'skill', status: 'completed', input: { id: id } }]
-  });
 
-  sandbox.renderAgentChatSkills([completed('ticketbox'), completed('miso')]);
+  sandbox.openedAgentChatEntry = { loadedSkills: ['ticketbox', 'miso'] };
+  sandbox.renderAgentChatSkills();
   assert.equal(host.hidden, false);
   assert.equal(host.textContent, 'Skills: ticketbox, miso');
   assert.equal(host.title, 'Skills: ticketbox, miso');
   assert.equal(host.getAttribute('aria-label'), 'Skills: ticketbox, miso');
 
-  sandbox.agentChatState.messages = [completed('ticketbox'), { id: 'c1', role: 'compaction', text: 'Summary' }];
+  sandbox.openedAgentChatEntry = { loadedSkills: [] };
   sandbox.renderAgentChatSkills();
-  assert.equal(host.hidden, true, 'compaction clears the rendered line');
+  assert.equal(host.hidden, true, 'empty server list hides the rendered line');
   assert.equal(host.textContent, '');
   assert.equal(host.title, '');
   assert.equal(host.getAttribute('aria-label'), '');
 
+  sandbox.openedAgentChatEntry = { loadedSkills: 'bad' };
+  sandbox.renderAgentChatSkills();
+  assert.equal(host.hidden, true, 'malformed server list hides the rendered line');
+
   narrow = true;
-  sandbox.renderAgentChatSkills([completed('ticketbox')]);
+  sandbox.openedAgentChatEntry = { loadedSkills: ['ticketbox'] };
+  sandbox.renderAgentChatSkills();
   assert.equal(host.hidden, true, 'narrow layout hides the skills line');
   assert.equal(host.textContent, '');
 
   narrow = false;
-  sandbox.agentChatState.messages = [completed('ticketbox')];
   sandbox.renderAgentChatSkills();
-  assert.equal(host.hidden, false, 'returning to desktop renders the state-derived skills line');
+  assert.equal(host.hidden, false, 'returning to desktop renders the entry-derived skills line');
   assert.equal(host.textContent, 'Skills: ticketbox');
+
+  sandbox.openedAgentChatEntry = null;
+  sandbox.renderAgentChatSkills();
+  assert.equal(host.hidden, true, 'closing or clearing the opened entry hides the line');
 });
 
 test('embedded Agent Chat header renders attached ticket links and hides them without tickets, during a draft or without an open chat', async () => {
@@ -18238,70 +18240,24 @@ test('agentChatFooterLabelView appends the response group after token and cache 
   });
 });
 
-test('agentChatSkillsView lists completed primary-agent skill loads in first-loaded order and ignores other tool parts', () => {
-  const skill = (id, status, extra) => Object.assign({
-    type: 'tool',
-    id: 'part-' + id + '-' + status,
-    name: 'skill',
-    status: status,
-    input: id === null ? {} : { id: id }
-  }, extra || {});
-  const assistant = (parts) => ({ id: 'm', role: 'assistant', text: '', parts: parts });
-  const messages = [
-    { id: 'u1', role: 'user', text: 'hello' },
-    assistant([
-      skill('ticketbox', 'running'),
-      skill('ticketbox', 'failed'),
-      skill(null, 'completed'),
-      skill('  ', 'completed'),
-      { type: 'tool', id: 'read-1', name: 'read', status: 'completed', input: { id: 'x' } }
-    ]),
-    assistant([skill(' dev-flow ', 'completed'), skill('ticketbox', 'completed')]),
-    assistant([skill('miso', 'completed')])
-  ];
-  assert.deepEqual(logic.agentChatSkillsView(messages, false), {
+test('agentChatSkillsView formats server-supplied loaded skill ids in first-loaded order and ignores malformed values', () => {
+  assert.deepEqual(logic.agentChatSkillsView(['dev-flow', 'ticketbox', 'miso'], false), {
     text: 'Skills: dev-flow, ticketbox, miso'
+  });
+  assert.deepEqual(logic.agentChatSkillsView([' ticketbox ', 'ticketbox', '', '  ', null, 42, 'miso'], false), {
+    text: 'Skills: ticketbox, miso'
   });
   assert.equal(logic.agentChatSkillsView([], false), null);
   assert.equal(logic.agentChatSkillsView(null, false), null);
-  assert.deepEqual(logic.agentChatSkillsView(messages, true), null);
+  assert.equal(logic.agentChatSkillsView('not-an-array', false), null);
+  assert.deepEqual(logic.agentChatSkillsView(['ticketbox'], true), null);
   assert.equal(
     logic.agentChatSkillsView([
-      {},
-      { role: 'assistant', parts: 'not-an-array' },
-      { role: 'assistant', parts: [null, { type: 'tool', name: 'skill', status: 'completed', input: 'bad' }] }
+      { role: 'assistant', parts: [{ type: 'tool', name: 'skill', status: 'completed', input: { id: 'ticketbox' } }] }
     ], false),
-    null
+    null,
+    'message-history objects must not be scanned for skill calls'
   );
-});
-
-test('agentChatSkillsView clears earlier skills on any compaction message and rebuilds after it', () => {
-  const completed = (id) => ({
-    id: 'm-' + id,
-    role: 'assistant',
-    text: '',
-    parts: [{ type: 'tool', id: 'part-' + id, name: 'skill', status: 'completed', input: { id: id } }]
-  });
-  assert.deepEqual(logic.agentChatSkillsView([
-    completed('ticketbox'),
-    { id: 'c1', role: 'compaction', text: 'Summary' },
-    completed('miso')
-  ], false), { text: 'Skills: miso' });
-  assert.equal(logic.agentChatSkillsView([
-    completed('ticketbox'),
-    { id: 'c1', role: 'compaction', text: 'Summary' }
-  ], false), null);
-  assert.deepEqual(logic.agentChatSkillsView([
-    completed('ticketbox'),
-    { id: 'c1', role: 'compaction', text: 'Summary' },
-    completed('ticketbox')
-  ], false), { text: 'Skills: ticketbox' });
-  assert.deepEqual(logic.agentChatSkillsView([
-    completed('ticketbox'),
-    { id: 'c1', role: 'compaction', text: 'Summary' },
-    completed('ticketbox'),
-    completed('dev-flow')
-  ], false), { text: 'Skills: ticketbox, dev-flow' });
 });
 
 test('agentChatSessionUsageView formats compact totals with exact breakdown tooltip', () => {

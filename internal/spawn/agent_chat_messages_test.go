@@ -16,7 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
@@ -63,6 +65,10 @@ type fakeAgentChatOpenCode struct {
 	pageBodyByCursor    map[string]string
 	sessionListBody     string
 	rootOutcomes        map[string]string
+	rootReverts         map[string]string
+	messageDelay        time.Duration
+	messageInFlight     int32
+	messageMaxInFlight  int32
 
 	persistLocationFailureAfterMove bool
 }
@@ -77,6 +83,7 @@ func newFakeAgentChatOpenCode(t *testing.T) *fakeAgentChatOpenCode {
 		pageStatusByCursor: map[string]int{},
 		pageBodyByCursor:   map[string]string{},
 		rootOutcomes:       map[string]string{},
+		rootReverts:        map[string]string{},
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -124,6 +131,7 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 	bodyText := f.body
 	sessionListBody := f.sessionListBody
 	page := ""
+	messageDelay := time.Duration(0)
 	singleMessage := ""
 	singleMessagePath := false
 	singleMessageSessionId := ""
@@ -193,8 +201,12 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		if page == "" && r.URL.Query().Get("cursor") == "" {
 			page = f.pages[""]
 		}
+		messageDelay = f.messageDelay
 	}
 	f.mu.Unlock()
+	if !strings.HasSuffix(r.URL.Path, "/message") {
+		messageDelay = 0
+	}
 	if status != 0 && status != http.StatusOK {
 		w.WriteHeader(status)
 		if bodyText != "" {
@@ -212,6 +224,17 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if page != "" {
+		current := atomic.AddInt32(&f.messageInFlight, 1)
+		for {
+			peak := atomic.LoadInt32(&f.messageMaxInFlight)
+			if current <= peak || atomic.CompareAndSwapInt32(&f.messageMaxInFlight, peak, current) {
+				break
+			}
+		}
+		if messageDelay > 0 {
+			time.Sleep(messageDelay)
+		}
+		atomic.AddInt32(&f.messageInFlight, -1)
 		_, _ = w.Write([]byte(page))
 		return
 	}
@@ -249,8 +272,13 @@ func (f *fakeAgentChatOpenCode) serveHTTP(w http.ResponseWriter, r *http.Request
 			dir = f.sessionDir
 		}
 		outcome = f.rootOutcomes[id]
+		revert := f.rootReverts[id]
 		f.mu.Unlock()
-		_, _ = w.Write([]byte(`{"data":{"id":"` + id + `","location":{"directory":"` + dir + `"},"outcome":"` + outcome + `"}}}`))
+		revertField := ""
+		if revert != "" {
+			revertField = `,"revert":{"messageID":"` + revert + `"}`
+		}
+		_, _ = w.Write([]byte(`{"data":{"id":"` + id + `","location":{"directory":"` + dir + `"},"outcome":"` + outcome + `"` + revertField + `}}`))
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)

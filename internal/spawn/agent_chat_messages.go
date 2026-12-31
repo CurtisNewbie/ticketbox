@@ -74,6 +74,8 @@ const (
 	openCodeContentPartTypeTool      = "tool"
 	openCodeContentPartTypeFile      = "file"
 	openCodeQuestionToolName         = "question"
+	openCodeMessageStatusPending     = "pending"
+	openCodeMessageStatusQueued      = "queued"
 	openCodeToolStatusPending        = "pending"
 	openCodeToolStatusRunning        = "running"
 	openCodeToolStatusCompleted      = "completed"
@@ -746,8 +748,8 @@ func openCodeMessageView(rail miso.Rail, message openCodeMessage, sessionId, cur
 			Error:      messageError,
 		}, content.settledForms, true
 	case openCodeMessageTypeCompaction:
-		summary := openCodeCompactionSummaryText(message.Summary)
-		if message.Status != openCodeCompactionStatusComplete || summary == "" {
+		summary, ok := openCodeCompactionMessageText(message)
+		if !ok {
 			return AgentChatMessage{}, nil, false
 		}
 		return AgentChatMessage{ID: message.ID, Role: agentChatRoleCompaction, Text: summary, CreatedAt: message.Time.Created}, nil, true
@@ -888,6 +890,17 @@ func openCodeCompactionSummaryText(summary string) string {
 		text = strings.TrimSpace(text[:len(text)-len(openCodeCompactionTemplateClose)])
 	}
 	return text
+}
+
+func openCodeCompactionMessageText(message openCodeMessage) (string, bool) {
+	if message.Type != openCodeMessageTypeCompaction || message.Status != openCodeCompactionStatusComplete {
+		return "", false
+	}
+	summary := openCodeCompactionSummaryText(message.Summary)
+	if summary == "" {
+		return "", false
+	}
+	return summary, true
 }
 
 func openCodeQuestionSettledForm(messageID string, part openCodeContentPart) (AgentChatSettledForm, bool) {

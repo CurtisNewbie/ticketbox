@@ -130,6 +130,7 @@ func ListAgentChatsPaged(rail miso.Rail, db *gorm.DB, checker *Checker, p AgentC
 }
 
 func GetAgentChatEntry(rail miso.Rail, db *gorm.DB, checker *Checker, sessionId string) (ticket.AgentChatEntry, error) {
+	tailAgentChatSkillsBestEffort(rail, db, sessionId)
 	entry, err := ticket.GetAgentChat(rail, db, sessionId)
 	if err != nil {
 		return ticket.AgentChatEntry{}, err

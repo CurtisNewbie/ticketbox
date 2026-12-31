@@ -43,11 +43,13 @@ func TestAgentChatEntryEndpointCarriesLastResponseAndListDoesNotFetchIt(t *testi
 		t.Fatalf("entry body = %s, must not use streaming assistant message", raw.Body.String())
 	}
 	requests := append([]webFakeOpenCodeMessageRequest(nil), oc.messageRequests...)
-	if len(requests) != 1 {
-		t.Fatalf("message requests = %+v, want one", requests)
+	if len(requests) != 2 {
+		t.Fatalf("message requests = %+v, want skill tail page and last response page", requests)
 	}
-	if requests[0].SessionId != "ses_web_last_response" || requests[0].Cursor != "" || !requests[0].AuthOK {
-		t.Fatalf("message request = %+v, want authenticated root message page", requests[0])
+	for _, req := range requests {
+		if req.SessionId != "ses_web_last_response" || req.Cursor != "" || !req.AuthOK {
+			t.Fatalf("message request = %+v, want authenticated root message page", req)
+		}
 	}
 
 	oc.set(func(f *webFakeOpenCode) { f.messageRequests = nil })

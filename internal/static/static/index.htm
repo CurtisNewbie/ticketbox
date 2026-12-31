@@ -7228,6 +7228,9 @@
     if (id === '' || url === '') {
       openedAgentChatEntry = null;
       resetAgentChatContextUsage();
+      if (typeof renderAgentChatSkills === 'function') {
+        renderAgentChatSkills();
+      }
       return;
     }
     var seq = ++agentChatEntrySeq;
@@ -7253,6 +7256,9 @@
         false
       );
       renderAgentChatContextUsage();
+      if (typeof renderAgentChatSkills === 'function') {
+        renderAgentChatSkills();
+      }
       renderAgentChatTitle(id);
       renderAgentChatHome(id);
       renderAgentChatTickets(id);
@@ -7283,6 +7289,9 @@
         true
       );
       renderAgentChatContextUsage();
+      if (typeof renderAgentChatSkills === 'function') {
+        renderAgentChatSkills();
+      }
       renderAgentChatHome(id);
       renderAgentChatTickets(id);
       renderAgentChatStatus(id);
@@ -7316,16 +7325,15 @@
     renderAgentChatContextUsage();
   }
 
-  function renderAgentChatSkills(messages) {
+  function renderAgentChatSkills() {
     var host = byId('agent-chat-skills');
     if (!host) {
       return;
     }
-    var visible = Array.isArray(messages) ? messages : TicketboxTicketLogic.agentChatRevertView(
-      agentChatMergedMessages(),
-      agentChatState.revert
-    ).visibleMessages;
-    var view = TicketboxTicketLogic.agentChatSkillsView(visible, agentChatNarrow());
+    var skills = openedAgentChatEntry && Array.isArray(openedAgentChatEntry.loadedSkills)
+      ? openedAgentChatEntry.loadedSkills
+      : [];
+    var view = TicketboxTicketLogic.agentChatSkillsView(skills, agentChatNarrow());
     host.hidden = !view;
     host.textContent = view ? view.text : '';
     host.title = view ? view.text : '';
@@ -9130,9 +9138,6 @@
         container.appendChild(agentChatMessageNode(message));
       });
     }
-    if (typeof renderAgentChatSkills === 'function') {
-      renderAgentChatSkills(messages);
-    }
     renderAgentChatForms(true);
     renderAgentChatPermissions(true);
     renderAgentChatCompletions();
@@ -10114,6 +10119,9 @@
     }
     agentChatState.followBottom = true;
     resetAgentChatContextUsage();
+    if (typeof renderAgentChatSkills === 'function') {
+      renderAgentChatSkills();
+    }
     renderAgentChatTitle('');
     renderAgentChatHome('');
     renderAgentChatTickets('');
@@ -10203,6 +10211,9 @@
     agentChatState.followBottom = true;
     agentChatState.scrollToQuestionOnOpen = true;
     resetAgentChatContextUsage();
+    if (typeof renderAgentChatSkills === 'function') {
+      renderAgentChatSkills();
+    }
     renderAgentChatTitle(id);
     renderAgentChatHome(id);
     renderAgentChatTickets(id);

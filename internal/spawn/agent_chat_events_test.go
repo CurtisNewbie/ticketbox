@@ -260,11 +260,16 @@ func TestAgentChatEventSubscriberRelaysRootSessionTextAndRefreshSignals(t *testi
 	oc.mu.Lock()
 	requests := append([]fakeOpenCodeEventRequest(nil), oc.requests...)
 	oc.mu.Unlock()
-	if len(requests) != 1 {
-		t.Fatalf("event requests = %+v, want one stream connection", requests)
+	if len(requests) != 6 {
+		t.Fatalf("event requests = %+v, want one stream connection and five skill tail session reads", requests)
 	}
 	if requests[0].Path != "/api/event" || !requests[0].AuthOK || requests[0].Username != "opencode" || requests[0].Password != oc.password {
 		t.Fatalf("event request = %+v, want authenticated GET /api/event", requests[0])
+	}
+	for _, req := range requests[1:] {
+		if req.Path != "/api/session/ses_root" || !req.AuthOK {
+			t.Fatalf("tail request = %+v, want authenticated GET /api/session/ses_root before each refresh", req)
+		}
 	}
 }
 

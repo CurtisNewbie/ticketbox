@@ -1555,45 +1555,22 @@
     };
   }
 
-  function agentChatSkillId(part) {
-    if (!isPlainObject(part) || part.type !== AGENT_CHAT_PART_TYPE_TOOL) {
-      return '';
-    }
-    if (part.name !== AGENT_CHAT_TOOL_SKILL || part.status !== AGENT_CHAT_TOOL_STATUS_COMPLETED) {
-      return '';
-    }
-    if (!isPlainObject(part.input)) {
-      return '';
-    }
-    return agentChatToolString(part.input.id);
-  }
-
-  function agentChatSkillsView(messages, narrow) {
-    if (narrow === true || !Array.isArray(messages)) {
+  function agentChatSkillsView(loadedSkills, narrow) {
+    if (narrow === true || !Array.isArray(loadedSkills)) {
       return null;
     }
     var skills = [];
     var seen = Object.create(null);
-    messages.forEach(function (message) {
-      if (!isPlainObject(message)) {
+    loadedSkills.forEach(function (value) {
+      if (typeof value !== 'string') {
         return;
       }
-      if (message.role === AGENT_CHAT_ROLE_COMPACTION) {
-        skills = [];
-        seen = Object.create(null);
+      var id = value.trim();
+      if (id === '' || seen[id]) {
         return;
       }
-      if (message.role !== AGENT_CHAT_ROLE_ASSISTANT || !Array.isArray(message.parts)) {
-        return;
-      }
-      message.parts.forEach(function (part) {
-        var id = agentChatSkillId(part);
-        if (id === '' || seen[id]) {
-          return;
-        }
-        seen[id] = true;
-        skills.push(id);
-      });
+      seen[id] = true;
+      skills.push(id);
     });
     if (skills.length === 0) {
       return null;

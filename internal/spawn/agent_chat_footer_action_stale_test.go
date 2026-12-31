@@ -91,8 +91,17 @@ func TestAgentChatDirectActionsMarkFooterCacheStaleForNextEntryRefresh(t *testin
 			if entry.SessionUsage == nil || entry.SessionUsage.OutputTokens != 12 {
 				t.Fatalf("second sessionUsage = %+v, want refreshed outputTokens 12", entry.SessionUsage)
 			}
-			if requests := footerOpenCodeRequests(oc); len(requests) != 2 {
-				t.Fatalf("refresh footer requests = %+v, want context usage and message refresh", requests)
+			contextRequests := 0
+			messageRequests := 0
+			for _, req := range footerOpenCodeRequests(oc) {
+				if strings.HasSuffix(req.Path, "/context/usage") {
+					contextRequests++
+				} else if strings.HasSuffix(req.Path, "/message") {
+					messageRequests++
+				}
+			}
+			if contextRequests != 1 || messageRequests < 1 {
+				t.Fatalf("refresh footer requests = %+v, want one context usage and message refresh", footerOpenCodeRequests(oc))
 			}
 			if entry.SessionId != "ses_footer_action" {
 				t.Fatalf("entry sessionId = %q, want preserved", entry.SessionId)

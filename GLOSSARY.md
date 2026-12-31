@@ -237,8 +237,11 @@ _Avoid_: Compact card, summary message, compressed chat
 
 **Loaded Skills**:
 The skill ids an **Agent Chat**'s primary agent has loaded through completed skill tool calls since
-the last **Compaction**, shown as a `Skills: id, id` line under the desktop composer. Repeated loads
-keep first-loaded order; a **Compaction** clears the line; it is hidden when empty or in the narrow
+the last **Compaction**, shown as a `Skills: id, id` line under the desktop composer. The server
+derives and persists the list per **Agent Chat** with a message watermark and the active revert
+boundary, so it survives chat close, app restart, detach/attach and later attach catch-up; loaded
+messages from older transcript pages count. Repeated loads keep first-loaded order; a **Compaction**
+clears the list; revert-hidden messages do not count; it is hidden when empty or in the narrow
 layout.
 _Avoid_: Active skills, skill list, skills bar
 

@@ -319,6 +319,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
 		ticket.NotifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextEnded:
@@ -329,6 +330,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
 		if strings.TrimSpace(data.Text) != "" {
 			s.markAgentChatUnread(data.SessionID)
@@ -343,6 +345,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
 		ticket.NotifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextStarted,
@@ -367,6 +370,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if !s.observeAgentChat(data.SessionID) {
 			return
 		}
+		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
 		ticket.NotifyAgentChatRefresh(data.SessionID)
 	}
@@ -383,6 +387,7 @@ func (s *openCodeEventSubscriber) notifyAgentChatUnreadRoot(sessionId string) {
 	if root == "" {
 		return
 	}
+	tailAgentChatSkillsBestEffort(s.rail, s.db, root)
 	markAgentChatFooterStale(root)
 	s.markAgentChatUnread(root)
 	ticket.NotifyAgentChatRefresh(root)
@@ -393,6 +398,7 @@ func (s *openCodeEventSubscriber) refreshAgentChatRoot(sessionId string) {
 	if root == "" {
 		return
 	}
+	tailAgentChatSkillsBestEffort(s.rail, s.db, root)
 	markAgentChatFooterStale(root)
 	ticket.NotifyAgentChatRefresh(root)
 }

@@ -247,6 +247,7 @@
           - "cacheWriteTokens": (int64) 
           - "durationMs": (int64) 
         - "sessionUsageError": (bool) 
+        - "loadedSkills": ([]string) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -284,6 +285,7 @@
   	LastResponse *AgentChatLastResponse `json:"lastResponse,omitempty"`
   	SessionUsage *AgentChatUsage `json:"sessionUsage,omitempty"`
   	SessionUsageError bool `json:"sessionUsageError,omitempty"`
+  	LoadedSkills []string `json:"loadedSkills"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -372,6 +374,7 @@
     lastResponse?: AgentChatLastResponse;
     sessionUsage?: AgentChatUsage;
     sessionUsageError?: boolean;
+    loadedSkills?: string[];
     createdAt?: number;
   }
 
@@ -672,6 +675,7 @@
           - "cacheWriteTokens": (int64) 
           - "durationMs": (int64) 
         - "sessionUsageError": (bool) 
+        - "loadedSkills": ([]string) 
         - "createdAt": (int64) 
 - cURL:
   ```sh
@@ -706,6 +710,7 @@
   	LastResponse *AgentChatLastResponse `json:"lastResponse,omitempty"`
   	SessionUsage *AgentChatUsage `json:"sessionUsage,omitempty"`
   	SessionUsageError bool `json:"sessionUsageError,omitempty"`
+  	LoadedSkills []string `json:"loadedSkills"`
   	CreatedAt atom.Time `json:"createdAt"`
   }
 
@@ -788,6 +793,7 @@
     lastResponse?: AgentChatLastResponse;
     sessionUsage?: AgentChatUsage;
     sessionUsageError?: boolean;
+    loadedSkills?: string[];
     createdAt?: number;
   }
 

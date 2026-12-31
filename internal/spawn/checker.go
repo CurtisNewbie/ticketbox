@@ -480,8 +480,9 @@ func (c *Checker) Start(rail miso.Rail, db *gorm.DB, launcher Launcher) func() {
 	if err := c.checkSessionStatus(ctx, rail, db); err != nil {
 		rail.Warnf("Agent session status startup check failed: %v", err)
 	}
+	c.CheckAgentChatSkills(rail, db)
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		defer unsubscribe()
@@ -517,6 +518,19 @@ func (c *Checker) Start(rail miso.Rail, db *gorm.DB, launcher Launcher) func() {
 				if err := c.checkSessionStatus(ctx, rail, db); err != nil {
 					rail.Warnf("Agent session status check failed: %v", err)
 				}
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(agentChatSkillTailInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				c.CheckAgentChatSkills(rail, db)
 			}
 		}
 	}()

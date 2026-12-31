@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -24,16 +25,19 @@ const (
 const defaultAgentChatAgent = "opencode"
 
 type AgentChat struct {
-	RecordId       string    `json:"-" gorm:"primaryKey;size:27"`
-	SessionId      string    `json:"sessionId" gorm:"not null;uniqueIndex"`
-	Agent          string    `json:"agent" gorm:"not null;default:'opencode'"`
-	Unread         bool      `json:"unread" gorm:"not null;default:false"`
-	Home           string    `json:"home" gorm:"not null;default:''"`
-	TmuxSession    string    `json:"tmuxSession" gorm:"not null;default:''"`
-	TmuxWindowId   string    `json:"tmuxWindowId" gorm:"not null;default:''"`
-	TmuxWindowName string    `json:"tmuxWindowName" gorm:"not null;default:''"`
-	SessionTitle   string    `json:"sessionTitle" gorm:"not null;default:''"`
-	CreatedAt      atom.Time `json:"createdAt" gorm:"not null"`
+	RecordId             string    `json:"-" gorm:"primaryKey;size:27"`
+	SessionId            string    `json:"sessionId" gorm:"not null;uniqueIndex"`
+	Agent                string    `json:"agent" gorm:"not null;default:'opencode'"`
+	Unread               bool      `json:"unread" gorm:"not null;default:false"`
+	Home                 string    `json:"home" gorm:"not null;default:''"`
+	TmuxSession          string    `json:"tmuxSession" gorm:"not null;default:''"`
+	TmuxWindowId         string    `json:"tmuxWindowId" gorm:"not null;default:''"`
+	TmuxWindowName       string    `json:"tmuxWindowName" gorm:"not null;default:''"`
+	SessionTitle         string    `json:"sessionTitle" gorm:"not null;default:''"`
+	LoadedSkills         string    `json:"-" gorm:"type:json;not null;default:'[]'"`
+	SkillsWatermark      string    `json:"-" gorm:"not null;default:''"`
+	SkillsRevertBoundary string    `json:"-" gorm:"not null;default:''"`
+	CreatedAt            atom.Time `json:"createdAt" gorm:"not null"`
 }
 
 func (AgentChat) TableName() string {
@@ -92,6 +96,7 @@ type AgentChatEntry struct {
 	LastResponse         *AgentChatLastResponse    `json:"lastResponse,omitempty"`
 	SessionUsage         *AgentChatUsage           `json:"sessionUsage,omitempty"`
 	SessionUsageError    bool                      `json:"sessionUsageError,omitempty"`
+	LoadedSkills         []string                  `json:"loadedSkills"`
 	CreatedAt            atom.Time                 `json:"createdAt"`
 }
 
@@ -330,6 +335,31 @@ func SetAgentSpawnTmuxTarget(rail miso.Rail, db *gorm.DB, p SetAgentSpawnTmuxTar
 		Set("tmux_window_name", strings.TrimSpace(p.TmuxWindowName)).
 		UpdateAny(); err != nil {
 		return errs.Wrapf(err, "failed to set tmux target for Agent Spawn rows of session %s", id)
+	}
+	return nil
+}
+
+func UpdateAgentChatSkills(rail miso.Rail, db *gorm.DB, sessionId string, loadedSkills []string, watermark, revertBoundary string) error {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return nil
+	}
+	if loadedSkills == nil {
+		loadedSkills = make([]string, 0)
+	}
+	encoded, err := json.Marshal(loadedSkills)
+	if err != nil {
+		return errs.Wrapf(err, "failed to encode loaded skills for Agent Chat %s", id)
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("loaded_skills", string(encoded)).
+		Set("skills_watermark", strings.TrimSpace(watermark)).
+		Set("skills_revert_boundary", strings.TrimSpace(revertBoundary)).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to update loaded skills for Agent Chat %s", id)
 	}
 	return nil
 }
@@ -632,6 +662,17 @@ func AgentChatNewerFirst(a, b AgentChatEntry) bool {
 	return a.SessionId < b.SessionId
 }
 
+func ParseAgentChatLoadedSkills(raw string) []string {
+	skills := make([]string, 0)
+	if strings.TrimSpace(raw) == "" {
+		return skills
+	}
+	if err := json.Unmarshal([]byte(raw), &skills); err != nil || skills == nil {
+		return make([]string, 0)
+	}
+	return skills
+}
+
 func buildAgentChatEntry(row AgentChat, attachment *agentChatAttachment) AgentChatEntry {
 	ticketIds := make([]string, 0)
 	if attachment != nil {
@@ -652,6 +693,7 @@ func buildAgentChatEntry(row AgentChat, attachment *agentChatAttachment) AgentCh
 		Unread:             row.Unread,
 		AttachedTicketIds:  ticketIds,
 		AttachedTickets:    make([]AgentChatAttachedTicket, 0),
+		LoadedSkills:       ParseAgentChatLoadedSkills(row.LoadedSkills),
 		CreatedAt:          row.CreatedAt,
 	}
 }
