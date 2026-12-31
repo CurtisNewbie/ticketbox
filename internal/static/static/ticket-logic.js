@@ -88,9 +88,6 @@
   var AGENT_SPLIT_KEYBOARD_STEP_PX = 16;
   var AGENT_SPLIT_KEY_LEFT = 'ArrowLeft';
   var AGENT_SPLIT_KEY_RIGHT = 'ArrowRight';
-  var AGENT_SPLIT_COMPACT_WIDTH_PX = 320;
-  var AGENT_SPLIT_LIST_MODE_FULL = 'full';
-  var AGENT_SPLIT_LIST_MODE_COMPACT = 'compact';
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
@@ -1782,17 +1779,6 @@
       return agentSplitClampWidth(current + AGENT_SPLIT_KEYBOARD_STEP_PX, containerWidth);
     }
     return current;
-  }
-
-  function agentSplitListMode(widthPx) {
-    var value = typeof widthPx === 'number' ? widthPx : Number(widthPx);
-    if (!isFinite(value) || value <= 0) {
-      return AGENT_SPLIT_LIST_MODE_FULL;
-    }
-    if (value < AGENT_SPLIT_COMPACT_WIDTH_PX) {
-      return AGENT_SPLIT_LIST_MODE_COMPACT;
-    }
-    return AGENT_SPLIT_LIST_MODE_FULL;
   }
 
   function agentSplitInitial(name) {
@@ -7171,14 +7157,10 @@
     AGENT_SPLIT_KEYBOARD_STEP_PX: AGENT_SPLIT_KEYBOARD_STEP_PX,
     AGENT_SPLIT_KEY_LEFT: AGENT_SPLIT_KEY_LEFT,
     AGENT_SPLIT_KEY_RIGHT: AGENT_SPLIT_KEY_RIGHT,
-    AGENT_SPLIT_COMPACT_WIDTH_PX: AGENT_SPLIT_COMPACT_WIDTH_PX,
-    AGENT_SPLIT_LIST_MODE_FULL: AGENT_SPLIT_LIST_MODE_FULL,
-    AGENT_SPLIT_LIST_MODE_COMPACT: AGENT_SPLIT_LIST_MODE_COMPACT,
     agentSplitStoredWidth: agentSplitStoredWidth,
     agentSplitWidthBounds: agentSplitWidthBounds,
     agentSplitClampWidth: agentSplitClampWidth,
     agentSplitKeyboardWidth: agentSplitKeyboardWidth,
-    agentSplitListMode: agentSplitListMode,
     agentSplitInitial: agentSplitInitial,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
