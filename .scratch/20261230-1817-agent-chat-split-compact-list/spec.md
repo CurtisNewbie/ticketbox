@@ -14,73 +14,183 @@ already detached; detached rows with a real status pill still show that pill.
 
 ## Design
 
-The left session list in the desktop Agents split always uses the compact two-line layout at
-every left panel width, from the 16rem minimum up to the maximum clamp. There is no full-card
-mode and no width threshold.
+The left session list in the desktop Agents split has two states and no intermediate widths:
+the fixed 36px icon rail or the compact two-line list from 256px up to the maximum clamp.
+Nothing renders between 37px and 255px. A stored width below 256px snaps to the rail (36px),
+including a stored 36px when reopened. `AGENT_SPLIT_RAIL_WIDTH_PX` is 36 and
+`AGENT_SPLIT_MIN_LEFT_PX` remains the 256px compact minimum; `agentSplitWidthBounds` keeps
+returning the compact bounds `{min: 256, max}`. `agentSplitClampWidth` maps invalid or
+non-positive values to the 352px default, values below 256px to 36px, and values from 256px
+onward into the compact bounds. `agentSplitIsRail(width)` is true for numeric values greater
+than 0 and less than 256px.
 
-Rows lose their card border and background (transparent, `4px 6px` padding, hover background,
-selected keeps the accent row highlight). Each row is two lines: line one shows a kind tile
-drawn by a CSS `::before` from the session title's `data-kind`, carrying a single kind letter:
-`W` when the chat is a Worker session, else `T` when it is attached to at least one ticket, else
-`C` for a plain chat. Worker wins over Ticket, so there is no dual `WT` badge. The 18px tile
-colour is fixed per kind and does not follow session status: `W` is purple (`--status-purple-*`),
-`T` is blue (`--accent-bg`, `--status-blue-border`, `--accent-text`) and `C` is neutral
-(`--surface`, `--border`, `--text-muted`), through `--kind-bg`, `--kind-border` and `--kind-text`
-mapped under the desktop split rule. Status is shown only by the line-two status pill or muted
-state text, which keep their session tone colours. Line one also shows the ellipsised title
-(tooltip carries the full session name) and the unread dot; line two shows the chat's Home value on the
-left under the title as a 9px house icon plus 10px muted text (flexible, ellipsised, tooltip
-carries the full Home), and the status cell right-aligned on line two. The compact status pill
-mirrors prototype variant B: 15px height, `0 5px` padding, 3px gap, 10px text, 13px line
-height, 999px radius; waiting pills use a 1.5px border and 600 weight; pill icons are 10px and
-spinners 8px with a 1.5px border; pill labels ellipsise. Attached rows without a pill show the
-muted state text right-aligned at 10px with ellipsis. Detached section rows hide the status
-cell when the view has no status pill (for example Not Running); detached rows with a real
-status pill (Idle, Working, Waiting, Error) still show it. The worker badge, Tickets row and
-field labels are hidden. Section badge text becomes small plain uppercase text without the
-pill background; the section pager stays usable in a compact form.
+Keyboard arrows snap straight between the two states. ArrowLeft steps compact width down by
+16px and snaps to the rail 36px when the result falls below 256px; ArrowLeft from the rail stays
+at 36px; ArrowRight from the rail snaps straight to the compact minimum 256px clamped;
+ArrowRight from compact steps +16px within the compact clamp. During pointer drag from compact,
+a raw width below 256px snaps immediately to 36px and rebases the drag start so further dragging
+behaves from the rail. During pointer drag from the rail, left or small right movement stays at
+36px; right movement beyond the `AGENT_SPLIT_RAIL_RELEASE_PX` 6px dead zone snaps straight to
+the compact minimum 256px and rebases the drag start so continued right drag widens the compact
+list smoothly. The snapped width is persisted on pointerup. `applyAgentSplitWidth` toggles the
+`agents-split-rail` class on `#agents-split`, sets the CSS left-width variable, and sets handle
+aria attributes: `aria-valuemin` is 36, `aria-valuemax` is the compact maximum and
+`aria-valuenow` is the current width. A stored 36px reopens the rail; double-click reset
+returns to 352px compact and removes the rail class. Resize and all width helpers use the same
+clamp and class projection.
+
+At compact widths the left session list always uses the two-line layout from the 256px minimum
+up to the maximum clamp. Rows lose their card border and background (transparent, `4px 6px`
+padding, hover background, selected keeps the accent row highlight). Each row is two lines:
+line one shows a kind tile drawn by a CSS `::before` from the session title's `data-kind`,
+carrying a single kind letter: `W` when the chat is a Worker session, else `T` when it is
+attached to at least one ticket, else `C` for a plain chat. Worker wins over Ticket, so there is
+no dual `WT` badge. The 18px tile colour is fixed per kind and does not follow session status:
+`W` is purple (`--status-purple-*`), `T` is blue (`--accent-bg`, `--status-blue-border`,
+`--accent-text`) and `C` is neutral (`--surface`, `--border`, `--text-muted`), through
+`--kind-bg`, `--kind-border` and `--kind-text` mapped under the desktop split rule. Status is
+shown only by the line-two status pill or muted state text, which keep their session tone
+colours. Line one also shows the ellipsised title (tooltip carries the full session name) and
+the unread dot; line two shows the chat's Home value on the left under the title as a 9px house
+icon plus 10px muted text (flexible, ellipsised, tooltip carries the full Home), and the status
+cell right-aligned on line two. The compact status pill mirrors prototype variant B: 15px
+height, `0 5px` padding, 3px gap, 10px text, 13px line height, 999px radius; waiting pills use a
+1.5px border and 600 weight; pill icons are 10px and spinners 8px with a 1.5px border; pill
+labels ellipsise. Attached rows without a pill show the muted state text right-aligned at 10px
+with ellipsis. Detached section rows hide the status cell when the view has no status pill (for
+example Not Running); detached rows with a real status pill (Idle, Working, Waiting, Error)
+still show it. The worker badge, Tickets row and field labels are hidden. Section badge text
+becomes small plain uppercase text without the pill background; the section pager stays usable
+in a compact form.
+
+At the 36px rail width, rows keep only the centered 18px fixed-colour W/T/C kind tile
+(`::before`, `[data-kind]` colours preserved) with the status marker overlaid on the tile
+bottom-right: an 11px circle on a surface background with a `0 0 0 1.5px var(--surface)` ring
+at `left: calc(50% + 2px); bottom: 2px`. The status pill becomes an 11px circle using status
+colour (`background: var(--session-text)`, `color: var(--session-bg)`,
+`1px solid var(--session-border)`, radius 50%, 7px glyph, 9px spinner using `--session-bg`);
+attached Running gray becomes a 7px muted ring; detached non-pill rows have no status cell and
+no marker. In the rail the unread dot is a 6px `var(--danger)` corner dot at the tile
+bottom-left with a 1px surface border (`top: auto; right: auto; left: -3px; bottom: -3px`);
+the compact unread dot stays inline beside the title at 8px. The row is centered, transparent,
+borderless, at least 30px high, `5px 4px`
+padding, 7px radius; hover uses surface-alt with an inset border ring; selected uses the accent
+row background with the inset accent marker; `tr:focus-within` shows a 2px accent outline at
+-2px offset. tbody gap is 2px and list/sections padding is 2-4px. The row title, Home text,
+worker badge, ticket row and labels are hidden. The session button stays focusable and
+clickable but visually clipped to 1px so tile/row clicks use the existing row click handler and
+keyboard Enter opens the chat; `sessionButton.title` remains the session name. The session
+title and row carry a native tooltip with session name, Home, kind label (W Worker, T Ticket,
+C Chat), status label and Unread when unread; the status pill keeps its own title and aria
+label. Section title, badge and count are hidden, and a thin border separates sections; section
+nodes carry a `Label · N chats` title tooltip. The section pager adds `is-single-page` when both
+buttons are disabled, and the rail hides that pager, centers remaining pager controls as 14px
+buttons and hides pager info. Empty-state and error text is visually flattened in the rail so
+nothing overflows the 36px width while errors and empty states stay functional. The rail, left
+panel, sections and tables keep `min-width: 0` and no horizontal overflow.
+
+Both compact and rail desktop split rows show a Worker live pulse dot on the W tile when
+`agentSplitWorkerLive(view)` is true: `view.worker.visible === true` and the worker session
+state is `active` or `finish_requested`, derived from the worker session state presentation live
+flag. The dot is a 6px `var(--status-purple-text)` circle with a 1px surface ring, positioned at
+the top-right corner of the 18px tile (`top: -3px; left: 15px` relative to the relative
+sessionTitle, `z-index: 2`, pointer-events none) with a slight overhang, and pulses softly with
+`agent-split-worker-live-pulse` at 1.4s ease-in-out (`opacity` 1 to .35, `scale` 1 to .8). Under
+prefers-reduced-motion the animation is none and the dot stays visible static. Finished, paused,
+unknown or missing worker state, malformed views, and T or C rows show no dot; a finished Worker
+attached to a ticket keeps the W tile but shows no pulse. The dot is hidden outside the desktop
+split layout (narrow/mobile and full-width table unchanged) and is appended inside `sessionTitle`
+as an `aria-hidden` decoration with no layout impact.
 
 The styling applies only inside the desktop split layout (`@media (min-width: 48.0625rem)`
-under `main.agents-split`). The narrow/mobile layout and the full-width Agents table are
-unchanged. The split drag, keyboard arrows, double-click reset and persisted preferred width
-behave as before.
+under `main.agents-split`), with rail rules scoped under
+`main.agents-split #agents-split.agents-split-rail`. The narrow/mobile layout and the full-width
+Agents table are unchanged.
 
 ## Acceptance Criteria
 
-- [x] The desktop split left session list uses the compact two-line row layout at every width,
-      with no full-card mode, no width threshold constant and no list-mode helper in the logic
-      module.
-- [x] `applyAgentSplitWidth` sets only the clamped left width and the handle aria bounds, with
-      no list-mode class toggling.
-- [x] The session title button tooltip carries the session name; the session title carries
-      `data-kind` with a single kind letter (`W` Worker, `T` attached ticket, `C` plain chat,
-      priority W > T > C, no `WT` dual badge) and a session tone class.
+- [x] The desktop split left session list has the two-state width model: rail at 36px or
+      compact from 256px to the compact maximum, with no 37..255px intermediate widths, no
+      full-card mode, no width threshold constant and no list-mode helper.
+- [x] `AGENT_SPLIT_RAIL_WIDTH_PX` is 36 and `AGENT_SPLIT_RAIL_RELEASE_PX` is 6;
+      `AGENT_SPLIT_MIN_LEFT_PX` stays 256 and `agentSplitWidthBounds` returns compact bounds.
+      `agentSplitClampWidth` maps invalid values to 352, values below 256 to 36 and compact
+      values into the compact bounds; `agentSplitIsRail` detects rail widths.
+- [x] `agentSplitKeyboardWidth` steps compact by 16px per arrow, snaps compact-left below 256px
+      to 36px, keeps ArrowLeft at 36px, snaps ArrowRight from 36px to the compact minimum and
+      clamps compact rights at the maximum; unknown keys leave width unchanged.
+- [x] Pointer drag snaps a compact raw width below 256px to 36px with drag rebase, holds the
+      rail through left and at most 6px right movement, snaps straight to 256px beyond the
+      dead zone with drag rebase, continues widening smoothly and persists the snapped width
+      on pointerup while keeping pointer capture guards.
+- [x] `applyAgentSplitWidth` toggles `agents-split-rail` on `#agents-split`, sets only the
+      CSS left width and handle aria bounds (`aria-valuemin` 36, compact `aria-valuemax`,
+      `aria-valuenow` current width); stored 36px reopens the rail, reset returns to 352px
+      compact without the rail class, and resize and keyboard use the same clamp and class
+      projection.
+- [x] The session title carries `data-kind` with a single kind letter (`W` Worker, `T`
+      attached ticket, `C` plain chat, priority W > T > C, no `WT` dual badge) and a session
+      tone class; `sessionButton.title` remains the session name.
+- [x] `agentSplitWorkerLive(view)` is true only when `view.worker.visible === true` and worker
+      state is `active` or `finish_requested`; finished, paused, unknown/no-state, non-worker
+      T/C and malformed views return false.
+- [x] Desktop split rows append `<span class="agent-split-worker-live-dot" aria-hidden="true">`
+      inside `sessionTitle` only for live Worker views; active and finish_requested W rows show
+      one dot, while finished W (including finished Worker attached again with the W tile),
+      paused W, T and C rows show none; row tooltips and `sessionButton.title` stay unchanged.
 - [x] Compact CSS: transparent borderless two-line rows, kind tile via `::before` with fixed
       per-kind colours (W purple, T blue, C neutral, independent of session status tone; the
       tile does not use `--session-bg`, `--session-text` or `--session-border`), Home value on
       line two with house icon, flexible width and ellipsis, compact status pill right-aligned
       on line two (prototype variant B sizes and waiting style) owning status colour, muted
       attached state text, hidden worker badge, Tickets row and field labels, plain uppercase
-      section badge, compact section pager.
-- [x] Detached split section rows hide the status cell when the view has no status pill; detached
-      rows with a real status pill (Idle/Working/Waiting/Error) keep showing it. Attached rows
-      keep showing a pill or muted state text.
-- [x] All compact CSS is scoped under the desktop split layout; narrow layout and full-width
-      Agents table are unchanged, including their status cells.
-- [x] Frontend tests cover `agentSplitKindLetter` (W/T/C, Worker priority over Ticket, attached
-      counts, missing or malformed views, removed `agentSplitInitial`), the `data-kind` compact
-      split session title in rendered split rows, the compact CSS contract scoped to the desktop
-      split including fixed per-kind tile colours and no status tone variables on the tile,
-      status pill rendering and detached non-pill suppression in split rows, unchanged narrow
-      and full-width status cells, the absence of the removed class and helper, and the split
-      handle drag, keyboard, double-click reset and resize width behavior.
+      section badge, compact section pager; the first session cell keeps `overflow: visible`
+      so tile overhangs (Worker live dot and rail unread dot) render unclipped while the
+      session title still truncates through existing min-width/max-width and button ellipsis.
+- [x] Icon rail CSS (variant C, scoped under the desktop split rail class): centered transparent
+      borderless row with 30px minimum height, 5px 4px padding, 7px radius, hover surface-alt
+      with inset border ring, selected accent highlight, `tr:focus-within` accent outline,
+      2px tbody gap; only the 18px fixed-colour W/T/C tile and the square-overlaid 11px status
+      marker on a surface background with a `0 0 0 1.5px var(--surface)` ring at
+      `left: calc(50% + 2px); bottom: 2px`; mini status circle pill with status colour and 7px
+      glyph/9px spinner, 7px muted ring for attached Running, no marker for detached non-pill
+      rows, and a 6px danger unread dot at the bottom-left corner with 1px surface border;
+      title, Home text, worker badge, ticket row and labels hidden; session button clipped to
+      1px but still focusable and clickable; compact unread stays inline at 8px.
+- [x] Worker live dot CSS is fixed to `var(--status-purple-text)` (not status tone), 6px, top
+      -3px and left 15px relative to the relative sessionTitle in compact and rail modes, with a
+      1px surface ring, `agent-split-worker-live-pulse` 1.4s ease-in-out soft scale/opacity
+      pulse, and reduced-motion `animation: none` keeping the dot visible; base rule is
+      `display: none` outside the desktop split.
+- [x] Rail sections hide section title, badge and count, separate sections with a thin border,
+      mark single-page pagers `is-single-page` and hide them, center remaining 14px pager
+      buttons and hide pager info; section nodes carry `Label · N chats` title tooltips; row
+      native tooltips combine session name, Home, kind label, status label and Unread; status
+      pills keep their own title and aria label; empty-state and error text cannot overflow the
+      36px rail while staying functional; left panel, sections and tables keep `min-width: 0`.
+- [x] Detached split section rows hide the status cell when the view has no status pill;
+      detached rows with a real status pill (Idle/Working/Waiting/Error) keep showing it.
+      Attached rows keep showing a pill or muted state text.
+- [x] All compact and rail CSS is scoped under the desktop split layout; narrow layout and
+      full-width Agents table are unchanged, including their status cells.
+- [x] Frontend tests cover `agentSplitKindLetter`, the `data-kind` compact split session title
+      in rendered split rows, compact and rail CSS contracts scoped to the desktop split
+      (fixed kind tile colours, rail variant C overlay marker, unread dot, hidden text, pager),
+      rail tooltips and single-page pager marking in rendered split rows, Worker live dot
+      helper cases and rendered active/finishing/finished/paused/T/C rows, Worker live dot CSS
+      pulse/reduced-motion/scoping and rail unread bottom-left placement, status pill rendering
+      and detached non-pill suppression, unchanged narrow and full-width status cells, the
+      split width clamp, rail detection, keyboard snapping, pointer compact-to-rail snap, rail
+      dead zone, rail-to-compact snap, continued widening, persistence, reset, resize and
+      storage 36px reopen behavior.
 - [x] `PATH="/Users/photon/sdk/go1.26.5/bin:$PATH" ./scripts/check.sh` passes.
 
 ## Out of Scope
 
 - Narrow/mobile layout changes.
 - Status pill changes outside the desktop split compact list.
-- Changes to stored width defaults, clamping or keyboard step.
+- Changes to stored width defaults or compact clamping outside the rail/compact two-state model.
+- Custom tooltip JavaScript; the rail uses native title tooltips.
 
 ## Validation
 

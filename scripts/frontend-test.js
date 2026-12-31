@@ -14650,7 +14650,7 @@ function matchesSimpleSelector(element, compound) {
     .replace(/::(?:before|after)\b/g, '')
     .replace(/:empty\b/g, '')
     .replace(/:first-child\b/g, '')
-    .replace(/:(?:hover|focus|focus-visible|focus-within|active)\b/g, '');
+    .replace(/:(?:focus-visible|focus-within|hover|focus|active)\b/g, '');
   if (mustBeEmpty && element.children.length > 0) {
     return false;
   }
@@ -14756,6 +14756,7 @@ function buildSplitDomTree(index) {
   const agentsView = parseMarkupFragment(agentsViewMarkup).children[0];
   agentsView.parent = main;
   main.children.push(agentsView);
+  findMarkupById(agentsView, 'agents-split').classes.push('agents-split-rail');
   const table = findMarkupById(agentsView, 'agent-chats-table');
   table.classes.push('agents-card-table');
   const tbody = findMarkupById(agentsView, 'agent-chats');
@@ -14791,6 +14792,12 @@ function buildSplitDomTree(index) {
     row.children.push(cell);
   });
   tbody.children.push(row);
+  const emptyRow = makeElement('tr');
+  const emptyCell = makeElement('td', ['empty'], { 'colspan': '5' });
+  emptyCell.parent = emptyRow;
+  emptyRow.children.push(emptyCell);
+  emptyRow.parent = tbody;
+  tbody.children.push(emptyRow);
   const dialog = findMarkupById(parseMarkupFragment(dialogMarkup), 'agent-chat-dialog');
   const panel = findMarkupById(agentsView, 'agent-chat-panel');
   dialog.parent = panel;
@@ -14806,10 +14813,11 @@ function buildSplitDomTree(index) {
   const sectionTitle = attach(sectionHead, makeElement('h3', ['agent-split-section-title']));
   attach(sectionTitle, makeElement('span', ['agent-split-section-badge']));
   attach(sectionTitle, makeElement('span', ['agent-split-section-count']));
-  const pager = attach(sectionHead, makeElement('span', ['agent-split-section-pager']));
+  const pager = attach(sectionHead, makeElement('span', ['agent-split-section-pager', 'is-single-page']));
   attach(pager, makeElement('button', ['agent-split-pager-button']));
   attach(pager, makeElement('span', ['agent-split-pager-info']));
-  const sectionTable = attach(section, makeElement('table', ['agent-chats-section-table']));
+  const sectionBody = attach(section, makeElement('div', ['agent-split-section-body']));
+  const sectionTable = attach(sectionBody, makeElement('table', ['agent-chats-section-table']));
   const sectionTbody = attach(sectionTable, makeElement('tbody'));
   const sectionRow = attach(sectionTbody, makeElement('tr', ['agent-chat-row', 'selected']));
   const sectionSessionCell = attach(sectionRow, makeElement('td', ['cut'], { 'data-label': 'Session' }));
@@ -14818,6 +14826,8 @@ function buildSplitDomTree(index) {
   attach(sectionSessionCell, makeElement('span', ['agent-chat-session-title'], { 'data-kind': 'C' }));
   attach(sectionSessionTitle, makeElement('button', ['agent-chat-session-button']));
   attach(sectionSessionTitle, makeElement('span', ['agent-chat-worker-badge']));
+  attach(sectionSessionTitle, makeElement('span', ['agent-chat-unread-dot']));
+  attach(sectionSessionTitle, makeElement('span', ['agent-split-worker-live-dot'], { 'aria-hidden': 'true' }));
   attach(sectionRow, makeElement('td', ['cut', 'agent-chat-home-cell'], { 'data-label': 'Home' }));
   const sectionStatusCell = attach(sectionRow, makeElement('td', ['agent-chat-status-cell'], { 'data-label': 'Status' }));
   const sectionPill = attach(sectionStatusCell, makeElement('span', ['session-pill', 'session-tone-waiting']));
@@ -14825,6 +14835,7 @@ function buildSplitDomTree(index) {
   attach(sectionPill, makeElement('span', ['session-spinner']));
   attach(sectionPill, makeElement('span', ['session-pill-label']));
   attach(sectionStatusCell, makeElement('span', ['agent-attached']));
+  attach(sectionRow, makeElement('td', ['agent-chat-attached-cell'], { 'data-label': 'Attached' }));
   attach(sectionRow, makeElement('td', ['cut', 'agent-chat-ticket-titles'], { 'data-label': 'Tickets' }));
   attach(sectionsHost, makeElement('section', ['agent-split-section']));
   return { root, main, agentsView, dialog, panel, table, row };
@@ -29911,10 +29922,12 @@ test('agentChatPresentation selects the table, desktop split and narrow dialog m
   assert.equal(logic.agentChatPresentation('   ', '   ', false), logic.AGENT_CHAT_MODE_TABLE);
 });
 
-test('agentSplit width logic parses stored widths, clamps to both panes and steps with keyboard keys', () => {
+test('agentSplit width logic parses stored widths, snaps between rail and compact bounds and steps with keyboard keys', () => {
   assert.equal(logic.AGENT_SPLIT_WIDTH_KEY, 'ticketbox.agents-split-width');
   assert.equal(logic.AGENT_SPLIT_DEFAULT_WIDTH_PX, 352);
   assert.equal(logic.AGENT_SPLIT_MIN_LEFT_PX, 256);
+  assert.equal(logic.AGENT_SPLIT_RAIL_WIDTH_PX, 36);
+  assert.equal(logic.AGENT_SPLIT_RAIL_RELEASE_PX, 6);
   assert.equal(logic.AGENT_SPLIT_MIN_RIGHT_PX, 320);
   assert.equal(logic.AGENT_SPLIT_HANDLE_GAP_PX, 12);
   assert.equal(logic.AGENT_SPLIT_KEYBOARD_STEP_PX, 16);
@@ -29938,6 +29951,7 @@ test('agentSplit width logic parses stored widths, clamps to both panes and step
   assert.equal(logic.agentSplitStoredWidth('480'), 480);
   assert.equal(logic.agentSplitStoredWidth(' 400 '), 400);
   assert.equal(logic.agentSplitStoredWidth(420), 420);
+  assert.equal(logic.agentSplitStoredWidth('36'), 36);
   ['', '   ', 'abc', '0', '-5', 'Infinity', 'NaN', NaN, null, undefined].forEach((raw) => {
     assert.equal(logic.agentSplitStoredWidth(raw), 352, 'stored width ' + String(raw));
   });
@@ -29945,18 +29959,70 @@ test('agentSplit width logic parses stored widths, clamps to both panes and step
   assert.deepEqual(logic.agentSplitWidthBounds(700), { min: 256, max: 368 });
   assert.deepEqual(logic.agentSplitWidthBounds(500), { min: 256, max: 256 });
   assert.deepEqual(logic.agentSplitWidthBounds(0), { min: 256, max: 256 });
+  assert.equal(logic.agentSplitIsRail(36), true);
+  assert.equal(logic.agentSplitIsRail(100), true);
+  assert.equal(logic.agentSplitIsRail(255), true);
+  assert.equal(logic.agentSplitIsRail('36'), true);
+  assert.equal(logic.agentSplitIsRail(256), false);
+  assert.equal(logic.agentSplitIsRail(352), false);
+  assert.equal(logic.agentSplitIsRail(0), false);
+  assert.equal(logic.agentSplitIsRail(-5), false);
+  assert.equal(logic.agentSplitIsRail(NaN), false);
+  assert.equal(logic.agentSplitIsRail('bad'), false);
+  assert.equal(logic.agentSplitIsRail(null), false);
+  assert.equal(logic.agentSplitIsRail(undefined), false);
   assert.equal(logic.agentSplitClampWidth(352, 1200), 352);
-  assert.equal(logic.agentSplitClampWidth(100, 1200), 256);
+  assert.equal(logic.agentSplitClampWidth(100, 1200), 36);
+  assert.equal(logic.agentSplitClampWidth(36, 1200), 36);
+  assert.equal(logic.agentSplitClampWidth(255, 1200), 36);
+  assert.equal(logic.agentSplitClampWidth(256, 1200), 256);
   assert.equal(logic.agentSplitClampWidth(1000, 1200), 868);
   assert.equal(logic.agentSplitClampWidth(480, 600), 268);
   assert.equal(logic.agentSplitClampWidth(400, 700), 368);
   assert.equal(logic.agentSplitClampWidth('bad', 1200), 352);
+  assert.equal(logic.agentSplitClampWidth(0, 1200), 352);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'ArrowLeft', 1200), 336);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'ArrowRight', 1200), 368);
-  assert.equal(logic.agentSplitKeyboardWidth(256, 'ArrowLeft', 1200), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(272, 'ArrowLeft', 1200), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(256, 'ArrowLeft', 1200), 36);
+  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowLeft', 1200), 36);
+  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 1200), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(100, 'ArrowRight', 1200), 256);
+  assert.equal(logic.agentSplitKeyboardWidth(256, 'ArrowRight', 1200), 272);
   assert.equal(logic.agentSplitKeyboardWidth(868, 'ArrowRight', 1200), 868);
+  assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 500), 256);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'Enter', 1200), 352);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'Tab', 1200), 352);
+});
+
+test('agentSplitWorkerLive marks only active or finishing Worker views', () => {
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: 'active' }, attachedCount: 0 }), true);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: 'finish_requested' }, attachedCount: 0 }), true);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: ' active ' }, attachedCount: 2 }), true);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: 'finished' }, attachedCount: 1 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: 'paused' }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: 'unknown' }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: '' }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: true, state: 'ACTIVE' }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: false, state: 'active' }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: { visible: 1, state: 'active' }, attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ worker: null, attachedCount: 1 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ attachedCount: 2 }), false);
+  assert.equal(logic.agentSplitWorkerLive({ attachedCount: 0 }), false);
+  assert.equal(logic.agentSplitWorkerLive({}), false);
+  assert.equal(logic.agentSplitWorkerLive(null), false);
+  assert.equal(logic.agentSplitWorkerLive(undefined), false);
+  assert.equal(logic.agentSplitWorkerLive('view'), false);
+  const activeView = logic.agentChatView({ sessionId: 'ses_active', createdByWorker: true, workerState: 'active' });
+  assert.equal(logic.agentSplitWorkerLive(activeView), true);
+  const finishingView = logic.agentChatView({ sessionId: 'ses_finish', createdByWorker: true, workerState: 'finish_requested' });
+  assert.equal(logic.agentSplitWorkerLive(finishingView), true);
+  const finishedView = logic.agentChatView({ sessionId: 'ses_finished', createdByWorker: true, workerState: 'finished', attachedTicketIds: ['t1'] });
+  assert.equal(logic.agentSplitKindLetter(finishedView), 'W');
+  assert.equal(logic.agentSplitWorkerLive(finishedView), false);
+  assert.equal(logic.agentSplitWorkerLive(logic.agentChatView({ sessionId: 'ses_ticket', attachedTicketIds: ['t1'] })), false);
+  assert.equal(logic.agentSplitWorkerLive(logic.agentChatView({ sessionId: 'ses_plain', attachedTicketIds: [] })), false);
 });
 
 function makeAgentSplitHandleHarness(indexSource, options) {
@@ -29967,8 +30033,36 @@ function makeAgentSplitHandleHarness(indexSource, options) {
   let capturedPointer = null;
   let releasedPointer = null;
   let focused = false;
+  const splitClasses = new Set();
   const split = {
     clientWidth: config.containerWidth === undefined ? 1200 : config.containerWidth,
+    classList: {
+      toggle(name, force) {
+        if (force === undefined) {
+          if (splitClasses.has(name)) {
+            splitClasses.delete(name);
+            return false;
+          }
+          splitClasses.add(name);
+          return true;
+        }
+        if (force) {
+          splitClasses.add(name);
+        } else {
+          splitClasses.delete(name);
+        }
+        return !!force;
+      },
+      contains(name) {
+        return splitClasses.has(name);
+      },
+      add(name) {
+        splitClasses.add(name);
+      },
+      remove(name) {
+        splitClasses.delete(name);
+      }
+    },
     style: {
       setProperty(name, value) {
         properties[name] = value;
@@ -30065,7 +30159,7 @@ function makeAgentSplitHandleHarness(indexSource, options) {
   };
 }
 
-test('desktop Agent Chat split handle applies stored width and clamps it across pointer, keyboard, reset and window resize', () => {
+test('desktop Agent Chat split handle applies stored width, snaps rail/compact, and clamps across pointer, keyboard, reset and window resize', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.match(index, /initAgentSplitHandle\(\);/);
   assert.match(index, /window\.addEventListener\('resize', onAgentSplitResize\);/);
@@ -30075,9 +30169,10 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   });
   stored.sandbox.initAgentSplitHandle();
   assert.equal(stored.properties['--agents-split-left-width'], '500px');
-  assert.equal(stored.attrs['aria-valuemin'], '256');
+  assert.equal(stored.attrs['aria-valuemin'], '36');
   assert.equal(stored.attrs['aria-valuemax'], '868');
   assert.equal(stored.attrs['aria-valuenow'], '500');
+  assert.equal(stored.split.classList.contains('agents-split-rail'), false);
 
   const down = stored.fire('pointerdown', { button: 0, pointerId: 7, clientX: 500 });
   assert.equal(down.defaultPrevented, undefined);
@@ -30111,8 +30206,17 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   for (let i = 0; i < 20; i++) {
     keyboard.fire('keydown', { key: 'ArrowLeft' });
   }
+  assert.equal(keyboard.properties['--agents-split-left-width'], '36px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '36');
+  assert.equal(keyboard.attrs['aria-valuenow'], '36');
+  assert.equal(keyboard.split.classList.contains('agents-split-rail'), true);
+  keyboard.fire('keydown', { key: 'ArrowLeft' });
+  assert.equal(keyboard.properties['--agents-split-left-width'], '36px');
+  assert.equal(keyboard.storage['ticketbox.agents-split-width'], '36');
+  keyboard.fire('keydown', { key: 'ArrowRight' });
   assert.equal(keyboard.properties['--agents-split-left-width'], '256px');
   assert.equal(keyboard.storage['ticketbox.agents-split-width'], '256');
+  assert.equal(keyboard.split.classList.contains('agents-split-rail'), false);
   for (let i = 0; i < 60; i++) {
     keyboard.fire('keydown', { key: 'ArrowRight' });
   }
@@ -30126,7 +30230,18 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   assert.equal(doubleClick.defaultPrevented, true);
   assert.equal(keyboard.properties['--agents-split-left-width'], '352px');
   assert.equal(keyboard.attrs['aria-valuenow'], '352');
+  assert.equal(keyboard.split.classList.contains('agents-split-rail'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(keyboard.storage, 'ticketbox.agents-split-width'), false);
+
+  const railStored = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '36' }
+  });
+  railStored.sandbox.initAgentSplitHandle();
+  assert.equal(railStored.properties['--agents-split-left-width'], '36px');
+  assert.equal(railStored.attrs['aria-valuemin'], '36');
+  assert.equal(railStored.attrs['aria-valuemax'], '868');
+  assert.equal(railStored.attrs['aria-valuenow'], '36');
+  assert.equal(railStored.split.classList.contains('agents-split-rail'), true);
 
   const resized = makeAgentSplitHandleHarness(index, {
     storage: { 'ticketbox.agents-split-width': '600' }
@@ -30138,6 +30253,7 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   assert.equal(resized.properties['--agents-split-left-width'], '368px');
   assert.equal(resized.attrs['aria-valuemax'], '368');
   assert.equal(resized.storage['ticketbox.agents-split-width'], '600');
+  assert.equal(resized.split.classList.contains('agents-split-rail'), false);
   resized.fire('pointerdown', { button: 0, pointerId: 9, clientX: 368 });
   resized.fire('pointermove', { pointerId: 9, clientX: 368 });
   resized.fire('pointerup', { pointerId: 9, clientX: 368 });
@@ -30153,6 +30269,11 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   resized.sandbox.applyAgentSplitWidth();
   assert.equal(resized.properties['--agents-split-left-width'], '352px');
   assert.equal(resized.storage['ticketbox.agents-split-width'], '352');
+  railStored.split.clientWidth = 700;
+  railStored.sandbox.applyAgentSplitWidth();
+  assert.equal(railStored.properties['--agents-split-left-width'], '36px');
+  assert.equal(railStored.attrs['aria-valuemax'], '368');
+  assert.equal(railStored.split.classList.contains('agents-split-rail'), true);
 
   const fallback = makeAgentSplitHandleHarness(index, {
     storage: { 'ticketbox.agents-split-width': 'not-a-number' }
@@ -30160,6 +30281,8 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   fallback.sandbox.initAgentSplitHandle();
   assert.equal(fallback.properties['--agents-split-left-width'], '352px');
   assert.equal(fallback.attrs['aria-valuenow'], '352');
+  assert.equal(fallback.attrs['aria-valuemin'], '36');
+  assert.equal(fallback.split.classList.contains('agents-split-rail'), false);
 
   const hidden = makeAgentSplitHandleHarness(index, {
     containerWidth: 0,
@@ -30172,6 +30295,65 @@ test('desktop Agent Chat split handle applies stored width and clamps it across 
   hidden.sandbox.onAgentSplitResize();
   assert.equal(hidden.properties['--agents-split-left-width'], '500px');
   assert.equal(hidden.attrs['aria-valuenow'], '500');
+  assert.equal(hidden.split.classList.contains('agents-split-rail'), false);
+});
+
+test('desktop Agent Chat split pointer drag snaps directly between the icon rail and compact minimum', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+
+  const compact = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '500' }
+  });
+  compact.sandbox.initAgentSplitHandle();
+  compact.fire('pointerdown', { button: 0, pointerId: 11, clientX: 500 });
+  compact.fire('pointermove', { pointerId: 11, clientX: 250 });
+  assert.equal(compact.properties['--agents-split-left-width'], '36px');
+  assert.equal(compact.attrs['aria-valuenow'], '36');
+  assert.equal(compact.split.classList.contains('agents-split-rail'), true);
+  assert.equal(compact.storage['ticketbox.agents-split-width'], '500');
+  compact.fire('pointermove', { pointerId: 11, clientX: 240 });
+  assert.equal(compact.properties['--agents-split-left-width'], '36px');
+  compact.fire('pointerup', { pointerId: 11, clientX: 240 });
+  assert.equal(compact.storage['ticketbox.agents-split-width'], '36');
+
+  const near = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '300' }
+  });
+  near.sandbox.initAgentSplitHandle();
+  near.fire('pointerdown', { button: 0, pointerId: 13, clientX: 300 });
+  near.fire('pointermove', { pointerId: 13, clientX: 255 });
+  assert.equal(near.properties['--agents-split-left-width'], '36px');
+  assert.equal(near.split.classList.contains('agents-split-rail'), true);
+  near.fire('pointerup', { pointerId: 13, clientX: 255 });
+  assert.equal(near.storage['ticketbox.agents-split-width'], '36');
+
+  const rail = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '36' }
+  });
+  rail.sandbox.initAgentSplitHandle();
+  assert.equal(rail.split.classList.contains('agents-split-rail'), true);
+  rail.fire('pointerdown', { button: 0, pointerId: 12, clientX: 100 });
+  rail.fire('pointermove', { pointerId: 12, clientX: 90 });
+  assert.equal(rail.properties['--agents-split-left-width'], '36px');
+  rail.fire('pointermove', { pointerId: 12, clientX: 105 });
+  assert.equal(rail.properties['--agents-split-left-width'], '36px');
+  assert.equal(rail.split.classList.contains('agents-split-rail'), true);
+  rail.fire('pointermove', { pointerId: 12, clientX: 106 });
+  assert.equal(rail.properties['--agents-split-left-width'], '36px');
+  assert.equal(rail.split.classList.contains('agents-split-rail'), true);
+  rail.fire('pointermove', { pointerId: 12, clientX: 107 });
+  assert.equal(rail.properties['--agents-split-left-width'], '256px');
+  assert.equal(rail.attrs['aria-valuenow'], '256');
+  assert.equal(rail.split.classList.contains('agents-split-rail'), false);
+  assert.equal(rail.storage['ticketbox.agents-split-width'], '36');
+  rail.fire('pointermove', { pointerId: 12, clientX: 120 });
+  assert.equal(rail.properties['--agents-split-left-width'], '269px');
+  assert.equal(rail.attrs['aria-valuenow'], '269');
+  assert.equal(rail.split.classList.contains('agents-split-rail'), false);
+  assert.equal(rail.storage['ticketbox.agents-split-width'], '36');
+  rail.fire('pointerup', { pointerId: 12, clientX: 120 });
+  assert.equal(rail.storage['ticketbox.agents-split-width'], '269');
+  assert.equal(rail.releasedPointer(), 12);
 });
 
 test('desktop Agent Chat split left list always uses the compact CSS row layout scoped to the split layout', () => {
@@ -30187,7 +30369,7 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
     assert.ok(matched, 'missing desktop split CSS rule for ' + selector + ' matching ' + pattern);
   }
   assert.match(index, /sessionTitle\.className = 'agent-chat-session-title session-tone-'/);
-  assert.match(index, /sessionTitle\.setAttribute\('data-kind', TicketboxTicketLogic\.agentSplitKindLetter\(view\)\)/);
+  assert.match(index, /var kindLetter = TicketboxTicketLogic\.agentSplitKindLetter\(view\);[\s\S]*?sessionTitle\.setAttribute\('data-kind', kindLetter\);/);
   assert.equal(index.includes('data-initial'), false, 'the removed initial avatar attribute must not appear in index.htm');
   assert.equal(index.includes('agentSplitInitial'), false, 'the removed initial avatar helper must not appear in index.htm');
   assert.match(index, /sessionButton\.title = view\.sessionName;/);
@@ -30205,6 +30387,7 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
   assertRule('main.agents-split #agents-split .agent-chats-section-table tbody tr', /flex-wrap:\s*wrap/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table tbody tr', /gap:\s*1px 6px/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-ticket-titles', /display:\s*none/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table td:first-child', /overflow:\s*visible/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell', /display:\s*block/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell', /order:\s*3/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell', /flex:\s*1 1 0%/);
@@ -30279,6 +30462,196 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
   assert.match(index, /homeCell\.className = 'cut agent-chat-home-cell';/);
 });
 
+test('desktop Agent Chat split icon rail uses scoped variant C CSS with overlaid status marker, unread dot and compact pager', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const splitCss = desktopSplitCss(index);
+  const rules = parseCssRules(splitCss);
+  const railPrefix = 'main.agents-split #agents-split.agents-split-rail';
+  function rule(selector) {
+    const found = rules.filter((candidate) => candidate.selectors.includes(selector));
+    assert.ok(found.length > 0, 'missing desktop split rail CSS rule for ' + selector);
+    return found.map((candidate) => candidate.body).join('\n');
+  }
+  assert.ok(
+    rules.some((candidate) => candidate.selectors.some((selector) => selector === railPrefix || selector.startsWith(railPrefix + ' '))),
+    'missing desktop split rail scoped rules'
+  );
+  rules.forEach((candidate) => {
+    candidate.selectors.forEach((selector) => {
+      if (selector.includes('agents-split-rail')) {
+        assert.match(selector, /^main\.agents-split #agents-split\.agents-split-rail\b/, 'rail selector must be scoped: ' + selector);
+      }
+    });
+  });
+  assert.equal(styleCss(index).replace(splitCss, '').includes('agents-split-rail'), false, 'rail CSS must stay inside the desktop split media query');
+
+  const rowSelector = railPrefix + ' .agent-chats-section-table tbody tr';
+  const row = rule(rowSelector);
+  assert.match(row, /min-height:\s*30px/);
+  assert.match(row, /padding:\s*5px 4px/);
+  assert.match(row, /border:\s*0/);
+  assert.match(row, /border-radius:\s*7px/);
+  assert.match(row, /justify-content:\s*center/);
+  assert.match(row, /background:\s*transparent/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table tbody'), /gap:\s*2px/);
+  assert.match(rule(railPrefix + ' .agents-split-sections'), /padding:\s*4px 2px 10px/);
+  const hover = rule(rowSelector + ':hover');
+  assert.match(hover, /background:\s*var\(--surface-alt\)/);
+  assert.match(hover, /box-shadow:\s*inset 0 0 0 1px var\(--border\)/);
+  const selected = rule(rowSelector + '.selected');
+  assert.match(selected, /background:\s*var\(--accent-bg-soft\)/);
+  assert.match(selected, /box-shadow:\s*inset 3px 0 0 var\(--accent\)/);
+  const focus = rule(rowSelector + ':focus-within');
+  assert.match(focus, /outline:\s*2px solid var\(--accent\)/);
+  assert.match(focus, /outline-offset:\s*-2px/);
+  const divider = rule(railPrefix + ' .agent-split-section + .agent-split-section');
+  assert.match(divider, /border-top:\s*1px solid var\(--border\)/);
+  assert.match(divider, /margin-top:\s*4px/);
+  assert.match(rule(railPrefix + ' .agent-split-section-title'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-split-section-badge'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-split-section-count'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table td.agent-chat-home-cell'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table td.agent-chat-attached-cell'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table td.agent-chat-ticket-titles'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table .agent-chat-worker-badge'), /display:\s*none/);
+  const button = rule(railPrefix + ' .agent-chats-section-table .agent-chat-session-button');
+  assert.match(button, /width:\s*1px/);
+  assert.match(button, /height:\s*1px/);
+  assert.match(button, /clip-path:\s*inset\(50%\)/);
+  assert.equal(/display:\s*none|visibility:\s*hidden/.test(button), false, 'rail session button must stay focusable');
+  const tile = rule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before');
+  assert.match(tile, /background:\s*var\(--kind-bg\)/);
+  assert.match(tile, /border:\s*1px solid var\(--kind-border\)/);
+  assert.match(tile, /color:\s*var\(--kind-text\)/);
+  assert.equal(/var\(--session-(?:bg|text|border)\)/.test(tile), false, 'rail kind tile must keep fixed kind colours');
+  const railTile = rule(railPrefix + ' .agent-chats-section-table .agent-chat-session-title::before');
+  assert.match(railTile, /width:\s*18px/);
+  assert.match(railTile, /height:\s*18px/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table .agent-chat-session-title'), /width:\s*18px/);
+  const status = rule(railPrefix + ' .agent-chats-section-table td.agent-chat-status-cell');
+  assert.match(status, /position:\s*absolute/);
+  assert.match(status, /left:\s*calc\(50% \+ 2px\)/);
+  assert.match(status, /bottom:\s*2px/);
+  assert.match(status, /width:\s*11px/);
+  assert.match(status, /height:\s*11px/);
+  assert.match(status, /border-radius:\s*50%/);
+  assert.match(status, /background:\s*var\(--surface\)/);
+  assert.match(status, /box-shadow:\s*0 0 0 1\.5px var\(--surface\)/);
+  assert.match(status, /overflow:\s*visible/);
+  const pill = rule(railPrefix + ' .agent-chats-section-table td.agent-chat-status-cell .session-pill');
+  assert.match(pill, /width:\s*11px/);
+  assert.match(pill, /height:\s*11px/);
+  assert.match(pill, /padding:\s*0/);
+  assert.match(pill, /border:\s*1px solid var\(--session-border\)/);
+  assert.match(pill, /border-radius:\s*50%/);
+  assert.match(pill, /background:\s*var\(--session-text\)/);
+  assert.match(pill, /color:\s*var\(--session-bg\)/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-pill-label'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-icon'), /font-size:\s*7px/);
+  const spinner = rule(railPrefix + ' .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-spinner');
+  assert.match(spinner, /width:\s*9px/);
+  assert.match(spinner, /height:\s*9px/);
+  assert.match(spinner, /border:\s*1\.5px solid var\(--session-bg\)/);
+  const attached = rule(railPrefix + ' .agent-chats-section-table td.agent-chat-status-cell .agent-attached');
+  assert.match(attached, /width:\s*7px/);
+  assert.match(attached, /height:\s*7px/);
+  assert.match(attached, /border:\s*1\.5px solid var\(--text-muted\)/);
+  assert.match(attached, /border-radius:\s*50%/);
+  assert.match(attached, /font-size:\s*0/);
+  const unread = rule(railPrefix + ' .agent-chats-section-table .agent-chat-unread-dot');
+  assert.match(unread, /position:\s*absolute/);
+  assert.match(unread, /top:\s*auto/);
+  assert.match(unread, /right:\s*auto/);
+  assert.match(unread, /left:\s*-3px/);
+  assert.match(unread, /bottom:\s*-3px/);
+  assert.equal(/top:\s*-3px/.test(unread), false, 'rail unread dot must move to the bottom-left corner');
+  assert.match(unread, /width:\s*6px/);
+  assert.match(unread, /height:\s*6px/);
+  assert.match(unread, /border:\s*1px solid var\(--surface\)/);
+  assert.match(unread, /background:\s*var\(--danger\)/);
+  assert.match(rule(railPrefix + ' .agent-split-section-pager.is-single-page'), /display:\s*none/);
+  assert.match(rule(railPrefix + ' .agent-split-section-pager'), /justify-content:\s*center/);
+  assert.match(rule(railPrefix + ' .agent-split-pager-button'), /width:\s*14px/);
+  assert.match(rule(railPrefix + ' .agent-split-pager-button'), /height:\s*14px/);
+  assert.match(rule(railPrefix + ' .agent-split-pager-info'), /display:\s*none/);
+  assert.match(rule(railPrefix), /min-width:\s*0/);
+});
+
+test('desktop split Worker live dot uses a fixed purple corner pulse and respects reduced motion', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const splitCss = desktopSplitCss(index);
+  const rules = parseCssRules(splitCss);
+  const baseDot = indexCssRule(index, '.agent-split-worker-live-dot');
+  assert.match(baseDot, /display:\s*none/);
+  const dotSelector = 'main.agents-split #agents-split .agent-chats-section-table .agent-split-worker-live-dot';
+  const firstCellSelector = 'main.agents-split #agents-split .agent-chats-section-table td:first-child';
+  const firstCellRule = rules.find((candidate) => candidate.selectors.includes(firstCellSelector));
+  assert.ok(firstCellRule, 'missing compact first session cell rule');
+  assert.match(firstCellRule.body, /overflow:\s*visible/);
+  assert.equal(/overflow:\s*hidden/.test(firstCellRule.body), false, 'first session cell must not clip tile overhangs');
+  const railFirstCellSelector = 'main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td:first-child';
+  const railFirstCellRule = rules.find((candidate) => candidate.selectors.includes(railFirstCellSelector));
+  assert.ok(railFirstCellRule, 'missing rail first session cell rule');
+  assert.equal(/overflow:\s*hidden/.test(railFirstCellRule.body), false, 'rail first session cell must not clip tile overhangs');
+  const compactRowRule = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split .agent-chats-section-table tbody tr')
+  );
+  assert.ok(compactRowRule, 'missing compact row rule');
+  assert.equal(/overflow:\s*hidden/.test(compactRowRule.body), false, 'compact row must not clip tile overhangs');
+  const railRowRule = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody tr')
+  );
+  assert.ok(railRowRule, 'missing rail row rule');
+  assert.equal(/overflow:\s*hidden/.test(railRowRule.body), false, 'rail row must not clip tile overhangs');
+  const baseTitleRule = indexCssRule(index, '.agent-chat-session-title');
+  assert.match(baseTitleRule, /min-width:\s*0/);
+  assert.match(baseTitleRule, /max-width:\s*100%/);
+  const compactButtonRule = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-button')
+  );
+  assert.ok(compactButtonRule, 'missing compact session button rule');
+  assert.match(compactButtonRule.body, /overflow:\s*hidden/);
+  assert.match(compactButtonRule.body, /text-overflow:\s*ellipsis/);
+  const dotRule = rules.find((candidate) => candidate.selectors.includes(dotSelector));
+  assert.ok(dotRule, 'missing desktop split Worker live dot rule');
+  assert.match(dotRule.body, /display:\s*block/);
+  assert.match(dotRule.body, /position:\s*absolute/);
+  assert.match(dotRule.body, /top:\s*-3px/);
+  assert.match(dotRule.body, /left:\s*15px/);
+  assert.match(dotRule.body, /z-index:\s*2/);
+  assert.match(dotRule.body, /width:\s*6px/);
+  assert.match(dotRule.body, /height:\s*6px/);
+  assert.match(dotRule.body, /border-radius:\s*50%/);
+  assert.match(dotRule.body, /background:\s*var\(--status-purple-text\)/);
+  assert.match(dotRule.body, /box-shadow:\s*0 0 0 1px var\(--surface\)/);
+  assert.match(dotRule.body, /pointer-events:\s*none/);
+  assert.match(dotRule.body, /animation:\s*agent-split-worker-live-pulse 1\.4s ease-in-out infinite/);
+  assert.equal(/var\(--session-(?:bg|text|border)\)/.test(dotRule.body), false, 'Worker live dot must use fixed purple not status tone');
+  assert.match(index, /@keyframes agent-split-worker-live-pulse\s*\{\s*0%,\s*100%\s*\{[^}]*opacity:\s*1;[^}]*transform:\s*scale\(1\);[^}]*\}\s*50%\s*\{[^}]*opacity:\s*\.35;[^}]*transform:\s*scale\(\.8\);[^}]*\}/);
+  assert.match(index, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.agent-split-worker-live-dot \{ animation: none(?: !important)?; \}/);
+  const compactTitle = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title')
+  );
+  assert.ok(compactTitle, 'missing compact session title rule');
+  assert.match(compactTitle.body, /position:\s*relative/);
+  const railTitle = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-title')
+  );
+  assert.ok(railTitle, 'missing rail session title rule');
+  assert.match(railTitle.body, /position:\s*relative/);
+  const compactUnread = indexCssRule(index, '.agent-chat-unread-dot');
+  assert.match(compactUnread, /width:\s*8px/);
+  assert.match(compactUnread, /height:\s*8px/);
+  assert.equal(/position:\s*absolute/.test(compactUnread), false, 'compact unread dot must stay inline');
+  rules.forEach((candidate) => {
+    candidate.selectors.forEach((selector) => {
+      if (selector.includes('agent-split-worker-live-dot')) {
+        assert.match(selector, /^main\.agents-split #agents-split\b/, 'Worker live dot CSS must stay inside desktop split scope');
+      }
+    });
+  });
+});
+
 test('desktop split compact rows carry the W, T or C kind letter on the session title from worker and attached state', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentSplitSectionsHarness(index, {
@@ -30335,6 +30708,146 @@ test('desktop split compact rows carry the W, T or C kind letter on the session 
   assert.equal(titleFor('ses_worker_attached').getAttribute('data-kind'), 'W');
   assert.equal(titleFor('ses_ticket_attached').getAttribute('data-kind'), 'T');
   assert.equal(titleFor('ses_plain_detached').getAttribute('data-kind'), 'C');
+});
+
+test('desktop split rows render the Worker live dot only for active or finishing W rows', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_other',
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      if (parsed.searchParams.get('attached') === 'true') {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 6,
+          chats: [
+            { sessionId: 'ses_active', sessionName: 'Active Worker', running: false, createdByWorker: true, workerState: 'active', attachedTicketIds: [] },
+            { sessionId: 'ses_finishing', sessionName: 'Finishing Worker', running: false, createdByWorker: true, workerState: 'finish_requested', attachedTicketIds: [] },
+            { sessionId: 'ses_finished', sessionName: 'Finished Worker', running: false, createdByWorker: true, workerState: 'finished', attachedTicketIds: ['t1'] },
+            { sessionId: 'ses_paused', sessionName: 'Paused Worker', running: false, createdByWorker: true, workerState: 'paused', attachedTicketIds: [] },
+            { sessionId: 'ses_ticket', sessionName: 'Ticket Chat', running: false, attachedTicketIds: ['t1'] },
+            { sessionId: 'ses_plain', sessionName: 'Plain Chat', running: false, attachedTicketIds: [] }
+          ]
+        });
+      }
+      return Promise.resolve({ page: 1, size: 10, total: 0, chats: [] });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  const host = harness.elements['agents-split-sections'];
+  const titleFor = (sessionId) => {
+    const button = flattenSplitNodes(host).find((node) =>
+      node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Agent Chat ' + sessionId
+    );
+    assert.ok(button, 'missing session title button for ' + sessionId);
+    const title = button.parentNode;
+    assert.ok(hasClass(title, 'agent-chat-session-title'), sessionId + ' button must sit inside the session title');
+    return title;
+  };
+  const liveDotsFor = (sessionId) => flattenSplitNodes(titleFor(sessionId)).filter((node) =>
+    hasClass(node, 'agent-split-worker-live-dot')
+  );
+  assert.equal(titleFor('ses_active').getAttribute('data-kind'), 'W');
+  const activeDots = liveDotsFor('ses_active');
+  assert.equal(activeDots.length, 1, 'active W row must show one live dot');
+  assert.equal(activeDots[0].tagName, 'SPAN');
+  assert.equal(activeDots[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(titleFor('ses_finishing').getAttribute('data-kind'), 'W');
+  assert.equal(liveDotsFor('ses_finishing').length, 1, 'finish_requested W row must show one live dot');
+  assert.equal(titleFor('ses_finished').getAttribute('data-kind'), 'W');
+  assert.equal(liveDotsFor('ses_finished').length, 0, 'finished W row must not show a live dot');
+  assert.equal(titleFor('ses_paused').getAttribute('data-kind'), 'W');
+  assert.equal(liveDotsFor('ses_paused').length, 0, 'paused W row must not show a live dot');
+  assert.equal(titleFor('ses_ticket').getAttribute('data-kind'), 'T');
+  assert.equal(liveDotsFor('ses_ticket').length, 0, 'T row must not show a live dot');
+  assert.equal(titleFor('ses_plain').getAttribute('data-kind'), 'C');
+  assert.equal(liveDotsFor('ses_plain').length, 0, 'C row must not show a live dot');
+});
+
+test('desktop split rows expose native rail tooltips, keep the session button title and mark single-page pagers', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_other',
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      if (parsed.searchParams.get('attached') === 'true') {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 1,
+          chats: [
+            {
+              sessionId: 'ses_worker',
+              sessionName: 'Worker Chat',
+              home: 'ticketbox',
+              running: true,
+              createdByWorker: true,
+              workerState: 'active',
+              sessionStatus: 'working',
+              sessionStatusLabel: 'Working',
+              attachedTicketIds: ['t1'],
+              unread: true
+            }
+          ]
+        });
+      }
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: 21,
+        chats: [
+          {
+            sessionId: 'ses_plain',
+            sessionName: 'Plain Chat',
+            home: 'mercury',
+            running: false,
+            attachedTicketIds: [],
+            unread: true
+          }
+        ]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  const host = harness.elements['agents-split-sections'];
+  assert.equal(host.children.length, 2);
+  const attachedSection = host.children[0];
+  const detachedSection = host.children[1];
+  assert.equal(attachedSection.title, 'Attached \u00b7 1 chat');
+  assert.equal(detachedSection.title, 'Detached \u00b7 21 chats');
+  const pagerFor = (section) => flattenSplitNodes(section).find((node) => hasClass(node, 'agent-split-section-pager'));
+  assert.ok(pagerFor(attachedSection), 'missing attached section pager');
+  assert.ok(pagerFor(detachedSection), 'missing detached section pager');
+  assert.equal(hasClass(pagerFor(attachedSection), 'is-single-page'), true);
+  assert.equal(hasClass(pagerFor(detachedSection), 'is-single-page'), false);
+  const rowFor = (sessionId) => {
+    const button = flattenSplitNodes(host).find((node) =>
+      node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Agent Chat ' + sessionId
+    );
+    assert.ok(button, 'missing session button for ' + sessionId);
+    return button;
+  };
+  const workerButton = rowFor('ses_worker');
+  const workerTitle = workerButton.parentNode;
+  assert.ok(hasClass(workerTitle, 'agent-chat-session-title'));
+  assert.equal(workerTitle.getAttribute('data-kind'), 'W');
+  assert.equal(workerButton.title, 'Worker Chat');
+  assert.equal(workerTitle.title, 'Worker Chat \u00b7 Home ticketbox \u00b7 Worker \u00b7 Working \u00b7 Unread');
+  assert.equal(workerTitle.parentNode.parentNode.title, workerTitle.title);
+  const workerPill = flattenSplitNodes(workerTitle.parentNode.parentNode).find((node) => hasClass(node, 'session-pill'));
+  assert.ok(workerPill, 'missing worker status pill');
+  assert.match(workerPill.getAttribute('aria-label'), /Working/);
+  assert.match(workerPill.title, /Working/);
+  assert.notEqual(workerPill.title, workerTitle.title);
+  const plainButton = rowFor('ses_plain');
+  const plainTitle = plainButton.parentNode;
+  assert.equal(plainTitle.getAttribute('data-kind'), 'C');
+  assert.equal(plainButton.title, 'Plain Chat');
+  assert.equal(plainTitle.title, 'Plain Chat \u00b7 Home mercury \u00b7 Chat \u00b7 Not Running \u00b7 Unread');
+  assert.equal(plainTitle.parentNode.parentNode.title, plainTitle.title);
 });
 
 test('agentChatSelectionStep replaces the selection with a draft and ignores unknown actions', () => {

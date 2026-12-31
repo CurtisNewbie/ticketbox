@@ -557,6 +557,11 @@
     border-radius: 50%;
     background: var(--danger);
   }
+  .agent-split-worker-live-dot { display: none; }
+  @keyframes agent-split-worker-live-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .35; transform: scale(.8); }
+  }
   #agent-chat-dialog { width: min(64rem, 94vw); }
   #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -1324,7 +1329,7 @@
     main.agents-split #agents-split .agent-chats-section-table tbody tr.selected { background: var(--accent-bg-soft); box-shadow: inset 3px 0 0 var(--accent); border-color: transparent; }
     main.agents-split #agents-split .agent-chats-section-table td[data-label]::before { display: none; }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-ticket-titles { display: none; }
-    main.agents-split #agents-split .agent-chats-section-table td:first-child { order: 2; flex: 0 0 100%; min-width: 0; min-height: 0; }
+    main.agents-split #agents-split .agent-chats-section-table td:first-child { order: 2; flex: 0 0 100%; min-width: 0; min-height: 0; overflow: visible; }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell { display: block; order: 3; flex: 1 1 0%; margin-left: 23px; min-width: 0; min-height: 0; align-self: center; color: var(--text-faint); font-size: 10px; font-weight: 500; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 3px; vertical-align: -1px; background-color: var(--text-faint); clip-path: polygon(50% 0, 100% 38%, 88% 38%, 88% 100%, 58% 100%, 58% 68%, 42% 68%, 42% 100%, 12% 100%, 12% 38%, 0 38%); }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell { display: flex; order: 4; flex: 0 0 auto; align-items: center; align-self: center; min-width: 0; min-height: 0; max-width: 60%; margin-left: auto; overflow: hidden; }
@@ -1334,13 +1339,56 @@
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-spinner { width: 8px; height: 8px; border-width: 1.5px; }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .agent-attached { flex: none; max-width: 100%; min-width: 0; color: var(--text-muted); font-size: 10px; font-weight: 500; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title { align-items: center; gap: 5px; }
+    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title { position: relative; align-items: center; gap: 5px; }
+    main.agents-split #agents-split .agent-chats-section-table .agent-split-worker-live-dot { display: block; position: absolute; top: -3px; left: 15px; z-index: 2; width: 6px; height: 6px; border-radius: 50%; background: var(--status-purple-text); box-shadow: 0 0 0 1px var(--surface); pointer-events: none; animation: agent-split-worker-live-pulse 1.4s ease-in-out infinite; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="W"] { --kind-bg: var(--status-purple-bg); --kind-border: var(--status-purple-border); --kind-text: var(--status-purple-text); }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="T"] { --kind-bg: var(--accent-bg); --kind-border: var(--status-blue-border); --kind-text: var(--accent-text); }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="C"] { --kind-bg: var(--surface); --kind-border: var(--border); --kind-text: var(--text-muted); }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before { content: attr(data-kind); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; border: 1px solid var(--kind-border); border-radius: 5px; background: var(--kind-bg); color: var(--kind-text); font-size: 10px; font-weight: 700; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-button { flex: 1 1 auto; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-worker-badge { display: none; }
+    main.agents-split #agents-split.agents-split-rail,
+    main.agents-split #agents-split.agents-split-rail #agents-list-panel,
+    main.agents-split #agents-split.agents-split-rail .agents-split-sections,
+    main.agents-split #agents-split.agents-split-rail .agent-split-section,
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-body,
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table { min-width: 0; max-width: 100%; }
+    main.agents-split #agents-split.agents-split-rail .agents-split-sections { padding: 4px 2px 10px; }
+    main.agents-split #agents-split.agents-split-rail #agents-list-panel .error,
+    main.agents-split #agents-split.agents-split-rail #agents-list-panel td.empty { margin: 0; padding: 0; max-width: 100%; overflow: hidden; font-size: 0; line-height: 0; white-space: nowrap; }
+    main.agents-split #agents-split.agents-split-rail .agent-split-section + .agent-split-section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-head { justify-content: center; gap: 0; margin-bottom: 0; padding: 0; }
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-title,
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-badge,
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-count { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-pager { justify-content: center; gap: 0; max-width: 100%; margin: 0 auto 2px; }
+    main.agents-split #agents-split.agents-split-rail .agent-split-section-pager.is-single-page { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-split-pager-button { width: 14px; height: 14px; padding: 0; font-size: 12px; line-height: 1; }
+    main.agents-split #agents-split.agents-split-rail .agent-split-pager-info { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table { width: 100%; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody { gap: 2px; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody tr { position: relative; flex-wrap: nowrap; flex-direction: row; align-items: center; justify-content: center; gap: 0; min-height: 30px; padding: 5px 4px; border: 0; border-radius: 7px; background: transparent; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody tr:hover { background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--border); }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody tr.selected,
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody tr.selected:hover { background: var(--accent-bg-soft); box-shadow: inset 3px 0 0 var(--accent); }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table tbody tr:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td[data-label]::before { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td:first-child { order: 0; flex: 1 1 100%; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; gap: 0; align-items: center; justify-content: center; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-home-cell,
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-attached-cell,
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-ticket-titles { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-title { position: relative; justify-content: center; gap: 0; width: 18px; height: 18px; min-width: 18px; max-width: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-title::before { width: 18px; height: 18px; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-button { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; opacity: 0; pointer-events: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-button:focus-visible { outline: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-worker-badge { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-unread-dot { position: absolute; top: auto; right: auto; left: -3px; bottom: -3px; width: 6px; height: 6px; border: 1px solid var(--surface); border-radius: 50%; background: var(--danger); }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-status-cell { position: absolute; left: calc(50% + 2px); bottom: 2px; z-index: 2; display: flex; align-items: center; justify-content: center; flex: none; width: 11px; height: 11px; min-width: 11px; min-height: 11px; max-width: none; margin: 0; padding: 0; overflow: visible; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1.5px var(--surface); pointer-events: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-status-cell .session-pill { display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; min-width: 11px; max-width: none; padding: 0; gap: 0; border: 1px solid var(--session-border); border-radius: 50%; background: var(--session-text); color: var(--session-bg); font-size: 7px; line-height: 1; overflow: hidden; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-icon { width: 9px; height: 9px; font-size: 7px; background: transparent; color: var(--session-bg); }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-spinner { width: 9px; height: 9px; border: 1.5px solid var(--session-bg); border-right-color: transparent; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-pill-label { display: none; }
+    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-status-cell .agent-attached { flex: none; display: block; width: 7px; height: 7px; max-width: none; padding: 0; border: 1.5px solid var(--text-muted); border-radius: 50%; color: transparent; font-size: 0; line-height: 0; overflow: hidden; }
   }
   @media (min-width: 48.0625rem) {
     main.workers-split {
@@ -1546,6 +1594,7 @@
   @keyframes agent-spinner { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
     .session-spinner { animation: none; }
+    .agent-split-worker-live-dot { animation: none !important; }
   }
   .session-pill {
     display: inline-flex;
@@ -4002,11 +4051,14 @@
       return width;
     }
     var bounds = TicketboxTicketLogic.agentSplitWidthBounds(containerWidth);
+    if (split && split.classList && typeof split.classList.toggle === 'function') {
+      split.classList.toggle('agents-split-rail', TicketboxTicketLogic.agentSplitIsRail(width));
+    }
     if (split && split.style && typeof split.style.setProperty === 'function') {
       split.style.setProperty('--agents-split-left-width', width + 'px');
     }
     if (handle && typeof handle.setAttribute === 'function') {
-      handle.setAttribute('aria-valuemin', String(bounds.min));
+      handle.setAttribute('aria-valuemin', String(TicketboxTicketLogic.AGENT_SPLIT_RAIL_WIDTH_PX));
       handle.setAttribute('aria-valuemax', String(Math.round(bounds.max)));
       handle.setAttribute('aria-valuenow', String(Math.round(width)));
     }
@@ -4092,7 +4144,23 @@
     if (delta === 0) {
       return;
     }
-    var width = TicketboxTicketLogic.agentSplitClampWidth(agentSplitDrag.startWidth + delta, containerWidth);
+    var raw = agentSplitDrag.startWidth + delta;
+    var width;
+    if (agentSplitDrag.startWidth === TicketboxTicketLogic.AGENT_SPLIT_RAIL_WIDTH_PX) {
+      if (raw > TicketboxTicketLogic.AGENT_SPLIT_RAIL_WIDTH_PX + TicketboxTicketLogic.AGENT_SPLIT_RAIL_RELEASE_PX) {
+        width = TicketboxTicketLogic.agentSplitClampWidth(TicketboxTicketLogic.AGENT_SPLIT_MIN_LEFT_PX, containerWidth);
+        agentSplitDrag.startWidth = width;
+        agentSplitDrag.startX = clientX;
+      } else {
+        width = TicketboxTicketLogic.AGENT_SPLIT_RAIL_WIDTH_PX;
+      }
+    } else if (raw < TicketboxTicketLogic.AGENT_SPLIT_MIN_LEFT_PX) {
+      width = TicketboxTicketLogic.AGENT_SPLIT_RAIL_WIDTH_PX;
+      agentSplitDrag.startWidth = width;
+      agentSplitDrag.startX = clientX;
+    } else {
+      width = TicketboxTicketLogic.agentSplitClampWidth(raw, containerWidth);
+    }
     agentSplitDrag.width = width;
     agentSplitDrag.moved = true;
     agentSplitPreferredWidth = width;
@@ -6485,9 +6553,38 @@
       openAgentChat(view.sessionId);
     });
     var sessionTitle = document.createElement('span');
+    var kindLetter = TicketboxTicketLogic.agentSplitKindLetter(view);
     sessionTitle.className = 'agent-chat-session-title session-tone-' + (view.status && view.status.tone ? view.status.tone : 'gray');
-    sessionTitle.setAttribute('data-kind', TicketboxTicketLogic.agentSplitKindLetter(view));
+    sessionTitle.setAttribute('data-kind', kindLetter);
+    var kindLabel = kindLetter === 'W' ? 'Worker' : kindLetter === 'T' ? 'Ticket' : 'Chat';
+    var statusLabel = '';
+    if (view.status && view.status.kind === 'pill' && view.status.label) {
+      statusLabel = view.status.label;
+    } else if (view.stateLabel) {
+      statusLabel = view.stateLabel;
+    } else if (view.status && view.status.label) {
+      statusLabel = view.status.label;
+    }
+    var tooltipParts = [view.sessionName];
+    if (view.home) {
+      tooltipParts.push('Home ' + view.home);
+    }
+    tooltipParts.push(kindLabel);
+    if (statusLabel) {
+      tooltipParts.push(statusLabel);
+    }
+    if (view.unread) {
+      tooltipParts.push('Unread');
+    }
+    sessionTitle.title = tooltipParts.join(' \u00b7 ');
+    tr.title = sessionTitle.title;
     sessionTitle.appendChild(sessionButton);
+    if (TicketboxTicketLogic.agentSplitWorkerLive(view)) {
+      var liveDot = document.createElement('span');
+      liveDot.className = 'agent-split-worker-live-dot';
+      liveDot.setAttribute('aria-hidden', 'true');
+      sessionTitle.appendChild(liveDot);
+    }
     if (view.worker && view.worker.visible) {
       var workerBadge = document.createElement('span');
       workerBadge.className = 'agent-chat-worker-badge session-tone-' + view.worker.tone;
@@ -6628,7 +6725,7 @@
   function agentSectionPagerNode(key, label, section, pending) {
     var pager = TicketboxTicketLogic.agentChatSectionPager(label, section.page, section.size, section.total);
     var pagerWrap = document.createElement('div');
-    pagerWrap.className = 'agent-split-section-pager';
+    pagerWrap.className = 'agent-split-section-pager' + (pager.prevDisabled && pager.nextDisabled ? ' is-single-page' : '');
     pagerWrap.setAttribute('role', 'group');
     pagerWrap.setAttribute('aria-label', pager.groupLabel);
     var prev = document.createElement('button');
@@ -6794,6 +6891,7 @@
       var node = document.createElement('section');
       node.className = 'agent-split-section agent-split-section-' + key;
       node.setAttribute('aria-label', label + ' Agent Chats');
+      node.title = label + ' \u00b7 ' + section.total + (section.total === 1 ? ' chat' : ' chats');
       var head = document.createElement('div');
       head.className = 'agent-split-section-head';
       var title = document.createElement('h3');
