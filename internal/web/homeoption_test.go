@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
 	"github.com/gin-gonic/gin"
 )
@@ -588,5 +589,64 @@ func TestHomeOptionCreateAndUpdateValidateAndExpandAbsolutePath(t *testing.T) {
 	}
 	if got := byId[hyphen.Data.ID]; got.AbsolutePath != "/Users/me/ticketbox-worker-7J83R7QZ" {
 		t.Fatalf("stored hyphen path = %q, want unchanged", got.AbsolutePath)
+	}
+}
+
+func createTicketWithHomeEndpoint(t *testing.T, engine *gin.Engine, home string) ticket.Entry {
+	t.Helper()
+	body := fmt.Sprintf(`{"title":%q,"home":%q,"description":"d","status":"draft"}`, "Ticket "+home, home)
+	resp := decodeResp[ticket.Entry](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
+	if resp.Error {
+		t.Fatalf("create ticket home %q: %+v", home, resp)
+	}
+	return resp.Data
+}
+
+func TestHomeOptionListEndpointRanksByNonDeletedTicketCount(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+
+	other := postHomeOptionCreate(t, engine, "other")
+	ticketbox := postHomeOptionCreate(t, engine, "ticketbox")
+	portal := postHomeOptionCreate(t, engine, "portal")
+	if other.Error || ticketbox.Error || portal.Error {
+		t.Fatalf("create options: %+v / %+v / %+v", other, ticketbox, portal)
+	}
+
+	createTicketWithHomeEndpoint(t, engine, "TICKETBOX")
+	createTicketWithHomeEndpoint(t, engine, "ticketbox")
+	createTicketWithHomeEndpoint(t, engine, "portal")
+	portalDeleted := createTicketWithHomeEndpoint(t, engine, "Portal")
+	if rec := serve(t, engine, http.MethodPost, "/ticket/delete", fmt.Sprintf(`{"id":%q}`, portalDeleted.RecordId)); rec.Code != http.StatusOK {
+		t.Fatalf("delete ticket: %d %s", rec.Code, rec.Body.String())
+	}
+
+	pageOneRec := serve(t, engine, http.MethodGet, "/home-option/list?page=1&size=1", "")
+	pageOne := decodeResp[homeOptionListData](t, pageOneRec)
+	if pageOne.Error {
+		t.Fatalf("list page 1: %+v", pageOne)
+	}
+	if pageOne.Data.Total != 3 || len(pageOne.Data.HomeOptions) != 1 || pageOne.Data.HomeOptions[0].ID != ticketbox.Data.ID {
+		t.Fatalf("page 1 = %+v, want ticketbox first with total 3", pageOne.Data)
+	}
+	if strings.Contains(pageOneRec.Body.String(), "ticketCount") {
+		t.Fatalf("body = %s, must not add ticketCount", pageOneRec.Body.String())
+	}
+
+	pageTwo := getHomeOptionList(t, engine, "?page=2&size=1")
+	if pageTwo.Error || pageTwo.Data.Total != 3 || len(pageTwo.Data.HomeOptions) != 1 || pageTwo.Data.HomeOptions[0].ID != portal.Data.ID {
+		t.Fatalf("page 2 = %+v, want portal second", pageTwo.Data)
+	}
+	pageThree := getHomeOptionList(t, engine, "?page=3&size=1")
+	if pageThree.Error || pageThree.Data.Total != 3 || len(pageThree.Data.HomeOptions) != 1 || pageThree.Data.HomeOptions[0].ID != other.Data.ID {
+		t.Fatalf("page 3 = %+v, want other third", pageThree.Data)
+	}
+
+	search := getHomeOptionList(t, engine, "?q=ticket")
+	if search.Error || search.Data.Total != 1 || len(search.Data.HomeOptions) != 1 || search.Data.HomeOptions[0].ID != ticketbox.Data.ID {
+		t.Fatalf("search ticket = %+v, want only ticketbox", search.Data)
+	}
+	if search.Data.HomeOptions[0].Name != "ticketbox" || search.Data.HomeOptions[0].AbsolutePath != "/work/home" {
+		t.Fatalf("search entry = %+v, want unchanged fields", search.Data.HomeOptions[0])
 	}
 }

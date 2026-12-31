@@ -3,11 +3,13 @@ package homeoption
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/CurtisNewbie/ticketbox/internal/paging"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/miso"
@@ -360,19 +362,49 @@ func List(rail miso.Rail, db *gorm.DB, p ListParam) (ListResult, error) {
 		return ListResult{}, errs.Wrapf(err, "failed to count home options")
 	}
 
-	rows := make([]HomeOption, 0, p.Size)
-	if _, err := applyFilters(dbquery.NewQuery(rail, db)).
-		OrderDesc("created_at").
-		OrderDesc("record_id").
-		Offset((p.Page - 1) * p.Size).
-		Limit(p.Size).
-		Scan(&rows); err != nil {
+	rows := make([]HomeOption, 0)
+	if _, err := applyFilters(dbquery.NewQuery(rail, db)).Scan(&rows); err != nil {
 		return ListResult{}, errs.Wrapf(err, "failed to list home options")
 	}
 
-	entries := make([]Entry, 0, len(rows))
-	for _, row := range rows {
-		entries = append(entries, toEntry(row))
+	type ticketHomeRow struct {
+		Home string `gorm:"column:home"`
+	}
+	ticketRows := make([]ticketHomeRow, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(ticket.TableTicket).
+		Select("home").
+		Eq("deleted", false).
+		Scan(&ticketRows); err != nil {
+		return ListResult{}, errs.Wrapf(err, "failed to count tickets by home")
+	}
+	counts := make(map[string]int, len(rows))
+	for _, row := range ticketRows {
+		counts[foldName(strings.TrimSpace(row.Home))]++
+	}
+
+	sort.Slice(rows, func(i, j int) bool {
+		ci := counts[foldName(strings.TrimSpace(rows[i].Name))]
+		cj := counts[foldName(strings.TrimSpace(rows[j].Name))]
+		if ci != cj {
+			return ci > cj
+		}
+		if cmp := rows[i].UpdatedAt.Compare(rows[j].UpdatedAt); cmp != 0 {
+			return cmp > 0
+		}
+		return rows[i].RecordId > rows[j].RecordId
+	})
+
+	entries := make([]Entry, 0, p.Size)
+	offset := (p.Page - 1) * p.Size
+	if offset < len(rows) {
+		end := offset + p.Size
+		if end > len(rows) {
+			end = len(rows)
+		}
+		for _, row := range rows[offset:end] {
+			entries = append(entries, toEntry(row))
+		}
 	}
 	return ListResult{Page: p.Page, Size: p.Size, Total: total, HomeOptions: entries}, nil
 }
