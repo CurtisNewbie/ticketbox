@@ -241,10 +241,11 @@ touches.
 ## Spawn a new chat
 
 To start a new ticketless Agent Chat with an initial message, call `POST /ticket/agent-chats/new`.
-The new chat is a root Agent Chat that runs at the Home Option's current absolute path and appears
-in the Agents tab. Pass the active Home Option name in `home` — matched case-insensitively — and
-the first message in `text`. When unsure which Home Option to use, list active ones with
-`GET /home-option/list?page=1&size=50` and ask the user which one to use.
+Do this only when the user explicitly asks for a new chat or agrees to spawning one; never spawn a
+chat on your own. The new chat is a root Agent Chat that runs at the Home Option's current absolute
+path and appears in the Agents tab. Pass the active Home Option name in `home` — matched
+case-insensitively — and the first message in `text`. When unsure which Home Option to use, list
+active ones with `GET /home-option/list?page=1&size=50` and ask the user which one to use.
 
 The server prepends the builtin Ticketbox prompt, and the Home Option's extra prompt when non-empty,
 to the first user text, so send only the task text. `text` may be empty only when `imageIds` is
