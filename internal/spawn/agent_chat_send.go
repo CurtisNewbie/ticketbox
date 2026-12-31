@@ -43,6 +43,7 @@ func validateAgentChatMessage(text, messageId string, imageIds []string) (string
 type AgentChatSendResult struct {
 	SessionId   string                `json:"sessionId"`
 	MessageId   string                `json:"messageId"`
+	MessageText string                `json:"messageText,omitempty"`
 	Restored    *AgentChatRestored    `json:"restored,omitempty"`
 	ModelPicker *AgentChatModelPicker `json:"modelPicker,omitempty"`
 }

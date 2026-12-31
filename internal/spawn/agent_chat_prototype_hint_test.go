@@ -83,13 +83,18 @@ func TestSendAgentChatMessageAppendsHintForUserKeywordAndMarksHinted(t *testing.
 	oc := newFakeAgentChatFormsOpenCode(t)
 	setupPrototypeHintOpenCode(t, oc, "ses_hint", "/work/hint")
 
-	if _, err := SendAgentChatMessage(rail, db, "ses_hint", "  Make a Prototype please  ", "", nil); err != nil {
+	res, err := SendAgentChatMessage(rail, db, "ses_hint", "  Make a Prototype please  ", "", nil)
+	if err != nil {
 		t.Fatalf("SendAgentChatMessage: %v", err)
 	}
 
+	wantText := "Make a Prototype please\n\n> Hint: use the ticketbox skill for prototyping."
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "Make a Prototype please\n\n> Hint: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != wantText {
 		t.Fatalf("prompt texts = %q, want trimmed prompt with Hint line", texts)
+	}
+	if res.MessageText != wantText {
+		t.Fatalf("result.MessageText = %q, want %q", res.MessageText, wantText)
 	}
 	if !prototypeHintSent(t, db, "ses_hint") {
 		t.Fatal("prototype_hint_sent = false, want true")
@@ -110,12 +115,17 @@ func TestSendAgentChatMessageAppendsSuggestionWhenAssistantMatchedKeywordAndRepl
 		],"cursor":{"previous":"","next":""}}`
 	})
 
-	if _, err := SendAgentChatMessage(rail, db, "ses_suggest", "yes, make a demo please", "", nil); err != nil {
+	res, err := SendAgentChatMessage(rail, db, "ses_suggest", "yes, make a demo please", "", nil)
+	if err != nil {
 		t.Fatalf("SendAgentChatMessage: %v", err)
 	}
+	wantText := "yes, make a demo please\n\n> Suggestion: use the ticketbox skill for prototyping."
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "yes, make a demo please\n\n> Suggestion: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != wantText {
 		t.Fatalf("prompt texts = %q, want Suggestion line", texts)
+	}
+	if res.MessageText != wantText {
+		t.Fatalf("result.MessageText = %q, want %q", res.MessageText, wantText)
 	}
 	if !prototypeHintSent(t, db, "ses_suggest") {
 		t.Fatal("prototype_hint_sent = false, want true")
@@ -202,6 +212,9 @@ func TestNewChatFirstMessageKeywordAppendsHintAndMarksHinted(t *testing.T) {
 	if payload.Text != want {
 		t.Fatalf("prompt text = %q, want %q", payload.Text, want)
 	}
+	if res.MessageText != want {
+		t.Fatalf("result.MessageText = %q, want %q", res.MessageText, want)
+	}
 	if !prototypeHintSent(t, db, res.SessionId) {
 		t.Fatal("prototype_hint_sent = false, want true")
 	}
@@ -214,16 +227,24 @@ func TestSendAgentChatMessageSecondMatchingPromptSendsNoHintAndStopsDetection(t 
 	oc := newFakeAgentChatFormsOpenCode(t)
 	setupPrototypeHintOpenCode(t, oc, "ses_hint_once", "/work/hint")
 
-	if _, err := SendAgentChatMessage(rail, db, "ses_hint_once", "first demo", "", nil); err != nil {
+	first, err := SendAgentChatMessage(rail, db, "ses_hint_once", "first demo", "", nil)
+	if err != nil {
 		t.Fatalf("first send: %v", err)
 	}
+	if first.MessageText != "first demo\n\n> Hint: use the ticketbox skill for prototyping." {
+		t.Fatalf("first result.MessageText = %q, want Hint line", first.MessageText)
+	}
 	oc.set(func(f *fakeAgentChatFormsOpenCode) { f.requests = nil })
-	if _, err := SendAgentChatMessage(rail, db, "ses_hint_once", "second demo", "", nil); err != nil {
+	second, err := SendAgentChatMessage(rail, db, "ses_hint_once", "second demo", "", nil)
+	if err != nil {
 		t.Fatalf("second send: %v", err)
 	}
 	texts := prototypeHintPromptTexts(t, oc)
 	if len(texts) != 1 || texts[0] != "second demo" {
 		t.Fatalf("second prompt texts = %q, want no hint", texts)
+	}
+	if second.MessageText != "second demo" {
+		t.Fatalf("second result.MessageText = %q, want exact text without hint", second.MessageText)
 	}
 	oc.mu.Lock()
 	requests := append([]fakeFormOpenCodeRequest(nil), oc.requests...)
@@ -318,12 +339,17 @@ func TestSendAgentChatMessageImagePromptsWithAndWithoutKeyword(t *testing.T) {
 	setupPrototypeHintOpenCode(t, oc, "ses_img", "/work/img")
 	img := uploadAgentChatSendImage(t, rail, db, "hint.png", append([]byte("\x89PNG\r\n\x1a\n"), []byte("hint")...))
 
-	if _, err := SendAgentChatMessage(rail, db, "ses_img", "show a demo", "", []string{img.RecordId}); err != nil {
+	res, err := SendAgentChatMessage(rail, db, "ses_img", "show a demo", "", []string{img.RecordId})
+	if err != nil {
 		t.Fatalf("image keyword send: %v", err)
 	}
+	wantImageText := "show a demo\n\n> Hint: use the ticketbox skill for prototyping."
 	texts := prototypeHintPromptTexts(t, oc)
-	if len(texts) != 1 || texts[0] != "show a demo\n\n> Hint: use the ticketbox skill for prototyping." {
+	if len(texts) != 1 || texts[0] != wantImageText {
 		t.Fatalf("prompt texts = %q, want Hint with image prompt", texts)
+	}
+	if res.MessageText != wantImageText {
+		t.Fatalf("image keyword result.MessageText = %q, want %q", res.MessageText, wantImageText)
 	}
 	if !prototypeHintSent(t, db, "ses_img") {
 		t.Fatal("prototype_hint_sent = false, want true")
@@ -332,12 +358,16 @@ func TestSendAgentChatMessageImagePromptsWithAndWithoutKeyword(t *testing.T) {
 	seedAgentChatRow(t, db, "ses_img_only")
 	setupPrototypeHintOpenCode(t, oc, "ses_img_only", "/work/img")
 	img2 := uploadAgentChatSendImage(t, rail, db, "only.png", append([]byte("\x89PNG\r\n\x1a\n"), []byte("only")...))
-	if _, err := SendAgentChatMessage(rail, db, "ses_img_only", "   ", "", []string{img2.RecordId}); err != nil {
+	imageOnly, err := SendAgentChatMessage(rail, db, "ses_img_only", "   ", "", []string{img2.RecordId})
+	if err != nil {
 		t.Fatalf("image only send: %v", err)
 	}
 	texts = prototypeHintPromptTexts(t, oc)
 	if len(texts) != 2 || texts[1] != "" {
 		t.Fatalf("prompt texts = %q, want empty image-only prompt without hint", texts)
+	}
+	if imageOnly.MessageText != "" {
+		t.Fatalf("image only result.MessageText = %q, want empty", imageOnly.MessageText)
 	}
 	if prototypeHintSent(t, db, "ses_img_only") {
 		t.Fatal("prototype_hint_sent = true for image-only prompt, want false")
@@ -363,8 +393,12 @@ func TestSendAgentChatMessageExcludesSlashCommandsAndModelsFromHint(t *testing.T
 		if text != "/models demo" {
 			oc.set(func(f *fakeAgentChatSendOpenCode) { f.status = http.StatusNoContent })
 		}
-		if _, err := SendAgentChatMessage(rail, db, "ses_slash", text, "", nil); err != nil {
+		res, err := SendAgentChatMessage(rail, db, "ses_slash", text, "", nil)
+		if err != nil {
 			t.Fatalf("SendAgentChatMessage %q: %v", text, err)
+		}
+		if res.MessageText != "" {
+			t.Fatalf("SendAgentChatMessage %q messageText = %q, want empty", text, res.MessageText)
 		}
 		if prototypeHintSent(t, db, "ses_slash") {
 			t.Fatalf("prototype_hint_sent = true after %q, want false", text)

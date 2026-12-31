@@ -258,6 +258,7 @@ func deliverAgentChatPromptWithHint(rail miso.Rail, db *gorm.DB, endpoint openCo
 	if err != nil {
 		return res, err
 	}
+	res.MessageText = message.content
 	if line != "" {
 		markPrototypeHintSent(rail, db, sessionId)
 	}

@@ -1749,7 +1749,7 @@
 
 ## POST /ticket/agent-chats/messages
 
-- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
+- Description: Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; normal prompt sends return messageText with the exact prompt text sent to opencode including any appended Prototype Hint or Suggestion line, while Command, Compaction, /models, /undo and /redo sends omit messageText; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
 - JSON Request:
     - "sessionId": (string) 
     - "text": (string) 
@@ -1762,6 +1762,7 @@
     - "data": (SendAgentChatMessageRes) response data
       - "sessionId": (string) 
       - "messageId": (string) 
+      - "messageText": (string) 
       - "restored": (*spawn.AgentChatRestored) 
         - "text": (string) 
         - "images": ([]ticket.TicketImage) 
@@ -1799,6 +1800,7 @@
   type SendAgentChatMessageRes struct {
   	SessionId string `json:"sessionId"`
   	MessageId string `json:"messageId"`
+  	MessageText string `json:"messageText,omitempty"`
   	Restored *AgentChatRestored `json:"restored,omitempty"`
   	ModelPicker *AgentChatModelPicker `json:"modelPicker,omitempty"`
   }
@@ -1834,7 +1836,7 @@
   	Name string `json:"name"`
   }
 
-  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
+  // Send a message to an Agent Chat's opencode session with steer delivery; optional ordered imageIds (at most 20) send unbound Ticket Images as Agent Chat Images with the prompt as a normal steer prompt even when text starts with /, deleting staged image rows after success; text may be empty only when imageIds is non-empty; normal prompt sends return messageText with the exact prompt text sent to opencode including any appended Prototype Hint or Suggestion line, while Command, Compaction, /models, /undo and /redo sends omit messageText; text-only input keeps Command and Compaction behavior, with bare text-only /undo and /redo handled as local Revert commands returning {sessionId} plus optional restored {text, images} for a reverting /undo and no restored for a silent no-op, /redo or other sends, and text-only /models returning optional modelPicker {query, current?, models} from the opencode model and provider catalogs filtered to non-deprecated non-opencode -nano models ordered opencode first then by provider name while leaving messages, prompts, commands and active revert untouched; an active opencode revert is committed before delivering a prompt, /compact or another Command; optional messageId (starting with msg_) sets the client message id for normal prompt sends and is ignored by Command, Compaction and /models sends
   func SendAgentChatMessage(rail miso.Rail, req SendAgentChatMessageReq) (SendAgentChatMessageRes, error) {
   	var res miso.GnResp[SendAgentChatMessageRes]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/messages", "ticketbox").
@@ -1867,6 +1869,7 @@
   export interface SendAgentChatMessageRes {
     sessionId?: string;
     messageId?: string;
+    messageText?: string;
     restored?: AgentChatRestored;
     modelPicker?: AgentChatModelPicker;
   }

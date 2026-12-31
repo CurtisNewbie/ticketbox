@@ -25057,6 +25057,18 @@ test('embedded Agent Chat compact and impl chip sends /compact then impl text-on
   assert.match(secondBody.messageId, /^msg_/);
   assert.equal(harness.input.value, '', 'composer stays empty while impl is in flight');
   assert.equal(harness.sandbox.agentChatState.sending, true);
+  assert.equal(
+    harness.sandbox.agentChatState.pendingSends.length,
+    0,
+    'impl pending bubble waits for POST success'
+  );
+  chip.dispatchEvent({ type: 'click' });
+  assert.equal(harness.posts.length, 2, 'a duplicate click during impl must not send again');
+
+  second.resolve({});
+  await harness.settle();
+  assert.equal(harness.posts.length, 2);
+  assert.equal(harness.input.value, '');
   assert.deepEqual(
     harness.sandbox.agentChatState.pendingSends.map((entry) => ({
       id: entry.id,
@@ -25066,13 +25078,6 @@ test('embedded Agent Chat compact and impl chip sends /compact then impl text-on
     })),
     [{ id: secondBody.messageId, role: 'user', text: 'impl', queued: true }]
   );
-  chip.dispatchEvent({ type: 'click' });
-  assert.equal(harness.posts.length, 2, 'a duplicate click during impl must not send again');
-
-  second.resolve({});
-  await harness.settle();
-  assert.equal(harness.posts.length, 2);
-  assert.equal(harness.input.value, '');
   assert.deepEqual(harness.sandbox.agentChatImages, staged, 'compact and impl leaves staged images untouched');
   assert.equal(harness.sandbox.agentChatState.sending, false);
   assert.equal(harness.sandbox.agentChatState.sendErrorMessage, '');
@@ -26305,7 +26310,7 @@ function pendingSendBubbleText(node) {
   return bubble ? bubble.textContent : '';
 }
 
-test('embedded Agent Chat shows a pending QUEUED bubble immediately before POST resolves and reconciles it into a latest page message', async () => {
+test('embedded Agent Chat shows no raw pending bubble while POST is in flight and reconciles server message text into a latest page message', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const post = deferredPromise();
   const harness = makeAgentChatPendingSendHarness(index, {
@@ -26320,14 +26325,8 @@ test('embedded Agent Chat shows a pending QUEUED bubble immediately before POST 
   assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
   assert.match(harness.posts[0].body.messageId, /^msg_/);
   const pendingId = harness.posts[0].body.messageId;
-  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
-  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
-  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'hello');
-  assert.equal(
-    flattenFakeDom(harness.container.children[0]).some((node) => node.className === 'agent-chat-role-time'),
-    false,
-    'pending bubble must not show a timestamp'
-  );
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
 
   harness.setLatestResponse({
     sessionId: 'ses_a',
@@ -26338,7 +26337,7 @@ test('embedded Agent Chat shows a pending QUEUED bubble immediately before POST 
     pendingForms: [],
     settledForms: []
   });
-  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId, messageText: 'hello' });
   await send;
   await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
@@ -26358,8 +26357,8 @@ test('embedded Agent Chat adopts a different server message id on POST success b
   });
   harness.input.value = 'adopt id';
   const send = harness.sandbox.sendAgentChatMessage();
-  const pendingId = harness.posts[0].body.messageId;
-  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
   const serverId = 'msg_server_1';
   harness.setLatestResponse({
     sessionId: 'ses_a',
@@ -26370,7 +26369,7 @@ test('embedded Agent Chat adopts a different server message id on POST success b
     pendingForms: [],
     settledForms: []
   });
-  post.resolve({ sessionId: 'ses_a', messageId: serverId });
+  post.resolve({ sessionId: 'ses_a', messageId: serverId, messageText: 'adopt id' });
   await send;
   await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
@@ -26388,6 +26387,8 @@ test('embedded Agent Chat prunes a pending send when the latest page returns it 
   harness.input.value = 'queued prompt';
   const send = harness.sandbox.sendAgentChatMessage();
   const pendingId = harness.posts[0].body.messageId;
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
   harness.setLatestResponse({
     sessionId: 'ses_a',
     maxImages: 20,
@@ -26397,7 +26398,7 @@ test('embedded Agent Chat prunes a pending send when the latest page returns it 
     pendingForms: [],
     settledForms: []
   });
-  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId, messageText: 'queued prompt' });
   await send;
   await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
@@ -26416,8 +26417,8 @@ test('embedded Agent Chat removes a pending send and restores the composer when 
   });
   harness.input.value = '  retry me  ';
   const send = harness.sandbox.sendAgentChatMessage();
-  const pendingId = harness.posts[0].body.messageId;
-  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
   post.reject(new Error('OpenCode service is offline'));
   await send;
   await harness.settle();
@@ -26442,12 +26443,15 @@ test('embedded Agent Chat shows Images sent for a pending image-only send', asyn
   assert.equal(harness.posts.length, 1);
   assert.match(harness.posts[0].body.messageId, /^msg_/);
   assert.deepEqual(harness.posts[0].body.imageIds, ['img-a']);
-  assert.equal(harness.container.children.length, 1);
-  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'Images sent');
-  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
-  post.resolve({ sessionId: 'ses_a', messageId: harness.posts[0].body.messageId });
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
+  const pendingId = harness.posts[0].body.messageId;
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
   await send;
   await harness.settle();
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'Images sent');
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
 });
 
 test('embedded Agent Chat creates no pending bubble for slash command and compact sends', async () => {
@@ -26500,15 +26504,17 @@ test('embedded Agent Chat keeps pending sends in send order across sequential se
   const secondId = harness.posts[1].body.messageId;
   assert.match(secondId, /^msg_/);
   assert.notEqual(secondId, firstId);
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends.map((entry) => entry.id), [firstId]);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [firstId]);
+  secondPost.resolve({ sessionId: 'ses_a', messageId: secondId, messageText: 'second' });
+  await secondSend;
+  await harness.settle();
   assert.deepEqual(harness.sandbox.agentChatState.pendingSends.map((entry) => entry.id), [firstId, secondId]);
   assert.deepEqual(pendingSendMessageIds(harness.container), [firstId, secondId]);
   assert.deepEqual(
     harness.container.children.map((node) => pendingSendBubbleText(node)),
     ['first', 'second']
   );
-  secondPost.resolve({ sessionId: 'ses_a', messageId: secondId });
-  await secondSend;
-  await harness.settle();
 });
 
 test('embedded Agent Chat older-page load prunes matched pending sends and keeps unmatched ones in order', async () => {
@@ -26699,7 +26705,7 @@ test('embedded Agent Chat New Chat draft renders no seeded first bubble on deliv
   assert.deepEqual(pendingSendMessageIds(launch.container), []);
 });
 
-test('embedded Agent Chat existing-chat follow-up send still shows the pending typed bubble immediately', async () => {
+test('embedded Agent Chat existing-chat follow-up send shows no raw bubble while in flight and seeds server message text after POST success', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const post = deferredPromise();
   const harness = makeAgentChatPendingSendHarness(index, {
@@ -26712,12 +26718,67 @@ test('embedded Agent Chat existing-chat follow-up send still shows the pending t
   assert.equal(harness.posts.length, 1);
   assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
   const pendingId = harness.posts[0].body.messageId;
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
+  assert.equal(
+    flattenFakeDom(harness.container).some((node) => String(node.textContent || '').indexOf('follow up') !== -1),
+    false,
+    'raw typed text must not render while the send request is pending'
+  );
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId, messageText: 'follow up' });
+  await send;
+  await harness.settle();
   assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
   assert.equal(pendingSendBubbleText(harness.container.children[0]), 'follow up');
   assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
-  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
+});
+
+test('embedded Agent Chat existing-chat send renders server hint message text once and settles by id without rewriting it', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const history = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      return post.promise;
+    },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/messages') === 0) {
+        return history.promise;
+      }
+      return Promise.resolve({});
+    }
+  });
+  harness.input.value = 'follow up';
+  const send = harness.sandbox.sendAgentChatMessage();
+  const pendingId = harness.posts[0].body.messageId;
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
+  const hinted = 'follow up\n\n> Hint: use the ticketbox skill for prototyping.';
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId, messageText: hinted });
   await send;
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 1);
+  assert.equal(harness.sandbox.agentChatState.pendingSends[0].text, hinted);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.equal(harness.container.children.length, 1);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), hinted);
+  history.resolve({
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: [{ id: pendingId, role: 'user', text: hinted, createdAt: 1234 }],
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    settledForms: []
+  });
   await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.equal(
+    harness.container.children.filter((node) => node.getAttribute('data-message-id') === pendingId).length,
+    1,
+    'settled history message must replace the pending bubble without a duplicate'
+  );
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), hinted);
 });
 
 test('embedded page suppresses the native context menu outside editable fields', () => {

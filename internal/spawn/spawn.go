@@ -274,7 +274,6 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 		Home:        homeSnapshot,
 		TmuxSession: launch.sessionName,
 		WindowName:  windowName,
-		MessageText: content,
 	}
 	unlock := ticket.LockAgentChat(launch.sessionId)
 	defer unlock()
@@ -288,6 +287,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 		imageIds:  p.ImageIds,
 		images:    images,
 	}
+	result.MessageText = message.content
 	delivered, err := deliverAgentChatMessage(rail, db, endpoint, launch.sessionId, message)
 	if err != nil {
 		result.MessageErrorCode, result.MessageError = agentChatDeliveryError(err)

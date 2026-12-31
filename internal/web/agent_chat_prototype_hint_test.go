@@ -39,8 +39,9 @@ func TestAgentChatSendEndpointCarriesPrototypeHintAndKeepsResponseShape(t *testi
 	if resp.Error {
 		t.Fatalf("POST /ticket/agent-chats/messages: %+v", resp)
 	}
-	if resp.Data.SessionId != "ses_web_hint" || resp.Data.MessageId != "msg_web_admitted" {
-		t.Fatalf("send result = %+v, want sessionId ses_web_hint messageId msg_web_admitted", resp.Data)
+	wantText := "make a prototype\n\n> Hint: use the ticketbox skill for prototyping."
+	if resp.Data.SessionId != "ses_web_hint" || resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageText != wantText {
+		t.Fatalf("send result = %+v, want sessionId ses_web_hint messageId msg_web_admitted messageText %q", resp.Data, wantText)
 	}
 	prompts := promptRequestsForSession(oc, "ses_web_hint")
 	if len(prompts) != 1 {
@@ -50,12 +51,55 @@ func TestAgentChatSendEndpointCarriesPrototypeHintAndKeepsResponseShape(t *testi
 	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
 		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
 	}
-	if payload["text"] != "make a prototype\n\n> Hint: use the ticketbox skill for prototyping." || len(payload) != 3 {
+	if payload["text"] != wantText || len(payload) != 3 {
 		t.Fatalf("prompt payload = %#v, want trimmed text with Hint line and no extra fields", payload)
 	}
 	row, found, err := ticket.FindAgentChatRow(miso.EmptyRail(), testDB, "ses_web_hint")
 	if err != nil || !found || !row.PrototypeHintSent {
 		t.Fatalf("Agent Chat row = %+v found=%v err=%v, want hinted", row, found, err)
+	}
+}
+
+func TestAgentChatSendEndpointReturnsSuggestionMessageTextThenExactTextWhenHinted(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	seedWebAgentChat(t, "ses_web_suggestion")
+	oc.set(func(f *webFakeOpenCode) {
+		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_suggestion", Directory: "/dir-suggestion"}}
+		f.messagePages["ses_web_suggestion"] = map[string]string{
+			"": `{"data":[
+				{"id":"msg_a2","type":"assistant","content":[{"type":"text","text":"Shall I build a prototype?"}]},
+				{"id":"msg_u1","type":"user","text":"help me"}
+			],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+
+	raw := serve(t, engine, http.MethodPost, "/ticket/agent-chats/messages",
+		`{"sessionId":"ses_web_suggestion","text":"yes, do that"}`)
+	resp := decodeResp[agentChatSendData](t, raw)
+	if resp.Error {
+		t.Fatalf("POST /ticket/agent-chats/messages suggestion: %+v", resp)
+	}
+	wantSuggestion := "yes, do that\n\n> Suggestion: use the ticketbox skill for prototyping."
+	if resp.Data.MessageText != wantSuggestion {
+		t.Fatalf("send messageText = %q, want %q", resp.Data.MessageText, wantSuggestion)
+	}
+
+	oc.set(func(f *webFakeOpenCode) {
+		f.messagePages["ses_web_suggestion"] = map[string]string{
+			"": `{"data":[],"cursor":{"previous":"","next":""}}`,
+		}
+	})
+	raw = serve(t, engine, http.MethodPost, "/ticket/agent-chats/messages",
+		`{"sessionId":"ses_web_suggestion","text":"another demo"}`)
+	resp = decodeResp[agentChatSendData](t, raw)
+	if resp.Error {
+		t.Fatalf("POST /ticket/agent-chats/messages hinted: %+v", resp)
+	}
+	if resp.Data.MessageText != "another demo" {
+		t.Fatalf("hinted send messageText = %q, want exact text without hint", resp.Data.MessageText)
 	}
 }
 
@@ -149,6 +193,9 @@ func TestAgentChatNewEndpointFirstMessageCarriesPrototypeHint(t *testing.T) {
 	want := wantBuiltinTicketboxPrompt + "\n\nbuild a demo\n\n> Hint: use the ticketbox skill for prototyping."
 	if payload.Text != want {
 		t.Fatalf("prompt text = %q, want %q", payload.Text, want)
+	}
+	if resp.Data.MessageText != want {
+		t.Fatalf("response messageText = %q, want %q", resp.Data.MessageText, want)
 	}
 	if !strings.HasPrefix(resp.Data.SessionId, "ses_") {
 		t.Fatalf("sessionId = %q, want ses_ prefix", resp.Data.SessionId)

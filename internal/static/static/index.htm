@@ -9920,19 +9920,6 @@
     var sendId = '';
     if (TicketboxTicketLogic.agentChatSendIsPrompt(typed, images)) {
       sendId = TicketboxTicketLogic.agentChatNewSendId();
-      if (draftHome === '') {
-        if (!Array.isArray(state.pendingSends)) {
-          state.pendingSends = [];
-        }
-        state.pendingSends.push({
-          id: sendId,
-          role: TicketboxTicketLogic.AGENT_CHAT_ROLE_USER,
-          text: TicketboxTicketLogic.agentChatSendDisplayText(typed, images),
-          createdAt: Date.now(),
-          queued: true
-        });
-        renderAgentChatMessages();
-      }
     }
     if (draftHome !== '') {
       await sendAgentChatDraftMessage(draftHome, typed, images, sendId);
@@ -9943,15 +9930,22 @@
       if (state !== agentChatState || openedAgentChatSessionId !== id) {
         return { stop: true };
       }
-      if (sendId !== '' && result && typeof result.messageId === 'string') {
-        var serverMessageId = result.messageId.trim();
-        if (serverMessageId !== '' && serverMessageId !== sendId) {
-          state.pendingSends.forEach(function (pending) {
-            if (pending && pending.id === sendId) {
-              pending.id = serverMessageId;
-            }
-          });
+      if (sendId !== '') {
+        var serverMessageId = result && typeof result.messageId === 'string' ? result.messageId.trim() : '';
+        var pendingText = result && typeof result.messageText === 'string' && result.messageText !== ''
+          ? result.messageText
+          : TicketboxTicketLogic.agentChatSendDisplayText(typed, images);
+        if (!Array.isArray(state.pendingSends)) {
+          state.pendingSends = [];
         }
+        state.pendingSends.push({
+          id: serverMessageId || sendId,
+          role: TicketboxTicketLogic.AGENT_CHAT_ROLE_USER,
+          text: pendingText,
+          createdAt: Date.now(),
+          queued: true
+        });
+        renderAgentChatMessages();
       }
       return { ok: true, result: result };
     } catch (err) {

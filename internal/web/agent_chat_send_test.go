@@ -14,8 +14,9 @@ import (
 )
 
 type agentChatSendData struct {
-	SessionId string `json:"sessionId"`
-	MessageId string `json:"messageId"`
+	SessionId   string `json:"sessionId"`
+	MessageId   string `json:"messageId"`
+	MessageText string `json:"messageText"`
 }
 
 func TestAgentChatSendEndpointPostsSteerPromptAndReturnsAdmittedId(t *testing.T) {
