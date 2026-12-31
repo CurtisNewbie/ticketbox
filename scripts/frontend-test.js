@@ -1047,6 +1047,83 @@ test('homeAutocompleteSelected returns the suggestion name only for an active in
   assert.equal(logic.homeAutocompleteSelected(null, 0), '');
 });
 
+test('homeAutocompleteRequest selects top-three, keyword search and Edit Ticket hint with the right debounce', () => {
+  assert.equal(logic.HOME_AUTOCOMPLETE_TOP_PAGE_SIZE, 3);
+  assert.equal(logic.HOME_AUTOCOMPLETE_PAGE_SIZE, 10);
+  assert.deepEqual(logic.homeAutocompleteRequest(true, ''), {
+    mode: logic.HOME_AUTOCOMPLETE_MODE_TOP,
+    url: '/home-option/list?page=1&size=3',
+    debounce: false
+  });
+  assert.deepEqual(logic.homeAutocompleteRequest(true, '   '), {
+    mode: logic.HOME_AUTOCOMPLETE_MODE_TOP,
+    url: '/home-option/list?page=1&size=3',
+    debounce: false
+  });
+  assert.deepEqual(logic.homeAutocompleteRequest(true, '  TICKETBOX  '), {
+    mode: logic.HOME_AUTOCOMPLETE_MODE_SEARCH,
+    url: '/home-option/list?page=1&size=10&q=TICKETBOX',
+    debounce: true
+  });
+  assert.deepEqual(logic.homeAutocompleteRequest(false, '  TICKETBOX  '), {
+    mode: logic.HOME_AUTOCOMPLETE_MODE_SEARCH,
+    url: '/home-option/list?page=1&size=10&q=TICKETBOX',
+    debounce: true
+  });
+  assert.deepEqual(logic.homeAutocompleteRequest(false, ''), {
+    mode: logic.HOME_AUTOCOMPLETE_MODE_HINT,
+    url: '',
+    debounce: false
+  });
+  assert.deepEqual(logic.homeAutocompleteRequest(false, '   '), {
+    mode: logic.HOME_AUTOCOMPLETE_MODE_HINT,
+    url: '',
+    debounce: false
+  });
+});
+
+test('homeAutocompleteNote returns exact empty, no-match, hint and failure wording', () => {
+  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_TOP, false), 'No Home Options yet.');
+  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_SEARCH, false), 'No matching Home Options.');
+  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_HINT, false), 'Type to see Home Options.');
+  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_TOP, true), 'Could not load Home Options.');
+  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_SEARCH, true), 'Could not load Home Options.');
+  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_HINT, true), 'Could not load Home Options.');
+});
+
+test('homeAutocompleteDisplayState shows the Top 3 header only in top mode and the legend only with suggestions', () => {
+  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_TOP, 3), {
+    showHeader: true,
+    showLegend: true,
+    showNote: false
+  });
+  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_SEARCH, 2), {
+    showHeader: false,
+    showLegend: true,
+    showNote: false
+  });
+  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_TOP, 0), {
+    showHeader: true,
+    showLegend: false,
+    showNote: true
+  });
+  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_SEARCH, 0), {
+    showHeader: false,
+    showLegend: false,
+    showNote: true
+  });
+  assert.deepEqual(logic.homeAutocompleteDisplayState(false, logic.HOME_AUTOCOMPLETE_MODE_SEARCH, 2), {
+    showHeader: false,
+    showLegend: false,
+    showNote: false
+  });
+  assert.deepEqual(logic.homeAutocompleteDisplayState(false, logic.HOME_AUTOCOMPLETE_MODE_HINT, 0), {
+    showHeader: false,
+    showLegend: false,
+    showNote: true
+  });
+});
+
 test('autoRefreshEligible limits auto refresh to the Tickets tab on events and open/reconnect', () => {
   assert.equal(logic.TAB_TICKETS, 'tickets');
   assert.equal(logic.TAB_DELETED, 'deleted');
@@ -2773,6 +2850,42 @@ test('Home autocomplete fields establish a stacking context above following Tick
   assert.ok(suggestions, 'missing .home-suggestions style');
   assert.match(suggestions[1], /position:\s*absolute\s*;/);
   assert.match(suggestions[1], /background:\s*var\(--surface\)\s*;/);
+});
+
+test('New Ticket Home suggestions use the attached ranked list with Top 3 header, name-only rows and keyboard legend', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
+  const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
+  assert.match(createDialog, /id="f-home-suggestions"[^>]*class="[^"]*\bhome-suggestions-ranked\b[^"]*"|class="[^"]*\bhome-suggestions-ranked\b[^"]*"[^>]*id="f-home-suggestions"/);
+  assert.equal(/\bhome-suggestions-ranked\b/.test(editDialog), false, 'Edit Ticket list must keep the plain list');
+  const rankedRule = index.match(/\.home-suggestions-ranked\s*\{([^}]*)\}/);
+  assert.ok(rankedRule, 'missing .home-suggestions-ranked style');
+  assert.match(rankedRule[1], /top:\s*calc\(100% - 1px\)/);
+  assert.match(rankedRule[1], /overflow:\s*hidden/);
+  assert.match(rankedRule[1], /box-shadow:\s*0 12px 26px -10px var\(--shadow-lg\), 0 2px 6px var\(--shadow\)/);
+  const headRule = index.match(/\.home-suggestions-head\s*\{([^}]*)\}/);
+  assert.ok(headRule, 'missing .home-suggestions-head style');
+  assert.match(headRule[1], /justify-content:\s*space-between/);
+  const rowsRule = index.match(/\.home-suggestions-rows\s*\{([^}]*)\}/);
+  assert.ok(rowsRule, 'missing .home-suggestions-rows style');
+  assert.match(rowsRule[1], /overflow-y:\s*auto/);
+  const legendRule = index.match(/\.home-suggestions-legend\s*\{([^}]*)\}/);
+  assert.ok(legendRule, 'missing .home-suggestions-legend style');
+  assert.match(legendRule[1], /border-top:\s*1px solid var\(--border-inner\)/);
+  assert.match(legendRule[1], /background:\s*var\(--surface-muted\)/);
+  assert.match(index, /eyebrow\.textContent = 'Top 3';/);
+  assert.match(index, /sub\.textContent = 'keep typing to filter';/);
+  assert.match(index, /item\(\['↑', '↓'\], 'move'\);/);
+  assert.match(index, /item\(\['↵'\], 'select'\);/);
+  assert.match(index, /item\(\['esc'\], 'close'\);/);
+  assert.match(index, /setupHomeAutocomplete\('f-home', 'f-home-suggestions', \{ topThree: true \}\)/);
+  assert.match(index, /setupHomeAutocomplete\('t-edit-home', 't-edit-home-suggestions', \{ topThree: false \}\)/);
+  const loadFn = index.match(/async function loadHomeAutocomplete\(instance, mode, url, seq\) \{[\s\S]*?\n  \}/);
+  assert.ok(loadFn, 'missing loadHomeAutocomplete');
+  assert.equal((loadFn[0].match(/if \(seq !== instance\.seq\) \{\s*return;\s*\}/g) || []).length, 2);
+  assert.match(loadFn[0], /TicketboxTicketLogic\.homeAutocompleteNote\(mode, true\)/);
+  assert.match(index, /var request = TicketboxTicketLogic\.homeAutocompleteRequest\(instance\.topThree, keyword\);/);
+  assert.match(index, /if \(!request\.debounce\) \{\s*loadHomeAutocomplete\(instance, request\.mode, request\.url, seq\);\s*return;\s*\}/);
 });
 
 test('New Ticket uses a custom Status dropdown with a hidden value, while Edit Ticket keeps its native Status select', () => {
