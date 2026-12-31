@@ -2006,6 +2006,10 @@
   .copy-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .copy-icon-button.copied { color: var(--status-green-text); border-color: var(--status-green-border); }
   .edit-form { display: flex; flex-direction: column; gap: 12px; }
+  .recurrence-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .recurrence-window { display: flex; flex-wrap: wrap; gap: 12px; min-width: 0; }
+  .recurrence-window label { flex: 1 1 12rem; min-width: 0; }
+  .recurrence-indicator { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
   .edit-image-actions-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .edit-image-actions-row .prioritized-field { flex: none; white-space: nowrap; }
   .prioritized-field { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
@@ -3396,6 +3400,17 @@
           <div id="f-status-options" class="status-dropdown-options" role="listbox" aria-label="Status" hidden></div>
         </div>
       </label>
+      <label>Recurrence
+        <select id="f-recurrence" name="recurrence"></select>
+      </label>
+      <div id="f-recurrence-window" class="recurrence-window" hidden>
+        <label>Window Start
+          <input id="f-recurrence-start" name="recurrenceWindowStart" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+        </label>
+        <label>Window End
+          <input id="f-recurrence-end" name="recurrenceWindowEnd" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+        </label>
+      </div>
       <label>Description
         <textarea id="f-description" name="description" rows="1" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"></textarea>
       </label>
@@ -3454,6 +3469,10 @@
       <dl class="detail">
         <dt hidden>Follow-Up Of</dt>
         <dd id="v-follow-up-of" hidden><button id="v-follow-up-link" type="button" disabled hidden></button></dd>
+      </dl>
+      <dl class="detail">
+        <dt hidden>Recurrence</dt><dd id="v-recurrence" hidden></dd>
+        <dt hidden>Recurrence Window</dt><dd id="v-recurrence-window" hidden></dd>
       </dl>
       <div class="edit-form">
         <label>Status
@@ -3641,6 +3660,19 @@
       <label>Status
         <select id="t-status-select" aria-label="Status"></select>
       </label>
+      <div id="t-edit-recurrence-section" class="recurrence-fields" hidden>
+        <label>Recurrence
+          <select id="t-edit-recurrence"></select>
+        </label>
+        <div id="t-edit-recurrence-window" class="recurrence-window" hidden>
+          <label>Window Start
+            <input id="t-edit-recurrence-start" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+          </label>
+          <label>Window End
+            <input id="t-edit-recurrence-end" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+          </label>
+        </div>
+      </div>
       <label>Title
         <input id="t-edit-title" name="title" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
       </label>
@@ -12163,6 +12195,10 @@
     home.textContent = ticket.home || '';
     home.title = home.textContent;
     meta.appendChild(home);
+    var recurrence = recurrenceIndicatorNode(TicketboxTicketLogic.recurrenceView(ticket));
+    if (recurrence) {
+      meta.appendChild(recurrence);
+    }
     var agent = narrowAgentIndicator(ticket, false);
     if (agent) {
       meta.appendChild(agent);
@@ -12824,6 +12860,10 @@
     var meta = document.createElement('div');
     meta.className = 'narrow-row-meta';
     meta.appendChild(narrowHomeChip(ticket));
+    var recurrence = recurrenceIndicatorNode(TicketboxTicketLogic.recurrenceView(ticket));
+    if (recurrence) {
+      meta.appendChild(recurrence);
+    }
     var agent = narrowAgentIndicator(ticket, deleted);
     if (agent) {
       meta.appendChild(agent);
@@ -12863,6 +12903,17 @@
     marker.title = view.tooltip;
     marker.setAttribute('aria-label', view.accessibleLabel);
     return marker;
+  }
+
+  function recurrenceIndicatorNode(view) {
+    if (!view || !view.visible) {
+      return null;
+    }
+    var span = document.createElement('span');
+    span.className = 'recurrence-indicator';
+    span.textContent = TicketboxTicketLogic.recurrenceIndicatorText(view);
+    span.title = span.textContent;
+    return span;
   }
 
   function renderPrioritizedMarker(id, view) {
@@ -12907,7 +12958,7 @@
     }
     if (item.kind === TicketboxTicketLogic.CELL_KIND_TEXT) {
       if (item.unreadBadge) {
-        return titleCell(item.value, item.tooltip, item.unreadBadge, item.agentStatus, item.prioritized);
+        return titleCell(item.value, item.tooltip, item.unreadBadge, item.agentStatus, item.prioritized, item.recurrence);
       }
       return cutCell(item.value, item.tooltip);
     }
@@ -13032,7 +13083,7 @@
     return cell;
   }
 
-  function titleCell(text, tooltip, badge, agentStatus, prioritized) {
+  function titleCell(text, tooltip, badge, agentStatus, prioritized, recurrence) {
     var cell = document.createElement('td');
     cell.className = 'cut';
     cell.title = tooltip == null ? text : tooltip;
@@ -13042,6 +13093,10 @@
     label.className = 'title-cell-text';
     label.textContent = text;
     wrap.appendChild(label);
+    var recurrenceNode = recurrenceIndicatorNode(recurrence);
+    if (recurrenceNode) {
+      wrap.appendChild(recurrenceNode);
+    }
     var prioritizedMarker = prioritizedMarkerNode(prioritized);
     if (prioritizedMarker) {
       wrap.appendChild(prioritizedMarker);
@@ -14611,10 +14666,63 @@
   }
 
   function applyCreateStatus(value) {
+    if (TicketboxTicketLogic.recurrenceForcesDraft(byId('f-recurrence').value)) {
+      value = 'draft';
+    }
     byId('f-status').value = ensureCreateStatusValue(value);
     renderCreateStatusTrigger();
     renderCreateStatusOptions();
     setCreateStatusMenu(false);
+  }
+
+  function renderRecurrenceOptions() {
+    ['f-recurrence', 't-edit-recurrence'].forEach(function (id) {
+      var select = byId(id);
+      select.textContent = '';
+      TicketboxTicketLogic.RECURRENCE_OPTIONS.forEach(function (option) {
+        var node = document.createElement('option');
+        node.value = option.value;
+        node.textContent = option.label;
+        select.appendChild(node);
+      });
+    });
+  }
+
+  function applyRecurrenceWindowDefaults(presetId, startId, endId) {
+    var values = TicketboxTicketLogic.recurrenceEnsureWindow(
+      byId(presetId).value,
+      byId(startId).value,
+      byId(endId).value,
+      Date.now()
+    );
+    byId(startId).value = values.startLocal;
+    byId(endId).value = values.endLocal;
+  }
+
+  function syncCreateRecurrenceState(defaultWindow) {
+    var preset = byId('f-recurrence').value;
+    var forced = TicketboxTicketLogic.recurrenceForcesDraft(preset);
+    byId('f-recurrence-window').hidden = !forced;
+    var trigger = byId('f-status-trigger');
+    if (forced) {
+      applyCreateStatus('draft');
+      trigger.disabled = true;
+      trigger.setAttribute('aria-disabled', 'true');
+      setCreateStatusMenu(false);
+    } else {
+      trigger.disabled = false;
+      trigger.removeAttribute('aria-disabled');
+    }
+    if (defaultWindow) {
+      applyRecurrenceWindowDefaults('f-recurrence', 'f-recurrence-start', 'f-recurrence-end');
+    }
+  }
+
+  function resetCreateRecurrenceControls() {
+    byId('f-recurrence').value = '';
+    byId('f-recurrence-start').value = '';
+    byId('f-recurrence-end').value = '';
+    syncCreateRecurrenceState(false);
   }
 
   function selectCreateStatus(value) {
@@ -14708,6 +14816,7 @@
     byId('create-form').reset();
     byId('form-error').hidden = true;
     renderStatusOptions();
+    resetCreateRecurrenceControls();
     createImageFlow.reset([]);
     resetCreateFollowUpReference();
     renderNewTicketChip();
@@ -14764,23 +14873,43 @@
 
   // Edits in the ticket dialog are unsaved until Save; the header badge says so.
   function ticketEditFields() {
+    var recurrence = TicketboxTicketLogic.recurrencePayload(
+      byId('t-edit-recurrence').value,
+      byId('t-edit-recurrence-start').value,
+      byId('t-edit-recurrence-end').value,
+      openedTicket
+    );
     return {
       title: byId('t-edit-title').value,
       home: byId('t-edit-home').value,
       description: byId('t-edit-description').value,
-      prioritized: byId('t-edit-prioritized').checked
+      prioritized: byId('t-edit-prioritized').checked,
+      recurrence: recurrence.recurrence,
+      recurrenceWindowStart: recurrence.recurrenceWindowStart,
+      recurrenceWindowEnd: recurrence.recurrenceWindowEnd
     };
   }
 
   function ticketEditBaseline() {
     if (!openedTicket) {
-      return { title: '', home: '', description: '', prioritized: false };
+      return {
+        title: '',
+        home: '',
+        description: '',
+        prioritized: false,
+        recurrence: '',
+        recurrenceWindowStart: 0,
+        recurrenceWindowEnd: 0
+      };
     }
     return {
       title: openedTicket.title,
       home: openedTicket.home,
       description: openedTicket.description,
-      prioritized: !!openedTicket.prioritized
+      prioritized: !!openedTicket.prioritized,
+      recurrence: openedTicket.recurrence || '',
+      recurrenceWindowStart: openedTicket.recurrenceWindowStart || 0,
+      recurrenceWindowEnd: openedTicket.recurrenceWindowEnd || 0
     };
   }
 
@@ -15138,12 +15267,17 @@
     edit.images = TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds);
     edit.imageIds = TicketboxTicketLogic.stagedImageIds(edit.images);
     edit.prioritized = edit.prioritized === true;
+    var recurrence = TicketboxTicketLogic.recurrenceData(edit);
+    edit.recurrence = recurrence.recurrence;
+    edit.recurrenceWindowStart = recurrence.recurrenceWindowStart;
+    edit.recurrenceWindowEnd = recurrence.recurrenceWindowEnd;
     edit.dirty = !!edit.dirty;
     return edit;
   }
 
   function writeStoredTicketEdit(edit) {
     var imageData = TicketboxTicketLogic.unsavedEditImageData(edit.images);
+    var recurrence = TicketboxTicketLogic.recurrenceData(edit);
     storageSet(ticketEditKey(edit.recordId), JSON.stringify({
       recordId: edit.recordId,
       ticketId: edit.ticketId,
@@ -15154,6 +15288,9 @@
       editedAt: edit.editedAt,
       imageIds: imageData.imageIds,
       images: imageData.images,
+      recurrence: recurrence.recurrence,
+      recurrenceWindowStart: recurrence.recurrenceWindowStart,
+      recurrenceWindowEnd: recurrence.recurrenceWindowEnd,
       dirty: !!edit.dirty
     }));
   }
@@ -15328,6 +15465,9 @@
       existing.home = fields.home;
       existing.description = fields.description;
       existing.prioritized = !!fields.prioritized;
+      existing.recurrence = fields.recurrence;
+      existing.recurrenceWindowStart = fields.recurrenceWindowStart;
+      existing.recurrenceWindowEnd = fields.recurrenceWindowEnd;
       existing.editedAt = nextEditedAt(existing);
       existing.imageIds = imageData.imageIds;
       existing.images = imageData.images;
@@ -15344,6 +15484,9 @@
         editedAt: Date.now(),
         imageIds: imageData.imageIds,
         images: imageData.images,
+        recurrence: fields.recurrence,
+        recurrenceWindowStart: fields.recurrenceWindowStart,
+        recurrenceWindowEnd: fields.recurrenceWindowEnd,
         dirty: true
       });
     }
@@ -15388,6 +15531,11 @@
     byId('t-edit-home').value = edit.home || '';
     byId('t-edit-description').value = edit.description || '';
     byId('t-edit-prioritized').checked = !!edit.prioritized;
+    var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
+    byId('t-edit-recurrence').value = recurrence.preset;
+    byId('t-edit-recurrence-start').value = recurrence.startLocal;
+    byId('t-edit-recurrence-end').value = recurrence.endLocal;
+    syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
     closeHomeAutocomplete(homeAutocompletes.edit);
@@ -15404,6 +15552,11 @@
     byId('t-edit-home').value = base.home;
     byId('t-edit-description').value = base.description;
     byId('t-edit-prioritized').checked = base.prioritized;
+    var recurrence = TicketboxTicketLogic.recurrenceFormValues(base);
+    byId('t-edit-recurrence').value = recurrence.preset;
+    byId('t-edit-recurrence-start').value = recurrence.startLocal;
+    byId('t-edit-recurrence-end').value = recurrence.endLocal;
+    syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(ticketEditImageBaseline());
     closeHomeAutocomplete(homeAutocompletes.edit);
@@ -15485,6 +15638,9 @@
       home: server.home || '',
       description: server.description || '',
       prioritized: server.prioritized === true,
+      recurrence: server.recurrence || '',
+      recurrenceWindowStart: server.recurrenceWindowStart || 0,
+      recurrenceWindowEnd: server.recurrenceWindowEnd || 0,
       editedAt: server.editedAt,
       imageIds: imageData.imageIds,
       images: imageData.images,
@@ -15503,6 +15659,9 @@
         home: sent.home,
         description: sent.description,
         prioritized: !!sent.prioritized,
+        recurrence: sent.recurrence,
+        recurrenceWindowStart: sent.recurrenceWindowStart,
+        recurrenceWindowEnd: sent.recurrenceWindowEnd,
         editedAt: sent.editedAt,
         imageIds: TicketboxTicketLogic.stagedImageIds(sent.images)
       })
@@ -15706,6 +15865,10 @@
     }
     edit.images = TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds);
     edit.imageIds = TicketboxTicketLogic.stagedImageIds(edit.images);
+    var recurrence = TicketboxTicketLogic.recurrenceData(edit);
+    edit.recurrence = recurrence.recurrence;
+    edit.recurrenceWindowStart = recurrence.recurrenceWindowStart;
+    edit.recurrenceWindowEnd = recurrence.recurrenceWindowEnd;
     edit.dirty = !!edit.dirty;
     edit.followUpOf = TicketboxTicketLogic.normalizeFollowUpOf(edit.followUpOf);
     return edit;
@@ -15713,6 +15876,7 @@
 
   function writeStoredNewTicketEdit(edit) {
     var imageData = TicketboxTicketLogic.unsavedEditImageData(edit.images);
+    var recurrence = TicketboxTicketLogic.recurrenceData(edit);
     storageSet(newEditKey(edit.recordId), JSON.stringify({
       recordId: edit.recordId,
       title: edit.title,
@@ -15723,6 +15887,9 @@
       imageIds: imageData.imageIds,
       images: imageData.images,
       followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(edit.followUpOf),
+      recurrence: recurrence.recurrence,
+      recurrenceWindowStart: recurrence.recurrenceWindowStart,
+      recurrenceWindowEnd: recurrence.recurrenceWindowEnd,
       dirty: !!edit.dirty
     }));
   }
@@ -15763,12 +15930,20 @@
   }
 
   function newTicketEditFields() {
+    var recurrence = TicketboxTicketLogic.recurrencePayload(
+      byId('f-recurrence').value,
+      byId('f-recurrence-start').value,
+      byId('f-recurrence-end').value
+    );
     return {
       title: byId('f-title').value.trim(),
       home: byId('f-home').value.trim(),
       description: byId('f-description').value.trim(),
       status: byId('f-status').value,
-      followUpOf: createFollowUpOf
+      followUpOf: createFollowUpOf,
+      recurrence: recurrence.recurrence,
+      recurrenceWindowStart: recurrence.recurrenceWindowStart,
+      recurrenceWindowEnd: recurrence.recurrenceWindowEnd
     };
   }
 
@@ -15805,6 +15980,9 @@
     if (existing && existing.title === fields.title && existing.home === fields.home &&
         existing.description === fields.description && existing.status === fields.status &&
         existing.followUpOf === fields.followUpOf &&
+        existing.recurrence === fields.recurrence &&
+        existing.recurrenceWindowStart === fields.recurrenceWindowStart &&
+        existing.recurrenceWindowEnd === fields.recurrenceWindowEnd &&
         TicketboxTicketLogic.ticketImagesEqual(existing.images, images)) {
       renderNewTicketChip();
       return;
@@ -15816,6 +15994,9 @@
       existing.description = fields.description;
       existing.status = fields.status;
       existing.followUpOf = fields.followUpOf;
+      existing.recurrence = fields.recurrence;
+      existing.recurrenceWindowStart = fields.recurrenceWindowStart;
+      existing.recurrenceWindowEnd = fields.recurrenceWindowEnd;
       existing.editedAt = nextEditedAt(existing);
       existing.imageIds = imageData.imageIds;
       existing.images = imageData.images;
@@ -15834,6 +16015,9 @@
         imageIds: imageData.imageIds,
         images: imageData.images,
         followUpOf: fields.followUpOf,
+        recurrence: fields.recurrence,
+        recurrenceWindowStart: fields.recurrenceWindowStart,
+        recurrenceWindowEnd: fields.recurrenceWindowEnd,
         dirty: true
       });
     }
@@ -15946,8 +16130,13 @@
     byId('f-title').value = edit.title || '';
     byId('f-home').value = edit.home || '';
     byId('f-description').value = edit.description || '';
+    var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
+    byId('f-recurrence').value = recurrence.preset;
+    byId('f-recurrence-start').value = recurrence.startLocal;
+    byId('f-recurrence-end').value = recurrence.endLocal;
     autoGrowDescription('f-description');
     applyCreateStatus(edit.status);
+    syncCreateRecurrenceState(false);
     createImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
     closeHomeAutocomplete(homeAutocompletes.create);
     createNewEditId = edit.recordId;
@@ -16002,6 +16191,7 @@
     createImageFlow.reset([]);
     showError('form-error', '');
     renderStatusOptions();
+    resetCreateRecurrenceControls();
   }
 
   async function discardSelectedNewTicketEdit() {
@@ -16036,6 +16226,9 @@
       imageIds: imageData.imageIds,
       images: imageData.images,
       followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(server.followUpOf),
+      recurrence: server.recurrence || '',
+      recurrenceWindowStart: server.recurrenceWindowStart || 0,
+      recurrenceWindowEnd: server.recurrenceWindowEnd || 0,
       dirty: false
     });
   }
@@ -16052,7 +16245,10 @@
         status: sent.status,
         editedAt: sent.editedAt,
         imageIds: TicketboxTicketLogic.stagedImageIds(sent.images),
-        followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(sent.followUpOf)
+        followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(sent.followUpOf),
+        recurrence: sent.recurrence,
+        recurrenceWindowStart: sent.recurrenceWindowStart,
+        recurrenceWindowEnd: sent.recurrenceWindowEnd
       })
     });
     if (result.ok) {
@@ -16653,6 +16849,11 @@
     var prioritized = TicketboxTicketLogic.prioritizedMarkerView(ticket);
     setDetailRow('v-prioritized', !!prioritized);
     renderPrioritizedMarker('v-prioritized', prioritized);
+    var recurrence = TicketboxTicketLogic.recurrenceView(ticket);
+    setDetailRow('v-recurrence', recurrence.visible);
+    byId('v-recurrence').textContent = recurrence.visible ? recurrence.label : '';
+    setDetailRow('v-recurrence-window', recurrence.visible);
+    byId('v-recurrence-window').textContent = recurrence.visible ? TicketboxTicketLogic.recurrenceWindowText(recurrence) : '';
     byId('v-created').textContent = TicketboxTicketLogic.formatTime(ticket.createdAt);
     byId('v-updated').textContent = TicketboxTicketLogic.formatTime(ticket.updatedAt);
     byId('v-followed-remark').textContent = ticket.followedRemark || '';
@@ -16768,6 +16969,7 @@
     byId('t-edit-home').disabled = !editable;
     byId('t-edit-description').disabled = !TicketboxTicketLogic.imageEditingEligible(editable, editImageState.pending);
     byId('t-edit-prioritized').disabled = !editable;
+    renderEditRecurrence(ticket, preserveFields);
     if (!preserveFields) {
       byId('t-edit-title').value = ticket.title;
       byId('t-edit-home').value = ticket.home;
@@ -16795,6 +16997,39 @@
     if (dd.previousElementSibling) {
       dd.previousElementSibling.hidden = !visible;
     }
+  }
+
+  function syncEditRecurrenceState() {
+    var editable = TicketboxTicketLogic.recurrenceEditable(openedTicket);
+    var preset = byId('t-edit-recurrence').value;
+    byId('t-edit-recurrence-window').hidden = preset === '';
+    byId('t-edit-recurrence').disabled = !editable;
+    byId('t-edit-recurrence-start').disabled = !editable;
+    byId('t-edit-recurrence-end').disabled = !editable;
+  }
+
+  function syncEditRecurrenceSelect() {
+    if (TicketboxTicketLogic.recurrenceEditable(openedTicket)) {
+      applyRecurrenceWindowDefaults('t-edit-recurrence', 't-edit-recurrence-start', 't-edit-recurrence-end');
+    }
+    syncEditRecurrenceState();
+  }
+
+  function renderEditRecurrence(ticket, preserveFields) {
+    var section = byId('t-edit-recurrence-section');
+    var visible = TicketboxTicketLogic.recurrenceEditVisible(ticket);
+    section.hidden = !visible;
+    if (!visible) {
+      byId('t-edit-recurrence').value = '';
+      byId('t-edit-recurrence-start').value = '';
+      byId('t-edit-recurrence-end').value = '';
+    } else if (!preserveFields) {
+      var values = TicketboxTicketLogic.recurrenceFormValues(ticket);
+      byId('t-edit-recurrence').value = values.preset;
+      byId('t-edit-recurrence-start').value = values.startLocal;
+      byId('t-edit-recurrence-end').value = values.endLocal;
+    }
+    syncEditRecurrenceState();
   }
 
   function renderEditStatus(ticket) {
@@ -17078,13 +17313,17 @@
     syncEditSaveState();
     cancelButton.disabled = true;
     try {
+      var fields = ticketEditFields();
       var payload = {
         id: ticket.id,
         title: byId('t-edit-title').value,
         home: byId('t-edit-home').value,
         description: TicketboxTicketLogic.wrapDescription(byId('t-edit-description').value),
         imageIds: TicketboxTicketLogic.stagedImageIds(editImages),
-        prioritized: byId('t-edit-prioritized').checked
+        prioritized: byId('t-edit-prioritized').checked,
+        recurrence: fields.recurrence,
+        recurrenceWindowStart: fields.recurrenceWindowStart,
+        recurrenceWindowEnd: fields.recurrenceWindowEnd
       };
       var updated;
       try {
@@ -17940,13 +18179,21 @@
       cancel.disabled = true;
     }
     try {
+      var recurrence = TicketboxTicketLogic.recurrencePayload(
+        byId('f-recurrence').value,
+        byId('f-recurrence-start').value,
+        byId('f-recurrence-end').value
+      );
       var payload = {
         title: byId('f-title').value,
         home: byId('f-home').value,
         description: TicketboxTicketLogic.wrapDescription(byId('f-description').value),
         status: byId('f-status').value,
         imageIds: TicketboxTicketLogic.stagedImageIds(createImages),
-        followUpOf: createFollowUpOf
+        followUpOf: createFollowUpOf,
+        recurrence: recurrence.recurrence,
+        recurrenceWindowStart: recurrence.recurrenceWindowStart,
+        recurrenceWindowEnd: recurrence.recurrenceWindowEnd
       };
       try {
         await requestData('/ticket/create', {
@@ -17986,6 +18233,7 @@
 
   function init() {
     applyTheme(currentTheme());
+    renderRecurrenceOptions();
     renderTicketTableHead();
     applyNarrowLayout();
     initAgentSplitHandle();
@@ -18358,6 +18606,14 @@
       }
     });
     byId('create-form').addEventListener('input', scheduleNewTicketEditSave);
+    byId('f-recurrence').addEventListener('change', function () {
+      syncCreateRecurrenceState(true);
+      byId('f-recurrence').dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    byId('t-edit-recurrence').addEventListener('change', function () {
+      syncEditRecurrenceSelect();
+      byId('t-edit-form').dispatchEvent(new Event('input', { bubbles: true }));
+    });
     byId('f-image-pick').addEventListener('click', function () {
       if (createImageFlow.canEnqueue()) {
         byId('f-image-file').click();

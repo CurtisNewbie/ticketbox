@@ -3147,6 +3147,9 @@
     - "prioritized": (bool) 
     - "editedAt": (int64) 
     - "imageIds": ([]string) 
+    - "recurrence": (string) 
+    - "recurrenceWindowStart": (int64) 
+    - "recurrenceWindowEnd": (int64) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3158,6 +3161,9 @@
       - "home": (string) 
       - "description": (string) 
       - "prioritized": (bool) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3169,7 +3175,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/edit-draft/ticket/save' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"prioritized":false,"recordId":"","ticketId":"","title":""}'
+    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"prioritized":false,"recordId":"","recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"ticketId":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3183,6 +3189,9 @@
   	Prioritized bool `json:"prioritized"`
   	EditedAt int64 `json:"editedAt"`
   	ImageIds []string `json:"imageIds"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   }
 
   type TicketEditEntry struct {
@@ -3192,6 +3201,9 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Prioritized bool `json:"prioritized"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3229,6 +3241,9 @@
     prioritized?: boolean;
     editedAt?: number;
     imageIds?: string[];
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
   }
 
   export interface Resp {
@@ -3245,6 +3260,9 @@
     home?: string;
     description?: string;
     prioritized?: boolean;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3303,6 +3321,9 @@
       - "home": (string) 
       - "description": (string) 
       - "prioritized": (bool) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3324,6 +3345,9 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Prioritized bool `json:"prioritized"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3366,6 +3390,9 @@
     home?: string;
     description?: string;
     prioritized?: boolean;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3506,6 +3533,9 @@
         - "home": (string) 
         - "description": (string) 
         - "prioritized": (bool) 
+        - "recurrence": (string) 
+        - "recurrenceWindowStart": (int64) 
+        - "recurrenceWindowEnd": (int64) 
         - "editedAt": (int64) 
         - "images": ([]ticket.TicketImage) 
           - "id": (string) 
@@ -3531,6 +3561,9 @@
   	Home string `json:"home"`
   	Description string `json:"description"`
   	Prioritized bool `json:"prioritized"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3577,6 +3610,9 @@
     home?: string;
     description?: string;
     prioritized?: boolean;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3630,6 +3666,9 @@
     - "editedAt": (int64) 
     - "imageIds": ([]string) 
     - "followUpOf": (string) 
+    - "recurrence": (string) 
+    - "recurrenceWindowStart": (int64) 
+    - "recurrenceWindowEnd": (int64) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3641,6 +3680,9 @@
       - "description": (string) 
       - "status": (string) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3652,7 +3694,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/edit-draft/new/save' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","editedAt":0,"followUpOf":"","home":"","imageIds":[],"recordId":"","status":"","title":""}'
+    -d '{"description":"","editedAt":0,"followUpOf":"","home":"","imageIds":[],"recordId":"","recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3666,6 +3708,9 @@
   	EditedAt int64 `json:"editedAt"`
   	ImageIds []string `json:"imageIds"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   }
 
   type NewTicketEditEntry struct {
@@ -3675,6 +3720,9 @@
   	Description string `json:"description"`
   	Status string `json:"status"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3712,6 +3760,9 @@
     editedAt?: number;
     imageIds?: string[];
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
   }
 
   export interface Resp {
@@ -3728,6 +3779,9 @@
     description?: string;
     status?: string;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3785,6 +3839,9 @@
         - "description": (string) 
         - "status": (string) 
         - "followUpOf": (string) 
+        - "recurrence": (string) 
+        - "recurrenceWindowStart": (int64) 
+        - "recurrenceWindowEnd": (int64) 
         - "editedAt": (int64) 
         - "images": ([]ticket.TicketImage) 
           - "id": (string) 
@@ -3810,6 +3867,9 @@
   	Description string `json:"description"`
   	Status string `json:"status"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3856,6 +3916,9 @@
     description?: string;
     status?: string;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -5592,7 +5655,7 @@
 
 ## POST /ticket/create
 
-- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
+- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with a valid next recurrence window and requires draft status
 - JSON Request:
     - "title": (string) 
     - "home": (string) 
@@ -5600,6 +5663,9 @@
     - "status": (string) 
     - "imageIds": ([]string) 
     - "followUpOf": (string) 
+    - "recurrence": (string) 
+    - "recurrenceWindowStart": (int64) 
+    - "recurrenceWindowEnd": (int64) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -5612,6 +5678,9 @@
       - "status": (string) 
       - "prioritized": (bool) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -5641,7 +5710,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/create' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","followUpOf":"","home":"","imageIds":[],"status":"","title":""}'
+    -d '{"description":"","followUpOf":"","home":"","imageIds":[],"recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -5653,6 +5722,9 @@
   	Status string `json:"status"`
   	ImageIds []string `json:"imageIds"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   }
 
   type Entry struct {
@@ -5663,6 +5735,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -5696,7 +5771,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id
+  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with a valid next recurrence window and requires draft status
   func CreateTicket(rail miso.Rail, req CreateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/create", "ticketbox").
@@ -5719,6 +5794,9 @@
     status?: string;
     imageIds?: string[];
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
   }
 
   export interface Resp {
@@ -5736,6 +5814,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -5816,6 +5897,9 @@
       - "status": (string) 
       - "prioritized": (bool) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -5856,6 +5940,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -5921,6 +6008,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -6003,6 +6093,9 @@
       - "status": (string) 
       - "prioritized": (bool) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -6051,6 +6144,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -6121,6 +6217,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -6186,7 +6285,7 @@
 
 ## POST /ticket/update
 
-- Description: Edit a ticket title, home, description and prioritized flag (omitted preserves it); omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+- Description: Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
 - JSON Request:
     - "id": (string) 
     - "title": (string) 
@@ -6194,6 +6293,9 @@
     - "description": (string) 
     - "prioritized": (*bool) 
     - "imageIds": ([]string) 
+    - "recurrence": (string) 
+    - "recurrenceWindowStart": (int64) 
+    - "recurrenceWindowEnd": (int64) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -6206,6 +6308,9 @@
       - "status": (string) 
       - "prioritized": (bool) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -6235,7 +6340,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/update' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","home":"","id":"","imageIds":[],"prioritized":false,"title":""}'
+    -d '{"description":"","home":"","id":"","imageIds":[],"prioritized":false,"recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -6247,6 +6352,9 @@
   	Description string `json:"description"`
   	Prioritized *bool `json:"prioritized"`
   	ImageIds []string `json:"imageIds"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   }
 
   type Entry struct {
@@ -6257,6 +6365,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -6290,7 +6401,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Edit a ticket title, home, description and prioritized flag (omitted preserves it); omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+  // Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
   func UpdateTicket(rail miso.Rail, req UpdateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/update", "ticketbox").
@@ -6313,6 +6424,9 @@
     description?: string;
     prioritized?: boolean;
     imageIds?: string[];
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
   }
 
   export interface Resp {
@@ -6330,6 +6444,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -7134,6 +7251,9 @@
         - "status": (string) 
         - "prioritized": (bool) 
         - "followUpOf": (string) 
+        - "recurrence": (string) 
+        - "recurrenceWindowStart": (int64) 
+        - "recurrenceWindowEnd": (int64) 
         - "followedRemark": (string) 
         - "doneRemark": (string) 
         - "createdAt": (int64) 
@@ -7192,6 +7312,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -7279,6 +7402,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -7379,6 +7505,9 @@
         - "status": (string) 
         - "prioritized": (bool) 
         - "followUpOf": (string) 
+        - "recurrence": (string) 
+        - "recurrenceWindowStart": (int64) 
+        - "recurrenceWindowEnd": (int64) 
         - "followedRemark": (string) 
         - "doneRemark": (string) 
         - "createdAt": (int64) 
@@ -7437,6 +7566,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -7524,6 +7656,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -7608,6 +7743,9 @@
       - "status": (string) 
       - "prioritized": (bool) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -7654,6 +7792,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -7722,6 +7863,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;
@@ -7802,6 +7946,9 @@
       - "status": (string) 
       - "prioritized": (bool) 
       - "followUpOf": (string) 
+      - "recurrence": (string) 
+      - "recurrenceWindowStart": (int64) 
+      - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
       - "doneRemark": (string) 
       - "createdAt": (int64) 
@@ -7848,6 +7995,9 @@
   	Status string `json:"status"`
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
+  	Recurrence string `json:"recurrence"`
+  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
+  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
   	DoneRemark string `json:"doneRemark"`
   	CreatedAt atom.Time `json:"createdAt"`
@@ -7916,6 +8066,9 @@
     status?: string;
     prioritized?: boolean;
     followUpOf?: string;
+    recurrence?: string;
+    recurrenceWindowStart?: number;
+    recurrenceWindowEnd?: number;
     followedRemark?: string;
     doneRemark?: string;
     createdAt?: number;

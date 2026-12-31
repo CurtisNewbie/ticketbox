@@ -7,14 +7,17 @@ import (
 )
 
 type SaveTicketEditReq struct {
-	RecordId    string   `json:"recordId"`
-	TicketId    string   `json:"ticketId"`
-	Title       string   `json:"title"`
-	Home        string   `json:"home"`
-	Description string   `json:"description"`
-	Prioritized bool     `json:"prioritized"`
-	EditedAt    int64    `json:"editedAt"`
-	ImageIds    []string `json:"imageIds"`
+	RecordId              string   `json:"recordId"`
+	TicketId              string   `json:"ticketId"`
+	Title                 string   `json:"title"`
+	Home                  string   `json:"home"`
+	Description           string   `json:"description"`
+	Prioritized           bool     `json:"prioritized"`
+	EditedAt              int64    `json:"editedAt"`
+	ImageIds              []string `json:"imageIds"`
+	Recurrence            string   `json:"recurrence"`
+	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
+	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
 }
 
 type GetTicketEditReq struct {
@@ -26,14 +29,17 @@ type DiscardTicketEditReq struct {
 }
 
 type SaveNewTicketEditReq struct {
-	RecordId    string   `json:"recordId"`
-	Title       string   `json:"title"`
-	Home        string   `json:"home"`
-	Description string   `json:"description"`
-	Status      string   `json:"status"`
-	EditedAt    int64    `json:"editedAt"`
-	ImageIds    []string `json:"imageIds"`
-	FollowUpOf  string   `json:"followUpOf"`
+	RecordId              string   `json:"recordId"`
+	Title                 string   `json:"title"`
+	Home                  string   `json:"home"`
+	Description           string   `json:"description"`
+	Status                string   `json:"status"`
+	EditedAt              int64    `json:"editedAt"`
+	ImageIds              []string `json:"imageIds"`
+	FollowUpOf            string   `json:"followUpOf"`
+	Recurrence            string   `json:"recurrence"`
+	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
+	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
 }
 
 type ListTicketEditsReq struct{}
@@ -58,14 +64,17 @@ type EmptyRes struct{}
 // misoapi-desc: Save an existing ticket's unsaved edit
 func SaveTicketEdit(inb *miso.Inbound, req SaveTicketEditReq) (editdraft.TicketEditEntry, error) {
 	return editdraft.SaveTicketEdit(inb.Rail(), sqlite.GetDB(), editdraft.TicketEditParam{
-		RecordId:    req.RecordId,
-		TicketId:    req.TicketId,
-		Title:       req.Title,
-		Home:        req.Home,
-		Description: req.Description,
-		Prioritized: req.Prioritized,
-		EditedAt:    req.EditedAt,
-		ImageIds:    req.ImageIds,
+		RecordId:              req.RecordId,
+		TicketId:              req.TicketId,
+		Title:                 req.Title,
+		Home:                  req.Home,
+		Description:           req.Description,
+		Prioritized:           req.Prioritized,
+		EditedAt:              req.EditedAt,
+		ImageIds:              req.ImageIds,
+		Recurrence:            req.Recurrence,
+		RecurrenceWindowStart: req.RecurrenceWindowStart,
+		RecurrenceWindowEnd:   req.RecurrenceWindowEnd,
 	})
 }
 
@@ -98,14 +107,17 @@ func ListTicketEdits(inb *miso.Inbound, req ListTicketEditsReq) (ListTicketEdits
 // misoapi-desc: Save a new ticket's unsaved edit
 func SaveNewTicketEdit(inb *miso.Inbound, req SaveNewTicketEditReq) (editdraft.NewTicketEditEntry, error) {
 	return editdraft.SaveNewTicketEdit(inb.Rail(), sqlite.GetDB(), editdraft.NewTicketEditParam{
-		RecordId:    req.RecordId,
-		Title:       req.Title,
-		Home:        req.Home,
-		Description: req.Description,
-		Status:      req.Status,
-		EditedAt:    req.EditedAt,
-		ImageIds:    req.ImageIds,
-		FollowUpOf:  req.FollowUpOf,
+		RecordId:              req.RecordId,
+		Title:                 req.Title,
+		Home:                  req.Home,
+		Description:           req.Description,
+		Status:                req.Status,
+		EditedAt:              req.EditedAt,
+		ImageIds:              req.ImageIds,
+		FollowUpOf:            req.FollowUpOf,
+		Recurrence:            req.Recurrence,
+		RecurrenceWindowStart: req.RecurrenceWindowStart,
+		RecurrenceWindowEnd:   req.RecurrenceWindowEnd,
 	})
 }
 

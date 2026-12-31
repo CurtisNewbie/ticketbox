@@ -88,7 +88,7 @@ test('embedded ticket table passes item.tooltip to cutCell and titleCell and the
   );
   assert.match(
     indexSource,
-    /if \(item\.kind === TicketboxTicketLogic\.CELL_KIND_TEXT\) \{\s*if \(item\.unreadBadge\) \{\s*return titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized\);\s*\}\s*return cutCell\(item\.value, item\.tooltip\);\s*\}/
+    /if \(item\.kind === TicketboxTicketLogic\.CELL_KIND_TEXT\) \{\s*if \(item\.unreadBadge\) \{\s*return titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized, item\.recurrence\);\s*\}\s*return cutCell\(item\.value, item\.tooltip\);\s*\}/
   );
   assert.match(
     indexSource,
@@ -96,7 +96,7 @@ test('embedded ticket table passes item.tooltip to cutCell and titleCell and the
   );
   assert.match(
     indexSource,
-    /function titleCell\(text, tooltip, badge, agentStatus, prioritized\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/
+    /function titleCell\(text, tooltip, badge, agentStatus, prioritized, recurrence\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/
   );
 });
 
@@ -3165,9 +3165,9 @@ test('frontend markup and wiring show the unread badge beside Title and mark Com
   assert.match(index, /\.title-cell\s*\{[^}]*display:\s*flex/);
   assert.match(index, /\.title-cell-text\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(index, /\.unread-badge\s*\{[^}]*border-radius:\s*999px/);
-  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/);
+  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized, recurrence\) \{[\s\S]*?cell\.title = tooltip == null \? text : tooltip;[\s\S]*?\}/);
   assert.match(index, /circle\.className = 'unread-badge'/);
-  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized\)/);
+  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized, item\.recurrence\)/);
   assert.match(index, /TicketboxTicketLogic\.loadTicketComments\(/);
   assert.match(index, /postJson\('\/ticket\/comments\/read', \{ id: id \}\)/);
 });
@@ -14688,11 +14688,11 @@ test('embedded dialogs wrap only create and edit save payloads and keep drafts a
   );
   assert.match(
     index,
-    /function ticketEditFields\(\) \{\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value,\s*prioritized: byId\('t-edit-prioritized'\)\.checked\s*\};/
+    /function ticketEditFields\(\) \{\s*var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?\);\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value,\s*prioritized: byId\('t-edit-prioritized'\)\.checked,\s*recurrence: recurrence\.recurrence,\s*recurrenceWindowStart: recurrence\.recurrenceWindowStart,\s*recurrenceWindowEnd: recurrence\.recurrenceWindowEnd\s*\};/
   );
   assert.match(
     index,
-    /function newTicketEditFields\(\) \{\s*return \{\s*title: byId\('f-title'\)\.value\.trim\(\),\s*home: byId\('f-home'\)\.value\.trim\(\),\s*description: byId\('f-description'\)\.value\.trim\(\),\s*status: byId\('f-status'\)\.value/
+    /function newTicketEditFields\(\) \{\s*var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?\);\s*return \{\s*title: byId\('f-title'\)\.value\.trim\(\),\s*home: byId\('f-home'\)\.value\.trim\(\),\s*description: byId\('f-description'\)\.value\.trim\(\),\s*status: byId\('f-status'\)\.value/
   );
   assert.match(index, /function renderTicketDiffSections\(pane\) \{\s*var fields = ticketEditFields\(\);/);
 });
@@ -25971,6 +25971,7 @@ test('embedded Homes Ticket opens a fresh New Ticket dialog with Home prefilled,
     newAgentChatDiffState() { return {}; },
     closeHomeAutocomplete() {},
     renderStatusOptions() {},
+    resetCreateRecurrenceControls() {},
     createImageFlow: { reset() {} },
     resetCreateFollowUpReference() {},
     renderNewTicketChip() { records.chips++; },
@@ -38030,8 +38031,8 @@ test('ticket list table and narrow rows show the Prioritized marker beside the t
   assert.match(markerBody, /marker\.title = view\.tooltip;/);
   assert.match(markerBody, /marker\.setAttribute\('aria-label', view\.accessibleLabel\);/);
 
-  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized\) \{[\s\S]*?var prioritizedMarker = prioritizedMarkerNode\(prioritized\);\s*if \(prioritizedMarker\) \{\s*wrap\.appendChild\(prioritizedMarker\);\s*\}[\s\S]*?\}/);
-  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized\)/);
+  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized, recurrence\) \{[\s\S]*?var prioritizedMarker = prioritizedMarkerNode\(prioritized\);\s*if \(prioritizedMarker\) \{\s*wrap\.appendChild\(prioritizedMarker\);\s*\}[\s\S]*?\}/);
+  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized, item\.recurrence\)/);
 
   const narrowStart = index.indexOf('function narrowRow(ticket, tickets, deleted) {');
   const narrowEnd = index.indexOf('function narrowHomeChip(ticket)', narrowStart);
@@ -41351,4 +41352,435 @@ test('agentChatCommandsData and command suggestions keep the server local models
   assert.deepEqual(commands, ['compact', 'models', 'redo', 'undo']);
   assert.deepEqual(logic.agentChatCommandSuggestions(commands, 'mo'), ['models']);
   assert.deepEqual(logic.agentChatCommandSuggestions(commands, ''), ['compact', 'models', 'redo', 'undo']);
+});
+
+test('recurrence helpers normalize presets, windows, local datetime values and payloads', () => {
+  assert.deepEqual(logic.RECURRENCE_OPTIONS.map((option) => [option.value, option.label]), [
+    ['', 'None'],
+    ['daily', 'Daily'],
+    ['weekly', 'Weekly'],
+    ['monthly', 'Monthly']
+  ]);
+  assert.equal(logic.recurrencePresetLabel('daily'), 'Daily');
+  assert.equal(logic.recurrencePresetLabel('weekly'), 'Weekly');
+  assert.equal(logic.recurrencePresetLabel('monthly'), 'Monthly');
+  assert.equal(logic.recurrencePresetLabel(''), 'None');
+  assert.equal(logic.recurrencePresetLabel('yearly'), 'None');
+  assert.equal(logic.recurrenceForcesDraft('daily'), true);
+  assert.equal(logic.recurrenceForcesDraft(''), false);
+
+  const startMs = new Date(2026, 0, 31, 9, 30).getTime();
+  const endMs = new Date(2026, 0, 31, 11, 45).getTime();
+  assert.equal(logic.datetimeLocalValue(startMs), '2026-01-31T09:30');
+  assert.equal(logic.datetimeLocalValue(endMs), '2026-01-31T11:45');
+  assert.equal(logic.datetimeLocalValue(0), '');
+  assert.equal(logic.datetimeLocalToMillis('2026-01-31T09:30'), startMs);
+  assert.equal(logic.datetimeLocalToMillis(''), 0);
+  assert.equal(logic.datetimeLocalToMillis('not-a-date'), 0);
+
+  assert.deepEqual(logic.recurrencePayload('monthly', '2026-01-31T09:30', '2026-01-31T11:45'), {
+    recurrence: 'monthly',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  });
+  assert.deepEqual(logic.recurrencePayload('', '2026-01-31T09:30', '2026-01-31T11:45'), {
+    recurrence: '',
+    recurrenceWindowStart: 0,
+    recurrenceWindowEnd: 0
+  });
+  assert.deepEqual(logic.recurrenceData({ recurrence: 'yearly', recurrenceWindowStart: startMs, recurrenceWindowEnd: endMs }), {
+    recurrence: '',
+    recurrenceWindowStart: 0,
+    recurrenceWindowEnd: 0
+  });
+  assert.deepEqual(logic.recurrenceData({ recurrence: 'weekly', recurrenceWindowStart: startMs, recurrenceWindowEnd: endMs }), {
+    recurrence: 'weekly',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  });
+
+  const now = new Date(2026, 1, 2, 8, 15).getTime();
+  assert.deepEqual(logic.recurrenceEnsureWindow('daily', '', '', now), {
+    startLocal: '2026-02-02T08:15',
+    endLocal: '2026-02-02T09:15'
+  });
+  assert.deepEqual(logic.recurrenceEnsureWindow('daily', '2026-02-03T10:00', '', now), {
+    startLocal: '2026-02-03T10:00',
+    endLocal: ''
+  });
+  assert.deepEqual(logic.recurrenceEnsureWindow('', '2026-02-03T10:00', '2026-02-03T11:00', now), {
+    startLocal: '',
+    endLocal: ''
+  });
+  assert.deepEqual(logic.recurrenceFormValues({
+    recurrence: 'monthly',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  }), {
+    preset: 'monthly',
+    startLocal: '2026-01-31T09:30',
+    endLocal: '2026-01-31T11:45'
+  });
+});
+
+test('recurrence payload preserves exact stored window ms when formatted inputs are unchanged', () => {
+  const startMs = new Date(2026, 0, 31, 9, 30, 42, 123).getTime();
+  const endMs = new Date(2026, 0, 31, 11, 45, 17, 456).getTime();
+  const saved = {
+    title: 'Recurring',
+    home: 'ticketbox',
+    description: 'd',
+    prioritized: false,
+    recurrence: 'monthly',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  };
+  const startLocal = logic.datetimeLocalValue(startMs);
+  const endLocal = logic.datetimeLocalValue(endMs);
+  assert.equal(startLocal, '2026-01-31T09:30');
+  assert.equal(endLocal, '2026-01-31T11:45');
+  const unchanged = logic.recurrencePayload('monthly', startLocal, endLocal, saved);
+  assert.deepEqual(unchanged, {
+    recurrence: 'monthly',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  });
+  assert.equal(logic.fieldsMatch(Object.assign({}, saved, unchanged), saved), true);
+
+  const edited = logic.recurrencePayload('monthly', '2026-01-31T09:45', endLocal, saved);
+  assert.deepEqual(edited, {
+    recurrence: 'monthly',
+    recurrenceWindowStart: new Date(2026, 0, 31, 9, 45).getTime(),
+    recurrenceWindowEnd: endMs
+  });
+
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    openedTicket: saved,
+    fields: [],
+    byId(id) {
+      return {
+        't-edit-recurrence': { value: 'monthly' },
+        't-edit-recurrence-start': { value: startLocal },
+        't-edit-recurrence-end': { value: endLocal },
+        't-edit-title': { value: saved.title },
+        't-edit-home': { value: saved.home },
+        't-edit-description': { value: saved.description },
+        't-edit-prioritized': { checked: false }
+      }[id];
+    }
+  };
+  vm.runInNewContext(extractEmbeddedFunction(index, 'function ticketEditFields() {') + '\nthis.fields = ticketEditFields();', sandbox);
+  assert.equal(logic.fieldsMatch(sandbox.fields, saved), true);
+  assert.equal(sandbox.fields.recurrenceWindowStart, startMs);
+  assert.equal(sandbox.fields.recurrenceWindowEnd, endMs);
+});
+
+test('fieldsMatch and recurrenceFieldsEqual include recurrence preset and window', () => {
+  const saved = {
+    title: 'Title',
+    home: 'Home',
+    description: 'Description',
+    prioritized: false,
+    recurrence: 'daily',
+    recurrenceWindowStart: 1000,
+    recurrenceWindowEnd: 2000
+  };
+  const same = {
+    title: 'Title',
+    home: 'Home',
+    description: 'Description',
+    prioritized: false,
+    recurrence: 'daily',
+    recurrenceWindowStart: 1000,
+    recurrenceWindowEnd: 2000
+  };
+  assert.equal(logic.recurrenceFieldsEqual(saved, same), true);
+  assert.equal(logic.fieldsMatch(same, saved), true);
+  assert.equal(logic.fieldsMatch(Object.assign({}, same, { recurrence: 'weekly' }), saved), false);
+  assert.equal(logic.fieldsMatch(Object.assign({}, same, { recurrenceWindowStart: 1001 }), saved), false);
+  assert.equal(logic.fieldsMatch(Object.assign({}, same, { recurrenceWindowEnd: 2001 }), saved), false);
+  assert.equal(logic.recurrenceFieldsEqual({ recurrence: '' }, { recurrence: '', recurrenceWindowStart: 5, recurrenceWindowEnd: 9 }), true);
+});
+
+test('recurrence edit helpers expose controls for draft or recurring tickets and lock non-draft templates', () => {
+  assert.equal(logic.recurrenceEditVisible({ status: 'draft', editable: true, recurrence: '' }), true);
+  assert.equal(logic.recurrenceEditVisible({ status: 'draft', editable: true, recurrence: 'daily', recurrenceWindowStart: 1, recurrenceWindowEnd: 2 }), true);
+  assert.equal(logic.recurrenceEditVisible({ status: 'followed', editable: false, recurrence: 'daily' }), true);
+  assert.equal(logic.recurrenceEditVisible({ status: 'closed', editable: false, recurrence: 'daily' }), true);
+  assert.equal(logic.recurrenceEditVisible({ status: 'ready', editable: true, recurrence: '' }), false);
+  assert.equal(logic.recurrenceEditVisible(null), false);
+  assert.equal(logic.recurrenceEditable({ status: 'draft', editable: true }), true);
+  assert.equal(logic.recurrenceEditable({ status: 'followed', editable: false }), false);
+  assert.equal(logic.recurrenceEditable({ status: 'closed', editable: false }), false);
+  assert.equal(logic.recurrenceEditable({ status: 'ready', editable: true }), false);
+  assert.equal(logic.recurrenceEditable(null), false);
+});
+
+test('recurrenceView describes a recurring indicator with next window or stopped state', () => {
+  const stopped = logic.recurrenceView({ recurrence: 'daily', status: 'draft', recurrenceWindowStart: 10, recurrenceWindowEnd: 20 });
+  assert.deepEqual(stopped, {
+    visible: true,
+    preset: 'daily',
+    label: 'Daily',
+    active: false,
+    stopped: true,
+    detailKind: 'stopped',
+    windowStart: 10,
+    windowEnd: 20
+  });
+  const active = logic.recurrenceView({ recurrence: 'weekly', status: 'followed', recurrenceWindowStart: 10, recurrenceWindowEnd: 20 });
+  assert.equal(active.visible, true);
+  assert.equal(active.label, 'Weekly');
+  assert.equal(active.active, true);
+  assert.equal(active.stopped, false);
+  assert.equal(active.detailKind, 'next');
+  assert.equal(logic.recurrenceView({ recurrence: 'weekly', status: 'followed', restorable: true }).stopped, true);
+  assert.deepEqual(logic.recurrenceView({ recurrence: '', status: 'ready' }), {
+    visible: false,
+    preset: '',
+    label: '',
+    active: false,
+    stopped: false,
+    detailKind: '',
+    windowStart: 0,
+    windowEnd: 0
+  });
+  const fmt = (ms) => 'T' + ms;
+  assert.equal(logic.recurrenceIndicatorText(stopped, fmt), 'Recurring: Daily \u00b7 Stopped');
+  assert.equal(logic.recurrenceIndicatorText(active, fmt), 'Recurring: Weekly \u00b7 Next T10 \u2013 T20');
+  assert.equal(logic.recurrenceWindowText(stopped, fmt), 'Stopped');
+  assert.equal(logic.recurrenceWindowText(active, fmt), 'T10 \u2013 T20');
+});
+
+test('frontend create and edit dialogs expose recurrence controls and force draft status', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
+  assert.match(createDialog, /<select id="f-recurrence" name="recurrence"><\/select>/);
+  const createStart = createDialog.match(/<input[^>]*id="f-recurrence-start"[^>]*>/);
+  const createEnd = createDialog.match(/<input[^>]*id="f-recurrence-end"[^>]*>/);
+  assert.ok(createStart && createEnd, 'missing create recurrence window inputs');
+  assert.match(createStart[0], /type="datetime-local"/);
+  assert.match(createEnd[0], /type="datetime-local"/);
+
+  const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
+  assert.match(editDialog, /id="t-edit-recurrence-section"/);
+  assert.match(editDialog, /<select id="t-edit-recurrence"><\/select>/);
+  const editStart = editDialog.match(/<input[^>]*id="t-edit-recurrence-start"[^>]*>/);
+  const editEnd = editDialog.match(/<input[^>]*id="t-edit-recurrence-end"[^>]*>/);
+  assert.ok(editStart && editEnd, 'missing edit recurrence window inputs');
+  assert.match(editStart[0], /type="datetime-local"/);
+  assert.match(editEnd[0], /type="datetime-local"/);
+
+  const renderOptions = extractEmbeddedFunction(index, 'function renderRecurrenceOptions() {');
+  const selects = {
+    'f-recurrence': { textContent: '', children: [], appendChild(node) { this.children.push(node); } },
+    't-edit-recurrence': { textContent: '', children: [], appendChild(node) { this.children.push(node); } }
+  };
+  vm.runInNewContext(renderOptions + '\nrenderRecurrenceOptions();', {
+    TicketboxTicketLogic: logic,
+    byId(id) { return selects[id]; },
+    document: { createElement(tag) { return { tag: tag, value: '', textContent: '' }; } }
+  });
+  const expectedOptions = logic.RECURRENCE_OPTIONS.map((option) => [option.value, option.label]);
+  assert.deepEqual(selects['f-recurrence'].children.map((node) => [node.value, node.textContent]), expectedOptions);
+  assert.deepEqual(selects['t-edit-recurrence'].children.map((node) => [node.value, node.textContent]), expectedOptions);
+  assert.match(index, /renderRecurrenceOptions\(\);/);
+
+  const syncCreate = extractEmbeddedFunction(index, 'function syncCreateRecurrenceState(defaultWindow) {');
+  assert.match(syncCreate, /TicketboxTicketLogic\.recurrenceForcesDraft\(preset\)/);
+  assert.match(syncCreate, /applyCreateStatus\('draft'\)/);
+  assert.match(syncCreate, /trigger\.disabled = true/);
+  assert.match(syncCreate, /applyRecurrenceWindowDefaults\('f-recurrence', 'f-recurrence-start', 'f-recurrence-end'\)/);
+  const windowDefaults = extractEmbeddedFunction(index, 'function applyRecurrenceWindowDefaults(presetId, startId, endId) {');
+  assert.match(windowDefaults, /TicketboxTicketLogic\.recurrenceEnsureWindow\(/);
+  const applyStatus = extractEmbeddedFunction(index, 'function applyCreateStatus(value) {');
+  assert.match(applyStatus, /TicketboxTicketLogic\.recurrenceForcesDraft/);
+  assert.match(index, /byId\('f-recurrence'\)\.addEventListener\('change', function \(\) \{\s*syncCreateRecurrenceState\(true\);/);
+  const submitCreate = extractEmbeddedFunction(index, 'async function submitCreate(event) {');
+  assert.match(submitCreate, /TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('f-recurrence'\)\.value,[\s\S]*?byId\('f-recurrence-start'\)\.value,[\s\S]*?byId\('f-recurrence-end'\)\.value\s*\)/);
+  assert.match(submitCreate, /recurrence: recurrence\.recurrence/);
+  assert.match(submitCreate, /recurrenceWindowStart: recurrence\.recurrenceWindowStart/);
+  assert.match(submitCreate, /recurrenceWindowEnd: recurrence\.recurrenceWindowEnd/);
+
+  const renderRecurrence = extractEmbeddedFunction(index, 'function renderEditRecurrence(ticket, preserveFields) {');
+  assert.match(renderRecurrence, /TicketboxTicketLogic\.recurrenceEditVisible\(ticket\)/);
+  assert.match(renderRecurrence, /TicketboxTicketLogic\.recurrenceFormValues\(ticket\)/);
+  const syncEdit = extractEmbeddedFunction(index, 'function syncEditRecurrenceState() {');
+  assert.match(syncEdit, /TicketboxTicketLogic\.recurrenceEditable\(openedTicket\)/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence'\)\.disabled = !editable/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-start'\)\.disabled = !editable/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-end'\)\.disabled = !editable/);
+  const syncEditSelect = extractEmbeddedFunction(index, 'function syncEditRecurrenceSelect() {');
+  assert.match(syncEditSelect, /applyRecurrenceWindowDefaults\('t-edit-recurrence', 't-edit-recurrence-start', 't-edit-recurrence-end'\)/);
+  assert.match(index, /byId\('t-edit-recurrence'\)\.addEventListener\('change', function \(\) \{\s*syncEditRecurrenceSelect\(\);/);
+});
+
+test('frontend lists, cards and View dialog render the recurring indicator and window or stopped state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
+  assert.match(viewDialog, /<dt hidden>Recurrence<\/dt><dd id="v-recurrence" hidden><\/dd>/);
+  assert.match(viewDialog, /<dt hidden>Recurrence Window<\/dt><dd id="v-recurrence-window" hidden><\/dd>/);
+  const renderView = extractEmbeddedFunction(index, 'function renderViewTicket(ticket) {');
+  assert.match(renderView, /TicketboxTicketLogic\.recurrenceView\(ticket\)/);
+  assert.match(renderView, /setDetailRow\('v-recurrence', recurrence\.visible\)/);
+  assert.match(renderView, /byId\('v-recurrence'\)\.textContent = recurrence\.visible \? recurrence\.label : ''/);
+  assert.match(renderView, /TicketboxTicketLogic\.recurrenceWindowText\(recurrence\)/);
+  const indicator = extractEmbeddedFunction(index, 'function recurrenceIndicatorNode(view) {');
+  assert.match(indicator, /view\.visible/);
+  assert.match(indicator, /TicketboxTicketLogic\.recurrenceIndicatorText\(view\)/);
+  assert.match(index, /var recurrence = recurrenceIndicatorNode\(TicketboxTicketLogic\.recurrenceView\(ticket\)\);\s*if \(recurrence\) \{\s*meta\.appendChild\(recurrence\);\s*\}/);
+  assert.match(index, /var recurrenceNode = recurrenceIndicatorNode\(recurrence\);/);
+  assert.match(index, /titleCell\(item\.value, item\.tooltip, item\.unreadBadge, item\.agentStatus, item\.prioritized, item\.recurrence\)/);
+  assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized, recurrence\) \{/);
+});
+
+test('frontend ticket submit and unsaved-edit sync payloads carry recurrence fields', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const fields = extractEmbeddedFunction(index, 'function ticketEditFields() {');
+  assert.match(fields, /var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('t-edit-recurrence'\)\.value,[\s\S]*?byId\('t-edit-recurrence-start'\)\.value,[\s\S]*?byId\('t-edit-recurrence-end'\)\.value,\s*openedTicket\s*\)/);
+  assert.match(fields, /recurrence: recurrence\.recurrence/);
+  const baseline = extractEmbeddedFunction(index, 'function ticketEditBaseline() {');
+  assert.match(baseline, /recurrence: openedTicket\.recurrence \|\| ''/);
+  assert.match(baseline, /recurrenceWindowStart: openedTicket\.recurrenceWindowStart \|\| 0/);
+  assert.match(baseline, /recurrenceWindowEnd: openedTicket\.recurrenceWindowEnd \|\| 0/);
+  const save = extractEmbeddedFunction(index, 'async function saveTicket(ticket) {');
+  assert.match(save, /var fields = ticketEditFields\(\);/);
+  assert.match(save, /recurrence: fields\.recurrence/);
+  assert.match(save, /recurrenceWindowStart: fields\.recurrenceWindowStart/);
+  assert.match(save, /recurrenceWindowEnd: fields\.recurrenceWindowEnd/);
+  const syncTicket = extractEmbeddedFunction(index, 'async function syncTicketEdit(sent) {');
+  assert.match(syncTicket, /recurrence: sent\.recurrence/);
+  assert.match(syncTicket, /recurrenceWindowStart: sent\.recurrenceWindowStart/);
+  assert.match(syncTicket, /recurrenceWindowEnd: sent\.recurrenceWindowEnd/);
+  const syncNew = extractEmbeddedFunction(index, 'async function syncNewTicketEdit(sent) {');
+  assert.match(syncNew, /recurrence: sent\.recurrence/);
+  assert.match(syncNew, /recurrenceWindowStart: sent\.recurrenceWindowStart/);
+  assert.match(syncNew, /recurrenceWindowEnd: sent\.recurrenceWindowEnd/);
+  const newFields = extractEmbeddedFunction(index, 'function newTicketEditFields() {');
+  assert.match(newFields, /var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('f-recurrence'\)\.value,[\s\S]*?byId\('f-recurrence-start'\)\.value,[\s\S]*?byId\('f-recurrence-end'\)\.value\s*\)/);
+  assert.match(newFields, /recurrence: recurrence\.recurrence/);
+});
+
+function makeRecurrenceStorageSandbox(indexSource) {
+  const store = {};
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    console: { warn() {} },
+    window: {
+      localStorage: {
+        getItem(key) {
+          return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null;
+        },
+        setItem(key, value) {
+          store[key] = String(value);
+        },
+        removeItem(key) {
+          delete store[key];
+        }
+      }
+    },
+    storageGet(key) {
+      return window.localStorage.getItem(key);
+    },
+    storageSet(key, value) {
+      window.localStorage.setItem(key, value);
+    },
+    storageRemove(key) {
+      window.localStorage.removeItem(key);
+    },
+    ticketEditKey(recordId) {
+      return 'ticketbox.ticket-edit.' + recordId;
+    },
+    newEditKey(recordId) {
+      return 'ticketbox.new-ticket-edit.' + recordId;
+    },
+    createNewEditId: null
+  };
+  sandbox.window.localStorage.getItem = sandbox.window.localStorage.getItem.bind(sandbox.window.localStorage);
+  const storageGet = (key) => {
+    try {
+      return sandbox.window.localStorage.getItem(key);
+    } catch (e) {
+      return null;
+    }
+  };
+  const storageSet = (key, value) => sandbox.window.localStorage.setItem(key, value);
+  const storageRemove = (key) => sandbox.window.localStorage.removeItem(key);
+  sandbox.storageGet = storageGet;
+  sandbox.storageSet = storageSet;
+  sandbox.storageRemove = storageRemove;
+  return { sandbox, store };
+}
+
+test('frontend unsaved ticket and new-ticket edits round-trip recurrence fields locally and on sync', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const start = new Date(2026, 0, 31, 9, 30).getTime();
+  const end = new Date(2026, 0, 31, 11, 45).getTime();
+
+  const ticketHarness = makeRecurrenceStorageSandbox(index);
+  vm.runInNewContext([
+    extractEmbeddedFunction(index, 'function readStoredTicketEdit(recordId) {'),
+    extractEmbeddedFunction(index, 'function writeStoredTicketEdit(edit) {')
+  ].join('\n\n'), ticketHarness.sandbox);
+  ticketHarness.sandbox.writeStoredTicketEdit({
+    recordId: '20123456789ABCDEFGHJKMNPQR0',
+    ticketId: '20123456789ABCDEFGHJKMNPQR1',
+    title: 'Recurring',
+    home: 'ticketbox',
+    description: 'd',
+    prioritized: false,
+    editedAt: 123,
+    images: [],
+    dirty: true,
+    recurrence: 'monthly',
+    recurrenceWindowStart: start,
+    recurrenceWindowEnd: end
+  });
+  const storedTicket = ticketHarness.sandbox.readStoredTicketEdit('20123456789ABCDEFGHJKMNPQR0');
+  assert.equal(storedTicket.recurrence, 'monthly');
+  assert.equal(storedTicket.recurrenceWindowStart, start);
+  assert.equal(storedTicket.recurrenceWindowEnd, end);
+
+  const newHarness = makeRecurrenceStorageSandbox(index);
+  vm.runInNewContext([
+    extractEmbeddedFunction(index, 'function readStoredNewTicketEdit(recordId) {'),
+    extractEmbeddedFunction(index, 'function writeStoredNewTicketEdit(edit) {')
+  ].join('\n\n'), newHarness.sandbox);
+  newHarness.sandbox.writeStoredNewTicketEdit({
+    recordId: '20123456789ABCDEFGHJKMNPQR2',
+    title: 'New recurring',
+    home: 'ticketbox',
+    description: 'd',
+    status: 'draft',
+    editedAt: 124,
+    images: [],
+    followUpOf: '',
+    dirty: true,
+    recurrence: 'weekly',
+    recurrenceWindowStart: start,
+    recurrenceWindowEnd: end
+  });
+  const storedNew = newHarness.sandbox.readStoredNewTicketEdit('20123456789ABCDEFGHJKMNPQR2');
+  assert.equal(storedNew.recurrence, 'weekly');
+  assert.equal(storedNew.recurrenceWindowStart, start);
+  assert.equal(storedNew.recurrenceWindowEnd, end);
+
+  const localSave = extractEmbeddedFunction(index, 'function saveTicketEditLocal() {');
+  assert.match(localSave, /existing\.recurrence = fields\.recurrence/);
+  assert.match(localSave, /existing\.recurrenceWindowStart = fields\.recurrenceWindowStart/);
+  assert.match(localSave, /existing\.recurrenceWindowEnd = fields\.recurrenceWindowEnd/);
+  const newLocalSave = extractEmbeddedFunction(index, 'function saveNewTicketEditLocal() {');
+  assert.match(newLocalSave, /existing\.recurrence === fields\.recurrence/);
+  assert.match(newLocalSave, /existing\.recurrenceWindowStart === fields\.recurrenceWindowStart/);
+  assert.match(newLocalSave, /existing\.recurrenceWindowEnd === fields\.recurrenceWindowEnd/);
+  const resume = extractEmbeddedFunction(index, 'function resumeTicketEdit() {');
+  assert.match(resume, /TicketboxTicketLogic\.recurrenceFormValues\(edit\)/);
+  const resumeNew = extractEmbeddedFunction(index, 'function resumeNewTicketEdit() {');
+  assert.match(resumeNew, /TicketboxTicketLogic\.recurrenceFormValues\(edit\)/);
+  const storeServerTicket = extractEmbeddedFunction(index, 'function storeServerTicketEdit(server) {');
+  assert.match(storeServerTicket, /recurrence: server\.recurrence \|\| ''/);
+  const storeServerNew = extractEmbeddedFunction(index, 'function storeServerNewTicketEdit(server) {');
+  assert.match(storeServerNew, /recurrence: server\.recurrence \|\| ''/);
 });

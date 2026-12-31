@@ -43,9 +43,29 @@ A **Ticket** whose approach is decided and whose work may start.
 _Avoid_: Planned, approved
 
 **Followed**:
-A **Ticket** an agent has taken up. Its fields are frozen while it is followed; it may finish to
-done, return to ready or draft, or close.
+A **Ticket** an agent has taken up, or a **Recurring Ticket** whose **Recurrence** is active. Its
+fields are frozen while it is followed; an ordinary ticket may finish to done, return to ready or
+draft, or close; a **Recurring Ticket** returns to draft or closes.
 _Avoid_: In progress, claimed, taken
+
+**Recurring Ticket**:
+A **Ticket** that acts as a template for a **Recurrence**. Its **Status** is draft (being configured,
+no schedule runs), followed (the **Recurrence** is active and spawns **Ready** tickets) or closed
+(stopped); a deleted one is stopped too. Restoring one returns it to draft. Each spawned ticket
+copies its title, home, description and **Ticket Images** and starts with no **Recurrence** and no
+**Previous Ticket**.
+_Avoid_: Recurring task, template ticket, cron ticket
+
+**Recurrence**:
+The schedule of a **Recurring Ticket**: a preset (daily, weekly or monthly) and the next
+**Recurrence Window**.
+_Avoid_: Schedule, rule, cron
+
+**Recurrence Window**:
+The start and end time range in which a **Recurrence** spawns its next **Ready** ticket. A
+**Recurrence** spawns at most one ticket per window; a window that ends without spawning is skipped
+and the window advances by the preset period until it reaches the current time or a future time.
+_Avoid_: Slot, period, due time
 
 **Follow-Up Ticket**:
 A **Ticket** created from another **Ticket**'s View dialog, referencing that earlier ticket as its

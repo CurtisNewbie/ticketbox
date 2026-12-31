@@ -143,6 +143,14 @@ func BootstrapServer(embeddedConf string) {
 	); err != nil {
 		miso.EmptyRail().Fatalf("failed to schedule unsaved edit sweep, %v", err)
 	}
+	if err := registerRecurrenceScheduler(
+		sqlite.GetDB,
+		func() int64 { return time.Now().UnixMilli() },
+		miso.ScheduleCron,
+		miso.PostServerBootstrap,
+	); err != nil {
+		miso.EmptyRail().Fatalf("failed to schedule recurring ticket spawner, %v", err)
+	}
 	miso.PreServerBootstrap(web.PrepareWebServer)
 
 	var stopAgentChecker func()

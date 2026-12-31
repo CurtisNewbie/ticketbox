@@ -261,6 +261,13 @@
     { key: 'updatedAt', label: 'Updated At', field: 'updatedAt', kind: CELL_KIND_TIME },
     { key: 'actions', label: 'Actions', field: null, kind: CELL_KIND_ACTIONS }
   ];
+  var RECURRENCE_OPTIONS = [
+    { value: '', label: 'None' },
+    { value: 'daily', label: 'Daily' },
+    { value: 'weekly', label: 'Weekly' },
+    { value: 'monthly', label: 'Monthly' }
+  ];
+  var RECURRENCE_DEFAULT_WINDOW_MS = 60 * 60 * 1000;
 
   function splitLines(text) {
     return text === '' ? [] : text.split('\n');
@@ -5634,11 +5641,205 @@
     return { ok: true, error: null };
   }
 
+  function recurrencePreset(value) {
+    var preset = typeof value === 'string' ? value.trim() : '';
+    for (var i = 0; i < RECURRENCE_OPTIONS.length; i++) {
+      if (RECURRENCE_OPTIONS[i].value === preset && preset !== '') {
+        return preset;
+      }
+    }
+    return '';
+  }
+
+  function recurrencePresetLabel(value) {
+    var preset = recurrencePreset(value);
+    for (var i = 0; i < RECURRENCE_OPTIONS.length; i++) {
+      if (RECURRENCE_OPTIONS[i].value === preset) {
+        return RECURRENCE_OPTIONS[i].label;
+      }
+    }
+    return RECURRENCE_OPTIONS[0].label;
+  }
+
+  function recurrenceForcesDraft(value) {
+    return recurrencePreset(value) !== '';
+  }
+
+  function recurrenceMillis(value) {
+    var n = typeof value === 'number' ? value : Number(value);
+    if (!isFinite(n) || n <= 0) {
+      return 0;
+    }
+    return Math.floor(n);
+  }
+
+  function recurrenceData(source) {
+    var s = source && typeof source === 'object' ? source : {};
+    var preset = recurrencePreset(s.recurrence);
+    if (preset === '') {
+      return { recurrence: '', recurrenceWindowStart: 0, recurrenceWindowEnd: 0 };
+    }
+    return {
+      recurrence: preset,
+      recurrenceWindowStart: recurrenceMillis(s.recurrenceWindowStart),
+      recurrenceWindowEnd: recurrenceMillis(s.recurrenceWindowEnd)
+    };
+  }
+
+  function recurrenceFieldsEqual(a, b) {
+    var left = recurrenceData(a);
+    var right = recurrenceData(b);
+    return left.recurrence === right.recurrence &&
+      left.recurrenceWindowStart === right.recurrenceWindowStart &&
+      left.recurrenceWindowEnd === right.recurrenceWindowEnd;
+  }
+
+  function pad2(value) {
+    return value < 10 ? '0' + value : String(value);
+  }
+
+  function datetimeLocalValue(ms) {
+    var value = Number(ms);
+    if (!isFinite(value) || value <= 0) {
+      return '';
+    }
+    var date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) +
+      'T' + pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+  }
+
+  function datetimeLocalToMillis(value) {
+    if (typeof value !== 'string' || value.trim() === '') {
+      return 0;
+    }
+    var time = new Date(value).getTime();
+    if (!isFinite(time) || time <= 0) {
+      return 0;
+    }
+    return time;
+  }
+
+  function recurrenceWindowMillis(local, saved) {
+    var savedMillis = recurrenceMillis(saved);
+    if (savedMillis > 0 && typeof local === 'string' && local === datetimeLocalValue(savedMillis)) {
+      return savedMillis;
+    }
+    return datetimeLocalToMillis(local);
+  }
+
+  function recurrencePayload(preset, startLocal, endLocal, baseline) {
+    var value = recurrencePreset(preset);
+    if (value === '') {
+      return { recurrence: '', recurrenceWindowStart: 0, recurrenceWindowEnd: 0 };
+    }
+    var saved = baseline && typeof baseline === 'object' ? baseline : {};
+    return {
+      recurrence: value,
+      recurrenceWindowStart: recurrenceWindowMillis(startLocal, saved.recurrenceWindowStart),
+      recurrenceWindowEnd: recurrenceWindowMillis(endLocal, saved.recurrenceWindowEnd)
+    };
+  }
+
+  function recurrenceEnsureWindow(preset, startLocal, endLocal, now) {
+    var value = recurrencePreset(preset);
+    if (value === '') {
+      return { startLocal: '', endLocal: '' };
+    }
+    var start = typeof startLocal === 'string' ? startLocal : '';
+    var end = typeof endLocal === 'string' ? endLocal : '';
+    if (start !== '' || end !== '') {
+      return { startLocal: start, endLocal: end };
+    }
+    var base = typeof now === 'number' && isFinite(now) ? now : Date.now();
+    return {
+      startLocal: datetimeLocalValue(base),
+      endLocal: datetimeLocalValue(base + RECURRENCE_DEFAULT_WINDOW_MS)
+    };
+  }
+
+  function recurrenceFormValues(source) {
+    var data = recurrenceData(source);
+    return {
+      preset: data.recurrence,
+      startLocal: datetimeLocalValue(data.recurrenceWindowStart),
+      endLocal: datetimeLocalValue(data.recurrenceWindowEnd)
+    };
+  }
+
+  function recurrenceEditVisible(ticket) {
+    if (!ticket) {
+      return false;
+    }
+    return recurrenceData(ticket).recurrence !== '' ||
+      (ticket.status === 'draft' && ticket.editable === true);
+  }
+
+  function recurrenceEditable(ticket) {
+    return !!ticket && ticket.status === 'draft' && ticket.editable === true;
+  }
+
+  function recurrenceView(ticket) {
+    var data = recurrenceData(ticket);
+    if (data.recurrence === '') {
+      return {
+        visible: false,
+        preset: '',
+        label: '',
+        active: false,
+        stopped: false,
+        detailKind: '',
+        windowStart: 0,
+        windowEnd: 0
+      };
+    }
+    var active = !!ticket && ticket.status === 'followed' && !ticket.restorable && !ticket.deleted;
+    return {
+      visible: true,
+      preset: data.recurrence,
+      label: recurrencePresetLabel(data.recurrence),
+      active: active,
+      stopped: !active,
+      detailKind: active ? 'next' : 'stopped',
+      windowStart: data.recurrenceWindowStart,
+      windowEnd: data.recurrenceWindowEnd
+    };
+  }
+
+  function recurrenceTimeFormatter(formatter) {
+    return typeof formatter === 'function' ? formatter : formatShortTime;
+  }
+
+  function recurrenceWindowText(view, formatter) {
+    if (!view || !view.visible) {
+      return '';
+    }
+    if (view.stopped) {
+      return 'Stopped';
+    }
+    var fmt = recurrenceTimeFormatter(formatter);
+    return fmt(view.windowStart) + ' \u2013 ' + fmt(view.windowEnd);
+  }
+
+  function recurrenceIndicatorText(view, formatter) {
+    if (!view || !view.visible) {
+      return '';
+    }
+    if (view.stopped) {
+      return 'Recurring: ' + view.label + ' \u00b7 Stopped';
+    }
+    var fmt = recurrenceTimeFormatter(formatter);
+    return 'Recurring: ' + view.label + ' \u00b7 Next ' + fmt(view.windowStart) + ' \u2013 ' + fmt(view.windowEnd);
+  }
+
   function fieldsMatch(fields, saved) {
     return fields.title === saved.title &&
       fields.home === saved.home &&
       fields.description === saved.description &&
-      !!fields.prioritized === !!saved.prioritized;
+      !!fields.prioritized === !!saved.prioritized &&
+      recurrenceFieldsEqual(fields, saved);
   }
 
   function statusChangeOutcome(fields, saved) {
@@ -5742,6 +5943,10 @@
         cell.unreadBadge = unreadBadgeView(deleted ? 0 : source.unreadCommentCount);
         var statusView = agentRowSessionStatusView(source.agentAttachment, deleted);
         cell.agentStatus = statusView.visible ? statusView : null;
+        var recurrence = recurrenceView(source);
+        if (recurrence.visible) {
+          cell.recurrence = recurrence;
+        }
       }
       return cell;
     });
@@ -7707,6 +7912,22 @@
     agentAttachmentsChangedTicketIds: agentAttachmentsChangedTicketIds,
     spawnRowSelection: spawnRowSelection,
     reconcileSpawnSelection: reconcileSpawnSelection,
+    RECURRENCE_OPTIONS: RECURRENCE_OPTIONS,
+    recurrencePreset: recurrencePreset,
+    recurrencePresetLabel: recurrencePresetLabel,
+    recurrenceForcesDraft: recurrenceForcesDraft,
+    recurrenceData: recurrenceData,
+    recurrenceFieldsEqual: recurrenceFieldsEqual,
+    datetimeLocalValue: datetimeLocalValue,
+    datetimeLocalToMillis: datetimeLocalToMillis,
+    recurrencePayload: recurrencePayload,
+    recurrenceEnsureWindow: recurrenceEnsureWindow,
+    recurrenceFormValues: recurrenceFormValues,
+    recurrenceEditVisible: recurrenceEditVisible,
+    recurrenceEditable: recurrenceEditable,
+    recurrenceView: recurrenceView,
+    recurrenceWindowText: recurrenceWindowText,
+    recurrenceIndicatorText: recurrenceIndicatorText,
     fieldsMatch: fieldsMatch,
     statusChangeOutcome: statusChangeOutcome,
     rowActions: rowActions,
