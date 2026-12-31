@@ -238,6 +238,39 @@ ordered by canonical directory ascending. Report a worktree after creating it an
 repository before or after modifying it, so branch comparisons see every repository the session
 touches.
 
+## Spawn a new chat
+
+To start a new ticketless Agent Chat with an initial message, call `POST /ticket/agent-chats/new`.
+The new chat is a root Agent Chat that runs at the Home Option's current absolute path and appears
+in the Agents tab. Pass the active Home Option name in `home` — matched case-insensitively — and
+the first message in `text`. When unsure which Home Option to use, list active ones with
+`GET /home-option/list?page=1&size=50` and ask the user which one to use.
+
+The server prepends the builtin Ticketbox prompt, and the Home Option's extra prompt when non-empty,
+to the first user text, so send only the task text. `text` may be empty only when `imageIds` is
+non-empty: up to 20 unbound Ticket Image ids sent in order. When set, `messageId` must start with
+`msg_`.
+
+```sh
+curl -sk -X POST 'https://127.0.0.1:7788/ticket/agent-chats/new' \
+  -H 'Content-Type: application/json' \
+  -d '{"home":"ticketbox","text":"Continue the work described in the handoff."}'
+```
+
+`data` carries `sessionId`, `agent`, `home`, `tmuxSession`, `windowName` and `messageId`. When the
+chat launches but the first message cannot be delivered, the call still succeeds, returns the launch
+fields with an empty `messageId`, and sets `messageErrorCode` and `messageError` using the send
+failure codes, for example `AGENT_SEND_FAILED`; the chat stays created and listed, so report the
+failure instead of calling the endpoint again. The endpoint needs the OpenCode service, `tmux` and
+`opencode` on `PATH`, an existing tmux session, and an active Home Option whose absolute path
+exists.
+
+To hand off work to a new chat, run the `handoff` skill first so it writes the handoff document in
+the temporary directory, then spawn the new chat and point its initial message at that absolute path
+and the skills the document suggests, for example
+`Read the handoff document at /path/to/handoff.md, load the suggested skills it names, and continue
+the work.`
+
 ## Create draft tickets for the user
 
 Creating a ticket is not part of the pick-up workflow. Do it only when the user explicitly asks you
@@ -295,6 +328,7 @@ curl -sk -X POST 'https://127.0.0.1:7788/ticket/create' \
 | `POST /ticket/image` (multipart `file`) | upload an unbound Ticket Image (PNG, JPEG, GIF, WebP up to 10 MiB) |
 | `GET /ticket/image?id=<imageId>` | download a Ticket Image's raw bytes, including comment images |
 | `POST /ticket/agent-chats/repositories` `{sessionId, directories}` | report worktree or repository directories for the root Agent Chat so Branch diff includes them; duplicates are safe and subagents do not report |
+| `POST /ticket/agent-chats/new` `{home, text, imageIds?, messageId?}` | spawn a new ticketless Agent Chat with its first message; used to hand off work to a new chat |
 
 ## Ticket Images
 
@@ -380,11 +414,13 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
   or over-512-character `title` or `home`, a missing `status`, or a `status` other than `draft` or
   `ready`. `/ticket/status`: an unknown target status, or a remark on a move that takes
   none. `/ticket/comments`, `/ticket/comment`, `/ticket/comment/update` and `/ticket/comment/delete`:
-  a blank ticket id. `/ticket/comment`: empty content with no images, a `source` other than `agent`
-  or `user`, more than 20 images, a blank or duplicate image id, or an image already attached to a
-  ticket description or another comment. `/ticket/comment/update`: blank comment id, empty content
-  with no resulting images, more than 20 images, a blank or duplicate image id, or an image already
-  attached to a ticket description or another comment. `/ticket/comment/delete`: blank comment id.
+  a blank ticket id. `/ticket/comment`: empty content with no images or a `source` other than `agent`
+  or `user`. `/ticket/comment/update`: blank comment id or empty content with no resulting images.
+  `/ticket/comment/delete`: blank comment id. `/ticket/agent-chats/new`: a blank `home`, a blank
+  `text` with no images, or a `messageId` not starting with `msg_`. Image ids on `/ticket/comment`,
+  `/ticket/comment/update` and `/ticket/agent-chats/new` also fail with `VALIDATION_FAILED` for more
+  than 20 images, a blank or duplicate image id, or an image already attached to a ticket
+  description or another comment.
 - `INVALID_TRANSITION` — the target is not in the ticket's `nextStatuses`, most often `ready → done`.
 - `TICKET_READ_ONLY` — `/ticket/update` on a followed, done, closed or deleted ticket; any status move
   on a `done` or deleted ticket; on a `closed` ticket anything but reopening to draft;
@@ -395,13 +431,21 @@ Print `errorCode` and `msg` as they come back rather than guessing at a cause.
 - `COMMENT_NOT_FOUND` — `/ticket/comment/update` or `/ticket/comment/delete` named a comment id that
   does not exist on that ticket.
 - `TICKET_IMAGE_NOT_FOUND` — `/ticket/image` was asked for an image id that does not exist,
-  `/ticket/comment` or `/ticket/comment/update` named an unknown image id. `/ticket/image` also
-  returns `VALIDATION_FAILED` for a missing id.
+  `/ticket/comment`, `/ticket/comment/update` or `/ticket/agent-chats/new` named an unknown image id.
+  `/ticket/image` also returns `VALIDATION_FAILED` for a missing id.
 - `AGENT_CHAT_NOT_FOUND` — `POST /ticket/agent-chats/repositories` named an unknown session,
   including a subagent session id; only the root Agent Chat session id is accepted.
 - `AGENT_CHAT_FAILED` — `POST /ticket/agent-chats/repositories` could not run Git to resolve a
   reported directory. `VALIDATION_FAILED` on the same endpoint means a blank session id, an empty
   directory list, or a blank, relative, missing, non-directory or non-Git directory.
+- `AGENT_SERVICE_UNAVAILABLE` — `POST /ticket/agent-chats/new` could not read the OpenCode service
+  endpoint, could not reach the service, or the service rejected authentication.
+- `SPAWN_HOME_NOT_FOUND` / `SPAWN_PATH_MISSING` / `SPAWN_PATH_INVALID` / `SPAWN_TMUX_UNAVAILABLE` /
+  `SPAWN_NO_TMUX_SESSION` / `SPAWN_OPENCODE_UNAVAILABLE` / `SPAWN_FAILED` —
+  `POST /ticket/agent-chats/new` launch failures: no active Home Option matches `home`; the Home
+  Option has no absolute path, or its path is invalid or not a directory; tmux or opencode cannot be
+  resolved, or no tmux session exists; another launch step failed, such as loading the Home Option,
+  pre-creating the OpenCode session, creating the tmux window or recording the Agent Chat.
 
 ## Rules
 
