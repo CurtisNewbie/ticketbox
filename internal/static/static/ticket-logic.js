@@ -4447,6 +4447,16 @@
       loading !== true;
   }
 
+  function agentChatLoadOlderWaitMs(now, lastActivityAt, idleMs) {
+    var last = finiteNumber(lastActivityAt);
+    var idle = finiteNumber(idleMs);
+    if (last <= 0 || idle <= 0) {
+      return 0;
+    }
+    var remaining = idle - (finiteNumber(now) - last);
+    return remaining > 0 ? remaining : 0;
+  }
+
   function agentChatAtBottom(scrollTop, scrollHeight, clientHeight) {
     var top = finiteNumber(scrollTop);
     var height = finiteNumber(scrollHeight);
@@ -7574,6 +7584,7 @@
     agentChatPruneLive: agentChatPruneLive,
     agentChatMergeLiveMessages: agentChatMergeLiveMessages,
     agentChatLoadOlderDue: agentChatLoadOlderDue,
+    agentChatLoadOlderWaitMs: agentChatLoadOlderWaitMs,
     agentChatScrollAnchor: agentChatScrollAnchor,
     agentChatAtBottom: agentChatAtBottom,
     agentChatQuestionStartScrollTop: agentChatQuestionStartScrollTop,

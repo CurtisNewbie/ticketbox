@@ -7995,6 +7995,12 @@ test('agent chat message helpers normalize pages, merge older cursors and valida
   assert.equal(logic.agentChatLoadOlderDue(0, 48, null, false), false);
   assert.equal(logic.agentChatLoadOlderDue(0, 48, '   ', false), false);
 
+  assert.equal(logic.agentChatLoadOlderWaitMs(2000, 0, 150), 0);
+  assert.equal(logic.agentChatLoadOlderWaitMs(2000, 1950, 150), 100);
+  assert.equal(logic.agentChatLoadOlderWaitMs(2000, 1900, 150), 50);
+  assert.equal(logic.agentChatLoadOlderWaitMs(2000, 1850, 150), 0);
+  assert.equal(logic.agentChatLoadOlderWaitMs(2000, 1000, 150), 0);
+
   assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_a' }, false), { visible: true, disabled: false });
   assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: 'ses_a' }, true), { visible: true, disabled: true });
   assert.deepEqual(logic.agentChatButtonState({ agentChatSessionId: '  ' }, false), { visible: false, disabled: true });
@@ -9110,7 +9116,12 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /setAttribute\('target', '_blank'\)/);
   assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
   assert.equal(/addEventListener\('click', loadOlderAgentChat\)/.test(index), false, 'older-messages button click handler must be removed');
-  assert.match(index, /addEventListener\('scroll', maybeLoadOlderAgentChat\)/);
+  assert.match(index, /var AGENT_CHAT_LOAD_OLDER_IDLE_MS = 150;/);
+  assert.match(
+    index,
+    /\['scroll', 'wheel', 'touchmove'\]\.forEach\(function \(eventName\) \{[\s\S]*?noteAgentChatScrollActivity\(\);[\s\S]*?maybeLoadOlderAgentChat\(\);[\s\S]*?\}, options\);/
+  );
+  assert.match(index, /function maybeLoadOlderAgentChat\(\) \{[\s\S]*?TicketboxTicketLogic\.agentChatLoadOlderWaitMs\(/);
   assert.match(index, /addEventListener\('click', function \(\) \{\s*if \(agentChatState\.terminalErrorMessage\) \{\s*runAgentChatTerminalAction\(openedAgentChatSessionId\);\s*return;\s*\}\s*loadAgentChat\(openedAgentChatSessionId, false\);\s*\}\)/);
   assert.match(index, /openAgentChat\(view\.sessionId\)/);
   assert.match(index, /function openTicketAgentChat\(/);
@@ -18298,6 +18309,7 @@ test('embedded Agent Chat ignores scroll-up loading away from the top, without a
       }
       c.clientHeight = 300;
       sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.AGENT_CHAT_LOAD_OLDER_IDLE_MS = 150;
       sb.openedAgentChatSessionId = 'ses_a';
       sb.agentChatSeq = 0;
       sb.agentChatState = {
@@ -18349,6 +18361,7 @@ test('embedded Agent Chat loads older messages near the top, keeps the visible m
       });
       c.clientHeight = 300;
       sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.AGENT_CHAT_LOAD_OLDER_IDLE_MS = 150;
       sb.openedAgentChatSessionId = 'ses_a';
       sb.agentChatSeq = 0;
       sb.agentChatState = {
@@ -18401,6 +18414,77 @@ test('embedded Agent Chat loads older messages near the top, keeps the visible m
   assert.equal(errors.length, 0);
 });
 
+test('embedded Agent Chat waits for scroll input to settle before loading older messages', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const requests = [];
+  let now = 1000;
+  const timers = [];
+  const { container, sandbox } = makeAgentChatScrollHarness(index, {
+    entrySignatures: [
+      'function maybeLoadOlderAgentChat() {',
+      'async function loadOlderAgentChat() {',
+      'function clearAgentChatOlderLoadTimer() {',
+      'function noteAgentChatScrollActivity() {'
+    ],
+    filename: 'index.htm#agent-chat-scroll-idle',
+    setup(sb, c) {
+      c.clientHeight = 300;
+      sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.AGENT_CHAT_LOAD_OLDER_IDLE_MS = 150;
+      sb.openedAgentChatSessionId = 'ses_a';
+      sb.agentChatSeq = 0;
+      sb.Date = { now: () => now };
+      sb.setTimeout = (fn, ms) => {
+        const timer = { fn, ms, cleared: false };
+        timers.push(timer);
+        return timer;
+      };
+      sb.clearTimeout = (timer) => {
+        if (timer) timer.cleared = true;
+      };
+      sb.agentChatState = {
+        messages: [],
+        nextCursor: 'older-token',
+        loadingOlder: false,
+        olderScrollActivityAt: 0,
+        olderLoadTimer: null,
+        pendingForms: [],
+        settledForms: []
+      };
+      sb.syncAgentChatForms = function () {};
+      sb.renderAgentChatError = function () {};
+      sb.updateAgentChatControls = function () {};
+      sb.renderAgentChatMessages = function () {};
+      sb.syncAgentChatScroll = function () {};
+      sb.captureAgentChatScrollAnchor = function () { return null; };
+      sb.requestData = function (url) {
+        requests.push(url);
+        return new Promise(function () {});
+      };
+    }
+  });
+  container.scrollTop = 0;
+  sandbox.noteAgentChatScrollActivity();
+  sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 0, 'active scroll input must defer the older-page request');
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 150);
+
+  now = 1050;
+  sandbox.noteAgentChatScrollActivity();
+  sandbox.maybeLoadOlderAgentChat();
+  assert.equal(requests.length, 0, 'new scroll input must restart the idle wait');
+  assert.equal(timers[0].cleared, true);
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1].ms, 150);
+
+  now = 1200;
+  timers[1].fn();
+  assert.equal(requests.length, 1, 'older-page request starts once scroll input settles');
+  assert.equal(requests[0], '/ticket/agent-chats/messages?sessionId=ses_a&cursor=older-token');
+  assert.equal(sandbox.agentChatState.loadingOlder, true);
+});
+
 test('embedded Agent Chat shows the error row after an older-page failure and allows a later scroll to retry', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const failures = [];
@@ -18414,6 +18498,7 @@ test('embedded Agent Chat shows the error row after an older-page failure and al
       }
       c.clientHeight = 300;
       sb.AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+      sb.AGENT_CHAT_LOAD_OLDER_IDLE_MS = 150;
       sb.openedAgentChatSessionId = 'ses_a';
       sb.agentChatSeq = 0;
       sb.agentChatState = {

@@ -3997,6 +3997,8 @@
       historyAvailable: false,
       unavailable: false,
       loadingOlder: false,
+      olderScrollActivityAt: 0,
+      olderLoadTimer: null,
       live: TicketboxTicketLogic.agentChatEmptyLive(),
       sending: false,
       cancelPending: false,
@@ -4713,6 +4715,7 @@
   var HOME_OPTION_DEBOUNCE_MS = 300;
   var VIEW_COPY_FEEDBACK_MS = 1500;
   var AGENT_CHAT_LOAD_OLDER_DISTANCE_PX = 48;
+  var AGENT_CHAT_LOAD_OLDER_IDLE_MS = 150;
   var IMAGE_PREVIEW_SWIPE_MIN_PX = 40;
   var imagePreviewState = null;
   var imagePreviewTouchStart = null;
@@ -10640,6 +10643,9 @@
     agentChatEntrySeq++;
     agentChatSeq++;
     clearAgentChatEscapeArm(agentChatState);
+    if (typeof resetAgentChatOlderLoadGate === 'function') {
+      resetAgentChatOlderLoadGate();
+    }
     agentChatState = newAgentChatState();
     clearAgentChatCommands();
     if (typeof clearAgentChatModelPicker === 'function') {
@@ -10731,6 +10737,9 @@
     agentChatEntrySeq++;
     agentChatSeq++;
     clearAgentChatEscapeArm(agentChatState);
+    if (typeof resetAgentChatOlderLoadGate === 'function') {
+      resetAgentChatOlderLoadGate();
+    }
     agentChatState = newAgentChatState();
     clearAgentChatCommands();
     if (typeof clearAgentChatModelPicker === 'function') {
@@ -10890,6 +10899,23 @@
     }
   }
 
+  function clearAgentChatOlderLoadTimer() {
+    if (agentChatState.olderLoadTimer !== null) {
+      clearTimeout(agentChatState.olderLoadTimer);
+      agentChatState.olderLoadTimer = null;
+    }
+  }
+
+  function noteAgentChatScrollActivity() {
+    agentChatState.olderScrollActivityAt = Date.now();
+    clearAgentChatOlderLoadTimer();
+  }
+
+  function resetAgentChatOlderLoadGate() {
+    clearAgentChatOlderLoadTimer();
+    agentChatState.olderScrollActivityAt = 0;
+  }
+
   function maybeLoadOlderAgentChat() {
     var container = byId('agent-chat-messages');
     if (!container || !TicketboxTicketLogic.agentChatLoadOlderDue(
@@ -10898,6 +10924,19 @@
       agentChatState.nextCursor,
       agentChatState.loadingOlder
     )) {
+      return;
+    }
+    var wait = TicketboxTicketLogic.agentChatLoadOlderWaitMs(
+      Date.now(),
+      agentChatState.olderScrollActivityAt,
+      AGENT_CHAT_LOAD_OLDER_IDLE_MS
+    );
+    if (wait > 0) {
+      clearAgentChatOlderLoadTimer();
+      agentChatState.olderLoadTimer = setTimeout(function () {
+        agentChatState.olderLoadTimer = null;
+        maybeLoadOlderAgentChat();
+      }, wait);
       return;
     }
     return loadOlderAgentChat();
@@ -10948,6 +10987,9 @@
   }
 
   function closeAgentChat() {
+    if (typeof resetAgentChatOlderLoadGate === 'function') {
+      resetAgentChatOlderLoadGate();
+    }
     clearAgentChatCommands();
     if (typeof clearAgentChatModelPicker === 'function') {
       clearAgentChatModelPicker();
@@ -18639,7 +18681,13 @@
       onImageDrop(event, agentChatImageFlow, agentChatInput);
     });
     byId('agent-chat-messages').addEventListener('scroll', syncAgentChatFollowBottom);
-    byId('agent-chat-messages').addEventListener('scroll', maybeLoadOlderAgentChat);
+    ['scroll', 'wheel', 'touchmove'].forEach(function (eventName) {
+      var options = eventName === 'scroll' ? undefined : { passive: true };
+      byId('agent-chat-messages').addEventListener(eventName, function () {
+        noteAgentChatScrollActivity();
+        maybeLoadOlderAgentChat();
+      }, options);
+    });
     initAgentChatJumpPill();
     initAgentChatPrevUserButton();
     if (typeof ResizeObserver !== 'undefined') {
