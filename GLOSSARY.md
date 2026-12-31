@@ -230,6 +230,13 @@ A question from an opencode agent's question tool, shown inside its **Agent Chat
 read-only record of the question and its answer or dismissal.
 _Avoid_: Question dialog, question prompt, form
 
+**Prototype Hint**:
+An automatic line appended by the ticket box to one user prompt in an **Agent Chat**, pointing the
+agent to the ticketbox skill for prototyping. It is a `Hint` when the user's own message matches a
+prototyping keyword, and a `Suggestion` when the agent's message or **Question Form** matched and
+the user replied. An **Agent Chat** receives at most one **Prototype Hint** in its lifetime.
+_Avoid_: Prototype prompt, prototype reminder, hint message
+
 **Compaction**:
 An opencode session summary recorded when the user runs `/compact`; shown in its **Agent Chat** as a
 read-only card with the summary.

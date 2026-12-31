@@ -160,6 +160,7 @@ func TestAgentChatSendEndpointOmitsModelPickerForOtherSends(t *testing.T) {
 	oc := newWebFakeOpenCode(t)
 	installWebServiceFile(t, oc)
 	seedWebAgentChat(t, "ses_web_models_other")
+	markWebAgentChatHinted(t, "ses_web_models_other")
 	oc.set(func(f *webFakeOpenCode) {
 		f.sessions = []webFakeOpenCodeSession{{ID: "ses_web_models_other", Directory: "/dir-other"}}
 	})

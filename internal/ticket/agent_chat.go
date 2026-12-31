@@ -29,6 +29,7 @@ type AgentChat struct {
 	SessionId            string    `json:"sessionId" gorm:"not null;uniqueIndex"`
 	Agent                string    `json:"agent" gorm:"not null;default:'opencode'"`
 	Unread               bool      `json:"unread" gorm:"not null;default:false"`
+	PrototypeHintSent    bool      `json:"-" gorm:"not null;default:false"`
 	Home                 string    `json:"home" gorm:"not null;default:''"`
 	TmuxSession          string    `json:"tmuxSession" gorm:"not null;default:''"`
 	TmuxWindowId         string    `json:"tmuxWindowId" gorm:"not null;default:''"`
@@ -199,6 +200,26 @@ func loadAgentChatUnread(rail miso.Rail, db *gorm.DB, sessionId string) (bool, b
 		return false, false, errs.Wrapf(err, "failed to load Agent Chat %s", sessionId)
 	}
 	return row.Unread, n > 0, nil
+}
+
+func LockAgentChat(sessionId string) func() {
+	return agentChatLocks.Lock(strings.TrimSpace(sessionId))
+}
+
+func MarkAgentChatPrototypeHintSent(rail miso.Rail, db *gorm.DB, sessionId string) error {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return nil
+	}
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableAgentChat).
+		Eq("session_id", id).
+		NotInsertModelFields().
+		Set("prototype_hint_sent", true).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to mark Prototype Hint sent for Agent Chat %s", id)
+	}
+	return nil
 }
 
 func ListKnownAgentSessionIds(rail miso.Rail, db *gorm.DB) (map[string]bool, error) {

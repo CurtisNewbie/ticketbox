@@ -82,12 +82,16 @@ func SendAgentChatMessage(rail miso.Rail, db *gorm.DB, sessionId, text, messageI
 	if !ok {
 		return AgentChatSendResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
-	return deliverAgentChatMessage(rail, db, endpoint, id, agentChatMessage{
+	message := agentChatMessage{
 		content:   content,
 		messageId: clientMessageId,
 		imageIds:  imageIds,
 		images:    images,
-	})
+	}
+	if isPrototypeHintEligiblePrompt(message.content, len(message.images) > 0) {
+		return deliverAgentChatPromptWithHint(rail, db, endpoint, id, message)
+	}
+	return deliverAgentChatMessage(rail, db, endpoint, id, message)
 }
 
 func loadAgentChatImagesForSend(rail miso.Rail, db *gorm.DB, imageIds []string) ([]ticket.ImageDownload, error) {

@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/miso"
+	"gorm.io/gorm"
 )
 
 const (
@@ -44,7 +46,7 @@ type AgentChatFormResult struct {
 	FormId    string `json:"formId"`
 }
 
-func ReplyAgentChatForm(rail miso.Rail, sessionId, formId string, answer map[string]any) (AgentChatFormResult, error) {
+func ReplyAgentChatForm(rail miso.Rail, db *gorm.DB, sessionId, formId string, answer map[string]any) (AgentChatFormResult, error) {
 	sid, fid, err := validateAgentChatFormTarget(sessionId, formId)
 	if err != nil {
 		return AgentChatFormResult{}, err
@@ -56,8 +58,19 @@ func ReplyAgentChatForm(rail miso.Rail, sessionId, formId string, answer map[str
 	if !ok {
 		return AgentChatFormResult{}, codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
 	}
+	unlock := ticket.LockAgentChat(sid)
+	defer unlock()
+	found, hinted := agentChatHintState(rail, db, sid)
+	shouldSuggest := found && !hinted && prototypeHintEvidenceMatches(rail, endpoint, sid, fid)
 	if err := proxyOpenCodeForm(endpoint, http.MethodPost, sid, fid, openCodeFormActionReply, answer); err != nil {
 		return AgentChatFormResult{}, err
+	}
+	if shouldSuggest {
+		markPrototypeHintSent(rail, db, sid)
+		_, err := deliverAgentChatMessage(rail, db, endpoint, sid, agentChatMessage{content: prototypeSuggestionPrompt})
+		if err != nil {
+			rail.Warnf("Failed to send Prototype Hint suggestion follow-up for Agent Chat %s: %v", sid, err)
+		}
 	}
 	return AgentChatFormResult{SessionId: sid, FormId: fid}, nil
 }

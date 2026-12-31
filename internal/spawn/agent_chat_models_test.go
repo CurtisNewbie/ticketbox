@@ -244,6 +244,7 @@ func TestSendAgentChatMessageModelsWithImageStaysPlainPrompt(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	oc := newFakeAgentChatSendOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)

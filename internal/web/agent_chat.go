@@ -404,7 +404,7 @@ func ReplyAgentChatForm(inb *miso.Inbound, req ReplyAgentChatFormReq) (spawn.Age
 			return spawn.AgentChatFormResult{}, errs.NewErrfCode(spawn.ErrCodeValidationFailed, "A valid answer map is required")
 		}
 	}
-	return spawn.ReplyAgentChatForm(inb.Rail(), req.SessionId, req.FormId, answer)
+	return spawn.ReplyAgentChatForm(inb.Rail(), sqlite.GetDB(), req.SessionId, req.FormId, answer)
 }
 
 // misoapi-http: POST /ticket/agent-chats/forms/dismiss

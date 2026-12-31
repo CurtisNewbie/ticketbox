@@ -166,6 +166,7 @@ func TestSendAgentChatMessagePostsSteerResumePromptAndReturnsAdmittedId(t *testi
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	oc := newFakeAgentChatSendOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -216,6 +217,7 @@ func TestSendAgentChatMessageForwardsClientMessageIdToPromptPayloads(t *testing.
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	oc := newFakeAgentChatSendOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -396,6 +398,7 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	oc := newFakeAgentChatSendOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -493,6 +496,13 @@ func TestSendAgentChatMessageMapsValidationMissingRowAndOpencodeFailuresWithoutR
 	assertCode("connection refused", err, ErrCodeAgentServiceUnavailable)
 }
 
+func markAgentChatHinted(t *testing.T, db *gorm.DB, sessionId string) {
+	t.Helper()
+	if err := db.Model(&ticket.AgentChat{}).Where("session_id = ?", sessionId).Update("prototype_hint_sent", true).Error; err != nil {
+		t.Fatalf("mark Agent Chat %s hinted: %v", sessionId, err)
+	}
+}
+
 func uploadAgentChatSendImage(t *testing.T, rail miso.Rail, db *gorm.DB, filename string, data []byte) ticket.TicketImage {
 	t.Helper()
 	img, err := ticket.UploadImage(rail, db, ticket.UploadImageParam{Filename: filename, Data: data})
@@ -506,6 +516,7 @@ func TestSendAgentChatMessageWithImagesPostsOrderedFilesDeletesStagedImagesAndRe
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	oc := newFakeAgentChatSendOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -597,6 +608,7 @@ func TestSendAgentChatMessageImageOnlyAndSlashTextWithImagesSendNormalPrompt(t *
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	oc := newFakeAgentChatSendOpenCode(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)

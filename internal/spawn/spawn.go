@@ -226,7 +226,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	if home == "" {
 		return NewChatResult{}, codedErr(ErrCodeValidationFailed, "Home is required")
 	}
-	content, clientMessageId, err := validateAgentChatMessage(p.Text, p.MessageId, p.ImageIds)
+	userContent, clientMessageId, err := validateAgentChatMessage(p.Text, p.MessageId, p.ImageIds)
 	if err != nil {
 		return NewChatResult{}, err
 	}
@@ -238,7 +238,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 	if err != nil {
 		return NewChatResult{}, err
 	}
-	content = agentChatFirstMessage(launch.option.ExtraPrompt, content)
+	content := agentChatFirstMessage(launch.option.ExtraPrompt, userContent)
 	homeSnapshot := strings.TrimSpace(launch.option.Name)
 	windowName := fmt.Sprintf("%s-%s", homeSnapshot, shortId(launch.sessionId))
 	endpoint, ok := readOpenCodeEndpoint(rail)
@@ -276,15 +276,25 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 		WindowName:  windowName,
 		MessageText: content,
 	}
-	delivered, err := deliverAgentChatMessage(rail, db, endpoint, launch.sessionId, agentChatMessage{
-		content:   content,
+	unlock := ticket.LockAgentChat(launch.sessionId)
+	defer unlock()
+	line := ""
+	if isPrototypeHintEligiblePrompt(userContent, len(images) > 0) && prototypeKeywordMatched(userContent) {
+		line = prototypeHintLine
+	}
+	message := agentChatMessage{
+		content:   content + line,
 		messageId: clientMessageId,
 		imageIds:  p.ImageIds,
 		images:    images,
-	})
+	}
+	delivered, err := deliverAgentChatMessage(rail, db, endpoint, launch.sessionId, message)
 	if err != nil {
 		result.MessageErrorCode, result.MessageError = agentChatDeliveryError(err)
 		return result, nil
+	}
+	if line != "" {
+		markPrototypeHintSent(rail, db, launch.sessionId)
 	}
 	result.MessageId = delivered.MessageId
 	return result, nil

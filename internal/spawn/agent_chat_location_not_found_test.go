@@ -38,6 +38,7 @@ func seedAgentChatWithHome(t *testing.T, db *gorm.DB, sessionId, home string) {
 	if err := db.Model(&ticket.AgentChat{}).Where("session_id = ?", sessionId).Update("home", home).Error; err != nil {
 		t.Fatalf("set Agent Chat %s home: %v", sessionId, err)
 	}
+	markAgentChatHinted(t, db, sessionId)
 }
 
 func attachTicketHomeToSession(t *testing.T, rail miso.Rail, db *gorm.DB, sessionId, home string) {
@@ -216,6 +217,7 @@ func TestAgentChatPromptLocationNotFoundFallsBackToAttachedTicketHome(t *testing
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	seedAgentChatRow(t, db, "ses_chat")
+	markAgentChatHinted(t, db, "ses_chat")
 	attachTicketHomeToSession(t, rail, db, "ses_chat", "ticket-home")
 	ticketDir := t.TempDir()
 	if _, err := createFixtureHomeOption(t, rail, db, "ticket-home", ticketDir); err != nil {

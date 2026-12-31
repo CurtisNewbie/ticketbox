@@ -34,33 +34,37 @@ type fakeFormOpenCodeSession struct {
 	ID        string
 	ParentID  string
 	Directory string
+	Revert    map[string]any
 }
 
 type fakeAgentChatFormsOpenCode struct {
-	mu            sync.Mutex
-	server        *httptest.Server
-	password      string
-	requests      []fakeFormOpenCodeRequest
-	sessions      map[string]fakeFormOpenCodeSession
-	formsByDir    map[string][]map[string]any
-	messagePages  map[string]string
-	formStatus    int
-	formBody      string
-	replyStatus   int
-	cancelStatus  int
-	defaultReply  int
-	defaultCancel int
+	mu                   sync.Mutex
+	server               *httptest.Server
+	password             string
+	requests             []fakeFormOpenCodeRequest
+	sessions             map[string]fakeFormOpenCodeSession
+	formsByDir           map[string][]map[string]any
+	messagePages         map[string]string
+	messagePagesByCursor map[string]map[string]string
+	formStatus           int
+	formBody             string
+	replyStatus          int
+	cancelStatus         int
+	promptStatus         int
+	defaultReply         int
+	defaultCancel        int
 }
 
 func newFakeAgentChatFormsOpenCode(t *testing.T) *fakeAgentChatFormsOpenCode {
 	t.Helper()
 	f := &fakeAgentChatFormsOpenCode{
-		password:      "form-secret",
-		sessions:      map[string]fakeFormOpenCodeSession{},
-		formsByDir:    map[string][]map[string]any{},
-		messagePages:  map[string]string{},
-		defaultReply:  http.StatusNoContent,
-		defaultCancel: http.StatusNoContent,
+		password:             "form-secret",
+		sessions:             map[string]fakeFormOpenCodeSession{},
+		formsByDir:           map[string][]map[string]any{},
+		messagePages:         map[string]string{},
+		messagePagesByCursor: map[string]map[string]string{},
+		defaultReply:         http.StatusNoContent,
+		defaultCancel:        http.StatusNoContent,
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(f.serveHTTP))
 	t.Cleanup(f.server.Close)
@@ -84,9 +88,11 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/session/")
 	parts := strings.Split(trimmed, "/")
-	if strings.HasPrefix(r.URL.Path, "/api/session/") && len(parts) >= 3 && parts[1] == "form" {
+	if strings.HasPrefix(r.URL.Path, "/api/session/") && len(parts) >= 1 {
 		req.SessionID = parts[0]
-		req.FormID = parts[2]
+		if len(parts) >= 3 && parts[1] == "form" {
+			req.FormID = parts[2]
+		}
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
@@ -99,10 +105,14 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 		formsByDir[k] = append([]map[string]any(nil), v...)
 	}
 	messagePage := f.messagePages[req.SessionID]
+	if pages, ok := f.messagePagesByCursor[req.SessionID]; ok {
+		messagePage = pages[req.Query.Get("cursor")]
+	}
 	formStatus := f.formStatus
 	formBody := f.formBody
 	replyStatus := f.replyStatus
 	cancelStatus := f.cancelStatus
+	promptStatus := f.promptStatus
 	if replyStatus == 0 {
 		replyStatus = f.defaultReply
 	}
@@ -124,10 +134,14 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 			return
 		}
 		dir := r.URL.Query().Get("location[directory]")
+		forms := formsByDir[dir]
+		if forms == nil {
+			forms = []map[string]any{}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"location": map[string]any{"directory": dir},
-			"data":     formsByDir[dir],
+			"data":     forms,
 		})
 		return
 	}
@@ -182,6 +196,19 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if len(parts) == 3 && parts[1] == "revert" && parts[2] == "commit" && r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if len(parts) == 2 && parts[1] == "prompt" && r.Method == http.MethodPost {
+			if promptStatus != 0 && promptStatus != http.StatusOK {
+				w.WriteHeader(promptStatus)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"id":"msg_prompt"}}`))
+			return
+		}
 		if len(parts) == 1 && r.Method == http.MethodGet {
 			s, ok := sessions[parts[0]]
 			if !ok {
@@ -194,6 +221,9 @@ func (f *fakeAgentChatFormsOpenCode) serveHTTP(w http.ResponseWriter, r *http.Re
 			}
 			if s.ParentID != "" {
 				item["parentID"] = s.ParentID
+			}
+			if s.Revert != nil {
+				item["revert"] = s.Revert
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": item})
@@ -422,6 +452,7 @@ func TestAgentChatMessagesStillFailsOnUnexpectedFormListNotFound(t *testing.T) {
 }
 
 func TestAgentChatFormReplyAndDismissProxyOwningSessionAndFormId(t *testing.T) {
+	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	oc := newFakeAgentChatFormsOpenCode(t)
 	seedFormsFixture(t, oc)
@@ -432,7 +463,7 @@ func TestAgentChatFormReplyAndDismissProxyOwningSessionAndFormId(t *testing.T) {
 		"ok":    true,
 		"tags":  []any{"a", "b"},
 	}
-	reply, err := ReplyAgentChatForm(rail, " ses_child ", " frm_1 ", answer)
+	reply, err := ReplyAgentChatForm(rail, db, " ses_child ", " frm_1 ", answer)
 	if err != nil {
 		t.Fatalf("ReplyAgentChatForm: %v", err)
 	}
@@ -484,6 +515,7 @@ func TestAgentChatFormReplyAndDismissProxyOwningSessionAndFormId(t *testing.T) {
 }
 
 func TestAgentChatFormOperationsValidateAndMapFailures(t *testing.T) {
+	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
 	oc := newFakeAgentChatFormsOpenCode(t)
 	home := seedFormsFixture(t, oc)
@@ -507,19 +539,19 @@ func TestAgentChatFormOperationsValidateAndMapFailures(t *testing.T) {
 	}
 
 	resetRequests()
-	_, err := ReplyAgentChatForm(rail, "  ", "frm_1", map[string]any{"a": "b"})
+	_, err := ReplyAgentChatForm(rail, db, "  ", "frm_1", map[string]any{"a": "b"})
 	assertCode("reply blank session", err, ErrCodeValidationFailed)
-	_, err = ReplyAgentChatForm(rail, "ses_child", "  ", map[string]any{"a": "b"})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "  ", map[string]any{"a": "b"})
 	assertCode("reply blank form", err, ErrCodeValidationFailed)
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", nil)
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", nil)
 	assertCode("reply missing answer", err, ErrCodeValidationFailed)
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"": "b"})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"": "b"})
 	assertCode("reply blank answer key", err, ErrCodeValidationFailed)
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"a": nil})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"a": nil})
 	assertCode("reply nil answer value", err, ErrCodeValidationFailed)
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"a": map[string]any{"b": "c"}})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"a": map[string]any{"b": "c"}})
 	assertCode("reply object answer value", err, ErrCodeValidationFailed)
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"a": []any{"ok", float64(1)}})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"a": []any{"ok", float64(1)}})
 	assertCode("reply mixed array answer value", err, ErrCodeValidationFailed)
 	_, err = DismissAgentChatForm(rail, " ", "frm_1")
 	assertCode("dismiss blank session", err, ErrCodeValidationFailed)
@@ -561,7 +593,7 @@ func TestAgentChatFormOperationsValidateAndMapFailures(t *testing.T) {
 				_, err := DismissAgentChatForm(rail, "ses_child", "frm_1")
 				assertCode(c.name, err, c.wantCode)
 			} else {
-				_, err := ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"a": "b"})
+				_, err := ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"a": "b"})
 				assertCode(c.name, err, c.wantCode)
 			}
 			if count := requestCount(); count != 1 {
@@ -572,7 +604,7 @@ func TestAgentChatFormOperationsValidateAndMapFailures(t *testing.T) {
 
 	resetRequests()
 	oc.server.Close()
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"a": "b"})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"a": "b"})
 	assertCode("reply unreachable", err, ErrCodeAgentServiceUnavailable)
 	_, err = DismissAgentChatForm(rail, "ses_child", "frm_1")
 	assertCode("dismiss unreachable", err, ErrCodeAgentServiceUnavailable)
@@ -580,7 +612,7 @@ func TestAgentChatFormOperationsValidateAndMapFailures(t *testing.T) {
 	if err := removeServiceFile(home); err != nil {
 		t.Fatalf("remove service file: %v", err)
 	}
-	_, err = ReplyAgentChatForm(rail, "ses_child", "frm_1", map[string]any{"a": "b"})
+	_, err = ReplyAgentChatForm(rail, db, "ses_child", "frm_1", map[string]any{"a": "b"})
 	assertCode("reply missing service file", err, ErrCodeAgentServiceUnavailable)
 	_, err = DismissAgentChatForm(rail, "ses_child", "frm_1")
 	assertCode("dismiss missing service file", err, ErrCodeAgentServiceUnavailable)
