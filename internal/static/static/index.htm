@@ -352,14 +352,17 @@
   #agent-chats-table tbody td { vertical-align: middle; }
   #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
   #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
-  #workers-table { min-width: 56rem; }
+  #workers-table { min-width: 56rem; border: 0; border-radius: 0; }
+  #workers-table th { padding: 10px 12px; background: var(--surface-muted); border-bottom: 1px solid var(--border-inner); }
+  #workers-table td { padding: 11px 12px; border-bottom: 1px solid var(--border-inner); font-size: 13.5px; }
   #workers-table th:nth-child(1), #workers-table td:nth-child(1) { width: 14%; }
   #workers-table th:nth-child(2), #workers-table td:nth-child(2) { width: 18%; }
   #workers-table th:nth-child(3), #workers-table td:nth-child(3) { width: 20%; }
   #workers-table th:nth-child(4), #workers-table td:nth-child(4) { width: 10%; }
   #workers-table th:nth-child(5), #workers-table td:nth-child(5) { width: 19%; }
   #workers-table th:nth-child(6), #workers-table td:nth-child(6) { width: 19%; }
-  #workers-table tbody tr { height: 44px; }
+  #workers-table tbody tr { height: 46px; }
+  #workers-table tbody tr:last-child td { border-bottom: none; }
   #workers-table tbody td { vertical-align: middle; }
   #workers-table td.worker-state-cell { overflow: hidden; }
   #workers-table td.worker-state-cell .session-pill { max-width: 100%; }
@@ -369,26 +372,57 @@
   .worker-blocked-cell .session-pill { flex: 0 0 auto; }
   .worker-blocked-reason { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .worker-row { cursor: pointer; -webkit-user-select: none; user-select: none; }
+  #workers-table tbody tr.worker-row:hover td { background: var(--surface-alt); }
+  #workers-table tbody tr.worker-row.selected td { background: var(--accent-bg); }
+  #workers-table tbody tr.worker-row.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  #workers-table tbody tr.worker-row.selected:hover td { background: var(--accent-bg-soft); }
+  .workers-table-card { border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); overflow: hidden; }
+  .workers-table-card .table-wrap { overflow-x: auto; }
+  .workers-table-card .pager { justify-content: space-between; gap: 12px; margin-top: 0; padding: 10px 12px; border-top: 1px solid var(--border-inner); background: var(--surface-muted); }
+  .workers-table-card #workers-page-info { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+  .workers-table-card .pager button { padding: 4px 10px; font-size: 12.5px; }
   #workers-table.workers-card-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
   #workers-table.workers-card-table thead { display: none; }
   #workers-table.workers-card-table tbody { display: flex; flex-direction: column; gap: 8px; }
-  #workers-table.workers-card-table tbody tr { display: flex; flex-direction: column; gap: 4px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
-  #workers-table.workers-card-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
-  #workers-table.workers-card-table td.worker-state-cell { overflow: visible; }
-  #workers-table.workers-card-table td[data-label] { width: auto; align-self: stretch; align-items: center; min-height: 22px; }
-  #workers-table.workers-card-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
+  #workers-table.workers-card-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+  #workers-table.workers-card-table tbody tr.worker-row:hover { border-color: var(--border); }
+  #workers-table.workers-card-table tbody tr.worker-row.selected { background: var(--accent-bg-soft); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  #workers-table.workers-card-table tbody tr.worker-row:hover td,
+  #workers-table.workers-card-table tbody tr.worker-row.selected td,
+  #workers-table.workers-card-table tbody tr.worker-row.selected:hover td { background: transparent; box-shadow: none; }
+  #workers-table.workers-card-table td { grid-column: 1 / -1; display: block; position: relative; width: auto; min-width: 0; padding: 0 0 0 calc(6rem + 8px); border: none; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #workers-table.workers-card-table td[data-label]::before { content: attr(data-label); position: absolute; left: 0; top: 0; width: 6rem; color: var(--text-muted); font-size: 12px; }
+  #workers-table.workers-card-table td[data-label="Home"] { grid-column: 1; grid-row: 1; padding: 0; font-size: 13.5px; font-weight: 600; }
+  #workers-table.workers-card-table td[data-label="Home"]::before,
+  #workers-table.workers-card-table td.worker-state-cell::before { display: none; }
+  #workers-table.workers-card-table td.worker-state-cell { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; padding: 0; overflow: hidden; }
   #workers-table.workers-card-table td > * { min-width: 0; }
   #workers-table.workers-card-table td:empty { display: none; }
-  #workers-table.workers-card-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
+  #workers-table.workers-card-table td.empty { grid-column: 1 / -1; display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
   #workers-split { min-width: 0; }
   #workers-list-panel { min-width: 0; }
-  #worker-panel { min-width: 0; }
-  .worker-panel-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
-  .worker-panel-header h2 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .worker-panel-summary { margin-bottom: 12px; }
-  .worker-panel-controls { margin-bottom: 12px; }
-  .worker-panel-sessions { margin-top: 12px; }
-  .worker-panel-footer { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; padding: 8px 0 4px; border-top: 1px solid var(--border-inner); }
+  .worker-panel { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface); overflow: hidden; }
+  .worker-panel-header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border-inner); min-width: 0; }
+  .worker-panel-header h2 { flex: 1 1 auto; margin: 0; font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #worker-panel-back { flex: 0 0 auto; }
+  #worker-panel-close { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; }
+  #worker-panel-close:hover { background: var(--surface-alt); }
+  #worker-panel-close:active { background: var(--act-press); color: var(--text); }
+  #worker-panel-back:focus-visible,
+  #worker-panel-start:focus-visible,
+  #worker-panel-stop:focus-visible,
+  #workers-prev:focus-visible,
+  #workers-next:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .worker-panel-body { display: flex; flex-direction: column; gap: 16px; padding: 16px; min-width: 0; }
+  .worker-panel-body .error { margin: 0; }
+  .worker-panel .worker-panel-summary { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 10px 16px; margin: 0; font-size: 13.5px; }
+  .worker-panel .worker-panel-summary dt { color: var(--text-muted); font-weight: 400; }
+  .worker-panel .worker-panel-summary dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+  .worker-panel-controls { display: flex; align-items: center; gap: 8px; margin: 0; }
+  .worker-panel-sessions-section { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; border-top: 1px solid var(--border-inner); min-width: 0; }
+  .worker-panel-sessions-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+  .worker-panel-sessions { min-width: 0; }
+  #worker-panel-sessions .hint { margin: 0; padding: 18px 12px; border: 1px dashed var(--border-dashed); border-radius: 8px; background: var(--surface-muted); color: var(--text-muted); font-size: 13px; text-align: center; }
   .worker-session-group { border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); margin-bottom: 8px; overflow: hidden; }
   .worker-session-group:last-child { margin-bottom: 0; }
   .worker-session-ticket { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-bottom: 1px solid var(--border-inner); background: var(--surface-muted); }
@@ -1217,6 +1251,16 @@
     }
     .agents-list-panel > .pager { display: none; }
     #workers-view.worker-focused #workers-list-panel { display: none; }
+    .workers-table-card { border: none; border-radius: 0; background: transparent; overflow: visible; }
+    .workers-table-card .table-wrap { overflow: visible; }
+    .workers-table-card .pager { gap: 8px; padding: 10px 2px 0; border-top: none; background: transparent; }
+    .workers-table-card #workers-page-info { font-size: 11.5px; }
+    .workers-table-card .pager button { padding: 4px 8px; font-size: 12px; }
+    #workers-split { display: flex; flex-direction: column; gap: 12px; }
+    .worker-panel-header { padding: 12px; }
+    .worker-panel-body { padding: 14px 12px; }
+    .worker-panel-sessions-section { padding: 12px; }
+    .worker-panel .worker-panel-summary { grid-template-columns: 6.5rem minmax(0, 1fr); gap: 8px 12px; }
     .worker-session-time { flex-basis: 100%; text-align: left; }
   }
   @media (min-width: 48.0625rem) {
@@ -1466,7 +1510,7 @@
       flex: 1 1 auto;
       min-height: 0;
       display: grid;
-      grid-template-columns: 22rem minmax(0, 1fr);
+      grid-template-columns: 19rem minmax(0, 1fr);
       gap: 12px;
       align-items: stretch;
     }
@@ -1478,52 +1522,27 @@
       overflow: hidden;
     }
     main.workers-split #workers-list-panel .error { flex: 0 0 auto; order: 1; }
-    main.workers-split #workers-list-panel .pager { flex: 0 0 auto; order: 2; margin-bottom: 12px; }
-    main.workers-split #workers-list-panel .table-wrap {
+    main.workers-split #workers-list-panel .workers-table-card {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface-muted);
+      overflow: hidden;
+      order: 2;
+    }
+    main.workers-split #workers-list-panel .workers-table-card .table-wrap {
       flex: 1 1 auto;
       min-height: 0;
       overflow-x: hidden;
       overflow-y: auto;
       overscroll-behavior: contain;
-      order: 3;
+      padding: 8px;
     }
-    main.workers-split #worker-panel {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      min-height: 0;
-      overflow: hidden;
-      border: 1px solid var(--border-soft);
-      border-radius: 8px;
-      background: var(--surface);
-    }
-    main.workers-split #worker-panel>.worker-panel-header {
-      flex: 0 0 auto;
-      padding: 12px 16px;
-      margin-bottom: 0;
-      border-bottom: 1px solid var(--border-inner);
-    }
-    main.workers-split #worker-panel>.worker-panel-summary,
-    main.workers-split #worker-panel>.worker-panel-controls {
-      flex: 0 0 auto;
-      padding: 12px 16px 0;
-      margin-bottom: 0;
-    }
-    main.workers-split #worker-panel>.worker-panel-sessions {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-y: auto;
-      padding: 0 16px 12px;
-    }
-    main.workers-split #worker-panel>.worker-panel-footer {
-      flex: 0 0 auto;
-      padding: 8px 16px 12px;
-    }
-    main.workers-split #workers-table.workers-card-table tbody tr.worker-row.selected {
-      background: var(--accent-bg-soft);
-      box-shadow: inset 3px 0 0 var(--accent);
-      border-color: var(--accent);
-    }
+    main.workers-split #workers-list-panel .workers-table-card .pager { flex: 0 0 auto; }
+    main.workers-split #worker-panel { min-height: 0; }
+    main.workers-split #worker-panel>.worker-panel-header { flex: 0 0 auto; }
+    main.workers-split #worker-panel>.worker-panel-body { flex: 0 0 auto; }
   }
   td.cut, td.time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .title-cell { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
@@ -3254,49 +3273,56 @@
     <div id="workers-split" class="workers-split">
       <div id="workers-list-panel" class="workers-list-panel">
         <p id="workers-error" class="error" hidden></p>
-        <div class="table-wrap">
-          <table id="workers-table">
-            <thead>
-              <tr>
-                <th>Home</th>
-                <th>State</th>
-                <th>Current</th>
-                <th>Queued</th>
-                <th>Next</th>
-                <th>Blocked Reason</th>
-              </tr>
-            </thead>
-            <tbody id="workers"></tbody>
-          </table>
+        <div class="workers-table-card">
+          <div class="table-wrap">
+            <table id="workers-table">
+              <thead>
+                <tr>
+                  <th>Home</th>
+                  <th>State</th>
+                  <th>Current</th>
+                  <th>Queued</th>
+                  <th>Next</th>
+                  <th>Blocked Reason</th>
+                </tr>
+              </thead>
+              <tbody id="workers"></tbody>
+            </table>
+          </div>
+          <footer class="pager">
+            <span id="workers-page-info"></span>
+            <div class="row-actions">
+              <button id="workers-prev" type="button" disabled>Previous</button>
+              <button id="workers-next" type="button" disabled>Next</button>
+            </div>
+          </footer>
         </div>
-        <footer class="pager">
-          <button id="workers-prev" type="button" disabled>Previous</button>
-          <span id="workers-page-info"></span>
-          <button id="workers-next" type="button" disabled>Next</button>
-        </footer>
       </div>
       <div id="worker-panel" class="worker-panel" role="region" aria-label="Worker" hidden>
         <div class="worker-panel-header">
           <button id="worker-panel-back" type="button" hidden>Back</button>
           <h2 id="worker-panel-title"></h2>
-        </div>
-        <p id="worker-panel-error" class="error" hidden></p>
-        <dl class="detail worker-panel-summary">
-          <dt>State</dt><dd id="worker-panel-state"></dd>
-          <dt>Current</dt><dd id="worker-panel-current-ticket"></dd>
-          <dt>Queued</dt><dd id="worker-panel-queued"></dd>
-          <dt>Next</dt><dd id="worker-panel-next-ticket"></dd>
-          <dt>Blocked Reason</dt><dd id="worker-panel-blocked-reason"></dd>
-        </dl>
-        <div class="row-actions worker-panel-controls">
-          <button id="worker-panel-start" type="button">Start</button>
-          <button id="worker-panel-stop" type="button">Stop</button>
-        </div>
-        <div id="worker-panel-sessions" class="worker-panel-sessions"></div>
-        <div class="worker-panel-footer">
           <button id="worker-panel-close" class="copy-icon-button" type="button" aria-label="Close Worker panel" title="Close Worker panel">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
+        </div>
+        <div class="worker-panel-body">
+          <p id="worker-panel-error" class="error" hidden></p>
+          <dl class="detail worker-panel-summary">
+            <dt>State</dt><dd id="worker-panel-state"></dd>
+            <dt>Current</dt><dd id="worker-panel-current-ticket"></dd>
+            <dt>Queued</dt><dd id="worker-panel-queued"></dd>
+            <dt>Next</dt><dd id="worker-panel-next-ticket"></dd>
+            <dt>Blocked Reason</dt><dd id="worker-panel-blocked-reason"></dd>
+          </dl>
+          <div class="row-actions worker-panel-controls">
+            <button id="worker-panel-start" class="primary" type="button">Start</button>
+            <button id="worker-panel-stop" type="button">Stop</button>
+          </div>
+        </div>
+        <div class="worker-panel-sessions-section">
+          <h3 class="worker-panel-sessions-title">Worker Sessions</h3>
+          <div id="worker-panel-sessions" class="worker-panel-sessions"></div>
         </div>
       </div>
     </div>

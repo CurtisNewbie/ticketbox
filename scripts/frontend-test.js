@@ -35930,32 +35930,41 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(workersView[0], /<p id="workers-error" class="error" hidden><\/p>/);
   assert.match(
     workersView[0],
+    /<div class="workers-table-card">\s*<div class="table-wrap">\s*<table id="workers-table">\s*<thead>/
+  );
+  assert.match(
+    workersView[0],
     /<thead>\s*<tr>\s*<th>Home<\/th>\s*<th>State<\/th>\s*<th>Current<\/th>\s*<th>Queued<\/th>\s*<th>Next<\/th>\s*<th>Blocked Reason<\/th>\s*<\/tr>\s*<\/thead>/
   );
   assert.equal(workersView[0].includes('<th>Actions</th>'), false, 'Workers list must not have an Actions column');
   assert.match(workersView[0], /<tbody id="workers"><\/tbody>/);
   assert.match(
     workersView[0],
-    /<footer class="pager">\s*<button id="workers-prev" type="button" disabled>Previous<\/button>\s*<span id="workers-page-info"><\/span>\s*<button id="workers-next" type="button" disabled>Next<\/button>\s*<\/footer>/
+    /<footer class="pager">\s*<span id="workers-page-info"><\/span>\s*<div class="row-actions">\s*<button id="workers-prev" type="button" disabled>Previous<\/button>\s*<button id="workers-next" type="button" disabled>Next<\/button>\s*<\/div>\s*<\/footer>\s*<\/div>\s*<\/div>/
   );
+  assert.equal(/<h2>Workers<\/h2>/.test(workersView[0]), false, 'Worker list panel must not add a duplicate Workers heading');
+  assert.equal(workersView[0].includes('Workers ·'), false, 'Worker list panel must not duplicate the worker count');
   const panel = workersView[0].match(/<div id="worker-panel"([^>]*)>([\s\S]*?)<\/div>\s*<\/div>\s*<\/section>/);
   assert.ok(panel, 'missing worker-panel shell');
   assert.match(panel[1], /class="worker-panel"/);
   assert.match(panel[1], /role="region"/);
   assert.match(panel[1], /aria-label="Worker"/);
   assert.match(panel[1], /\bhidden\b/);
-  assert.match(panel[2], /<button id="worker-panel-back" type="button" hidden>Back<\/button>/);
-  assert.match(panel[2], /<h2 id="worker-panel-title"><\/h2>/);
-  assert.match(panel[2], /<p id="worker-panel-error" class="error" hidden><\/p>/);
+  const panelHeader = panel[2].match(/<div class="worker-panel-header">([\s\S]*?)<\/div>/);
+  assert.ok(panelHeader, 'missing worker-panel header');
+  assert.match(panelHeader[1], /<button id="worker-panel-back" type="button" hidden>Back<\/button>/);
+  assert.match(panelHeader[1], /<h2 id="worker-panel-title"><\/h2>/);
+  assert.match(panelHeader[1], /<button id="worker-panel-close" class="copy-icon-button" type="button" aria-label="Close Worker panel" title="Close Worker panel">\s*<svg/);
+  assert.equal(panel[2].includes('worker-panel-footer'), false, 'Worker panel footer is removed');
+  assert.match(panel[2], /<div class="worker-panel-body">[\s\S]*?<p id="worker-panel-error" class="error" hidden><\/p>/);
   assert.match(panel[2], /<dt>Current<\/dt><dd id="worker-panel-current-ticket"><\/dd>/);
   assert.match(panel[2], /<dt>Queued<\/dt><dd id="worker-panel-queued"><\/dd>/);
   assert.match(panel[2], /<dt>Next<\/dt><dd id="worker-panel-next-ticket"><\/dd>/);
   assert.match(panel[2], /<dt>Blocked Reason<\/dt><dd id="worker-panel-blocked-reason"><\/dd>/);
   assert.match(panel[2], /<dt>State<\/dt><dd id="worker-panel-state"><\/dd>/);
-  assert.match(panel[2], /<button id="worker-panel-start" type="button">Start<\/button>/);
+  assert.match(panel[2], /<button id="worker-panel-start" class="primary" type="button">Start<\/button>/);
   assert.match(panel[2], /<button id="worker-panel-stop" type="button">Stop<\/button>/);
-  assert.match(panel[2], /id="worker-panel-sessions"/);
-  assert.match(panel[2], /<div class="worker-panel-footer">\s*<button id="worker-panel-close" class="copy-icon-button" type="button" aria-label="Close Worker panel" title="Close Worker panel">/);
+  assert.match(panel[2], /<div class="worker-panel-sessions-section">\s*<h3 class="worker-panel-sessions-title">Worker Sessions<\/h3>\s*<div id="worker-panel-sessions" class="worker-panel-sessions"><\/div>\s*<\/div>/);
   assert.equal(panel[2].includes('worker-panel-chat'), false, 'Workers panel must not embed Agent Chat');
 
   const desktop = [...index.matchAll(/@media \(min-width: 48\.0625rem\) \{([\s\S]*?)\n  \}/g)]
@@ -35963,9 +35972,9 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
     .join('\n');
   assert.ok(desktop.includes('main.workers-split'), 'missing desktop Workers split media block');
   assert.match(desktop, /main\.workers-split\s*\{[^}]*height:\s*100vh/);
-  assert.match(desktop, /main\.workers-split #workers-split\s*\{[^}]*grid-template-columns:\s*22rem minmax\(0,\s*1fr\)/);
-  assert.match(desktop, /main\.workers-split #worker-panel\s*\{[^}]*border:\s*1px solid var\(--border-soft\)/);
-  assert.match(desktop, /main\.workers-split #workers-table\.workers-card-table tbody tr\.worker-row\.selected\s*\{[^}]*background:\s*var\(--accent-bg-soft\)/);
+  assert.match(desktop, /main\.workers-split #workers-split\s*\{[^}]*grid-template-columns:\s*19rem minmax\(0,\s*1fr\)/);
+  assert.match(desktop, /main\.workers-split #worker-panel\s*\{[^}]*min-height:\s*0/);
+  assert.match(desktop, /main\.workers-split #workers-list-panel \.workers-table-card\s*\{[^}]*background:\s*var\(--surface-muted\)/);
   assert.match(index, /#workers-table\.workers-card-table\s*\{[^}]*display:\s*block/);
   assert.match(index, /#workers-table\.workers-card-table td\[data-label\]::before\s*\{[^}]*content:\s*attr\(data-label\)/);
   const narrow = narrowCss(index);
@@ -35980,6 +35989,162 @@ test('embedded Workers tab sits after Agents and renders the list, split layout 
   assert.match(index, /byId\('worker-panel-stop'\)\.addEventListener\('click', function \(\) \{\s*runWorkerAction\(selectedWorkerId, TicketboxTicketLogic\.WORKER_ACTION_STOP\);\s*\}\);/);
   assert.match(index, /function onNarrowMediaChange\(\) \{[\s\S]*?if \(typeof renderWorkersSplitLayout === 'function'\) \{\s*renderWorkersSplitLayout\(\);\s*\}/);
   assert.match(index, /function refreshActiveTab\(\) \{[\s\S]*?if \(state\.tab === TicketboxTicketLogic\.TAB_WORKERS\) \{\s*refreshWorkers\(false, workerPage\.page\);\s*return;\s*\}/);
+});
+
+test('worker detail pane uses the Quiet Ledger card, summary grid, header close and Worker Sessions empty state', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const panelRule = indexCssRule(index, '.worker-panel');
+  assert.match(panelRule, /display:\s*flex/);
+  assert.match(panelRule, /flex-direction:\s*column/);
+  assert.match(panelRule, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(panelRule, /border-radius:\s*10px/);
+  assert.match(panelRule, /background:\s*var\(--surface\)/);
+  assert.match(panelRule, /overflow:\s*hidden/);
+  const headerRule = indexCssRule(index, '.worker-panel-header');
+  assert.match(headerRule, /padding:\s*12px 16px/);
+  assert.match(headerRule, /border-bottom:\s*1px solid var\(--border-inner\)/);
+  const titleRule = indexCssRule(index, '.worker-panel-header h2');
+  assert.match(titleRule, /flex:\s*1 1 auto/);
+  assert.match(titleRule, /font-size:\s*16px/);
+  assert.match(titleRule, /font-weight:\s*600/);
+  assert.match(titleRule, /text-overflow:\s*ellipsis/);
+  assert.match(titleRule, /white-space:\s*nowrap/);
+  const closeRule = indexCssRule(index, '#worker-panel-close');
+  assert.match(closeRule, /width:\s*32px/);
+  assert.match(closeRule, /height:\s*32px/);
+  assert.match(closeRule, /padding:\s*0/);
+  assert.match(closeRule, /border:\s*0/);
+  assert.match(closeRule, /border-radius:\s*8px/);
+  assert.match(closeRule, /background:\s*transparent/);
+  assert.match(indexCssRule(index, '#worker-panel-close:hover'), /background:\s*var\(--surface-alt\)/);
+  assert.match(index, /#worker-panel-back:focus-visible,\s*#worker-panel-start:focus-visible,\s*#worker-panel-stop:focus-visible,\s*#workers-prev:focus-visible,\s*#workers-next:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--accent\)/);
+  const bodyRule = indexCssRule(index, '.worker-panel-body');
+  assert.match(bodyRule, /display:\s*flex/);
+  assert.match(bodyRule, /flex-direction:\s*column/);
+  assert.match(bodyRule, /gap:\s*16px/);
+  assert.match(bodyRule, /padding:\s*16px/);
+  const summaryRule = indexCssRule(index, '.worker-panel .worker-panel-summary');
+  assert.match(summaryRule, /grid-template-columns:\s*8rem minmax\(0,\s*1fr\)/);
+  assert.match(summaryRule, /gap:\s*10px 16px/);
+  assert.match(summaryRule, /font-size:\s*13\.5px/);
+  assert.match(indexCssRule(index, '.worker-panel .worker-panel-summary dt'), /color:\s*var\(--text-muted\)/);
+  const summaryDd = indexCssRule(index, '.worker-panel .worker-panel-summary dd');
+  assert.match(summaryDd, /overflow:\s*hidden/);
+  assert.match(summaryDd, /text-overflow:\s*ellipsis/);
+  assert.match(summaryDd, /white-space:\s*nowrap/);
+  const controlsRule = indexCssRule(index, '.worker-panel-controls');
+  assert.match(controlsRule, /gap:\s*8px/);
+  const sessionsRule = indexCssRule(index, '.worker-panel-sessions-section');
+  assert.match(sessionsRule, /padding:\s*14px 16px 16px/);
+  assert.match(sessionsRule, /border-top:\s*1px solid var\(--border-inner\)/);
+  assert.match(sessionsRule, /overflow-y:\s*auto/);
+  const sessionsTitleRule = indexCssRule(index, '.worker-panel-sessions-title');
+  assert.match(sessionsTitleRule, /font-size:\s*13px/);
+  assert.match(sessionsTitleRule, /font-weight:\s*600/);
+  const emptyRule = indexCssRule(index, '#worker-panel-sessions .hint');
+  assert.match(emptyRule, /padding:\s*18px 12px/);
+  assert.match(emptyRule, /border:\s*1px dashed var\(--border-dashed\)/);
+  assert.match(emptyRule, /border-radius:\s*8px/);
+  assert.match(emptyRule, /background:\s*var\(--surface-muted\)/);
+  assert.match(emptyRule, /text-align:\s*center/);
+  assert.match(emptyRule, /font-size:\s*13px/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /\.worker-panel-header\s*\{[^}]*padding:\s*12px/);
+  assert.match(narrow, /\.worker-panel-body\s*\{[^}]*padding:\s*14px 12px/);
+  assert.match(narrow, /\.worker-panel-sessions-section\s*\{[^}]*padding:\s*12px/);
+  assert.match(narrow, /\.worker-panel \.worker-panel-summary\s*\{[^}]*grid-template-columns:\s*6\.5rem minmax\(0,\s*1fr\)[^}]*gap:\s*8px 12px/);
+});
+
+test('worker table card and pager footer follow the Quiet Ledger contract', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const cardRule = indexCssRule(index, '.workers-table-card');
+  assert.match(cardRule, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(cardRule, /border-radius:\s*10px/);
+  assert.match(cardRule, /background:\s*var\(--surface\)/);
+  assert.match(cardRule, /overflow:\s*hidden/);
+  const tableRule = indexCssRule(index, '#workers-table');
+  assert.match(tableRule, /min-width:\s*56rem/);
+  assert.match(tableRule, /border:\s*0/);
+  assert.match(tableRule, /border-radius:\s*0/);
+  const thRule = indexCssRule(index, '#workers-table th');
+  assert.match(thRule, /padding:\s*10px 12px/);
+  assert.match(thRule, /background:\s*var\(--surface-muted\)/);
+  assert.match(thRule, /border-bottom:\s*1px solid var\(--border-inner\)/);
+  const tdRule = indexCssRule(index, '#workers-table td');
+  assert.match(tdRule, /padding:\s*11px 12px/);
+  assert.match(tdRule, /font-size:\s*13\.5px/);
+  assert.match(tdRule, /border-bottom:\s*1px solid var\(--border-inner\)/);
+  assert.match(indexCssRule(index, '#workers-table tbody tr'), /height:\s*46px/);
+  assert.match(indexCssRule(index, '#workers-table tbody tr:last-child td'), /border-bottom:\s*none/);
+  assert.match(indexCssRule(index, '#workers-table tbody tr.worker-row:hover td'), /background:\s*var\(--surface-alt\)/);
+  assert.match(indexCssRule(index, '#workers-table tbody tr.worker-row.selected td'), /background:\s*var\(--accent-bg\)/);
+  assert.match(indexCssRule(index, '#workers-table tbody tr.worker-row.selected td:first-child'), /box-shadow:\s*inset 3px 0 0 var\(--accent\)/);
+  assert.match(indexCssRule(index, '#workers-table tbody tr.worker-row.selected:hover td'), /background:\s*var\(--accent-bg-soft\)/);
+  const pagerRule = indexCssRule(index, '.workers-table-card .pager');
+  assert.match(pagerRule, /justify-content:\s*space-between/);
+  assert.match(pagerRule, /gap:\s*12px/);
+  assert.match(pagerRule, /margin-top:\s*0/);
+  assert.match(pagerRule, /padding:\s*10px 12px/);
+  assert.match(pagerRule, /border-top:\s*1px solid var\(--border-inner\)/);
+  assert.match(pagerRule, /background:\s*var\(--surface-muted\)/);
+  const infoRule = indexCssRule(index, '.workers-table-card #workers-page-info');
+  assert.match(infoRule, /color:\s*var\(--text-muted\)/);
+  assert.match(infoRule, /font-size:\s*12px/);
+  assert.match(infoRule, /white-space:\s*nowrap/);
+  const buttonRule = indexCssRule(index, '.workers-table-card .pager button');
+  assert.match(buttonRule, /padding:\s*4px 10px/);
+  assert.match(buttonRule, /font-size:\s*12\.5px/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /\.workers-table-card\s*\{[^}]*border:\s*none[^}]*border-radius:\s*0[^}]*background:\s*transparent/);
+  assert.match(narrow, /\.workers-table-card \.pager\s*\{[^}]*gap:\s*8px[^}]*padding:\s*10px 2px 0[^}]*border-top:\s*none[^}]*background:\s*transparent/);
+  assert.match(narrow, /\.workers-table-card #workers-page-info\s*\{[^}]*font-size:\s*11\.5px/);
+  assert.match(narrow, /\.workers-table-card \.pager button\s*\{[^}]*padding:\s*4px 8px[^}]*font-size:\s*12px/);
+});
+
+test('worker split card rail uses Quiet Ledger cards with 6rem label rows and stacks on narrow', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const tbody = indexCssRule(index, '#workers-table.workers-card-table tbody');
+  assert.match(tbody, /display:\s*flex/);
+  assert.match(tbody, /flex-direction:\s*column/);
+  assert.match(tbody, /gap:\s*8px/);
+  const row = indexCssRule(index, '#workers-table.workers-card-table tbody tr');
+  assert.match(row, /display:\s*grid/);
+  assert.match(row, /grid-template-columns:\s*minmax\(0,\s*1fr\) auto/);
+  assert.match(row, /gap:\s*4px/);
+  assert.match(row, /height:\s*auto/);
+  assert.match(row, /padding:\s*10px 12px/);
+  assert.match(row, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(row, /border-radius:\s*8px/);
+  assert.match(row, /background:\s*var\(--surface\)/);
+  assert.match(indexCssRule(index, '#workers-table.workers-card-table tbody tr.worker-row:hover'), /border-color:\s*var\(--border\)/);
+  const selected = indexCssRule(index, '#workers-table.workers-card-table tbody tr.worker-row.selected');
+  assert.match(selected, /background:\s*var\(--accent-bg-soft\)/);
+  assert.match(selected, /border-color:\s*var\(--accent\)/);
+  assert.match(selected, /box-shadow:\s*inset 3px 0 0 var\(--accent\)/);
+  const labelCell = indexCssRule(index, '#workers-table.workers-card-table td[data-label]::before');
+  assert.match(labelCell, /content:\s*attr\(data-label\)/);
+  assert.match(labelCell, /width:\s*6rem/);
+  assert.match(labelCell, /color:\s*var\(--text-muted\)/);
+  assert.match(labelCell, /font-size:\s*12px/);
+  const cell = indexCssRule(index, '#workers-table.workers-card-table td');
+  assert.match(cell, /padding:\s*0 0 0 calc\(6rem \+ 8px\)/);
+  assert.match(cell, /font-size:\s*12\.5px/);
+  assert.match(cell, /white-space:\s*nowrap/);
+  assert.match(cell, /overflow:\s*hidden/);
+  assert.match(cell, /text-overflow:\s*ellipsis/);
+  const home = indexCssRule(index, '#workers-table.workers-card-table td[data-label="Home"]');
+  assert.match(home, /grid-column:\s*1/);
+  assert.match(home, /grid-row:\s*1/);
+  assert.match(home, /font-size:\s*13\.5px/);
+  assert.match(home, /font-weight:\s*600/);
+  const state = indexCssRule(index, '#workers-table.workers-card-table td.worker-state-cell');
+  assert.match(state, /grid-column:\s*2/);
+  assert.match(state, /grid-row:\s*1/);
+  assert.match(state, /justify-content:\s*flex-end/);
+  assert.match(index, /#workers-table\.workers-card-table td\[data-label="Home"\]::before,\s*#workers-table\.workers-card-table td\.worker-state-cell::before\s*\{\s*display:\s*none;/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /#workers-split\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*gap:\s*12px/);
+  assert.match(index, /main\.workers-split #workers-list-panel \.workers-table-card \.table-wrap\s*\{[^}]*padding:\s*8px/);
 });
 
 function makeWorkersHarness(indexSource, options) {
@@ -37113,7 +37278,7 @@ test('embedded Agent Chat header carries a hidden Worker badge and the Workers p
   assert.match(index, /\.worker-session-row\s*\{[^}]*display:\s*flex/);
   assert.equal(/\.worker-session-row\.selected\s*\{/.test(index), false, 'Worker Session rows are read-only');
   assert.match(index, /\.worker-session-group\s*\{[^}]*border:\s*1px solid var\(--border-soft\)/);
-  assert.match(index, /\.worker-panel-footer\s*\{[^}]*justify-content:\s*flex-end/);
+  assert.equal(/\.worker-panel-footer\s*\{/.test(index), false, 'worker-panel-footer CSS is removed');
 });
 
 test('selecting a Worker loads its Worker Sessions grouped by ticket with live first and finished session details', async () => {
