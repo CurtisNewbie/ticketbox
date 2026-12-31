@@ -1827,12 +1827,17 @@
     return current;
   }
 
-  function agentSplitInitial(name) {
-    var text = typeof name === 'string' ? name.trim() : '';
-    if (text === '') {
-      return '';
+  function agentSplitKindLetter(view) {
+    if (!isPlainObject(view)) {
+      return 'C';
     }
-    return text.charAt(0).toUpperCase();
+    if (view.worker && view.worker.visible) {
+      return 'W';
+    }
+    if (typeof view.attachedCount === 'number' && isFinite(view.attachedCount) && view.attachedCount > 0) {
+      return 'T';
+    }
+    return 'C';
   }
 
   function agentChatSelectionState(selectedSessionId, draftHome) {
@@ -7207,7 +7212,7 @@
     agentSplitWidthBounds: agentSplitWidthBounds,
     agentSplitClampWidth: agentSplitClampWidth,
     agentSplitKeyboardWidth: agentSplitKeyboardWidth,
-    agentSplitInitial: agentSplitInitial,
+    agentSplitKindLetter: agentSplitKindLetter,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
     SCROLL_RELOAD_CHUNK_SIZE: SCROLL_RELOAD_CHUNK_SIZE,

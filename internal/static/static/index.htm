@@ -1335,7 +1335,10 @@
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .session-pill .session-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell .agent-attached { flex: none; max-width: 100%; min-width: 0; color: var(--text-muted); font-size: 10px; font-weight: 500; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title { align-items: center; gap: 5px; }
-    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before { content: attr(data-initial); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; border: 1px solid var(--session-border); border-radius: 5px; background: var(--session-bg); color: var(--session-text); font-size: 10px; font-weight: 700; }
+    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="W"] { --kind-bg: var(--status-purple-bg); --kind-border: var(--status-purple-border); --kind-text: var(--status-purple-text); }
+    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="T"] { --kind-bg: var(--accent-bg); --kind-border: var(--status-blue-border); --kind-text: var(--accent-text); }
+    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="C"] { --kind-bg: var(--surface); --kind-border: var(--border); --kind-text: var(--text-muted); }
+    main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before { content: attr(data-kind); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; border: 1px solid var(--kind-border); border-radius: 5px; background: var(--kind-bg); color: var(--kind-text); font-size: 10px; font-weight: 700; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-button { flex: 1 1 auto; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
     main.agents-split #agents-split .agent-chats-section-table .agent-chat-worker-badge { display: none; }
   }
@@ -6477,7 +6480,7 @@
     });
     var sessionTitle = document.createElement('span');
     sessionTitle.className = 'agent-chat-session-title session-tone-' + (view.status && view.status.tone ? view.status.tone : 'gray');
-    sessionTitle.setAttribute('data-initial', TicketboxTicketLogic.agentSplitInitial(view.sessionName));
+    sessionTitle.setAttribute('data-kind', TicketboxTicketLogic.agentSplitKindLetter(view));
     sessionTitle.appendChild(sessionButton);
     if (view.worker && view.worker.visible) {
       var workerBadge = document.createElement('span');

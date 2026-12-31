@@ -14502,7 +14502,9 @@ function buildSplitDomTree(index) {
   const sectionTbody = attach(sectionTable, makeElement('tbody'));
   const sectionRow = attach(sectionTbody, makeElement('tr', ['agent-chat-row', 'selected']));
   const sectionSessionCell = attach(sectionRow, makeElement('td', ['cut'], { 'data-label': 'Session' }));
-  const sectionSessionTitle = attach(sectionSessionCell, makeElement('span', ['agent-chat-session-title']));
+  const sectionSessionTitle = attach(sectionSessionCell, makeElement('span', ['agent-chat-session-title'], { 'data-kind': 'W' }));
+  attach(sectionSessionCell, makeElement('span', ['agent-chat-session-title'], { 'data-kind': 'T' }));
+  attach(sectionSessionCell, makeElement('span', ['agent-chat-session-title'], { 'data-kind': 'C' }));
   attach(sectionSessionTitle, makeElement('button', ['agent-chat-session-button']));
   attach(sectionSessionTitle, makeElement('span', ['agent-chat-worker-badge']));
   attach(sectionRow, makeElement('td', ['cut', 'agent-chat-home-cell'], { 'data-label': 'Home' }));
@@ -29653,11 +29655,19 @@ test('agentSplit width logic parses stored widths, clamps to both panes and step
   assert.equal(logic.AGENT_SPLIT_KEY_RIGHT, 'ArrowRight');
   assert.equal(logic.AGENT_SPLIT_DENSE_WIDTH_PX, undefined);
   assert.equal(logic.AGENT_SPLIT_MINIMAL_WIDTH_PX, undefined);
-  assert.equal(logic.agentSplitInitial('Release check'), 'R');
-  assert.equal(logic.agentSplitInitial('  attach tmux'), 'A');
-  assert.equal(logic.agentSplitInitial(''), '');
-  assert.equal(logic.agentSplitInitial('   '), '');
-  assert.equal(logic.agentSplitInitial(null), '');
+  assert.equal(logic.agentSplitInitial, undefined);
+  assert.equal(logic.agentSplitKindLetter({ worker: { visible: true }, attachedCount: 3 }), 'W');
+  assert.equal(logic.agentSplitKindLetter({ worker: { visible: true }, attachedCount: 0 }), 'W');
+  assert.equal(logic.agentSplitKindLetter({ worker: { visible: false }, attachedCount: 2 }), 'T');
+  assert.equal(logic.agentSplitKindLetter({ worker: null, attachedCount: 1 }), 'T');
+  assert.equal(logic.agentSplitKindLetter({ attachedCount: 5 }), 'T');
+  assert.equal(logic.agentSplitKindLetter({ attachedCount: 0 }), 'C');
+  assert.equal(logic.agentSplitKindLetter({}), 'C');
+  assert.equal(logic.agentSplitKindLetter(null), 'C');
+  assert.equal(logic.agentSplitKindLetter(undefined), 'C');
+  assert.equal(logic.agentSplitKindLetter('view'), 'C');
+  assert.equal(logic.agentSplitKindLetter({ attachedCount: '1' }), 'C');
+  assert.equal(logic.agentSplitKindLetter({ worker: {}, attachedCount: 0 }), 'C');
   assert.equal(logic.agentSplitStoredWidth('480'), 480);
   assert.equal(logic.agentSplitStoredWidth(' 400 '), 400);
   assert.equal(logic.agentSplitStoredWidth(420), 420);
@@ -29910,7 +29920,9 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
     assert.ok(matched, 'missing desktop split CSS rule for ' + selector + ' matching ' + pattern);
   }
   assert.match(index, /sessionTitle\.className = 'agent-chat-session-title session-tone-'/);
-  assert.match(index, /sessionTitle\.setAttribute\('data-initial', TicketboxTicketLogic\.agentSplitInitial\(view\.sessionName\)\)/);
+  assert.match(index, /sessionTitle\.setAttribute\('data-kind', TicketboxTicketLogic\.agentSplitKindLetter\(view\)\)/);
+  assert.equal(index.includes('data-initial'), false, 'the removed initial avatar attribute must not appear in index.htm');
+  assert.equal(index.includes('agentSplitInitial'), false, 'the removed initial avatar helper must not appear in index.htm');
   assert.match(index, /sessionButton\.title = view\.sessionName;/);
   assert.equal(/agents-split-dense|agents-split-minimal/.test(index), false, 'dense and minimal tiers must be gone');
   assert.equal(index.includes(removedClass), false, 'the removed list-mode class must not appear in index.htm');
@@ -29937,10 +29949,29 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell::before', /width:\s*9px/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell::before', /background-color:\s*var\(--text-faint\)/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-home-cell::before', /clip-path:\s*polygon\(/);
-  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /content:\s*attr\(data-initial\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /content:\s*attr\(data-kind\)/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /display:\s*inline-flex/);
-  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /background:\s*var\(--session-bg\)/);
-  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /border:\s*1px solid var\(--session-border\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /background:\s*var\(--kind-bg\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /border:\s*1px solid var\(--kind-border\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before', /color:\s*var\(--kind-text\)/);
+  const kindTileRule = rules.find((candidate) =>
+    candidate.selectors.includes('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title::before')
+  );
+  assert.ok(kindTileRule, 'missing compact kind tile rule');
+  assert.equal(
+    /var\(--session-(?:bg|text|border)\)/.test(kindTileRule.body),
+    false,
+    'compact kind tile colour must not use status tone variables'
+  );
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="W"]', /--kind-bg:\s*var\(--status-purple-bg\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="W"]', /--kind-border:\s*var\(--status-purple-border\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="W"]', /--kind-text:\s*var\(--status-purple-text\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="T"]', /--kind-bg:\s*var\(--accent-bg\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="T"]', /--kind-border:\s*var\(--status-blue-border\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="T"]', /--kind-text:\s*var\(--accent-text\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="C"]', /--kind-bg:\s*var\(--surface\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="C"]', /--kind-border:\s*var\(--border\)/);
+  assertRule('main.agents-split #agents-split .agent-chats-section-table .agent-chat-session-title[data-kind="C"]', /--kind-text:\s*var\(--text-muted\)/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell', /display:\s*flex/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell', /order:\s*4/);
   assertRule('main.agents-split #agents-split .agent-chats-section-table td.agent-chat-status-cell', /flex:\s*0 0 auto/);
@@ -29979,6 +30010,64 @@ test('desktop Agent Chat split left list always uses the compact CSS row layout 
     'compact split selectors must stay inside the desktop split media query'
   );
   assert.match(index, /homeCell\.className = 'cut agent-chat-home-cell';/);
+});
+
+test('desktop split compact rows carry the W, T or C kind letter on the session title from worker and attached state', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitSectionsHarness(index, {
+    openedAgentChatSessionId: 'ses_worker_attached',
+    requestData(url) {
+      const parsed = new URL('http://ticketbox.test' + url);
+      const attached = parsed.searchParams.get('attached') === 'true';
+      if (attached) {
+        return Promise.resolve({
+          page: 1,
+          size: 10,
+          total: 2,
+          chats: [
+            {
+              sessionId: 'ses_worker_attached',
+              sessionName: 'Worker Attached',
+              running: false,
+              createdByWorker: true,
+              workerState: 'active',
+              attachedTicketIds: ['t1', 't2']
+            },
+            {
+              sessionId: 'ses_ticket_attached',
+              sessionName: 'Ticket Attached',
+              running: false,
+              attachedTicketIds: ['t1']
+            }
+          ]
+        });
+      }
+      return Promise.resolve({
+        page: 1,
+        size: 10,
+        total: 1,
+        chats: [
+          { sessionId: 'ses_plain_detached', sessionName: 'Plain Detached', running: false, attachedTicketIds: [] }
+        ]
+      });
+    }
+  });
+  harness.sandbox.renderAgentsSplitLayout();
+  await harness.sandbox.refreshAgentChats(false);
+  const host = harness.elements['agents-split-sections'];
+  const titleFor = (sessionId) => {
+    const button = flattenSplitNodes(host).find((node) =>
+      node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Open Agent Chat ' + sessionId
+    );
+    assert.ok(button, 'missing session title button for ' + sessionId);
+    const title = button.parentNode;
+    assert.ok(hasClass(title, 'agent-chat-session-title'), sessionId + ' button must sit inside the session title');
+    assert.equal(title.getAttribute('data-initial'), null, sessionId + ' must not carry the removed data-initial attribute');
+    return title;
+  };
+  assert.equal(titleFor('ses_worker_attached').getAttribute('data-kind'), 'W');
+  assert.equal(titleFor('ses_ticket_attached').getAttribute('data-kind'), 'T');
+  assert.equal(titleFor('ses_plain_detached').getAttribute('data-kind'), 'C');
 });
 
 test('agentChatSelectionStep replaces the selection with a draft and ignores unknown actions', () => {
