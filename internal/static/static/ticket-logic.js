@@ -1861,6 +1861,104 @@
     return presentation.live === true && presentation.finished !== true;
   }
 
+  function agentSplitRailTooltip(view, sectionKey, unread) {
+    var v = isPlainObject(view) ? view : {};
+    var kindLetter = agentSplitKindLetter(v);
+    var kindLabel = kindLetter === 'W' ? 'Worker' : kindLetter === 'T' ? 'Ticket' : 'Chat';
+    var kindLive = kindLetter === 'W' && agentSplitWorkerLive(v);
+    var title = typeof v.sessionName === 'string' ? v.sessionName.trim() : '';
+    if (title === '' && typeof v.sessionId === 'string') {
+      title = v.sessionId.trim();
+    }
+    var home = typeof v.home === 'string' ? v.home.trim() : '';
+    var status = isPlainObject(v.status) ? v.status : null;
+    var statusKind = status && typeof status.kind === 'string' && status.kind !== '' ? status.kind : 'none';
+    var statusPill = statusKind === 'pill';
+    var statusLabel = '';
+    if (statusPill) {
+      statusLabel = status && typeof status.label === 'string' ? status.label : '';
+    } else {
+      statusLabel = typeof v.stateLabel === 'string' ? v.stateLabel : '';
+      if (statusLabel === '' && status && typeof status.label === 'string') {
+        statusLabel = status.label;
+      }
+    }
+    if (statusLabel === '' && typeof v.stateLabel === 'string') {
+      statusLabel = v.stateLabel;
+    }
+    var statusTone = statusPill && status && typeof status.tone === 'string' && status.tone !== '' ? status.tone : 'gray';
+    var statusIcon = statusPill && status && typeof status.icon === 'string' ? status.icon : '';
+    var statusGlyph = statusPill && status && typeof status.glyph === 'string' ? status.glyph : '';
+    var unreadVisible = unread === true;
+    var attachedCount = typeof v.attachedCount === 'number' && isFinite(v.attachedCount) && v.attachedCount > 0
+      ? Math.floor(v.attachedCount)
+      : 0;
+    var ticketTitles = [];
+    if (Array.isArray(v.attachedTicketItems)) {
+      v.attachedTicketItems.forEach(function (item) {
+        var itemTitle = item && typeof item.title === 'string' ? item.title.trim() : '';
+        if (itemTitle !== '') {
+          ticketTitles.push(itemTitle);
+        }
+      });
+    }
+    if (ticketTitles.length === 0 && typeof v.attachedTickets === 'string' && v.attachedTickets.trim() !== '') {
+      v.attachedTickets.split(/\s*,\s*/).forEach(function (part) {
+        var text = part.trim();
+        if (text !== '') {
+          ticketTitles.push(text);
+        }
+      });
+    }
+    var note = '';
+    if (kindLetter === 'W') {
+      var workerState = v.worker && typeof v.worker.state === 'string' ? v.worker.state.trim() : '';
+      var stateText = 'unknown state';
+      if (workerState === WORKER_SESSION_STATE_ACTIVE) {
+        stateText = 'active';
+      } else if (workerState === WORKER_SESSION_STATE_FINISH_REQUESTED) {
+        stateText = 'finish requested';
+      } else if (workerState === WORKER_SESSION_STATE_FINISHED) {
+        stateText = 'finished';
+      } else if (workerState === 'paused') {
+        stateText = 'paused';
+      }
+      var workerParts = ['Created by Worker', stateText, kindLive ? 'not finished' : 'no pulse'];
+      if (attachedCount > 0) {
+        workerParts.push('attached to ' + attachedCount + (attachedCount === 1 ? ' ticket' : ' tickets'));
+      }
+      if (kindLive) {
+        workerParts.push('pulse dot top-right of tile');
+      }
+      note = workerParts.join(' \u00b7 ');
+    } else if (kindLetter === 'T') {
+      var count = attachedCount > 0 ? attachedCount : ticketTitles.length;
+      note = 'Attached to ' + count + (count === 1 ? ' ticket' : ' tickets');
+      if (ticketTitles.length > 0) {
+        note += ': ' + ticketTitles.join(', ');
+      }
+    } else {
+      note = 'Plain chat \u00b7 no Worker, no ticket attached';
+    }
+    if (sectionKey === 'detached' && !(status && status.kind === 'pill')) {
+      note += ' \u00b7 detached, no status marker';
+    }
+    return {
+      title: title,
+      home: home,
+      kindLetter: kindLetter,
+      kindLabel: kindLabel,
+      kindLive: kindLive,
+      statusKind: statusKind,
+      statusLabel: statusLabel,
+      statusTone: statusTone,
+      statusIcon: statusIcon,
+      statusGlyph: statusGlyph,
+      unread: unreadVisible,
+      note: note
+    };
+  }
+
   function agentChatSelectionState(selectedSessionId, draftHome) {
     var selected = typeof selectedSessionId === 'string' ? selectedSessionId.trim() : '';
     var draft = typeof draftHome === 'string' ? draftHome.trim() : '';
@@ -7247,6 +7345,7 @@
     agentSplitKeyboardWidth: agentSplitKeyboardWidth,
     agentSplitKindLetter: agentSplitKindLetter,
     agentSplitWorkerLive: agentSplitWorkerLive,
+    agentSplitRailTooltip: agentSplitRailTooltip,
     CONTEXT_LINES: CONTEXT_LINES,
     DEFAULT_LIST_PAGE_SIZE: DEFAULT_LIST_PAGE_SIZE,
     SCROLL_RELOAD_CHUNK_SIZE: SCROLL_RELOAD_CHUNK_SIZE,

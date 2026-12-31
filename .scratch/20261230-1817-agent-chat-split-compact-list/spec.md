@@ -94,10 +94,10 @@ row background with the inset accent marker; `tr:focus-within` shows a 2px accen
 -2px offset. tbody gap is 2px and list/sections padding is 2-4px. The row title, Home text,
 worker badge, ticket row and labels are hidden. The session button stays focusable and
 clickable but visually clipped to 1px so tile/row clicks use the existing row click handler and
-keyboard Enter opens the chat; `sessionButton.title` remains the session name. The session
-title and row carry a native tooltip with session name, Home, kind label (W Worker, T Ticket,
-C Chat), status label and Unread when unread; the status pill keeps its own title and aria
-label. Section title, badge and count are hidden, and a thin border separates sections; section
+keyboard Enter opens the chat; `sessionButton.title` remains the session name. In compact rows
+the session title and row keep the native tooltip with session name, Home, kind label, status
+label and Unread when unread; the status pill keeps its own title and aria label. Section title,
+badge and count are hidden, and a thin border separates sections; section
 nodes carry a `Label · N chats` title tooltip. The section pager adds `is-single-page` when both
 buttons are disabled, and the rail hides that pager, centers remaining pager controls as 14px
 buttons and hides pager info. Empty-state and error text is visually flattened in the rail so
@@ -116,6 +116,31 @@ unknown or missing worker state, malformed views, and T or C rows show no dot; a
 attached to a ticket keeps the W tile but shows no pulse. The dot is hidden outside the desktop
 split layout (narrow/mobile and full-width table unchanged) and is appended inside `sessionTitle`
 as an `aria-hidden` decoration with no layout impact.
+
+In the rail, hovering (`pointerenter`/`mouseenter`) a row or focusing its session button
+(`focusin`) shows one shared custom tooltip appended to `document.body` (`role="tooltip"`,
+id `agents-split-rail-tooltip`, `hidden` at rest): fixed position right of the row +10px with
+left fallback when it overflows the viewport, clamped left/top >= 8px and top <= innerHeight -
+tipHeight - 8px, pointer-events none, z-index 1200, max-width 300px, using the prototype
+tokens (8px 10px padding, border/radius/surface/shadow), title 12px 600, home 11px with a 10px
+house SVG, meta 11px wrapping, 14px fixed-colour W/T/C tile, purple 6px live dot with surface
+ring, status tone colours via `.session-tone-*` with existing icon/glyph/spinner and 7px muted
+ring for non-pill status, 6px danger Unread dot, note 10px faint, light/dark tokens, and
+reduced-motion spinner disable. Content comes from the exported pure model
+`agentSplitRailTooltip(view, sectionKey, unread)`: title = session name; optional Home line
+omitted when home is empty; meta kind letter/label/live flag; status kind/label/tone/icon/glyph
+using `status.label` for pills and `stateLabel` for non-pill or null status; Unread only when
+the row's unread dot condition (`agentChatUnreadDotVisible`) is true; and note: W `Created by
+Worker · <state> · not finished|no pulse` with attached count when >0 and `pulse dot top-right
+of tile` only when live (finished worker attached again keeps W but `finished · no pulse ·
+attached to 1 ticket`), T `Attached to N ticket(s)` plus ticket titles when present, C `Plain
+chat · no Worker, no ticket attached`, plus ` · detached, no status marker` when detached
+without a pill status. While shown, native title attributes inside the hovered/focused row are
+temporarily removed and restored on hide, `aria-describedby="agents-split-rail-tooltip"` is set
+on the row and session button and removed on hide, and the tooltip hides on pointerleave/
+focusout, Escape keydown, rail list scroll, window resize, rail class removal in
+`applyAgentSplitWidth`, and row re-render/removal. Compact, table and mobile rows keep native
+titles only.
 
 The styling applies only inside the desktop split layout (`@media (min-width: 48.0625rem)`
 under `main.agents-split`), with narrow compact rules scoped under
@@ -194,10 +219,23 @@ Agents table are unchanged.
       `display: none` outside the desktop split.
 - [x] Rail sections hide section title, badge and count, separate sections with a thin border,
       mark single-page pagers `is-single-page` and hide them, center remaining 14px pager
-      buttons and hide pager info; section nodes carry `Label · N chats` title tooltips; row
-      native tooltips combine session name, Home, kind label, status label and Unread; status
-      pills keep their own title and aria label; empty-state and error text cannot overflow the
-      36px rail while staying functional; left panel, sections and tables keep `min-width: 0`.
+      buttons and hide pager info; section nodes carry `Label · N chats` title tooltips;
+      compact row native tooltips combine session name, Home, kind label, status label and
+      Unread; status pills keep their own title and aria label; empty-state and error text
+      cannot overflow the 36px rail while staying functional; left panel, sections and tables
+      keep `min-width: 0`.
+- [x] `agentSplitRailTooltip(view, sectionKey, unread)` returns title, home, kind letter/label/
+      live flag, status kind/label/tone/icon/glyph, unread and note; covers W active, finish
+      requested, finished attached, paused, unknown/no state, T with ticket titles, C, empty
+      home, pill/non-pill/null status, visible/suppressed unread, detached no-status note and
+      malformed views.
+- [x] Rail custom tooltip DOM shows on row pointer enter or session button focus, appends one
+      shared `#agents-split-rail-tooltip[role="tooltip"]` to body, renders title/Home SVG/meta
+      kind/status/live/Unread/note with textContent and fixed kind colours, positions right or
+      left with viewport clamps, sets `aria-describedby` on row and button, temporarily removes
+      and restores native titles inside the row, and hides on pointerleave/focusout, Escape,
+      rail list scroll, resize, rail class removal and row re-render; compact/table/mobile rows
+      unaffected.
 - [x] Detached split section rows hide the status cell when the view has no status pill;
       detached rows with a real status pill (Idle/Working/Waiting/Error) keep showing it.
       Attached rows keep showing a pill or muted state text.
@@ -215,7 +253,9 @@ Agents table are unchanged.
       compact-to-rail snap below 112px, rail dead zone, rail-to-compact snap to 112px,
       continued widening, persistence, reset, resize and stored 36/100/112 behavior, plus
       the drag body-class selection lock contract and add/remove behavior across pointerdown,
-      pointerup, pointercancel, no-move and repeated drags.
+      pointerup, pointercancel, no-move and repeated drags, the rail tooltip pure model,
+      prototype token CSS contract, reduced-motion spinner, DOM show/hide events, positioning
+      fallback/clamp, title suppression/restore and aria-describedby.
 - [x] `PATH="/Users/photon/sdk/go1.26.5/bin:$PATH" ./scripts/check.sh` passes.
 
 ## Out of Scope
@@ -223,7 +263,7 @@ Agents table are unchanged.
 - Narrow/mobile layout changes.
 - Status pill changes outside the desktop split compact list.
 - Changes to stored width defaults or compact clamping outside the rail/compact two-state model.
-- Custom tooltip JavaScript; the rail uses native title tooltips.
+- Custom tooltips outside the desktop split rail; compact, table and mobile rows keep native title tooltips.
 
 ## Validation
 

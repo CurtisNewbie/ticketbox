@@ -565,6 +565,45 @@
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: .35; transform: scale(.8); }
   }
+  .agents-split-rail-tooltip {
+    position: fixed;
+    z-index: 1200;
+    left: 0;
+    top: 0;
+    width: max-content;
+    max-width: 300px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 10px 28px -8px var(--shadow-lg);
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: left;
+  }
+  .agents-split-rail-tooltip[hidden] { display: none; }
+  .agents-split-rail-tooltip-title { font-size: 12px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .agents-split-rail-tooltip-home { display: flex; align-items: flex-start; gap: 3px; min-width: 0; color: var(--text-faint); font-size: 11px; line-height: 1.35; }
+  .agents-split-rail-tooltip-home svg { flex: none; width: 10px; height: 10px; margin-top: 2px; }
+  .agents-split-rail-tooltip-home-name { min-width: 0; overflow-wrap: anywhere; }
+  .agents-split-rail-tooltip-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: 11px; line-height: 1.35; }
+  .agents-split-rail-tooltip-kind { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+  .agents-split-rail-tooltip-kind-letter { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; border: 1px solid var(--kind-border); border-radius: 4px; background: var(--kind-bg); color: var(--kind-text); font-size: 9px; font-weight: 700; line-height: 1; }
+  .agents-split-rail-tooltip-kind-letter.kind-w { --kind-bg: var(--status-purple-bg); --kind-border: var(--status-purple-border); --kind-text: var(--status-purple-text); }
+  .agents-split-rail-tooltip-kind-letter.kind-t { --kind-bg: var(--accent-bg); --kind-border: var(--status-blue-border); --kind-text: var(--accent-text); }
+  .agents-split-rail-tooltip-kind-letter.kind-c { --kind-bg: var(--surface); --kind-border: var(--border); --kind-text: var(--text-muted); }
+  .agents-split-rail-tooltip-live-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status-purple-text); box-shadow: 0 0 0 1px var(--surface); }
+  .agents-split-rail-tooltip-status { display: inline-flex; align-items: center; gap: 4px; color: var(--session-text); font-weight: 500; }
+  .agents-split-rail-tooltip-status.is-muted { color: var(--text-muted); }
+  .agents-split-rail-tooltip-status-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; border-radius: 50%; background: var(--session-text); color: var(--session-bg); font-size: 8px; font-weight: 700; line-height: 1; }
+  .agents-split-rail-tooltip-status-spinner { flex: none; width: 10px; height: 10px; border: 2px solid var(--session-border); border-top-color: var(--session-text); border-radius: 50%; animation: agent-spinner .8s linear infinite; }
+  .agents-split-rail-tooltip-status-ring { flex: none; width: 7px; height: 7px; border: 1.5px solid var(--text-muted); border-radius: 50%; }
+  .agents-split-rail-tooltip-unread { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+  .agents-split-rail-tooltip-unread-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
+  .agents-split-rail-tooltip-note { color: var(--text-faint); font-size: 10px; line-height: 1.35; overflow-wrap: anywhere; }
   #agent-chat-dialog { width: min(64rem, 94vw); }
   #agent-chat-dialog .dialog-header h2 { flex-shrink: 0; }
   #agent-chat-session { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -1620,6 +1659,7 @@
   @media (prefers-reduced-motion: reduce) {
     .session-spinner { animation: none; }
     .agent-split-worker-live-dot { animation: none !important; }
+    .agents-split-rail-tooltip-status-spinner { animation: none; }
   }
   .session-pill {
     display: inline-flex;
@@ -4010,6 +4050,11 @@
   var agentChatBreakpointTransfer = false;
   var agentSplitPreferredWidth = null;
   var agentSplitDrag = null;
+  var agentSplitRailTooltipEl = null;
+  var agentSplitRailTooltipRow = null;
+  var agentSplitRailTooltipRestoreTitles = [];
+  var agentSplitRailTooltipOwnerNodes = [];
+  var agentSplitRailTooltipEventsBound = false;
 
   function agentChatNarrow() {
     return typeof narrowMedia === 'undefined' || narrowMedia.matches === true;
@@ -4080,6 +4125,9 @@
       var rail = TicketboxTicketLogic.agentSplitIsRail(width);
       split.classList.toggle('agents-split-rail', rail);
       split.classList.toggle('agents-split-narrow-compact', !rail && width < 256);
+      if (!rail && typeof hideAgentSplitRailTooltip === 'function') {
+        hideAgentSplitRailTooltip();
+      }
     }
     if (split && split.style && typeof split.style.setProperty === 'function') {
       split.style.setProperty('--agents-split-left-width', width + 'px');
@@ -6221,6 +6269,302 @@
     return node;
   }
 
+  function agentSplitRailTooltipRailActive() {
+    var split = typeof byId === 'function' ? byId('agents-split') : null;
+    if (!split) {
+      return false;
+    }
+    if (split.classList && typeof split.classList.contains === 'function') {
+      return split.classList.contains('agents-split-rail');
+    }
+    return typeof split.className === 'string' && (' ' + split.className + ' ').indexOf(' agents-split-rail ') !== -1;
+  }
+
+  function ensureAgentSplitRailTooltip() {
+    if (agentSplitRailTooltipEl) {
+      return agentSplitRailTooltipEl;
+    }
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function' ||
+      typeof document.body.appendChild !== 'function') {
+      return null;
+    }
+    var tip = document.createElement('div');
+    tip.className = 'agents-split-rail-tooltip';
+    tip.id = 'agents-split-rail-tooltip';
+    if (typeof tip.setAttribute === 'function') {
+      tip.setAttribute('id', 'agents-split-rail-tooltip');
+      tip.setAttribute('role', 'tooltip');
+    }
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    agentSplitRailTooltipEl = tip;
+    return tip;
+  }
+
+  function agentSplitRailTooltipReadTitle(node) {
+    if (!node) {
+      return '';
+    }
+    if (typeof node.getAttribute === 'function') {
+      var attr = node.getAttribute('title');
+      if (typeof attr === 'string' && attr !== '') {
+        return attr;
+      }
+    }
+    return typeof node.title === 'string' ? node.title : '';
+  }
+
+  function agentSplitRailTooltipClearTitle(node) {
+    if (!node) {
+      return;
+    }
+    if (typeof node.removeAttribute === 'function') {
+      node.removeAttribute('title');
+    }
+    if (typeof node.title === 'string') {
+      node.title = '';
+    }
+  }
+
+  function agentSplitRailTooltipRestoreTitle(node, title) {
+    if (!node) {
+      return;
+    }
+    if (typeof node.setAttribute === 'function') {
+      node.setAttribute('title', title);
+    }
+    if (typeof node.title === 'string') {
+      node.title = title;
+    }
+  }
+
+  function suppressAgentSplitRailTooltipTitles(root) {
+    var restored = [];
+    function visit(node) {
+      if (!node || typeof node !== 'object') {
+        return;
+      }
+      var title = agentSplitRailTooltipReadTitle(node);
+      if (title !== '') {
+        restored.push({ node: node, title: title });
+        agentSplitRailTooltipClearTitle(node);
+      }
+      var children = node.children;
+      if (children && typeof children.length === 'number') {
+        for (var i = 0; i < children.length; i++) {
+          visit(children[i]);
+        }
+      }
+    }
+    visit(root);
+    return restored;
+  }
+
+  function restoreAgentSplitRailTooltipTitles() {
+    for (var i = 0; i < agentSplitRailTooltipRestoreTitles.length; i++) {
+      var entry = agentSplitRailTooltipRestoreTitles[i];
+      agentSplitRailTooltipRestoreTitle(entry.node, entry.title);
+    }
+    agentSplitRailTooltipRestoreTitles = [];
+  }
+
+  function addAgentSplitRailTooltipOwner(node) {
+    if (!node || typeof node.setAttribute !== 'function') {
+      return;
+    }
+    for (var i = 0; i < agentSplitRailTooltipOwnerNodes.length; i++) {
+      if (agentSplitRailTooltipOwnerNodes[i] === node) {
+        return;
+      }
+    }
+    node.setAttribute('aria-describedby', 'agents-split-rail-tooltip');
+    agentSplitRailTooltipOwnerNodes.push(node);
+  }
+
+  function clearAgentSplitRailTooltipOwners() {
+    for (var i = 0; i < agentSplitRailTooltipOwnerNodes.length; i++) {
+      var node = agentSplitRailTooltipOwnerNodes[i];
+      if (typeof node.removeAttribute === 'function') {
+        node.removeAttribute('aria-describedby');
+      }
+    }
+    agentSplitRailTooltipOwnerNodes = [];
+  }
+
+  function hideAgentSplitRailTooltip() {
+    restoreAgentSplitRailTooltipTitles();
+    clearAgentSplitRailTooltipOwners();
+    if (agentSplitRailTooltipEl) {
+      agentSplitRailTooltipEl.hidden = true;
+    }
+    agentSplitRailTooltipRow = null;
+  }
+
+  function hideAgentSplitRailTooltipForRow(row) {
+    if (!row || agentSplitRailTooltipRow === row) {
+      hideAgentSplitRailTooltip();
+    }
+  }
+
+  function bindAgentSplitRailTooltipEvents() {
+    if (agentSplitRailTooltipEventsBound) {
+      return;
+    }
+    agentSplitRailTooltipEventsBound = true;
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', function (event) {
+        if (event && event.key === 'Escape') {
+          hideAgentSplitRailTooltip();
+        }
+      });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', function () {
+        hideAgentSplitRailTooltip();
+      });
+    }
+    var sections = typeof byId === 'function' ? byId('agents-split-sections') : null;
+    if (sections && typeof sections.addEventListener === 'function') {
+      sections.addEventListener('scroll', function () {
+        hideAgentSplitRailTooltip();
+      });
+    }
+  }
+
+  function positionAgentSplitRailTooltip(tip, row) {
+    var rowRect = row && typeof row.getBoundingClientRect === 'function' ? row.getBoundingClientRect() : null;
+    var tipRect = tip && typeof tip.getBoundingClientRect === 'function' ? tip.getBoundingClientRect() : null;
+    var rowRight = rowRect && typeof rowRect.right === 'number' ? rowRect.right : (rowRect && typeof rowRect.left === 'number' ? rowRect.left : 0);
+    var rowLeft = rowRect && typeof rowRect.left === 'number' ? rowRect.left : 0;
+    var rowTop = rowRect && typeof rowRect.top === 'number' ? rowRect.top : (rowRect && typeof rowRect.bottom === 'number' ? rowRect.bottom : 0);
+    var rowHeight = rowRect && typeof rowRect.height === 'number' ? rowRect.height : 0;
+    var tipWidth = tipRect && typeof tipRect.width === 'number' ? tipRect.width : 0;
+    var tipHeight = tipRect && typeof tipRect.height === 'number' ? tipRect.height : 0;
+    var innerWidth = typeof window !== 'undefined' && typeof window.innerWidth === 'number' && isFinite(window.innerWidth) ? window.innerWidth : 0;
+    var innerHeight = typeof window !== 'undefined' && typeof window.innerHeight === 'number' && isFinite(window.innerHeight) ? window.innerHeight : 0;
+    var left = rowRight + 10;
+    if (left + tipWidth > innerWidth - 8) {
+      left = Math.max(8, rowLeft - 10 - tipWidth);
+    }
+    left = Math.max(left, 8);
+    var top = rowTop + rowHeight / 2 - tipHeight / 2;
+    var maxTop = Math.max(8, innerHeight - tipHeight - 8);
+    top = Math.min(Math.max(top, 8), maxTop);
+    if (tip && tip.style) {
+      tip.style.left = Math.round(left) + 'px';
+      tip.style.top = Math.round(top) + 'px';
+    }
+  }
+
+  function agentSplitRailTooltipStatusNode(model) {
+    var status = document.createElement('span');
+    status.className = 'agents-split-rail-tooltip-status';
+    if (model.statusKind === 'pill') {
+      status.className += ' session-tone-' + model.statusTone;
+      if (model.statusIcon === 'spinner') {
+        var spinner = document.createElement('span');
+        spinner.className = 'agents-split-rail-tooltip-status-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        status.appendChild(spinner);
+      } else if (model.statusGlyph) {
+        var icon = document.createElement('span');
+        icon.className = 'agents-split-rail-tooltip-status-icon';
+        icon.textContent = model.statusGlyph;
+        icon.setAttribute('aria-hidden', 'true');
+        status.appendChild(icon);
+      }
+    } else {
+      status.className += ' is-muted';
+      var ring = document.createElement('span');
+      ring.className = 'agents-split-rail-tooltip-status-ring';
+      ring.setAttribute('aria-hidden', 'true');
+      status.appendChild(ring);
+    }
+    var label = document.createElement('span');
+    label.className = 'agents-split-rail-tooltip-status-label';
+    label.textContent = model.statusLabel;
+    status.appendChild(label);
+    return status;
+  }
+
+  function renderAgentSplitRailTooltip(tip, model) {
+    tip.textContent = '';
+    var title = document.createElement('div');
+    title.className = 'agents-split-rail-tooltip-title';
+    title.textContent = model.title;
+    tip.appendChild(title);
+    if (model.home !== '') {
+      var homeLine = document.createElement('div');
+      homeLine.className = 'agents-split-rail-tooltip-home';
+      homeLine.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path></svg>';
+      var homeName = document.createElement('span');
+      homeName.className = 'agents-split-rail-tooltip-home-name';
+      homeName.textContent = model.home;
+      homeLine.appendChild(homeName);
+      tip.appendChild(homeLine);
+    }
+    var meta = document.createElement('div');
+    meta.className = 'agents-split-rail-tooltip-meta';
+    var kind = document.createElement('span');
+    kind.className = 'agents-split-rail-tooltip-kind';
+    var letter = document.createElement('span');
+    letter.className = 'agents-split-rail-tooltip-kind-letter kind-' + model.kindLetter.toLowerCase();
+    letter.textContent = model.kindLetter;
+    kind.appendChild(letter);
+    var kindLabel = document.createElement('span');
+    kindLabel.className = 'agents-split-rail-tooltip-kind-label';
+    kindLabel.textContent = model.kindLabel;
+    kind.appendChild(kindLabel);
+    if (model.kindLive) {
+      var liveDot = document.createElement('span');
+      liveDot.className = 'agents-split-rail-tooltip-live-dot';
+      liveDot.setAttribute('aria-hidden', 'true');
+      kind.appendChild(liveDot);
+    }
+    meta.appendChild(kind);
+    meta.appendChild(agentSplitRailTooltipStatusNode(model));
+    if (model.unread) {
+      var unread = document.createElement('span');
+      unread.className = 'agents-split-rail-tooltip-unread';
+      var unreadDot = document.createElement('span');
+      unreadDot.className = 'agents-split-rail-tooltip-unread-dot';
+      unreadDot.setAttribute('aria-hidden', 'true');
+      unread.appendChild(unreadDot);
+      var unreadLabel = document.createElement('span');
+      unreadLabel.className = 'agents-split-rail-tooltip-unread-label';
+      unreadLabel.textContent = 'Unread';
+      unread.appendChild(unreadLabel);
+      meta.appendChild(unread);
+    }
+    tip.appendChild(meta);
+    var note = document.createElement('div');
+    note.className = 'agents-split-rail-tooltip-note';
+    note.textContent = model.note;
+    tip.appendChild(note);
+  }
+
+  function showAgentSplitRailTooltip(row, view, sectionKey, unread, focusOwner) {
+    if (!row || !agentSplitRailTooltipRailActive()) {
+      hideAgentSplitRailTooltip();
+      return;
+    }
+    var tip = ensureAgentSplitRailTooltip();
+    if (!tip) {
+      return;
+    }
+    restoreAgentSplitRailTooltipTitles();
+    clearAgentSplitRailTooltipOwners();
+    var model = TicketboxTicketLogic.agentSplitRailTooltip(view, sectionKey, unread);
+    renderAgentSplitRailTooltip(tip, model);
+    agentSplitRailTooltipRow = row;
+    agentSplitRailTooltipRestoreTitles = suppressAgentSplitRailTooltipTitles(row);
+    addAgentSplitRailTooltipOwner(row);
+    addAgentSplitRailTooltipOwner(focusOwner);
+    tip.hidden = false;
+    bindAgentSplitRailTooltipEvents();
+    positionAgentSplitRailTooltip(tip, row);
+  }
+
   async function loadUnknownSessions() {
     var seq = ++discoverSeq;
     discoverState.loading = true;
@@ -6635,6 +6979,7 @@
       workerBadge.setAttribute('aria-label', view.worker.accessibleLabel);
       sessionTitle.appendChild(workerBadge);
     }
+    var unreadVisible = TicketboxTicketLogic.agentChatUnreadDotVisible(view, openedAgentChatSessionId, !document.hidden, readTab);
     var unreadDot = TicketboxTicketLogic.agentChatUnreadDotVisible(view, openedAgentChatSessionId, !document.hidden, readTab)
       ? agentChatUnreadDotNode(view)
       : null;
@@ -6675,6 +7020,20 @@
       ticketsCell.appendChild(agentChatTicketLinksNode(ticketItems));
     }
     tr.appendChild(ticketsCell);
+    if (typeof showAgentSplitRailTooltip === 'function' && typeof hideAgentSplitRailTooltipForRow === 'function') {
+      var showRowTooltip = function () {
+        showAgentSplitRailTooltip(tr, view, sectionKey, unreadVisible, sessionButton);
+      };
+      var hideRowTooltip = function () {
+        hideAgentSplitRailTooltipForRow(tr);
+      };
+      tr.addEventListener('pointerenter', showRowTooltip);
+      tr.addEventListener('mouseenter', showRowTooltip);
+      tr.addEventListener('pointerleave', hideRowTooltip);
+      tr.addEventListener('mouseleave', hideRowTooltip);
+      sessionButton.addEventListener('focusin', showRowTooltip);
+      sessionButton.addEventListener('focusout', hideRowTooltip);
+    }
     return tr;
   }
 
@@ -6875,6 +7234,9 @@
     var host = byId('agents-split-sections');
     if (!host) {
       return;
+    }
+    if (typeof hideAgentSplitRailTooltip === 'function') {
+      hideAgentSplitRailTooltip();
     }
     host.textContent = '';
     var readTab = agentChatActiveTab();
