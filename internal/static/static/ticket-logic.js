@@ -6488,8 +6488,7 @@
   function homeAutocompleteDisplayState(mode, count) {
     var hasSuggestions = typeof count === 'number' && count > 0;
     return {
-      showHeader: hasSuggestions && mode === HOME_AUTOCOMPLETE_MODE_TOP,
-      showLegend: hasSuggestions
+      showHeader: hasSuggestions && mode === HOME_AUTOCOMPLETE_MODE_TOP
     };
   }
 

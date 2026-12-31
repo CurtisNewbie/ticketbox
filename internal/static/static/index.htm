@@ -1900,9 +1900,6 @@
   .home-suggestion-enter { flex: none; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; opacity: 0; }
   .home-suggestions-ranked .home-suggestion[aria-selected="true"] .home-suggestion-enter { opacity: 1; color: var(--accent-text); }
   .home-suggestions-ranked .home-suggestion-note { padding: 12px 12px 13px; text-align: center; }
-  .home-suggestions-legend { display: flex; align-items: center; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--border-inner); background: var(--surface-muted); color: var(--text-muted); font-size: 11px; }
-  .home-suggestions-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .home-suggestions-legend kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 3px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; line-height: 1; }
   #f-description, #t-edit-description { min-height: 16rem; }
   #f-description, #t-edit-description, #home-option-extra-prompt { resize: none; overflow-y: hidden; flex-shrink: 0; }
   #v-description { min-height: 0; resize: none; overflow-y: hidden; flex-shrink: 0; }
@@ -14424,29 +14421,6 @@
     list.appendChild(head);
   }
 
-  function homeSuggestionLegendNode() {
-    var legend = document.createElement('div');
-    legend.className = 'home-suggestions-legend';
-    legend.setAttribute('role', 'presentation');
-    legend.setAttribute('aria-hidden', 'true');
-    function item(keys, label) {
-      var entry = document.createElement('span');
-      keys.forEach(function (key) {
-        var kbd = document.createElement('kbd');
-        kbd.textContent = key;
-        entry.appendChild(kbd);
-      });
-      var labelNode = document.createElement('span');
-      labelNode.textContent = label;
-      entry.appendChild(labelNode);
-      legend.appendChild(entry);
-    }
-    item(['↑', '↓'], 'move');
-    item(['↵'], 'select');
-    item(['esc'], 'close');
-    return legend;
-  }
-
   function appendHomeSuggestionNote(list, message) {
     var rows = document.createElement('div');
     rows.className = 'home-suggestions-rows';
@@ -14526,9 +14500,6 @@
         rows.appendChild(homeSuggestionOptionNode(instance, name, index));
       });
       instance.list.appendChild(rows);
-      if (display.showLegend) {
-        instance.list.appendChild(homeSuggestionLegendNode());
-      }
     } else {
       names.forEach(function (name, index) {
         var option = document.createElement('span');
