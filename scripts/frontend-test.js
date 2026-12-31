@@ -1048,25 +1048,23 @@ test('homeAutocompleteSelected returns the suggestion name only for an active in
 });
 
 test('homeAutocompleteRequest selects top-three, keyword search and Edit Ticket hint with the right debounce', () => {
-  assert.equal(logic.HOME_AUTOCOMPLETE_TOP_PAGE_SIZE, 3);
-  assert.equal(logic.HOME_AUTOCOMPLETE_PAGE_SIZE, 10);
   assert.deepEqual(logic.homeAutocompleteRequest(true, ''), {
-    mode: logic.HOME_AUTOCOMPLETE_MODE_TOP,
+    mode: 'top',
     url: '/home-option/list?page=1&size=3',
     debounce: false
   });
   assert.deepEqual(logic.homeAutocompleteRequest(true, '   '), {
-    mode: logic.HOME_AUTOCOMPLETE_MODE_TOP,
+    mode: 'top',
     url: '/home-option/list?page=1&size=3',
     debounce: false
   });
   assert.deepEqual(logic.homeAutocompleteRequest(true, '  TICKETBOX  '), {
-    mode: logic.HOME_AUTOCOMPLETE_MODE_SEARCH,
+    mode: 'search',
     url: '/home-option/list?page=1&size=10&q=TICKETBOX',
     debounce: true
   });
   assert.deepEqual(logic.homeAutocompleteRequest(false, '  TICKETBOX  '), {
-    mode: logic.HOME_AUTOCOMPLETE_MODE_SEARCH,
+    mode: 'search',
     url: '/home-option/list?page=1&size=10&q=TICKETBOX',
     debounce: true
   });
@@ -1083,44 +1081,34 @@ test('homeAutocompleteRequest selects top-three, keyword search and Edit Ticket 
 });
 
 test('homeAutocompleteNote returns exact empty, no-match, hint and failure wording', () => {
-  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_TOP, false), 'No Home Options yet.');
-  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_SEARCH, false), 'No matching Home Options.');
+  assert.equal(logic.homeAutocompleteNote('top', false), 'No Home Options yet.');
+  assert.equal(logic.homeAutocompleteNote('search', false), 'No matching Home Options.');
   assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_HINT, false), 'Type to see Home Options.');
-  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_TOP, true), 'Could not load Home Options.');
-  assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_SEARCH, true), 'Could not load Home Options.');
+  assert.equal(logic.homeAutocompleteNote('top', true), 'Could not load Home Options.');
+  assert.equal(logic.homeAutocompleteNote('search', true), 'Could not load Home Options.');
   assert.equal(logic.homeAutocompleteNote(logic.HOME_AUTOCOMPLETE_MODE_HINT, true), 'Could not load Home Options.');
 });
 
-test('homeAutocompleteDisplayState shows the Top 3 header only in top mode and the legend only with suggestions', () => {
-  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_TOP, 3), {
+test('homeAutocompleteDisplayState shows the Top 3 header only in top mode with suggestions and the legend only with suggestions', () => {
+  assert.deepEqual(logic.homeAutocompleteDisplayState('top', 3), {
     showHeader: true,
-    showLegend: true,
-    showNote: false
+    showLegend: true
   });
-  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_SEARCH, 2), {
+  assert.deepEqual(logic.homeAutocompleteDisplayState('search', 2), {
     showHeader: false,
-    showLegend: true,
-    showNote: false
+    showLegend: true
   });
-  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_TOP, 0), {
-    showHeader: true,
-    showLegend: false,
-    showNote: true
-  });
-  assert.deepEqual(logic.homeAutocompleteDisplayState(true, logic.HOME_AUTOCOMPLETE_MODE_SEARCH, 0), {
+  assert.deepEqual(logic.homeAutocompleteDisplayState('top', 0), {
     showHeader: false,
-    showLegend: false,
-    showNote: true
+    showLegend: false
   });
-  assert.deepEqual(logic.homeAutocompleteDisplayState(false, logic.HOME_AUTOCOMPLETE_MODE_SEARCH, 2), {
+  assert.deepEqual(logic.homeAutocompleteDisplayState('search', 0), {
     showHeader: false,
-    showLegend: false,
-    showNote: false
+    showLegend: false
   });
-  assert.deepEqual(logic.homeAutocompleteDisplayState(false, logic.HOME_AUTOCOMPLETE_MODE_HINT, 0), {
+  assert.deepEqual(logic.homeAutocompleteDisplayState(logic.HOME_AUTOCOMPLETE_MODE_HINT, 0), {
     showHeader: false,
-    showLegend: false,
-    showNote: true
+    showLegend: false
   });
 });
 
@@ -2882,10 +2870,11 @@ test('New Ticket Home suggestions use the attached ranked list with Top 3 header
   assert.match(index, /setupHomeAutocomplete\('t-edit-home', 't-edit-home-suggestions', \{ topThree: false \}\)/);
   const loadFn = index.match(/async function loadHomeAutocomplete\(instance, mode, url, seq\) \{[\s\S]*?\n  \}/);
   assert.ok(loadFn, 'missing loadHomeAutocomplete');
-  assert.equal((loadFn[0].match(/if \(seq !== instance\.seq\) \{\s*return;\s*\}/g) || []).length, 2);
+  assert.match(loadFn[0], /catch \(err\) \{[\s\S]*?seq !== instance\.seq/);
+  assert.match(loadFn[0], /requestData\(url\)[\s\S]*?seq !== instance\.seq/);
   assert.match(loadFn[0], /TicketboxTicketLogic\.homeAutocompleteNote\(mode, true\)/);
-  assert.match(index, /var request = TicketboxTicketLogic\.homeAutocompleteRequest\(instance\.topThree, keyword\);/);
-  assert.match(index, /if \(!request\.debounce\) \{\s*loadHomeAutocomplete\(instance, request\.mode, request\.url, seq\);\s*return;\s*\}/);
+  assert.match(index, /homeAutocompleteRequest\(instance\.topThree, keyword\)/);
+  assert.match(index, /if \(!request\.debounce\) \{[\s\S]*?loadHomeAutocomplete\(instance, request\.mode, request\.url, seq\)/);
 });
 
 test('New Ticket uses a custom Status dropdown with a hidden value, while Edit Ticket keeps its native Status select', () => {

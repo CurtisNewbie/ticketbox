@@ -1150,6 +1150,24 @@ func TestListRanksByNonDeletedTicketCount(t *testing.T) {
 		"all-statuses", "two-active", "used-with-deleted", "one", "deleted-only", "unused")
 }
 
+func TestListAggregatesHomeVariantsAcrossCaseAndWhitespace(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	createOptions(t, db, "ticketbox", "portal")
+
+	createTicketWithHome(t, db, "ticketbox")
+	createTicketWithHome(t, db, "Ticketbox")
+	createTicketWithHome(t, db, "  TICKETBOX  ")
+	createTicketWithHome(t, db, "portal")
+	createTicketWithHome(t, db, "portal")
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions), "ticketbox", "portal")
+}
+
 func TestListRanksTiesByUpdatedAtThenRecordId(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
@@ -1264,5 +1282,20 @@ func TestListRankingReflectsHomeOptionUpdateWithoutRewritingTickets(t *testing.T
 	}
 	if gotHomes["alpha"] != 1 || gotHomes["beta"] != 1 || len(gotHomes) != 2 {
 		t.Fatalf("ticket homes = %v, want alpha and beta unchanged", gotHomes)
+	}
+
+	if _, err := Delete(rail, db, byName["alpha"].RecordId); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	tickets, err = ticket.List(rail, db, ticket.ListParam{})
+	if err != nil {
+		t.Fatalf("ticket List after delete: %v", err)
+	}
+	deletedHomes := map[string]int{}
+	for _, entry := range tickets.Tickets {
+		deletedHomes[entry.Home]++
+	}
+	if deletedHomes["alpha"] != 1 || deletedHomes["beta"] != 1 || len(deletedHomes) != 2 {
+		t.Fatalf("ticket homes after delete = %v, want alpha and beta unchanged", deletedHomes)
 	}
 }

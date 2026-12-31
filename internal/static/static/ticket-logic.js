@@ -6458,12 +6458,11 @@
     return 'No matching Home Options.';
   }
 
-  function homeAutocompleteDisplayState(ranked, mode, count) {
+  function homeAutocompleteDisplayState(mode, count) {
     var hasSuggestions = typeof count === 'number' && count > 0;
     return {
-      showHeader: !!ranked && mode === HOME_AUTOCOMPLETE_MODE_TOP,
-      showLegend: !!ranked && hasSuggestions,
-      showNote: !hasSuggestions
+      showHeader: hasSuggestions && mode === HOME_AUTOCOMPLETE_MODE_TOP,
+      showLegend: hasSuggestions
     };
   }
 
@@ -7741,16 +7740,10 @@
     homeOptionTicketButtonState: homeOptionTicketButtonState,
     homeOptionCopyPrefill: homeOptionCopyPrefill,
     homeAutocompleteUrl: homeAutocompleteUrl,
-    homeAutocompleteTopUrl: homeAutocompleteTopUrl,
-    homeAutocompleteMode: homeAutocompleteMode,
     homeAutocompleteRequest: homeAutocompleteRequest,
     homeAutocompleteNote: homeAutocompleteNote,
     homeAutocompleteDisplayState: homeAutocompleteDisplayState,
-    HOME_AUTOCOMPLETE_PAGE_SIZE: HOME_AUTOCOMPLETE_PAGE_SIZE,
-    HOME_AUTOCOMPLETE_TOP_PAGE_SIZE: HOME_AUTOCOMPLETE_TOP_PAGE_SIZE,
     HOME_AUTOCOMPLETE_MODE_HINT: HOME_AUTOCOMPLETE_MODE_HINT,
-    HOME_AUTOCOMPLETE_MODE_TOP: HOME_AUTOCOMPLETE_MODE_TOP,
-    HOME_AUTOCOMPLETE_MODE_SEARCH: HOME_AUTOCOMPLETE_MODE_SEARCH,
     homeAutocompleteSuggestions: homeAutocompleteSuggestions,
     homeFilterOptions: homeFilterOptions,
     reconcileHomeFilter: reconcileHomeFilter,

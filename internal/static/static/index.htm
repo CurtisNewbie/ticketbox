@@ -14381,7 +14381,6 @@
   function hideHomeAutocompleteList(instance) {
     instance.suggestions = [];
     instance.activeIndex = -1;
-    instance.mode = '';
     instance.list.textContent = '';
     instance.list.hidden = true;
     instance.input.setAttribute('aria-expanded', 'false');
@@ -14391,6 +14390,7 @@
   function appendHomeSuggestionHeader(list) {
     var head = document.createElement('div');
     head.className = 'home-suggestions-head';
+    head.setAttribute('role', 'presentation');
     var eyebrow = document.createElement('span');
     eyebrow.className = 'home-suggestions-eyebrow';
     eyebrow.textContent = 'Top 3';
@@ -14405,6 +14405,8 @@
   function homeSuggestionLegendNode() {
     var legend = document.createElement('div');
     legend.className = 'home-suggestions-legend';
+    legend.setAttribute('role', 'presentation');
+    legend.setAttribute('aria-hidden', 'true');
     function item(keys, label) {
       var entry = document.createElement('span');
       keys.forEach(function (key) {
@@ -14426,6 +14428,7 @@
   function appendHomeSuggestionNote(list, message) {
     var rows = document.createElement('div');
     rows.className = 'home-suggestions-rows';
+    rows.setAttribute('role', 'presentation');
     var note = document.createElement('span');
     note.className = 'home-suggestion-note';
     note.setAttribute('role', 'presentation');
@@ -14455,19 +14458,16 @@
     return option;
   }
 
-  function showHomeAutocompleteNote(instance, message, mode) {
+  function showHomeAutocompleteNote(instance, message) {
     instance.suggestions = [];
     instance.activeIndex = -1;
-    instance.mode = mode || '';
     instance.list.textContent = '';
-    if (instance.ranked) {
-      if (TicketboxTicketLogic.homeAutocompleteDisplayState(true, instance.mode, 0).showHeader) {
-        appendHomeSuggestionHeader(instance.list);
-      }
+    if (instance.topThree) {
       appendHomeSuggestionNote(instance.list, message);
     } else {
       var note = document.createElement('span');
       note.className = 'home-suggestion-note';
+      note.setAttribute('role', 'presentation');
       note.textContent = message;
       instance.list.appendChild(note);
     }
@@ -14479,26 +14479,26 @@
   function showHomeAutocompleteHint(instance) {
     closeHomeAutocomplete(instance);
     var mode = TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_HINT;
-    showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false), mode);
+    showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false));
   }
 
   function renderHomeAutocompleteSuggestions(instance, data, mode) {
-    instance.mode = mode;
     var names = TicketboxTicketLogic.homeAutocompleteSuggestions(data);
     if (names.length === 0) {
-      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false), mode);
+      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false));
       return;
     }
     instance.suggestions = names;
     instance.activeIndex = -1;
     instance.list.textContent = '';
-    if (instance.ranked) {
-      var display = TicketboxTicketLogic.homeAutocompleteDisplayState(true, mode, names.length);
+    if (instance.topThree) {
+      var display = TicketboxTicketLogic.homeAutocompleteDisplayState(mode, names.length);
       if (display.showHeader) {
         appendHomeSuggestionHeader(instance.list);
       }
       var rows = document.createElement('div');
       rows.className = 'home-suggestions-rows';
+      rows.setAttribute('role', 'presentation');
       names.forEach(function (name, index) {
         rows.appendChild(homeSuggestionOptionNode(instance, name, index));
       });
@@ -14565,7 +14565,7 @@
       if (seq !== instance.seq) {
         return;
       }
-      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, true), mode);
+      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, true));
       return;
     }
     if (seq !== instance.seq) {
@@ -14656,12 +14656,15 @@
       suggestions: [],
       activeIndex: -1,
       selecting: false,
-      topThree: topThree,
-      ranked: topThree,
-      mode: ''
+      topThree: topThree
     };
     instance.input.addEventListener('focus', function () {
       scheduleHomeAutocomplete(instance);
+    });
+    instance.input.addEventListener('click', function () {
+      if (instance.list.hidden) {
+        scheduleHomeAutocomplete(instance);
+      }
     });
     instance.input.addEventListener('input', function () {
       onHomeAutocompleteInput(instance);

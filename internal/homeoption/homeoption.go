@@ -367,43 +367,51 @@ func List(rail miso.Rail, db *gorm.DB, p ListParam) (ListResult, error) {
 		return ListResult{}, errs.Wrapf(err, "failed to list home options")
 	}
 
-	type ticketHomeRow struct {
-		Home string `gorm:"column:home"`
+	type ticketHomeCount struct {
+		Home  string `gorm:"column:home"`
+		Count int64  `gorm:"column:c"`
 	}
-	ticketRows := make([]ticketHomeRow, 0)
+	ticketCounts := make([]ticketHomeCount, 0)
 	if _, err := dbquery.NewQuery(rail, db).
 		Table(ticket.TableTicket).
-		Select("home").
+		Select("home, COUNT(*) AS c").
 		Eq("deleted", false).
-		Scan(&ticketRows); err != nil {
+		Group("home").
+		Scan(&ticketCounts); err != nil {
 		return ListResult{}, errs.Wrapf(err, "failed to count tickets by home")
 	}
-	counts := make(map[string]int, len(rows))
-	for _, row := range ticketRows {
-		counts[foldName(strings.TrimSpace(row.Home))]++
+	counts := make(map[string]int64, len(ticketCounts))
+	for _, row := range ticketCounts {
+		counts[foldName(strings.TrimSpace(row.Home))] += row.Count
 	}
 
-	sort.Slice(rows, func(i, j int) bool {
-		ci := counts[foldName(strings.TrimSpace(rows[i].Name))]
-		cj := counts[foldName(strings.TrimSpace(rows[j].Name))]
-		if ci != cj {
-			return ci > cj
+	type rankedHomeOption struct {
+		row   HomeOption
+		count int64
+	}
+	ranked := make([]rankedHomeOption, len(rows))
+	for i, row := range rows {
+		ranked[i] = rankedHomeOption{row: row, count: counts[foldName(strings.TrimSpace(row.Name))]}
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].count != ranked[j].count {
+			return ranked[i].count > ranked[j].count
 		}
-		if cmp := rows[i].UpdatedAt.Compare(rows[j].UpdatedAt); cmp != 0 {
+		if cmp := ranked[i].row.UpdatedAt.Compare(ranked[j].row.UpdatedAt); cmp != 0 {
 			return cmp > 0
 		}
-		return rows[i].RecordId > rows[j].RecordId
+		return ranked[i].row.RecordId > ranked[j].row.RecordId
 	})
 
 	entries := make([]Entry, 0, p.Size)
 	offset := (p.Page - 1) * p.Size
-	if offset < len(rows) {
+	if offset < len(ranked) {
 		end := offset + p.Size
-		if end > len(rows) {
-			end = len(rows)
+		if end > len(ranked) {
+			end = len(ranked)
 		}
-		for _, row := range rows[offset:end] {
-			entries = append(entries, toEntry(row))
+		for _, item := range ranked[offset:end] {
+			entries = append(entries, toEntry(item.row))
 		}
 	}
 	return ListResult{Page: p.Page, Size: p.Size, Total: total, HomeOptions: entries}, nil
