@@ -2877,6 +2877,26 @@ test('New Ticket Home suggestions use the attached ranked list with Top 3 header
   assert.match(index, /if \(!request\.debounce\) \{[\s\S]*?loadHomeAutocomplete\(instance, request\.mode, request\.url, seq\)/);
 });
 
+test('Home suggestion clicks cancel label activation and genuine input clicks reopen without duplicate scheduling', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const rankedOption = index.match(/function homeSuggestionOptionNode\(instance, name, index\) \{[\s\S]*?\n  \}/);
+  assert.ok(rankedOption, 'missing homeSuggestionOptionNode');
+  assert.match(rankedOption[0], /option\.addEventListener\('click', function \(event\) \{[\s\S]*?event\.preventDefault\(\)[\s\S]*?selectHomeAutocomplete\(instance, index\)/);
+  const render = index.match(/function renderHomeAutocompleteSuggestions\(instance, data, mode\) \{[\s\S]*?\n  \}/);
+  assert.ok(render, 'missing renderHomeAutocompleteSuggestions');
+  assert.match(render[0], /option\.addEventListener\('click', function \(event\) \{[\s\S]*?event\.preventDefault\(\)[\s\S]*?selectHomeAutocomplete\(instance, index\)/);
+  const selectFn = index.match(/function selectHomeAutocomplete\(instance, index\) \{[\s\S]*?\n  \}/);
+  assert.ok(selectFn, 'missing selectHomeAutocomplete');
+  assert.match(selectFn[0], /instance\.selecting = true;[\s\S]*?closeHomeAutocomplete\(instance\);[\s\S]*?instance\.input\.focus\(\);[\s\S]*?instance\.selecting = false;/);
+  const closeFn = index.match(/function closeHomeAutocomplete\(instance\) \{[\s\S]*?\n  \}/);
+  assert.ok(closeFn, 'missing closeHomeAutocomplete');
+  assert.match(closeFn[0], /instance\.focusClickPending = false;/);
+  const setup = index.match(/function setupHomeAutocomplete\(inputId, listId, options\) \{[\s\S]*?\n  \}/);
+  assert.ok(setup, 'missing setupHomeAutocomplete');
+  assert.match(setup[0], /instance\.input\.addEventListener\('focus'[\s\S]*?instance\.focusClickPending = true;[\s\S]*?scheduleHomeAutocomplete\(instance\)/);
+  assert.match(setup[0], /instance\.input\.addEventListener\('click'[\s\S]*?if \(instance\.focusClickPending\) \{[\s\S]*?return;[\s\S]*?instance\.list\.hidden[\s\S]*?scheduleHomeAutocomplete\(instance\)/);
+});
+
 test('New Ticket uses a custom Status dropdown with a hidden value, while Edit Ticket keeps its native Status select', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];

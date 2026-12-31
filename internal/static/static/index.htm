@@ -14372,6 +14372,7 @@
     if (!instance) {
       return;
     }
+    instance.focusClickPending = false;
     window.clearTimeout(instance.timer);
     instance.timer = null;
     instance.seq++;
@@ -14452,7 +14453,8 @@
     enter.textContent = '↵';
     option.appendChild(label);
     option.appendChild(enter);
-    option.addEventListener('click', function () {
+    option.addEventListener('click', function (event) {
+      event.preventDefault();
       selectHomeAutocomplete(instance, index);
     });
     return option;
@@ -14514,7 +14516,8 @@
         option.setAttribute('role', 'option');
         option.setAttribute('aria-selected', 'false');
         option.textContent = name;
-        option.addEventListener('click', function () {
+        option.addEventListener('click', function (event) {
+          event.preventDefault();
           selectHomeAutocomplete(instance, index);
         });
         instance.list.appendChild(option);
@@ -14547,14 +14550,14 @@
       return;
     }
     instance.selecting = true;
-    instance.input.value = name;
     try {
+      instance.input.value = name;
       instance.input.dispatchEvent(new Event('input', { bubbles: true }));
+      closeHomeAutocomplete(instance);
+      instance.input.focus();
     } finally {
       instance.selecting = false;
     }
-    closeHomeAutocomplete(instance);
-    instance.input.focus();
   }
 
   async function loadHomeAutocomplete(instance, mode, url, seq) {
@@ -14656,12 +14659,21 @@
       suggestions: [],
       activeIndex: -1,
       selecting: false,
+      focusClickPending: false,
       topThree: topThree
     };
     instance.input.addEventListener('focus', function () {
+      if (instance.selecting) {
+        return;
+      }
+      instance.focusClickPending = true;
       scheduleHomeAutocomplete(instance);
     });
     instance.input.addEventListener('click', function () {
+      if (instance.focusClickPending) {
+        instance.focusClickPending = false;
+        return;
+      }
       if (instance.list.hidden) {
         scheduleHomeAutocomplete(instance);
       }
