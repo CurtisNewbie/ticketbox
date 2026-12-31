@@ -1868,6 +1868,41 @@
   .home-suggestion { padding: 6px 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
   .home-suggestion:hover, .home-suggestion[aria-selected="true"] { background: var(--surface-alt); }
   .home-suggestion-note { padding: 6px 8px; color: var(--text-muted); }
+  .home-suggestions-ranked {
+    top: calc(100% - 1px);
+    gap: 0;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 0 0 6px 6px;
+    border-top-color: var(--border-inner);
+    box-shadow: 0 12px 26px -10px var(--shadow-lg), 0 2px 6px var(--shadow);
+  }
+  .home-suggestions-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 6px; }
+  .home-suggestions-eyebrow { color: var(--text-muted); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+  .home-suggestions-sub { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .home-suggestions-rows { display: flex; flex-direction: column; gap: 2px; max-height: min(15rem, 38vh); padding: 4px; overflow-y: auto; }
+  .home-suggestions-head + .home-suggestions-rows { padding-top: 0; }
+  .home-suggestions-ranked .home-suggestion {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-left: 3px solid transparent;
+    border-radius: 5px;
+    font-size: 13.5px;
+    line-height: 1.35;
+  }
+  .home-suggestions-ranked .home-suggestion:hover { background: var(--surface-alt); }
+  .home-suggestions-ranked .home-suggestion[aria-selected="true"] { background: var(--accent-bg); border-left-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .home-suggestion-name { min-width: 0; overflow-wrap: anywhere; }
+  .home-suggestion-enter { flex: none; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; opacity: 0; }
+  .home-suggestions-ranked .home-suggestion[aria-selected="true"] .home-suggestion-enter { opacity: 1; color: var(--accent-text); }
+  .home-suggestions-ranked .home-suggestion-note { padding: 12px 12px 13px; text-align: center; }
+  .home-suggestions-legend { display: flex; align-items: center; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--border-inner); background: var(--surface-muted); color: var(--text-muted); font-size: 11px; }
+  .home-suggestions-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .home-suggestions-legend kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 3px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; line-height: 1; }
   #f-description, #t-edit-description { min-height: 16rem; }
   #f-description, #t-edit-description, #home-option-extra-prompt { resize: none; overflow-y: hidden; flex-shrink: 0; }
   #v-description { min-height: 0; resize: none; overflow-y: hidden; flex-shrink: 0; }
@@ -3384,7 +3419,7 @@
       <label class="home-field">Home
         <span class="home-autocomplete">
           <input id="f-home" name="home" type="text" required autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="f-home-suggestions">
-          <span id="f-home-suggestions" class="home-suggestions" role="listbox" aria-label="Home Options" hidden></span>
+          <span id="f-home-suggestions" class="home-suggestions home-suggestions-ranked" role="listbox" aria-label="Home Options" hidden></span>
         </span>
       </label>
       <label>Title
@@ -14374,14 +14409,91 @@
     instance.input.removeAttribute('aria-activedescendant');
   }
 
+  function appendHomeSuggestionHeader(list) {
+    var head = document.createElement('div');
+    head.className = 'home-suggestions-head';
+    head.setAttribute('role', 'presentation');
+    var eyebrow = document.createElement('span');
+    eyebrow.className = 'home-suggestions-eyebrow';
+    eyebrow.textContent = 'Top 3';
+    var sub = document.createElement('span');
+    sub.className = 'home-suggestions-sub';
+    sub.textContent = 'keep typing to filter';
+    head.appendChild(eyebrow);
+    head.appendChild(sub);
+    list.appendChild(head);
+  }
+
+  function homeSuggestionLegendNode() {
+    var legend = document.createElement('div');
+    legend.className = 'home-suggestions-legend';
+    legend.setAttribute('role', 'presentation');
+    legend.setAttribute('aria-hidden', 'true');
+    function item(keys, label) {
+      var entry = document.createElement('span');
+      keys.forEach(function (key) {
+        var kbd = document.createElement('kbd');
+        kbd.textContent = key;
+        entry.appendChild(kbd);
+      });
+      var labelNode = document.createElement('span');
+      labelNode.textContent = label;
+      entry.appendChild(labelNode);
+      legend.appendChild(entry);
+    }
+    item(['↑', '↓'], 'move');
+    item(['↵'], 'select');
+    item(['esc'], 'close');
+    return legend;
+  }
+
+  function appendHomeSuggestionNote(list, message) {
+    var rows = document.createElement('div');
+    rows.className = 'home-suggestions-rows';
+    rows.setAttribute('role', 'presentation');
+    var note = document.createElement('span');
+    note.className = 'home-suggestion-note';
+    note.setAttribute('role', 'presentation');
+    note.textContent = message;
+    rows.appendChild(note);
+    list.appendChild(rows);
+  }
+
+  function homeSuggestionOptionNode(instance, name, index) {
+    var option = document.createElement('span');
+    option.className = 'home-suggestion';
+    option.id = instance.input.id + '-option-' + index;
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    var label = document.createElement('span');
+    label.className = 'home-suggestion-name';
+    label.textContent = name;
+    var enter = document.createElement('span');
+    enter.className = 'home-suggestion-enter';
+    enter.setAttribute('aria-hidden', 'true');
+    enter.textContent = '↵';
+    option.appendChild(label);
+    option.appendChild(enter);
+    option.addEventListener('click', function (event) {
+      event.preventDefault();
+      selectHomeAutocomplete(instance, index);
+    });
+    return option;
+  }
+
   function showHomeAutocompleteNote(instance, message) {
     instance.suggestions = [];
     instance.activeIndex = -1;
     instance.list.textContent = '';
-    var note = document.createElement('span');
-    note.className = 'home-suggestion-note';
-    note.textContent = message;
-    instance.list.appendChild(note);
+    if (instance.topThree) {
+      appendHomeSuggestionNote(instance.list, message);
+    } else {
+      var note = document.createElement('span');
+      note.className = 'home-suggestion-note';
+      note.setAttribute('role', 'presentation');
+      note.textContent = message;
+      instance.list.appendChild(note);
+    }
     instance.list.hidden = false;
     instance.input.setAttribute('aria-expanded', 'true');
     instance.input.removeAttribute('aria-activedescendant');
@@ -14389,30 +14501,49 @@
 
   function showHomeAutocompleteHint(instance) {
     closeHomeAutocomplete(instance);
-    showHomeAutocompleteNote(instance, 'Type to see Home Options.');
+    var mode = TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_HINT;
+    showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false));
   }
 
-  function renderHomeAutocompleteSuggestions(instance, data) {
+  function renderHomeAutocompleteSuggestions(instance, data, mode) {
     var names = TicketboxTicketLogic.homeAutocompleteSuggestions(data);
     if (names.length === 0) {
-      showHomeAutocompleteNote(instance, 'No matching Home Options.');
+      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, false));
       return;
     }
     instance.suggestions = names;
     instance.activeIndex = -1;
     instance.list.textContent = '';
-    names.forEach(function (name, index) {
-      var option = document.createElement('span');
-      option.className = 'home-suggestion';
-      option.id = instance.input.id + '-option-' + index;
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', 'false');
-      option.textContent = name;
-      option.addEventListener('click', function () {
-        selectHomeAutocomplete(instance, index);
+    if (instance.topThree) {
+      var display = TicketboxTicketLogic.homeAutocompleteDisplayState(mode, names.length);
+      if (display.showHeader) {
+        appendHomeSuggestionHeader(instance.list);
+      }
+      var rows = document.createElement('div');
+      rows.className = 'home-suggestions-rows';
+      rows.setAttribute('role', 'presentation');
+      names.forEach(function (name, index) {
+        rows.appendChild(homeSuggestionOptionNode(instance, name, index));
       });
-      instance.list.appendChild(option);
-    });
+      instance.list.appendChild(rows);
+      if (display.showLegend) {
+        instance.list.appendChild(homeSuggestionLegendNode());
+      }
+    } else {
+      names.forEach(function (name, index) {
+        var option = document.createElement('span');
+        option.className = 'home-suggestion';
+        option.id = instance.input.id + '-option-' + index;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.textContent = name;
+        option.addEventListener('click', function (event) {
+          event.preventDefault();
+          selectHomeAutocomplete(instance, index);
+        });
+        instance.list.appendChild(option);
+      });
+    }
     instance.list.hidden = false;
     instance.input.setAttribute('aria-expanded', 'true');
     instance.input.removeAttribute('aria-activedescendant');
@@ -14440,21 +14571,17 @@
       return;
     }
     instance.selecting = true;
-    instance.input.value = name;
     try {
+      instance.input.value = name;
       instance.input.dispatchEvent(new Event('input', { bubbles: true }));
+      closeHomeAutocomplete(instance);
+      instance.input.focus();
     } finally {
       instance.selecting = false;
     }
-    closeHomeAutocomplete(instance);
-    instance.input.focus();
   }
 
-  async function loadHomeAutocomplete(instance, keyword, seq) {
-    var url = TicketboxTicketLogic.homeAutocompleteUrl(keyword);
-    if (!url) {
-      return;
-    }
+  async function loadHomeAutocomplete(instance, mode, url, seq) {
     var data;
     try {
       data = await requestData(url);
@@ -14462,28 +14589,33 @@
       if (seq !== instance.seq) {
         return;
       }
-      showHomeAutocompleteNote(instance, 'Could not load Home Options.');
+      showHomeAutocompleteNote(instance, TicketboxTicketLogic.homeAutocompleteNote(mode, true));
       return;
     }
     if (seq !== instance.seq) {
       return;
     }
-    renderHomeAutocompleteSuggestions(instance, data);
+    renderHomeAutocompleteSuggestions(instance, data, mode);
   }
 
   function scheduleHomeAutocomplete(instance) {
     window.clearTimeout(instance.timer);
     instance.timer = null;
     var keyword = instance.input.value;
-    if (!TicketboxTicketLogic.homeOptionSearchEligible(keyword)) {
+    var request = TicketboxTicketLogic.homeAutocompleteRequest(instance.topThree, keyword);
+    if (request.mode === TicketboxTicketLogic.HOME_AUTOCOMPLETE_MODE_HINT) {
       showHomeAutocompleteHint(instance);
       return;
     }
     var seq = ++instance.seq;
     hideHomeAutocompleteList(instance);
+    if (!request.debounce) {
+      loadHomeAutocomplete(instance, request.mode, request.url, seq);
+      return;
+    }
     instance.timer = window.setTimeout(function () {
       instance.timer = null;
-      loadHomeAutocomplete(instance, keyword, seq);
+      loadHomeAutocomplete(instance, request.mode, request.url, seq);
     }, HOME_OPTION_DEBOUNCE_MS);
   }
 
@@ -14538,7 +14670,8 @@
     highlightHomeAutocomplete(instance, next);
   }
 
-  function setupHomeAutocomplete(inputId, listId) {
+  function setupHomeAutocomplete(inputId, listId, options) {
+    var topThree = !!(options && options.topThree);
     var instance = {
       input: byId(inputId),
       list: byId(listId),
@@ -14546,10 +14679,19 @@
       seq: 0,
       suggestions: [],
       activeIndex: -1,
-      selecting: false
+      selecting: false,
+      topThree: topThree
     };
     instance.input.addEventListener('focus', function () {
+      if (instance.selecting) {
+        return;
+      }
       scheduleHomeAutocomplete(instance);
+    });
+    instance.input.addEventListener('click', function () {
+      if (instance.list.hidden) {
+        scheduleHomeAutocomplete(instance);
+      }
     });
     instance.input.addEventListener('input', function () {
       onHomeAutocompleteInput(instance);
@@ -14561,8 +14703,8 @@
       onHomeAutocompleteKeydown(instance, event);
     });
     instance.list.addEventListener('mousedown', function (event) {
-      if (event.target && event.target.getAttribute &&
-          event.target.getAttribute('role') === 'option') {
+      var target = event.target;
+      if (target && target.closest && target.closest('[role="option"]')) {
         event.preventDefault();
       }
     });
@@ -18051,8 +18193,8 @@
       }
       event.preventDefault();
     });
-    homeAutocompletes.create = setupHomeAutocomplete('f-home', 'f-home-suggestions');
-    homeAutocompletes.edit = setupHomeAutocomplete('t-edit-home', 't-edit-home-suggestions');
+    homeAutocompletes.create = setupHomeAutocomplete('f-home', 'f-home-suggestions', { topThree: true });
+    homeAutocompletes.edit = setupHomeAutocomplete('t-edit-home', 't-edit-home-suggestions', { topThree: false });
     setupCreateStatusDropdown();
     byId('theme-toggle').addEventListener('click', toggleTheme);
     byId('new-ticket').addEventListener('click', openDialog);

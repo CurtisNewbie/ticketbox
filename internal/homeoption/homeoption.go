@@ -3,11 +3,13 @@ package homeoption
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/CurtisNewbie/ticketbox/internal/paging"
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
 	"github.com/curtisnewbie/miso/errs"
 	"github.com/curtisnewbie/miso/middleware/dbquery"
 	"github.com/curtisnewbie/miso/miso"
@@ -360,19 +362,57 @@ func List(rail miso.Rail, db *gorm.DB, p ListParam) (ListResult, error) {
 		return ListResult{}, errs.Wrapf(err, "failed to count home options")
 	}
 
-	rows := make([]HomeOption, 0, p.Size)
-	if _, err := applyFilters(dbquery.NewQuery(rail, db)).
-		OrderDesc("created_at").
-		OrderDesc("record_id").
-		Offset((p.Page - 1) * p.Size).
-		Limit(p.Size).
-		Scan(&rows); err != nil {
+	rows := make([]HomeOption, 0)
+	if _, err := applyFilters(dbquery.NewQuery(rail, db)).Scan(&rows); err != nil {
 		return ListResult{}, errs.Wrapf(err, "failed to list home options")
 	}
 
-	entries := make([]Entry, 0, len(rows))
-	for _, row := range rows {
-		entries = append(entries, toEntry(row))
+	type ticketHomeCount struct {
+		Home  string `gorm:"column:home"`
+		Count int64  `gorm:"column:c"`
+	}
+	ticketCounts := make([]ticketHomeCount, 0)
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(ticket.TableTicket).
+		Select("home, COUNT(*) AS c").
+		Eq("deleted", false).
+		Group("home").
+		Scan(&ticketCounts); err != nil {
+		return ListResult{}, errs.Wrapf(err, "failed to count tickets by home")
+	}
+	counts := make(map[string]int64, len(ticketCounts))
+	for _, row := range ticketCounts {
+		counts[foldName(strings.TrimSpace(row.Home))] += row.Count
+	}
+
+	type rankedHomeOption struct {
+		row   HomeOption
+		count int64
+	}
+	ranked := make([]rankedHomeOption, len(rows))
+	for i, row := range rows {
+		ranked[i] = rankedHomeOption{row: row, count: counts[foldName(strings.TrimSpace(row.Name))]}
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].count != ranked[j].count {
+			return ranked[i].count > ranked[j].count
+		}
+		if cmp := ranked[i].row.UpdatedAt.Compare(ranked[j].row.UpdatedAt); cmp != 0 {
+			return cmp > 0
+		}
+		return ranked[i].row.RecordId > ranked[j].row.RecordId
+	})
+
+	entries := make([]Entry, 0, p.Size)
+	offset := (p.Page - 1) * p.Size
+	if offset < len(ranked) {
+		end := offset + p.Size
+		if end > len(ranked) {
+			end = len(ranked)
+		}
+		for _, item := range ranked[offset:end] {
+			entries = append(entries, toEntry(item.row))
+		}
 	}
 	return ListResult{Page: p.Page, Size: p.Size, Total: total, HomeOptions: entries}, nil
 }

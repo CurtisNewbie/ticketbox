@@ -35,6 +35,9 @@ func newDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	if err := ticket.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate ticket: %v", err)
+	}
 	if err := AutoMigrate(db); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -226,8 +229,8 @@ func TestListOrdersEqualTimestampsByRecordIdDescending(t *testing.T) {
 	db := newDB(t)
 	rail := miso.EmptyRail()
 	entries := createOptions(t, db, "alpha", "beta", "gamma")
-	if err := db.Exec("UPDATE "+TableHomeOption+" SET created_at = ?", entries[0].CreatedAt).Error; err != nil {
-		t.Fatalf("equalize created_at: %v", err)
+	if err := db.Exec("UPDATE "+TableHomeOption+" SET updated_at = ?", entries[0].UpdatedAt).Error; err != nil {
+		t.Fatalf("equalize updated_at: %v", err)
 	}
 
 	res, err := List(rail, db, ListParam{})
@@ -239,7 +242,7 @@ func TestListOrdersEqualTimestampsByRecordIdDescending(t *testing.T) {
 	}
 	if res.HomeOptions[0].RecordId < res.HomeOptions[1].RecordId ||
 		res.HomeOptions[1].RecordId < res.HomeOptions[2].RecordId {
-		t.Fatalf("ids = [%q %q %q], want descending record_id on equal created_at",
+		t.Fatalf("ids = [%q %q %q], want descending record_id on equal updated_at",
 			res.HomeOptions[0].RecordId, res.HomeOptions[1].RecordId, res.HomeOptions[2].RecordId)
 	}
 }
@@ -1034,5 +1037,265 @@ func TestExistingPathlessOptionStaysListableAndUsableForTicketLookup(t *testing.
 	}
 	if updated.AbsolutePath != "/work/legacy" {
 		t.Fatalf("updated path = %q, want /work/legacy", updated.AbsolutePath)
+	}
+}
+
+func createTicketWithHome(t *testing.T, db *gorm.DB, home string) ticket.Entry {
+	t.Helper()
+	entry, err := ticket.Create(miso.EmptyRail(), db, ticket.CreateParam{
+		Title: "Ticket " + home, Home: home, Description: "d", Status: ticket.StatusDraft,
+	})
+	if err != nil {
+		t.Fatalf("ticket Create home %q: %v", home, err)
+	}
+	return entry
+}
+
+func setTicketStatus(t *testing.T, db *gorm.DB, id, status string) {
+	t.Helper()
+	if err := db.Exec("UPDATE "+ticket.TableTicket+" SET status = ? WHERE record_id = ?", status, id).Error; err != nil {
+		t.Fatalf("set ticket status %q: %v", status, err)
+	}
+}
+
+func setTicketHome(t *testing.T, db *gorm.DB, id, home string) {
+	t.Helper()
+	if err := db.Exec("UPDATE "+ticket.TableTicket+" SET home = ? WHERE record_id = ?", home, id).Error; err != nil {
+		t.Fatalf("set ticket home %q: %v", home, err)
+	}
+}
+
+func setHomeOptionUpdatedAt(t *testing.T, db *gorm.DB, id string, at atom.Time) {
+	t.Helper()
+	if err := db.Exec("UPDATE "+TableHomeOption+" SET updated_at = ? WHERE record_id = ?", at, id).Error; err != nil {
+		t.Fatalf("set home option updated_at: %v", err)
+	}
+}
+
+func homeOptionNames(entries []Entry) []string {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+	}
+	return names
+}
+
+func assertNames(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("names = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("names = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestListRanksByNonDeletedTicketCount(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	options := createOptions(t, db, "all-statuses", "two-active", "used-with-deleted", "one", "deleted-only", "unused", "hidden")
+	byName := map[string]Entry{}
+	for _, option := range options {
+		byName[option.Name] = option
+	}
+
+	for _, status := range []string{ticket.StatusDraft, ticket.StatusReady, ticket.StatusFollowed, ticket.StatusDone, ticket.StatusClosed} {
+		created := createTicketWithHome(t, db, "all-statuses")
+		setTicketStatus(t, db, created.RecordId, status)
+	}
+
+	createTicketWithHome(t, db, "two-active")
+	t2 := createTicketWithHome(t, db, "two-active")
+	setTicketStatus(t, db, t2.RecordId, ticket.StatusDone)
+
+	createTicketWithHome(t, db, "used-with-deleted")
+	t2 = createTicketWithHome(t, db, "used-with-deleted")
+	setTicketStatus(t, db, t2.RecordId, ticket.StatusClosed)
+	deletedTicket := createTicketWithHome(t, db, "used-with-deleted")
+	if _, err := ticket.Delete(rail, db, deletedTicket.RecordId); err != nil {
+		t.Fatalf("delete ticket: %v", err)
+	}
+
+	one := createTicketWithHome(t, db, "ONE")
+	setTicketHome(t, db, one.RecordId, "  OnE  ")
+
+	deletedOnly := createTicketWithHome(t, db, "deleted-only")
+	if _, err := ticket.Delete(rail, db, deletedOnly.RecordId); err != nil {
+		t.Fatalf("delete ticket: %v", err)
+	}
+
+	hiddenTicket := createTicketWithHome(t, db, "hidden")
+	setTicketStatus(t, db, hiddenTicket.RecordId, ticket.StatusDone)
+	if _, err := Delete(rail, db, byName["hidden"].RecordId); err != nil {
+		t.Fatalf("delete home option: %v", err)
+	}
+
+	base := atom.WrapTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	setHomeOptionUpdatedAt(t, db, byName["used-with-deleted"].RecordId, base.Add(1*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["two-active"].RecordId, base.Add(2*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["deleted-only"].RecordId, base.Add(5*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["unused"].RecordId, base.Add(4*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["one"].RecordId, base.Add(3*time.Minute))
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != 6 {
+		t.Fatalf("total = %d, want 6 active options (hidden excluded)", res.Total)
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions),
+		"all-statuses", "two-active", "used-with-deleted", "one", "deleted-only", "unused")
+}
+
+func TestListAggregatesHomeVariantsAcrossCaseAndWhitespace(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	createOptions(t, db, "ticketbox", "portal")
+
+	createTicketWithHome(t, db, "ticketbox")
+	createTicketWithHome(t, db, "Ticketbox")
+	createTicketWithHome(t, db, "  TICKETBOX  ")
+	createTicketWithHome(t, db, "portal")
+	createTicketWithHome(t, db, "portal")
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions), "ticketbox", "portal")
+}
+
+func TestListRanksTiesByUpdatedAtThenRecordId(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	options := createOptions(t, db, "newest", "tie-a", "tie-b", "oldest")
+	byName := map[string]Entry{}
+	for _, option := range options {
+		byName[option.Name] = option
+		createTicketWithHome(t, db, option.Name)
+	}
+
+	base := atom.WrapTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	setHomeOptionUpdatedAt(t, db, byName["newest"].RecordId, base.Add(4*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["tie-a"].RecordId, base.Add(2*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["tie-b"].RecordId, base.Add(2*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["oldest"].RecordId, base.Add(1*time.Minute))
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	first, second := "tie-a", "tie-b"
+	if byName[second].RecordId > byName[first].RecordId {
+		first, second = second, first
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions), "newest", first, second, "oldest")
+}
+
+func TestListFiltersByKeywordBeforeRankingAndPaging(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	createOptions(t, db, "proj-alpha", "proj-beta", "proj-gamma", "other")
+	for i := 0; i < 3; i++ {
+		createTicketWithHome(t, db, "other")
+	}
+	createTicketWithHome(t, db, "proj-alpha")
+	createTicketWithHome(t, db, "proj-alpha")
+	createTicketWithHome(t, db, "proj-beta")
+
+	pageOne, err := List(rail, db, ListParam{Page: 1, Size: 2, Keyword: "  PROJ  "})
+	if err != nil {
+		t.Fatalf("List page 1: %v", err)
+	}
+	if pageOne.Total != 3 {
+		t.Fatalf("page 1 total = %d, want 3", pageOne.Total)
+	}
+	assertNames(t, homeOptionNames(pageOne.HomeOptions), "proj-alpha", "proj-beta")
+
+	pageTwo, err := List(rail, db, ListParam{Page: 2, Size: 2, Keyword: "proj"})
+	if err != nil {
+		t.Fatalf("List page 2: %v", err)
+	}
+	if pageTwo.Total != 3 {
+		t.Fatalf("page 2 total = %d, want 3", pageTwo.Total)
+	}
+	assertNames(t, homeOptionNames(pageTwo.HomeOptions), "proj-gamma")
+
+	none, err := List(rail, db, ListParam{Page: 1, Size: 2, Keyword: "missing"})
+	if err != nil {
+		t.Fatalf("List no match: %v", err)
+	}
+	if none.Total != 0 || len(none.HomeOptions) != 0 {
+		t.Fatalf("no match = %+v, want empty total 0", none)
+	}
+}
+
+func TestListRankingReflectsHomeOptionUpdateWithoutRewritingTickets(t *testing.T) {
+	db := newDB(t)
+	rail := miso.EmptyRail()
+	options := createOptions(t, db, "alpha", "beta")
+	byName := map[string]Entry{}
+	for _, option := range options {
+		byName[option.Name] = option
+	}
+	createTicketWithHome(t, db, "alpha")
+	createTicketWithHome(t, db, "beta")
+
+	base := atom.WrapTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	setHomeOptionUpdatedAt(t, db, byName["alpha"].RecordId, base.Add(1*time.Minute))
+	setHomeOptionUpdatedAt(t, db, byName["beta"].RecordId, base.Add(2*time.Minute))
+
+	res, err := List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List initial: %v", err)
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions), "beta", "alpha")
+
+	if _, err := Update(rail, db, UpdateParam{RecordId: byName["alpha"].RecordId, Name: "alpha", AbsolutePath: "/work/alpha-edited"}); err != nil {
+		t.Fatalf("Update path: %v", err)
+	}
+	res, err = List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List after edit: %v", err)
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions), "alpha", "beta")
+
+	if _, err := Update(rail, db, UpdateParam{RecordId: byName["alpha"].RecordId, Name: "gamma", AbsolutePath: "/work/alpha-edited"}); err != nil {
+		t.Fatalf("Update rename: %v", err)
+	}
+	res, err = List(rail, db, ListParam{})
+	if err != nil {
+		t.Fatalf("List after rename: %v", err)
+	}
+	assertNames(t, homeOptionNames(res.HomeOptions), "beta", "gamma")
+
+	tickets, err := ticket.List(rail, db, ticket.ListParam{})
+	if err != nil {
+		t.Fatalf("ticket List: %v", err)
+	}
+	gotHomes := map[string]int{}
+	for _, entry := range tickets.Tickets {
+		gotHomes[entry.Home]++
+	}
+	if gotHomes["alpha"] != 1 || gotHomes["beta"] != 1 || len(gotHomes) != 2 {
+		t.Fatalf("ticket homes = %v, want alpha and beta unchanged", gotHomes)
+	}
+
+	if _, err := Delete(rail, db, byName["alpha"].RecordId); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	tickets, err = ticket.List(rail, db, ticket.ListParam{})
+	if err != nil {
+		t.Fatalf("ticket List after delete: %v", err)
+	}
+	deletedHomes := map[string]int{}
+	for _, entry := range tickets.Tickets {
+		deletedHomes[entry.Home]++
+	}
+	if deletedHomes["alpha"] != 1 || deletedHomes["beta"] != 1 || len(deletedHomes) != 2 {
+		t.Fatalf("ticket homes after delete = %v, want alpha and beta unchanged", deletedHomes)
 	}
 }

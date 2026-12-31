@@ -225,6 +225,10 @@
   var SCROLL_PREFETCH_MARGIN = 200;
   var TICKET_BOARD_STATUS_ORDER = ['ready', 'followed', 'draft', 'done', 'closed'];
   var HOME_AUTOCOMPLETE_PAGE_SIZE = 10;
+  var HOME_AUTOCOMPLETE_TOP_PAGE_SIZE = 3;
+  var HOME_AUTOCOMPLETE_MODE_HINT = 'hint';
+  var HOME_AUTOCOMPLETE_MODE_TOP = 'top';
+  var HOME_AUTOCOMPLETE_MODE_SEARCH = 'search';
   var SPAWN_DEFAULT_AGENT = 'opencode';
   var IMAGE_PLACEHOLDER_PREFIX = '[image';
   var IMAGE_PLACEHOLDER_SUFFIX = ']';
@@ -6446,6 +6450,49 @@
     return homeOptionListUrl(1, HOME_AUTOCOMPLETE_PAGE_SIZE, keyword);
   }
 
+  function homeAutocompleteTopUrl() {
+    return homeOptionListUrl(1, HOME_AUTOCOMPLETE_TOP_PAGE_SIZE, '');
+  }
+
+  function homeAutocompleteMode(topThree, keyword) {
+    if (homeOptionSearchEligible(keyword)) {
+      return HOME_AUTOCOMPLETE_MODE_SEARCH;
+    }
+    return topThree ? HOME_AUTOCOMPLETE_MODE_TOP : HOME_AUTOCOMPLETE_MODE_HINT;
+  }
+
+  function homeAutocompleteRequest(topThree, keyword) {
+    var mode = homeAutocompleteMode(topThree, keyword);
+    if (mode === HOME_AUTOCOMPLETE_MODE_TOP) {
+      return { mode: mode, url: homeAutocompleteTopUrl(), debounce: false };
+    }
+    if (mode === HOME_AUTOCOMPLETE_MODE_SEARCH) {
+      return { mode: mode, url: homeAutocompleteUrl(keyword), debounce: true };
+    }
+    return { mode: mode, url: '', debounce: false };
+  }
+
+  function homeAutocompleteNote(mode, failed) {
+    if (failed) {
+      return 'Could not load Home Options.';
+    }
+    if (mode === HOME_AUTOCOMPLETE_MODE_HINT) {
+      return 'Type to see Home Options.';
+    }
+    if (mode === HOME_AUTOCOMPLETE_MODE_TOP) {
+      return 'No Home Options yet.';
+    }
+    return 'No matching Home Options.';
+  }
+
+  function homeAutocompleteDisplayState(mode, count) {
+    var hasSuggestions = typeof count === 'number' && count > 0;
+    return {
+      showHeader: hasSuggestions && mode === HOME_AUTOCOMPLETE_MODE_TOP,
+      showLegend: hasSuggestions
+    };
+  }
+
   function homeAutocompleteSuggestions(data) {
     var names = [];
     homeOptionListData(data).homeOptions.forEach(function (entry) {
@@ -7720,6 +7767,10 @@
     homeOptionTicketButtonState: homeOptionTicketButtonState,
     homeOptionCopyPrefill: homeOptionCopyPrefill,
     homeAutocompleteUrl: homeAutocompleteUrl,
+    homeAutocompleteRequest: homeAutocompleteRequest,
+    homeAutocompleteNote: homeAutocompleteNote,
+    homeAutocompleteDisplayState: homeAutocompleteDisplayState,
+    HOME_AUTOCOMPLETE_MODE_HINT: HOME_AUTOCOMPLETE_MODE_HINT,
     homeAutocompleteSuggestions: homeAutocompleteSuggestions,
     homeFilterOptions: homeFilterOptions,
     reconcileHomeFilter: reconcileHomeFilter,
