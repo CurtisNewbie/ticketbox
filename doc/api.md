@@ -76,7 +76,7 @@
 
 ## POST /ticket/agent-chats/new
 
-- Description: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt formatted as the builtin Ticketbox prompt, a blank line, the trimmed Home Option extra prompt and another blank line when the extra prompt is non-empty, then the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
+- Description: Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt formatted as the builtin Ticketbox prompt, a blank line, the trimmed Home Option extra prompt and another blank line when the extra prompt is non-empty, then the first user text; returns messageText with the exact composed first prompt sent to opencode on every launch response; delivery failure after launch keeps the chat and reports messageErrorCode and messageError with an empty messageId and the composed messageText in a successful response
 - JSON Request:
     - "home": (string) 
     - "text": (string) 
@@ -93,6 +93,7 @@
       - "tmuxSession": (string) 
       - "windowName": (string) 
       - "messageId": (string) 
+      - "messageText": (string) 
       - "messageErrorCode": (string) 
       - "messageError": (string) 
 - cURL:
@@ -118,11 +119,12 @@
   	TmuxSession string `json:"tmuxSession"`
   	WindowName string `json:"windowName"`
   	MessageId string `json:"messageId"`
+  	MessageText string `json:"messageText"`
   	MessageErrorCode string `json:"messageErrorCode"`
   	MessageError string `json:"messageError"`
   }
 
-  // Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt formatted as the builtin Ticketbox prompt, a blank line, the trimmed Home Option extra prompt and another blank line when the extra prompt is non-empty, then the first user text; delivery failure after launch keeps the chat and reports messageErrorCode and messageError in a successful response
+  // Start a ticketless Agent Chat for an active Home Option at its current absolute path and deliver its first message; validates the request and staged images, requires the OpenCode service, pre-creates the opencode session, creates the tmux window with no initial prompt or extra prompt, records the Agent Chat with the Home snapshot and tmux target, and delivers text, images or slash-command text as a normal prompt formatted as the builtin Ticketbox prompt, a blank line, the trimmed Home Option extra prompt and another blank line when the extra prompt is non-empty, then the first user text; returns messageText with the exact composed first prompt sent to opencode on every launch response; delivery failure after launch keeps the chat and reports messageErrorCode and messageError with an empty messageId and the composed messageText in a successful response
   func NewAgentChat(rail miso.Rail, req NewAgentChatReq) (NewChatResult, error) {
   	var res miso.GnResp[NewChatResult]
   	err := miso.NewDynClient(rail, "/ticket/agent-chats/new", "ticketbox").
@@ -159,6 +161,7 @@
     tmuxSession?: string;
     windowName?: string;
     messageId?: string;
+    messageText?: string;
     messageErrorCode?: string;
     messageError?: string;
   }

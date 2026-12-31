@@ -48,8 +48,9 @@ func TestNewChatFirstMessageTextLaunchesAndDeliversPromptWithClientMessageId(t *
 	}
 	if res.Agent != AgentOpencode || res.Home != "Ticketbox" || res.TmuxSession != "dev" ||
 		res.WindowName != wantWindowName || res.MessageId != "msg_admitted" ||
-		res.MessageErrorCode != "" || res.MessageError != "" {
-		t.Fatalf("result = %+v, want launched chat with delivered message msg_admitted and no errors", res)
+		res.MessageErrorCode != "" || res.MessageError != "" ||
+		res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\nHello first" {
+		t.Fatalf("result = %+v, want launched chat with delivered message msg_admitted, no errors and composed messageText", res)
 	}
 	if len(launcher.windows) != 1 {
 		t.Fatalf("windows = %d, want 1", len(launcher.windows))
@@ -119,8 +120,9 @@ func TestNewChatFirstMessageImagesUsePromptFilesAndDeleteOnlyAfterDelivery(t *te
 	if err != nil {
 		t.Fatalf("NewChat with images: %v", err)
 	}
-	if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" {
-		t.Fatalf("result = %+v, want delivered image prompt msg_admitted without errors", res)
+	if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" ||
+		res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n/compact" {
+		t.Fatalf("result = %+v, want delivered image prompt msg_admitted with composed messageText and no errors", res)
 	}
 	requests, events := oc.snapshot()
 	if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
@@ -181,8 +183,9 @@ func TestNewChatFirstMessageSlashCommandTextIsDeliveredAsPrefixedNormalPrompt(t 
 			if err != nil {
 				t.Fatalf("NewChat slash text: %v", err)
 			}
-			if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" {
-				t.Fatalf("result = %+v, want delivered prompt msg_admitted and no errors", res)
+			if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" ||
+				res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n"+text {
+				t.Fatalf("result = %+v, want delivered prompt msg_admitted, composed messageText and no errors", res)
 			}
 			requests, events := oc.snapshot()
 			if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
@@ -220,8 +223,9 @@ func TestNewChatFirstMessageImageOnlyPrependsBuiltinPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewChat image-only: %v", err)
 	}
-	if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" {
-		t.Fatalf("result = %+v, want delivered image-only prompt msg_admitted without errors", res)
+	if res.MessageId != "msg_admitted" || res.MessageErrorCode != "" || res.MessageError != "" ||
+		res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n" {
+		t.Fatalf("result = %+v, want delivered image-only prompt msg_admitted with composed messageText and no errors", res)
 	}
 	requests, events := oc.snapshot()
 	if len(events) != 3 || events[0] != "create" || events[1] != "window" || events[2] != "prompt" {
@@ -275,6 +279,9 @@ func TestNewChatFirstMessageOmitsEmptyExtraPrompt(t *testing.T) {
 	}
 	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello" {
 		t.Fatalf("prompt text = %#v, want builtin prompt then blank line then Hello", payload["text"])
+	}
+	if res.MessageText != wantBuiltinTicketboxPrompt+"\n\nHello" {
+		t.Fatalf("result.MessageText = %q, want builtin prompt then blank line then Hello", res.MessageText)
 	}
 }
 
@@ -340,8 +347,12 @@ func TestNewChatFirstMessageValidationFailuresCreateNothingAndKeepStagedImages(t
 			freshData := append([]byte("\x89PNG\r\n\x1a\n"), []byte("fresh")...)
 			fresh := uploadAgentChatSendImage(t, rail, db, "fresh.png", freshData)
 			param := c.build(t, rail, db, fresh)
-			if _, err := NewChat(rail, db, param, launcher); spawnErrorCode(err) != c.code {
+			res, err := NewChat(rail, db, param, launcher)
+			if spawnErrorCode(err) != c.code {
 				t.Fatalf("NewChat err = %v (code %q), want %q", err, spawnErrorCode(err), c.code)
+			}
+			if res.MessageText != "" {
+				t.Fatalf("result = %+v, want no messageText on pre-launch failure", res)
 			}
 			if len(launcher.windows) != 0 || len(launcher.killCalls) != 0 {
 				t.Fatalf("windows/kills = %v/%v, want none", launcher.windows, launcher.killCalls)
@@ -445,8 +456,9 @@ func TestNewChatFirstMessageDeliveryFailureKeepsLaunchAndUnboundImages(t *testin
 			if res.SessionId == "" || res.Home != "Ticketbox" || res.TmuxSession != "dev" || res.WindowName == "" {
 				t.Fatalf("result = %+v, want launched fields kept", res)
 			}
-			if res.MessageId != "" || res.MessageErrorCode != c.wantCode || res.MessageError == "" {
-				t.Fatalf("result = %+v, want messageId empty and message error code %q with message", res, c.wantCode)
+			if res.MessageId != "" || res.MessageErrorCode != c.wantCode || res.MessageError == "" ||
+				res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\nhello" {
+				t.Fatalf("result = %+v, want messageId empty, composed messageText and message error code %q with message", res, c.wantCode)
 			}
 			if len(launcher.windows) != 1 || len(launcher.killCalls) != 0 {
 				t.Fatalf("windows/kills = %d/%v, want window kept and no kill", len(launcher.windows), launcher.killCalls)
@@ -481,8 +493,9 @@ func TestNewChatFirstMessageDeliveryFailureKeepsLaunchAndUnboundImages(t *testin
 		if err != nil {
 			t.Fatalf("NewChat err = %v, want successful envelope with delivery error fields", err)
 		}
-		if res.MessageId != "" || res.MessageErrorCode != ErrCodeAgentSendFailed || res.MessageError == "" {
-			t.Fatalf("result = %+v, want delivery failure fields", res)
+		if res.MessageId != "" || res.MessageErrorCode != ErrCodeAgentSendFailed || res.MessageError == "" ||
+			res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\nhello" {
+			t.Fatalf("result = %+v, want delivery failure fields with composed messageText", res)
 		}
 		download, err := ticket.DownloadImage(rail, db, img.RecordId)
 		if err != nil || string(download.Data) != string(data) {

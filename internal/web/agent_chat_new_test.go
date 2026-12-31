@@ -79,8 +79,9 @@ func TestAgentChatNewEndpointLaunchesAndProjectsHomeEntry(t *testing.T) {
 	wantWindowName := "Ticketbox-" + res.SessionId[len(res.SessionId)-8:]
 	if res.Agent != "opencode" || res.Home != "Ticketbox" || res.TmuxSession != "newest" ||
 		res.WindowName != wantWindowName || res.MessageId != "msg_web_admitted" ||
-		res.MessageErrorCode != "" || res.MessageError != "" {
-		t.Fatalf("response = %+v, want launched chat with delivered message msg_web_admitted and no errors", res)
+		res.MessageErrorCode != "" || res.MessageError != "" ||
+		res.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\nHello first" {
+		t.Fatalf("response = %+v, want launched chat with delivered message msg_web_admitted, no errors and composed messageText", res)
 	}
 	if len(launcher.windows) != 1 {
 		t.Fatalf("windows = %d, want 1", len(launcher.windows))
@@ -169,8 +170,9 @@ func TestAgentChatNewEndpointDeliversImageFirstMessageAndDeletesStagedImages(t *
 	if resp.Error {
 		t.Fatalf("POST /ticket/agent-chats/new with images: %+v", resp)
 	}
-	if resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" {
-		t.Fatalf("response = %+v, want delivered image prompt msg_web_admitted without errors", resp.Data)
+	if resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" ||
+		resp.Data.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n/compact" {
+		t.Fatalf("response = %+v, want delivered image prompt msg_web_admitted, composed messageText and no errors", resp.Data)
 	}
 	prompts := promptRequestsForSession(oc, resp.Data.SessionId)
 	if len(prompts) != 1 {
@@ -208,6 +210,49 @@ func TestAgentChatNewEndpointDeliversImageFirstMessageAndDeletesStagedImages(t *
 	}
 }
 
+func TestAgentChatNewEndpointDeliversImageOnlyFirstMessageWithComposedMessageText(t *testing.T) {
+	prepare(t)
+	engine := newRouter()
+	launcher := newFakeLauncher()
+	terminal := &fakeTerminal{}
+	withSpawnAgentRig(t, launcher, terminal)
+	oc := newWebFakeOpenCode(t)
+	installWebServiceFile(t, oc)
+	createSpawnHomeOption(t, engine, "Ticketbox", t.TempDir(), "extra spawn prompt")
+	launcher.sessions = []spawn.Session{{Name: "dev", Activity: 1}}
+	launcher.windowId = "@imgonly"
+	img := uploadTestImage(t, engine, "only.png", testPNG())
+
+	body, err := json.Marshal(map[string]any{
+		"home":      "ticketbox",
+		"imageIds":  []string{img.Id},
+		"messageId": "msg_img_only",
+	})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	resp := decodeResp[spawn.NewChatResult](t, serve(t, engine, http.MethodPost, "/ticket/agent-chats/new", string(body)))
+	if resp.Error {
+		t.Fatalf("POST /ticket/agent-chats/new image-only: %+v", resp)
+	}
+	wantText := wantBuiltinTicketboxPrompt + "\n\nextra spawn prompt\n\n"
+	if resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" ||
+		resp.Data.MessageText != wantText {
+		t.Fatalf("response = %+v, want delivered image-only prompt msg_web_admitted, composed messageText %q and no errors", resp.Data, wantText)
+	}
+	prompts := promptRequestsForSession(oc, resp.Data.SessionId)
+	if len(prompts) != 1 {
+		t.Fatalf("prompt requests = %+v, want one", prompts)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(prompts[0].Body, &payload); err != nil {
+		t.Fatalf("decode prompt payload %q: %v", string(prompts[0].Body), err)
+	}
+	if payload["text"] != wantText || payload["id"] != "msg_img_only" || payload["delivery"] != "steer" || payload["resume"] != true {
+		t.Fatalf("prompt payload = %#v, want composed image-only text with client id, steer and resume", payload)
+	}
+}
+
 func TestAgentChatNewEndpointDeliversSlashCommandTextAsPrefixedPrompt(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
@@ -225,8 +270,9 @@ func TestAgentChatNewEndpointDeliversSlashCommandTextAsPrefixedPrompt(t *testing
 	if resp.Error {
 		t.Fatalf("POST /ticket/agent-chats/new slash text: %+v", resp)
 	}
-	if resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" {
-		t.Fatalf("response = %+v, want delivered prompt msg_web_admitted and no errors", resp.Data)
+	if resp.Data.MessageId != "msg_web_admitted" || resp.Data.MessageErrorCode != "" || resp.Data.MessageError != "" ||
+		resp.Data.MessageText != wantBuiltinTicketboxPrompt+"\n\nextra spawn prompt\n\n/review main...dev" {
+		t.Fatalf("response = %+v, want delivered prompt msg_web_admitted, composed messageText and no errors", resp.Data)
 	}
 	oc.mu.Lock()
 	commands := append([]webFakeOpenCodePromptRequest(nil), oc.commandRequests...)
@@ -275,6 +321,9 @@ func TestAgentChatNewEndpointOmitsEmptyExtraPrompt(t *testing.T) {
 	}
 	if payload["text"] != wantBuiltinTicketboxPrompt+"\n\nHello" {
 		t.Fatalf("prompt text = %#v, want builtin prompt then blank line then Hello", payload["text"])
+	}
+	if resp.Data.MessageText != wantBuiltinTicketboxPrompt+"\n\nHello" {
+		t.Fatalf("response = %+v, want messageText builtin prompt then blank line then Hello", resp.Data)
 	}
 }
 
@@ -369,6 +418,9 @@ func TestAgentChatNewEndpointFailureCodesCreateNoWindowOrRow(t *testing.T) {
 			if !resp.Error || resp.ErrorCode != c.code {
 				t.Fatalf("response = %+v, want %q", resp, c.code)
 			}
+			if resp.Data != nil {
+				t.Fatalf("error response data = %+v, want no launch response with messageText", resp.Data)
+			}
 			if resp.Msg == "" {
 				t.Fatal("error response has no msg")
 			}
@@ -418,8 +470,9 @@ func TestAgentChatNewEndpointDeliveryFailureReturnsPartialSuccessAndKeepsChat(t 
 		res.Home != "Ticketbox" || res.TmuxSession != "dev" || res.WindowName == "" {
 		t.Fatalf("response = %+v, want launch fields kept", res)
 	}
-	if res.MessageId != "" || res.MessageErrorCode != spawn.ErrCodeAgentSendFailed || res.MessageError == "" {
-		t.Fatalf("response = %+v, want empty messageId and delivery error fields", res)
+	if res.MessageId != "" || res.MessageErrorCode != spawn.ErrCodeAgentSendFailed || res.MessageError == "" ||
+		res.MessageText != wantBuiltinTicketboxPrompt+"\n\nhello" {
+		t.Fatalf("response = %+v, want empty messageId, composed messageText and delivery error fields", res)
 	}
 	if len(launcher.windows) != 1 || len(launcher.killCalls) != 0 {
 		t.Fatalf("windows/kills = %d/%v, want window kept and no kill", len(launcher.windows), launcher.killCalls)

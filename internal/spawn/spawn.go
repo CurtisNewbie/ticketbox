@@ -86,6 +86,7 @@ type NewChatResult struct {
 	TmuxSession      string `json:"tmuxSession"`
 	WindowName       string `json:"windowName"`
 	MessageId        string `json:"messageId"`
+	MessageText      string `json:"messageText"`
 	MessageErrorCode string `json:"messageErrorCode"`
 	MessageError     string `json:"messageError"`
 }
@@ -273,6 +274,7 @@ func NewChat(rail miso.Rail, db *gorm.DB, p NewChatParam, launcher Launcher) (Ne
 		Home:        homeSnapshot,
 		TmuxSession: launch.sessionName,
 		WindowName:  windowName,
+		MessageText: content,
 	}
 	delivered, err := deliverAgentChatMessage(rail, db, endpoint, launch.sessionId, agentChatMessage{
 		content:   content,

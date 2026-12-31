@@ -3513,7 +3513,14 @@
     var text = typeof typedText === 'string' ? typedText : '';
     var retained = ticketImages(images);
     if (err) {
-      return { draft: true, sessionId: '', text: text, images: retained, error: agentChatSendErrorMessage(err) };
+      return {
+        draft: true,
+        sessionId: '',
+        text: text,
+        images: retained,
+        error: agentChatSendErrorMessage(err),
+        pendingSend: null
+      };
     }
     var data = result && typeof result === 'object' ? result : {};
     var sessionId = typeof data.sessionId === 'string' ? data.sessionId.trim() : '';
@@ -3527,13 +3534,33 @@
         sessionId: '',
         text: text,
         images: retained,
-        error: deliveryError || AGENT_CHAT_SEND_ERROR_FALLBACK
+        error: deliveryError || AGENT_CHAT_SEND_ERROR_FALLBACK,
+        pendingSend: null
       };
     }
     if (deliveryError !== '') {
-      return { draft: false, sessionId: sessionId, text: text, images: retained, error: deliveryError };
+      return {
+        draft: false,
+        sessionId: sessionId,
+        text: text,
+        images: retained,
+        error: deliveryError,
+        pendingSend: null
+      };
     }
-    return { draft: false, sessionId: sessionId, text: '', images: [], error: '' };
+    var serverMessageId = typeof data.messageId === 'string' ? data.messageId.trim() : '';
+    var messageText = typeof data.messageText === 'string' ? data.messageText : '';
+    var pendingSend = serverMessageId !== '' && messageText.trim() !== ''
+      ? { id: serverMessageId, text: messageText }
+      : null;
+    return {
+      draft: false,
+      sessionId: sessionId,
+      text: '',
+      images: [],
+      error: '',
+      pendingSend: pendingSend
+    };
   }
 
   function agentChatSendText(text) {

@@ -26012,6 +26012,9 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function dismissAgentChatKeyboard(textarea) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSingle(id, state, typed, images, draftHome) {'),
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatMessage() {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChatDraft(home) {'),
+    extractEmbeddedFunction(indexSource, 'function openAgentChat(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'async function sendAgentChatDraftMessage(draftHome, typed, images, sendId) {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
     extractEmbeddedFunction(indexSource, 'async function loadOlderAgentChat() {')
   ].join('\n\n');
@@ -26021,6 +26024,8 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
   const makeElement = (tagName, id) => {
     const element = makeQuestionFormNode(tagName);
     element.id = id || '';
+    element.focus = function () {};
+    element.blur = function () {};
     return element;
   };
   const byId = (id) => {
@@ -26035,6 +26040,18 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
   };
   const input = byId('agent-chat-input');
   byId('agent-chat-command-list').hidden = true;
+  const localStorageItems = {};
+  const localStorageRef = {
+    getItem(key) {
+      return Object.prototype.hasOwnProperty.call(localStorageItems, key) ? localStorageItems[key] : null;
+    },
+    setItem(key, value) {
+      localStorageItems[key] = String(value);
+    },
+    removeItem(key) {
+      delete localStorageItems[key];
+    }
+  };
   const emptyPage = {
     sessionId: 'ses_a',
     maxImages: 20,
@@ -26060,7 +26077,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     document: { createElement: makeQuestionFormNode },
-    window: {},
+    window: { localStorage: localStorageRef },
     console: { warn() {}, log() {} },
     byId,
     postJson(url, body) {
@@ -26080,12 +26097,41 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
       }
     },
     openedAgentChatSessionId: 'ses_a',
+    agentChatDraftHome: '',
     agentChats: null,
     openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
+    agentChatEntrySeq: 0,
     agentChatSeq: 0,
     agentChatCommandsSeq: 0,
     clearAgentChatCommands() {},
     clearAgentChatCommandMenu() {},
+    clearAgentChatEscapeArm() {},
+    resetAgentChatContextUsage() {},
+    renderAgentChatTitle() {},
+    renderAgentChatHome() {},
+    renderAgentChatTickets() {},
+    renderAgentChatStatus() {},
+    renderAgentChatSubagentBadge() {},
+    agentChatSplitVisible() {
+      return false;
+    },
+    agentChatActiveTab() {
+      return '';
+    },
+    showDialog() {},
+    markAgentChatRead() {
+      return Promise.resolve();
+    },
+    loadOpenedAgentChatEntry() {
+      return Promise.resolve();
+    },
+    loadAgentChatCommands() {
+      return Promise.resolve();
+    },
+    refreshAgentChats() {
+      return Promise.resolve();
+    },
     renderAgentChatSendError(message) {
       sandbox.agentChatState.sendErrorMessage = message || '';
     },
@@ -26396,6 +26442,174 @@ test('embedded Agent Chat older-page load prunes matched pending sends and keeps
     1,
     'matched pending id must render once'
   );
+});
+
+test('embedded Agent Chat New Chat draft shows no raw bubble while launch is pending and seeds the server message text when history settles', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const launch = deferredPromise();
+  const history = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson(url) {
+      if (url === '/ticket/agent-chats/new') {
+        return launch.promise;
+      }
+      return Promise.resolve({});
+    },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/messages') === 0) {
+        return history.promise;
+      }
+      return Promise.resolve({});
+    }
+  });
+  sandboxOpenDraft(harness, 'Ticketbox');
+  harness.input.value = '  hello  ';
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/new');
+  assert.match(harness.posts[0].body.messageId, /^msg_/);
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(harness.container), []);
+  assert.equal(
+    flattenFakeDom(harness.container).some((node) => String(node.textContent || '').indexOf('hello') !== -1),
+    false,
+    'raw typed text must not render while the launch request is pending'
+  );
+
+  const seededText = '[Ticketbox prompt]\n\n  hello  ';
+  launch.resolve({
+    sessionId: 'ses_new',
+    agent: 'opencode',
+    home: 'Ticketbox',
+    tmuxSession: 'dev',
+    windowName: 'Ticketbox-12345678',
+    messageId: 'msg_server',
+    messageText: seededText,
+    messageErrorCode: '',
+    messageError: ''
+  });
+  await send;
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(harness.sandbox.agentChatDraftHome, '');
+  assert.equal(harness.sandbox.agentChatState.pendingSends.length, 1);
+  assert.deepEqual(
+    {
+      id: harness.sandbox.agentChatState.pendingSends[0].id,
+      role: harness.sandbox.agentChatState.pendingSends[0].role,
+      text: harness.sandbox.agentChatState.pendingSends[0].text,
+      queued: harness.sandbox.agentChatState.pendingSends[0].queued
+    },
+    {
+      id: 'msg_server',
+      role: 'user',
+      text: seededText,
+      queued: true
+    }
+  );
+  assert.equal(typeof harness.sandbox.agentChatState.pendingSends[0].createdAt, 'number');
+  assert.deepEqual(pendingSendMessageIds(harness.container), ['msg_server']);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), seededText);
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
+
+  history.resolve({
+    sessionId: 'ses_new',
+    maxImages: 20,
+    messages: [{ id: 'msg_server', role: 'user', text: seededText, createdAt: 1234 }],
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    pendingPermissions: [],
+    settledForms: []
+  });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.pendingSends, []);
+  assert.deepEqual(pendingSendMessageIds(harness.container), ['msg_server']);
+  assert.equal(
+    harness.container.children.filter((node) => node.getAttribute('data-message-id') === 'msg_server').length,
+    1,
+    'settled history message must replace the seed without a duplicate'
+  );
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), seededText);
+});
+
+test('embedded Agent Chat New Chat draft renders no seeded first bubble on delivery failure or launch failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const image = { id: 'img-a', filename: 'a.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=img-a' };
+
+  const delivery = makeAgentChatPendingSendHarness(index, {
+    postJson(url) {
+      if (url === '/ticket/agent-chats/new') {
+        return Promise.resolve({
+          sessionId: 'ses_new',
+          agent: 'opencode',
+          home: 'Ticketbox',
+          tmuxSession: 'dev',
+          windowName: 'Ticketbox-12345678',
+          messageId: '',
+          messageText: '[Ticketbox prompt]\n\nhello',
+          messageErrorCode: 'AGENT_SEND_FAILED',
+          messageError: 'OpenCode prompt request returned status 500'
+        });
+      }
+      return Promise.resolve({});
+    }
+  });
+  sandboxOpenDraft(delivery, 'Ticketbox');
+  delivery.input.value = '  keep [image1]  ';
+  delivery.sandbox.agentChatImages = [image];
+  await delivery.sandbox.sendAgentChatMessage();
+  await delivery.settle();
+  assert.equal(delivery.sandbox.agentChatDraftHome, '');
+  assert.equal(delivery.sandbox.openedAgentChatSessionId, 'ses_new');
+  assert.equal(delivery.input.value, '  keep [image1]  ');
+  assert.deepEqual(Array.from(delivery.sandbox.agentChatImages, (item) => item.id), ['img-a']);
+  assert.equal(delivery.sandbox.agentChatState.sendErrorMessage, 'OpenCode prompt request returned status 500');
+  assert.equal(delivery.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(delivery.container), []);
+
+  const launch = makeAgentChatPendingSendHarness(index, {
+    postJson(url) {
+      if (url === '/ticket/agent-chats/new') {
+        return Promise.reject(new Error('SPAWN_HOME_NOT_FOUND'));
+      }
+      return Promise.resolve({});
+    }
+  });
+  sandboxOpenDraft(launch, 'Ticketbox');
+  launch.input.value = '  keep [image1]  ';
+  launch.sandbox.agentChatImages = [image];
+  await launch.sandbox.sendAgentChatMessage();
+  await launch.settle();
+  assert.equal(launch.posts.length, 1);
+  assert.equal(launch.sandbox.agentChatDraftHome, 'Ticketbox');
+  assert.equal(launch.sandbox.openedAgentChatSessionId, '');
+  assert.equal(launch.input.value, '  keep [image1]  ');
+  assert.deepEqual(Array.from(launch.sandbox.agentChatImages, (item) => item.id), ['img-a']);
+  assert.equal(launch.sandbox.agentChatState.sendErrorMessage, 'SPAWN_HOME_NOT_FOUND');
+  assert.equal(launch.sandbox.agentChatState.pendingSends.length, 0);
+  assert.deepEqual(pendingSendMessageIds(launch.container), []);
+});
+
+test('embedded Agent Chat existing-chat follow-up send still shows the pending typed bubble immediately', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const post = deferredPromise();
+  const harness = makeAgentChatPendingSendHarness(index, {
+    postJson() {
+      return post.promise;
+    }
+  });
+  harness.input.value = 'follow up';
+  const send = harness.sandbox.sendAgentChatMessage();
+  assert.equal(harness.posts.length, 1);
+  assert.equal(harness.posts[0].url, '/ticket/agent-chats/messages');
+  const pendingId = harness.posts[0].body.messageId;
+  assert.deepEqual(pendingSendMessageIds(harness.container), [pendingId]);
+  assert.equal(pendingSendBubbleText(harness.container.children[0]), 'follow up');
+  assert.deepEqual(pendingSendRoleClasses(harness.container.children[0]), ['agent-chat-role-queued', 'agent-chat-role-label']);
+  post.resolve({ sessionId: 'ses_a', messageId: pendingId });
+  await send;
+  await harness.settle();
 });
 
 test('embedded page suppresses the native context menu outside editable fields', () => {
@@ -26713,7 +26927,8 @@ test('agentChatFirstMessageOutcome stays draft on launch failure and opens the c
       sessionId: '',
       text: '  keep [image1]  ',
       images: images,
-      error: 'SPAWN_HOME_NOT_FOUND'
+      error: 'SPAWN_HOME_NOT_FOUND',
+      pendingSend: null
     }
   );
   assert.deepEqual(
@@ -26723,7 +26938,8 @@ test('agentChatFirstMessageOutcome stays draft on launch failure and opens the c
       sessionId: '',
       text: 'keep',
       images: [],
-      error: 'Failed to send message.'
+      error: 'Failed to send message.',
+      pendingSend: null
     }
   );
   assert.deepEqual(
@@ -26738,7 +26954,8 @@ test('agentChatFirstMessageOutcome stays draft on launch failure and opens the c
       sessionId: 'ses_new',
       text: '  keep [image1]  ',
       images: images,
-      error: 'OpenCode prompt request returned status 500'
+      error: 'OpenCode prompt request returned status 500',
+      pendingSend: null
     }
   );
   assert.deepEqual(
@@ -26752,7 +26969,8 @@ test('agentChatFirstMessageOutcome stays draft on launch failure and opens the c
       sessionId: 'ses_new',
       text: 'keep',
       images: images,
-      error: 'AGENT_SEND_FAILED'
+      error: 'AGENT_SEND_FAILED',
+      pendingSend: null
     }
   );
   assert.deepEqual(
@@ -26767,7 +26985,8 @@ test('agentChatFirstMessageOutcome stays draft on launch failure and opens the c
       sessionId: 'ses_new',
       text: '',
       images: [],
-      error: ''
+      error: '',
+      pendingSend: null
     }
   );
   assert.deepEqual(
@@ -26777,9 +26996,75 @@ test('agentChatFirstMessageOutcome stays draft on launch failure and opens the c
       sessionId: '',
       text: 'keep',
       images: images,
-      error: 'Failed to send message.'
+      error: 'Failed to send message.',
+      pendingSend: null
     }
   );
+});
+
+test('agentChatFirstMessageOutcome carries server messageId and messageText as pending seed only on delivered success', () => {
+  const image = (id) => ({ id: id, filename: id + '.png', contentType: 'image/png', size: 1, url: '/ticket/image?id=' + id });
+  const images = [image('img-a')];
+  const seeded = '[Ticketbox prompt]\n\n  hello  ';
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({
+      sessionId: ' ses_new ',
+      messageId: ' msg_server ',
+      messageText: seeded,
+      messageErrorCode: '',
+      messageError: ''
+    }, null, '  hello  ', images),
+    {
+      draft: false,
+      sessionId: 'ses_new',
+      text: '',
+      images: [],
+      error: '',
+      pendingSend: { id: 'msg_server', text: seeded }
+    }
+  );
+  assert.deepEqual(
+    logic.agentChatFirstMessageOutcome({
+      sessionId: 'ses_new',
+      messageId: 'msg_image',
+      messageText: '[Ticketbox prompt]\n\n',
+      messageErrorCode: '',
+      messageError: ''
+    }, null, '', images).pendingSend,
+    { id: 'msg_image', text: '[Ticketbox prompt]\n\n' }
+  );
+  const noText = logic.agentChatFirstMessageOutcome({
+    sessionId: 'ses_new',
+    messageId: 'msg_server',
+    messageErrorCode: '',
+    messageError: ''
+  }, null, 'hello', images);
+  assert.equal(noText.pendingSend, null);
+  const blankText = logic.agentChatFirstMessageOutcome({
+    sessionId: 'ses_new',
+    messageId: 'msg_server',
+    messageText: '   ',
+    messageErrorCode: '',
+    messageError: ''
+  }, null, 'hello', images);
+  assert.equal(blankText.pendingSend, null);
+  const noId = logic.agentChatFirstMessageOutcome({
+    sessionId: 'ses_new',
+    messageId: '  ',
+    messageText: seeded,
+    messageErrorCode: '',
+    messageError: ''
+  }, null, 'hello', images);
+  assert.equal(noId.pendingSend, null);
+  const deliveryFailed = logic.agentChatFirstMessageOutcome({
+    sessionId: 'ses_new',
+    messageId: 'msg_server',
+    messageText: seeded,
+    messageErrorCode: 'AGENT_SEND_FAILED',
+    messageError: 'OpenCode prompt request returned status 500'
+  }, null, 'hello', images);
+  assert.equal(deliveryFailed.pendingSend, null);
+  assert.equal(deliveryFailed.error, 'OpenCode prompt request returned status 500');
 });
 
 test('agentChatInputDisabled enables the draft composer immediately and still blocks while sending or when questions are pending', () => {

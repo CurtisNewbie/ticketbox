@@ -9862,17 +9862,19 @@
     var sendId = '';
     if (TicketboxTicketLogic.agentChatSendIsPrompt(typed, images)) {
       sendId = TicketboxTicketLogic.agentChatNewSendId();
-      if (!Array.isArray(state.pendingSends)) {
-        state.pendingSends = [];
+      if (draftHome === '') {
+        if (!Array.isArray(state.pendingSends)) {
+          state.pendingSends = [];
+        }
+        state.pendingSends.push({
+          id: sendId,
+          role: TicketboxTicketLogic.AGENT_CHAT_ROLE_USER,
+          text: TicketboxTicketLogic.agentChatSendDisplayText(typed, images),
+          createdAt: Date.now(),
+          queued: true
+        });
+        renderAgentChatMessages();
       }
-      state.pendingSends.push({
-        id: sendId,
-        role: TicketboxTicketLogic.AGENT_CHAT_ROLE_USER,
-        text: TicketboxTicketLogic.agentChatSendDisplayText(typed, images),
-        createdAt: Date.now(),
-        queued: true
-      });
-      renderAgentChatMessages();
     }
     if (draftHome !== '') {
       await sendAgentChatDraftMessage(draftHome, typed, images, sendId);
@@ -10548,7 +10550,12 @@
     var outcome = TicketboxTicketLogic.agentChatFirstMessageOutcome(result, err, typed, images);
     if (!outcome.draft) {
       writeAgentChatDraft(TicketboxTicketLogic.agentChatDraftKey('', draftHome), '', []);
-      openAgentChat(outcome.sessionId, { text: outcome.text, images: outcome.images, error: outcome.error });
+      openAgentChat(outcome.sessionId, {
+        text: outcome.text,
+        images: outcome.images,
+        error: outcome.error,
+        pendingSend: outcome.pendingSend
+      });
       if (outcome.error === '') {
         dismissAgentChatKeyboard(textarea);
       }
@@ -10715,6 +10722,9 @@
     }
     var restored = options && typeof options === 'object' ? options : null;
     var restoredImages = restored && Array.isArray(restored.images) ? restored.images : [];
+    var seededPendingSend = restored && restored.pendingSend && typeof restored.pendingSend === 'object'
+      ? restored.pendingSend
+      : null;
     agentChatDraftHome = '';
     var draftKey = TicketboxTicketLogic.agentChatDraftKey(id, '');
     var composerText = '';
@@ -10741,6 +10751,19 @@
       resetAgentChatOlderLoadGate();
     }
     agentChatState = newAgentChatState();
+    if (seededPendingSend) {
+      var seededId = typeof seededPendingSend.id === 'string' ? seededPendingSend.id.trim() : '';
+      var seededText = typeof seededPendingSend.text === 'string' ? seededPendingSend.text : '';
+      if (seededId !== '' && seededText.trim() !== '') {
+        agentChatState.pendingSends.push({
+          id: seededId,
+          role: TicketboxTicketLogic.AGENT_CHAT_ROLE_USER,
+          text: seededText,
+          createdAt: Date.now(),
+          queued: true
+        });
+      }
+    }
     clearAgentChatCommands();
     if (typeof clearAgentChatModelPicker === 'function') {
       clearAgentChatModelPicker();
@@ -10830,7 +10853,6 @@
       agentChatState.interrupted = false;
       agentChatState.revert = null;
       agentChatState.queuedMessages = [];
-      agentChatState.pendingSends = [];
       agentChatState.nextCursor = null;
       agentChatState.pendingForms = [];
       agentChatState.pendingPermissions = [];
