@@ -3809,6 +3809,7 @@
   var collapsedAgentGroups = Object.create(null);
   var agentChatPagePending = false;
   var agentChatRemovePending = false;
+  var agentChatReleasePending = false;
   var agentChatClosePending = false;
   var agentChatTerminalPending = false;
   var agentChatReadPending = {};
@@ -6285,7 +6286,7 @@
   function openAgentRowMenu(view, clientX, clientY) {
     var activeBeforeOpen = typeof document !== 'undefined' && document.activeElement ? document.activeElement : null;
     closeAgentRowMenu();
-    var items = TicketboxTicketLogic.agentRowMenu(view, agentChatClosePending, agentChatRemovePending);
+    var items = TicketboxTicketLogic.agentRowMenu(view, agentChatClosePending, agentChatRemovePending, agentChatReleasePending);
     if (!items.visible) {
       return false;
     }
@@ -6310,6 +6311,11 @@
     if (items.closeTmux.visible) {
       addMenuItem('Close Tmux', 'Close Tmux for ' + view.sessionName, items.closeTmux.disabled, function () {
         closeAgentRowTmux(view.sessionId);
+      });
+    }
+    if (items.release.visible) {
+      addMenuItem('Release Worker & Reset Ticket', 'Release Worker and reset ticket for ' + view.sessionName, items.release.disabled, function () {
+        releaseWorker(view.sessionId);
       });
     }
     if (items.remove.visible) {
@@ -6974,6 +6980,31 @@
   function refreshAgentSplitChatsIfActive() {
     if (typeof agentsSplitLayoutActive === 'function' && agentsSplitLayoutActive()) {
       return refreshAgentChats(true);
+    }
+  }
+
+  async function releaseWorker(sessionId) {
+    if (agentChatReleasePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
+      return;
+    }
+    var confirm = TicketboxTicketLogic.agentChatReleaseConfirm(sessionId);
+    var ok = await askConfirm(confirm.title, confirm.message, confirm.okLabel, true, false);
+    if (!ok || agentChatReleasePending || state.tab !== TicketboxTicketLogic.TAB_AGENTS) {
+      return;
+    }
+    agentChatReleasePending = true;
+    renderAgentChats();
+    try {
+      await postJson('/ticket/agent/session/release', { sessionId: sessionId });
+      await loadAgentChats(false);
+      if (typeof refreshWorkers === 'function') {
+        await refreshWorkers(true);
+      }
+    } catch (err) {
+      showError('agents-error', err && err.message ? err.message : 'Release failed');
+    } finally {
+      agentChatReleasePending = false;
+      renderAgentChats();
     }
   }
 

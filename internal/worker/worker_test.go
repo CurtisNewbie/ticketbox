@@ -64,7 +64,7 @@ func setHomeOptionPath(t *testing.T, db *gorm.DB, recordId, path string) {
 func TestWorkerListCoversActiveHomeOptionsWithBlockedStateAndOrder(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	usable := t.TempDir()
 	createWorkerHomeOption(t, rail, db, "first", usable)
 	blocked := createWorkerHomeOption(t, rail, db, "second", t.TempDir())
@@ -113,7 +113,7 @@ func TestWorkerListOrdersNonStoppedFirstBeforePagingAndKeepsHomeOptionOrder(t *t
 	rail := miso.EmptyRail()
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 
 	alpha := createWorkerHomeOption(t, rail, db, "alpha", t.TempDir())
 	settleTickets()
@@ -191,7 +191,7 @@ func TestWorkerListOrdersNonStoppedFirstBeforePagingAndKeepsHomeOptionOrder(t *t
 func TestWorkerStartStopPersistAndAreIdempotent(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 
 	started, err := svc.Start(rail, db, opt.RecordId)
@@ -205,7 +205,7 @@ func TestWorkerStartStopPersistAndAreIdempotent(t *testing.T) {
 	if err != nil || !again.Started || again.State != StateIdle {
 		t.Fatalf("second Start = %+v, %v; want idempotent started idle", again, err)
 	}
-	restarted := NewService(nil, nil)
+	restarted := newTestWorkerService(nil, nil)
 	persisted, err := restarted.List(rail, db, 0, 0)
 	if err != nil || len(persisted.Workers) != 1 || !persisted.Workers[0].Started || persisted.Workers[0].State != StateIdle {
 		t.Fatalf("list after restart = %+v, %v; want started idle", persisted, err)
@@ -227,7 +227,7 @@ func TestWorkerStartStopPersistAndAreIdempotent(t *testing.T) {
 func TestWorkerStartAndStopValidationAndBlockedPath(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	blocked := createWorkerHomeOption(t, rail, db, "blocked", t.TempDir())
 	setHomeOptionPath(t, db, blocked.RecordId, "")
 	usable := createWorkerHomeOption(t, rail, db, "usable", t.TempDir())
@@ -267,7 +267,7 @@ func TestWorkerStartAndStopValidationAndBlockedPath(t *testing.T) {
 func TestWorkerStartAlreadyStartedIsIdempotentWhenHomePathBecameUnusable(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil || !started.Started || started.State != StateIdle {

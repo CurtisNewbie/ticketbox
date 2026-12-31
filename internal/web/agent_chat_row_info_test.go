@@ -57,7 +57,7 @@ func TestAgentChatsEndpointCarriesSessionNameAndAttachedTickets(t *testing.T) {
 		t.Fatalf("sessionName = %q, want session id fallback", remark.SessionName)
 	}
 	if len(remark.AttachedTickets) != 1 || remark.AttachedTickets[0] != (ticket.AgentChatAttachedTicket{
-		Id: created.Data.RecordId, Title: "Remark Row Title", Home: "ticketbox",
+		Id: created.Data.RecordId, Title: "Remark Row Title", Home: "ticketbox", Status: ticket.StatusFollowed,
 	}) {
 		t.Fatalf("attachedTickets = %+v, want ticket details", remark.AttachedTickets)
 	}

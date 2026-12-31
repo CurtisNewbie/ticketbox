@@ -246,7 +246,7 @@ func TestWorkerClaimsPrioritizedReadyTicketsFirstOldestFirstAndKeepsEligibility(
 	prioritizeWorkerTicket(t, rail, db, prioritizedNew, true)
 
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	list, err := svc.List(rail, db, 0, 0)
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -377,7 +377,7 @@ func TestWorkerStartClaimsOldestEligibleTicketWithExactPromptAndDedicatedSession
 	}
 
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc, oc := newTestWorkerServiceWithOpenCode(launcher, nil)
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -425,16 +425,23 @@ func TestWorkerStartClaimsOldestEligibleTicketWithExactPromptAndDedicatedSession
 	if window.WorkDir != workDir {
 		t.Fatalf("window workdir = %q, want %q", window.WorkDir, workDir)
 	}
-	if window.Command != spawn.WindowCommand {
-		t.Fatalf("window command = %q, want %q", window.Command, spawn.WindowCommand)
+	if window.Command != spawn.NewChatWindowCommand {
+		t.Fatalf("window command = %q, want %q", window.Command, spawn.NewChatWindowCommand)
 	}
 	wantEnv := []string{
 		"TICKETBOX_OPENCODE=" + launcher.opencodePath,
 		"TICKETBOX_SESSION_ID=" + sessionId,
-		"TICKETBOX_PROMPT=" + expectedWorkerPrompt("Ticketbox", older.RecordId, "Old title", sessionId, "Follow Home rules"),
 	}
 	if !slices.Equal(window.Env, wantEnv) {
-		t.Fatalf("window env = %q, want %q", window.Env, wantEnv)
+		t.Fatalf("window env = %q, want %q without a prompt", window.Env, wantEnv)
+	}
+	creates, prompts, _ := oc.snapshot()
+	if len(creates) != 1 || creates[0].sessionId != sessionId || creates[0].workDir != workDir {
+		t.Fatalf("session creates = %+v, want one for %s in %s", creates, sessionId, workDir)
+	}
+	wantPrompt := expectedWorkerPrompt("Ticketbox", older.RecordId, "Old title", sessionId, "Follow Home rules")
+	if len(prompts) != 1 || prompts[0].sessionId != sessionId || prompts[0].text != wantPrompt {
+		t.Fatalf("prompts = %+v, want exact Worker prompt for %s", prompts, sessionId)
 	}
 	if attachment.TmuxWindowId != "@w1" || attachment.TmuxWindowName != window.WindowName || window.WindowName == "" {
 		t.Fatalf("attachment window = %+v, request window name %q, want @w1", attachment, window.WindowName)
@@ -468,7 +475,7 @@ func TestWorkerPromptOmitsEmptyExtraPrompt(t *testing.T) {
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 	tk := createWorkerTicket(t, rail, db, "ticketbox", "Only ticket", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc, oc := newTestWorkerServiceWithOpenCode(launcher, nil)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -477,10 +484,10 @@ func TestWorkerPromptOmitsEmptyExtraPrompt(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	sessionId := ticket.RemarkSessionId(claimed.FollowedRemark)
-	window := launcher.lastWindow(t)
 	wantPrompt := expectedWorkerPrompt("ticketbox", tk.RecordId, "Only ticket", sessionId, "")
-	if got := window.Env[2]; got != "TICKETBOX_PROMPT="+wantPrompt {
-		t.Fatalf("prompt env = %q, want %q", got, "TICKETBOX_PROMPT="+wantPrompt)
+	_, prompts, _ := oc.snapshot()
+	if len(prompts) != 1 || prompts[0].text != wantPrompt {
+		t.Fatalf("prompts = %+v, want exact prompt %q", prompts, wantPrompt)
 	}
 }
 
@@ -490,7 +497,7 @@ func TestWorkerConcurrentReconcileClaimsTicketOnce(t *testing.T) {
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 	tk := createWorkerTicket(t, rail, db, "ticketbox", "Racy", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

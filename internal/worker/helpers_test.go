@@ -55,13 +55,97 @@ func (f *fakeWorkerProbe) probe(_ miso.Rail, sessionId string) spawn.OpenCodeSes
 	return f.probes[sessionId]
 }
 
+type fakeWorkerOpenCodeCreate struct {
+	sessionId string
+	workDir   string
+}
+
+type fakeWorkerOpenCodePrompt struct {
+	sessionId string
+	text      string
+}
+
+type fakeWorkerOpenCode struct {
+	mu        sync.Mutex
+	creates   []fakeWorkerOpenCodeCreate
+	prompts   []fakeWorkerOpenCodePrompt
+	deletes   []string
+	createErr error
+	promptErr error
+	onCreate  func()
+	onPrompt  func()
+}
+
+func newFakeWorkerOpenCode() *fakeWorkerOpenCode {
+	return &fakeWorkerOpenCode{}
+}
+
+func (f *fakeWorkerOpenCode) create(_ miso.Rail, sessionId, workDir string) error {
+	f.mu.Lock()
+	hook := f.onCreate
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.creates = append(f.creates, fakeWorkerOpenCodeCreate{sessionId: sessionId, workDir: workDir})
+	return f.createErr
+}
+
+func (f *fakeWorkerOpenCode) prompt(_ miso.Rail, sessionId, text string) error {
+	f.mu.Lock()
+	hook := f.onPrompt
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prompts = append(f.prompts, fakeWorkerOpenCodePrompt{sessionId: sessionId, text: text})
+	return f.promptErr
+}
+
+func (f *fakeWorkerOpenCode) delete(_ miso.Rail, sessionId string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletes = append(f.deletes, sessionId)
+}
+
+func (f *fakeWorkerOpenCode) snapshot() ([]fakeWorkerOpenCodeCreate, []fakeWorkerOpenCodePrompt, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeWorkerOpenCodeCreate(nil), f.creates...),
+		append([]fakeWorkerOpenCodePrompt(nil), f.prompts...),
+		append([]string(nil), f.deletes...)
+}
+
+func (f *fakeWorkerOpenCode) options() []ServiceOption {
+	return []ServiceOption{
+		WithOpenCodeSessionCreate(f.create),
+		WithOpenCodeSessionPrompt(f.prompt),
+		WithOpenCodeSessionDelete(f.delete),
+	}
+}
+
+func newTestWorkerService(launcher spawn.Launcher, status func(string) string, opts ...ServiceOption) *Service {
+	svc, _ := newTestWorkerServiceWithOpenCode(launcher, status, opts...)
+	return svc
+}
+
+func newTestWorkerServiceWithOpenCode(launcher spawn.Launcher, status func(string) string, opts ...ServiceOption) (*Service, *fakeWorkerOpenCode) {
+	fake := newFakeWorkerOpenCode()
+	all := append(fake.options(), opts...)
+	return NewService(launcher, status, all...), fake
+}
+
 func startWorkerClaim(t *testing.T, rail miso.Rail, db *gorm.DB, opt homeoption.Entry, launcher *fakeWorkerLauncher, status *fakeWorkerStatus, opts ...ServiceOption) (*Service, ticket.Entry, string) {
 	t.Helper()
 	var statusFunc func(string) string
 	if status != nil {
 		statusFunc = status.get
 	}
-	svc := NewService(launcher, statusFunc, opts...)
+	svc := newTestWorkerService(launcher, statusFunc, opts...)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

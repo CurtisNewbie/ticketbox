@@ -29,7 +29,7 @@ func TestWorkerReconcileNotifiesWorkersChangedOnBlockedRenameQueueAndRemoval(t *
 	rail := miso.EmptyRail()
 	path := t.TempDir()
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", path)
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	if err := svc.Reconcile(rail, db); err != nil {
 		t.Fatalf("initial Reconcile: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestWorkerLiveCheckLogsWarnWhenResolveOrListWindowsFails(t *testing.T) {
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
 	_, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, status)
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 
 	logger := miso.GetLogrusLogger()
 	var buf bytes.Buffer

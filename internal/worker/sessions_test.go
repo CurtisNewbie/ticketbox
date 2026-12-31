@@ -38,7 +38,7 @@ func TestWorkerListSessionsOrdersByStartedTimeThenRecordIdAndPagesOneHome(t *tes
 		}
 	}
 
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	res, err := svc.ListSessions(rail, db, opt.RecordId, 0, 0)
 	if err != nil {
 		t.Fatalf("ListSessions: %v", err)
@@ -74,7 +74,7 @@ func TestWorkerListSessionsValidationAndHomeOptionNotFound(t *testing.T) {
 	if _, err := homeoption.Delete(rail, db, deletedOpt.RecordId); err != nil {
 		t.Fatalf("delete Home Option: %v", err)
 	}
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	if _, err := svc.ListSessions(rail, db, "   ", 0, 0); workerErrorCode(err) != ErrCodeValidationFailed {
 		t.Fatalf("blank id error = %v, want %s", err, ErrCodeValidationFailed)
 	}

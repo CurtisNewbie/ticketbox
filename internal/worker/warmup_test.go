@@ -50,7 +50,7 @@ func TestWorkerWarmsOpenCodeLocationBeforeLaunchingSession(t *testing.T) {
 				}
 			}
 			t.Cleanup(release)
-			svc := NewService(launcher, nil, WithOpenCodeLocationWarmup(func(_ miso.Rail, dir string) {
+			svc := newTestWorkerService(launcher, nil, WithOpenCodeLocationWarmup(func(_ miso.Rail, dir string) {
 				warmupEntered <- dir
 				<-warmupRelease
 			}))

@@ -13,6 +13,7 @@ import (
 
 	"github.com/CurtisNewbie/ticketbox/internal/spawn"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+	"github.com/CurtisNewbie/ticketbox/internal/worker"
 	"github.com/curtisnewbie/miso/miso"
 	"github.com/gin-gonic/gin"
 )
@@ -43,14 +44,29 @@ func withSpawnAgentRig(t *testing.T, launcher spawn.Launcher, terminal spawn.Ter
 	prevLauncher := spawnLauncher
 	prevTerminal := spawnTerminal
 	prevChecker := spawnChecker
+	prevWorkerService := workerService
 	checker := spawn.NewChecker()
 	spawnLauncher = launcher
 	spawnTerminal = terminal
 	spawnChecker = checker
+	workerService = worker.NewDynamicService(
+		func() spawn.Launcher { return spawnLauncher },
+		func(sessionId string) string {
+			if spawnChecker == nil {
+				return ""
+			}
+			return spawnChecker.SessionStatus(sessionId)
+		},
+		worker.WithOpenCodeSessionProbe(spawn.ProbeOpenCodeSession),
+		worker.WithOpenCodeSessionCreate(func(miso.Rail, string, string) error { return nil }),
+		worker.WithOpenCodeSessionPrompt(func(miso.Rail, string, string) error { return nil }),
+		worker.WithOpenCodeSessionDelete(func(miso.Rail, string) {}),
+	)
 	t.Cleanup(func() {
 		spawnLauncher = prevLauncher
 		spawnTerminal = prevTerminal
 		spawnChecker = prevChecker
+		workerService = prevWorkerService
 	})
 	return checker
 }

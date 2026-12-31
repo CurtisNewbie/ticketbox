@@ -113,6 +113,28 @@ func deleteAgentChatLink(rail miso.Rail, tx *gorm.DB, ticketId string) error {
 	return nil
 }
 
+func ClearAgentChatLink(rail miso.Rail, db *gorm.DB, ticketId string) error {
+	id := strings.TrimSpace(ticketId)
+	if id == "" {
+		return nil
+	}
+	unlock := ticketLocks.Lock(id)
+	defer unlock()
+	oldSession, err := FindAgentChatSessionId(rail, db, id)
+	if err != nil {
+		return err
+	}
+	if err := deleteAgentChatLink(rail, db, id); err != nil {
+		return err
+	}
+	notifyTicketChanged()
+	NotifyAgentAttachmentsChanged([]string{id})
+	if oldSession != "" {
+		NotifyAgentChatsChanged([]string{oldSession})
+	}
+	return nil
+}
+
 func listNonDeletedAgentChatLinks(rail miso.Rail, db *gorm.DB) ([]agentChatLinkRow, error) {
 	rows := make([]agentChatLinkRow, 0)
 	if _, err := dbquery.NewQuery(rail, db).

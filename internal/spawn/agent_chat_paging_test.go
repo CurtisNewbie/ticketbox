@@ -398,7 +398,7 @@ func TestGetAgentChatEntryObservesAndEnrichesEntryAndReportsNotFound(t *testing.
 		t.Fatalf("entry status = running %v %q/%q, want waiting", entry.Running, entry.SessionStatus, entry.SessionStatusLabel)
 	}
 	if !slices.Equal(entry.AttachedTicketIds, []string{tk.RecordId}) || len(entry.AttachedTickets) != 1 ||
-		entry.AttachedTickets[0] != (ticket.AgentChatAttachedTicket{Id: tk.RecordId, Title: "Entry ticket", Home: "ticketbox"}) {
+		entry.AttachedTickets[0] != (ticket.AgentChatAttachedTicket{Id: tk.RecordId, Title: "Entry ticket", Home: "ticketbox", Status: ticket.StatusReady}) {
 		t.Fatalf("entry tickets = %v %+v, want attached ticket details", entry.AttachedTicketIds, entry.AttachedTickets)
 	}
 

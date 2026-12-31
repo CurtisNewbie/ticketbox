@@ -103,7 +103,7 @@ func TestWorkerSlotsFillToMaxWorkersInPriorityOldestOrderAndStayIdempotent(t *te
 	normalNew := createWorkerTicket(t, rail, db, "ticketbox", "New normal", ticket.StatusReady)
 
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -183,7 +183,7 @@ func TestWorkerStartAlreadyStartedFillsNewFreeSlotWithoutDuplicates(t *testing.T
 	opt, _, _ := createGitWorkerHome(t, rail, db, "ticketbox", 2)
 	first := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -231,7 +231,7 @@ func TestWorkerClaimValidationRechecksFreshMaxWorkersAndUnfinishedTicket(t *test
 	}
 	candidate := createWorkerTicket(t, rail, db, "ticketbox", "Candidate", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	staleOpt := activeHomeOptionForTest(t, rail, db, opt.RecordId)
 	staleOpt.MaxWorkers = 2
 	claimed, err := svc.claimTicketLocked(rail, db, staleOpt, claimTicketFromEntry(candidate))
@@ -297,7 +297,7 @@ func TestWorkerSlotsNeverExceedMaxWorkersUnderConcurrentStart(t *testing.T) {
 		settleTickets()
 	}
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	errsCh := make(chan error, 4)
 	for i := 0; i < 4; i++ {
 		go func() {
@@ -335,7 +335,7 @@ func TestWorkerMaxWorkersRaiseFillsSlotsAndLowerOnlyLimitsFutureClaims(t *testin
 	fourth := createWorkerTicket(t, rail, db, "ticketbox", "Fourth", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
@@ -429,7 +429,7 @@ func TestWorkerStopDrainsAllSessionsAndStartDuringDrainRejected(t *testing.T) {
 	third := createWorkerTicket(t, rail, db, "ticketbox", "Third", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -491,7 +491,7 @@ func TestWorkerFinishOneSessionFreesSlotAndRefillsWhileOtherSessionContinues(t *
 	third := createWorkerTicket(t, rail, db, "ticketbox", "Third", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -553,7 +553,7 @@ func TestWorkerUnexpectedDeathOfOneSessionStopsClaimsWhileOtherDrains(t *testing
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
 	probe := newFakeWorkerProbe()
-	svc := NewService(launcher, status.get, WithOpenCodeSessionProbe(probe.probe))
+	svc := newTestWorkerService(launcher, status.get, WithOpenCodeSessionProbe(probe.probe))
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -615,7 +615,7 @@ func TestWorkerRestartReconcileProcessesEverySessionAndFillsWhenStarted(t *testi
 		third := createWorkerTicket(t, rail, db, "ticketbox", "Third", ticket.StatusReady)
 		launcher := newFakeWorkerLauncher()
 		status := newFakeWorkerStatus()
-		svc1 := NewService(launcher, status.get)
+		svc1 := newTestWorkerService(launcher, status.get)
 		if _, err := svc1.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -631,7 +631,7 @@ func TestWorkerRestartReconcileProcessesEverySessionAndFillsWhenStarted(t *testi
 		launcher.removeWindow("@w1")
 		probe := newFakeWorkerProbe()
 		probe.set(firstSession, spawn.OpenCodeSessionProbe{Known: true})
-		svc2 := NewService(launcher, status.get, WithOpenCodeSessionProbe(probe.probe))
+		svc2 := newTestWorkerService(launcher, status.get, WithOpenCodeSessionProbe(probe.probe))
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -663,7 +663,7 @@ func TestWorkerRestartReconcileProcessesEverySessionAndFillsWhenStarted(t *testi
 		third := createWorkerTicket(t, rail, db, "ticketbox", "Third", ticket.StatusReady)
 		launcher := newFakeWorkerLauncher()
 		status := newFakeWorkerStatus()
-		svc1 := NewService(launcher, status.get)
+		svc1 := newTestWorkerService(launcher, status.get)
 		if _, err := svc1.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -673,7 +673,7 @@ func TestWorkerRestartReconcileProcessesEverySessionAndFillsWhenStarted(t *testi
 		launcher.removeWindow("@w1")
 		probe := newFakeWorkerProbe()
 		probe.set(firstSession, spawn.OpenCodeSessionProbe{Known: true})
-		svc2 := NewService(launcher, status.get, WithOpenCodeSessionProbe(probe.probe))
+		svc2 := newTestWorkerService(launcher, status.get, WithOpenCodeSessionProbe(probe.probe))
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -709,7 +709,7 @@ func TestWorkerRestartReconcileProcessesEverySessionAndFillsWhenStarted(t *testi
 		third := createWorkerTicket(t, rail, db, "ticketbox", "Third", ticket.StatusReady)
 		launcher := newFakeWorkerLauncher()
 		status := newFakeWorkerStatus()
-		svc1 := NewService(launcher, status.get)
+		svc1 := newTestWorkerService(launcher, status.get)
 		if _, err := svc1.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -720,7 +720,7 @@ func TestWorkerRestartReconcileProcessesEverySessionAndFillsWhenStarted(t *testi
 		secondSession := workerSessionIdForTicket(t, rail, db, second.RecordId)
 		status.set(firstSession, spawn.SessionStatusWorking)
 		status.set(secondSession, spawn.SessionStatusWorking)
-		svc2 := NewService(launcher, status.get)
+		svc2 := newTestWorkerService(launcher, status.get)
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -776,7 +776,7 @@ func TestWorkerEntryOrdersCurrentTicketsAndReportsWaitingPrecedenceCounts(t *tes
 	status.set("ses_a", spawn.SessionStatusWorking)
 	status.set("ses_b", spawn.SessionStatusWorking)
 	status.set("ses_old", spawn.SessionStatusWorking)
-	svc := NewService(nil, status.get)
+	svc := newTestWorkerService(nil, status.get)
 
 	entry := workerEntryByHome(t, rail, svc, db, opt.RecordId)
 	if !entry.Started || entry.Draining || entry.MaxWorkers != 3 || entry.ActiveCount != 3 || entry.State != StateRunning {
@@ -839,7 +839,7 @@ func TestWorkerHomeOptionDeleteBlockedUntilAllSessionsEnd(t *testing.T) {
 	second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

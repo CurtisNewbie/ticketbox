@@ -396,7 +396,7 @@ func TestGetAgentChatEntryEndpointReturnsEnrichedEntryValidatesAndNotFound(t *te
 		t.Fatalf("entry = %+v, want attached ticket id", chat)
 	}
 	if len(chat.AttachedTickets) != 1 || chat.AttachedTickets[0] != (ticket.AgentChatAttachedTicket{
-		Id: created.Data.RecordId, Title: "Entry Ticket", Home: "ticketbox",
+		Id: created.Data.RecordId, Title: "Entry Ticket", Home: "ticketbox", Status: ticket.StatusReady,
 	}) {
 		t.Fatalf("attachedTickets = %+v, want ticket details", chat.AttachedTickets)
 	}

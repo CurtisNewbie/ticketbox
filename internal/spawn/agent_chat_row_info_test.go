@@ -56,8 +56,8 @@ func TestListAgentChatsIncludesAttachedTicketDetailsInAttachedIdOrderAndEmptyFor
 		t.Fatalf("attachedTicketIds = %v, want both tickets", entry.AttachedTicketIds)
 	}
 	detailsById := map[string]ticket.AgentChatAttachedTicket{
-		first.RecordId:  {Id: first.RecordId, Title: "Bravo ticket", Home: "home-b"},
-		second.RecordId: {Id: second.RecordId, Title: "Alpha ticket", Home: "home-a"},
+		first.RecordId:  {Id: first.RecordId, Title: "Bravo ticket", Home: "home-b", Status: ticket.StatusReady},
+		second.RecordId: {Id: second.RecordId, Title: "Alpha ticket", Home: "home-a", Status: ticket.StatusReady},
 	}
 	want := make([]ticket.AgentChatAttachedTicket, 0, len(entry.AttachedTicketIds))
 	for _, id := range entry.AttachedTicketIds {

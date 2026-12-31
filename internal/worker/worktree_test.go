@@ -68,7 +68,7 @@ func initWorkerGitRepo(t *testing.T, dir string) {
 func TestWorkerMultiWorkerRequiresGitWorktreeRoot(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 
 	nonGit := createWorkerHomeOptionFull(t, rail, db, "nongit", t.TempDir(), "", 2)
 	list, err := svc.List(rail, db, 0, 0)
@@ -161,7 +161,7 @@ func TestWorkerMultiWorkerRequiresGitWorktreeRoot(t *testing.T) {
 func TestWorkerStartAlreadyStartedRejectsUpdatedConcurrentNonGitHome(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	opt := createWorkerHomeOptionFull(t, rail, db, "nongit", t.TempDir(), "", 1)
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil || !started.Started || started.State != StateIdle {
@@ -215,7 +215,7 @@ func TestWorkerMultiWorkerClaimCreatesSiblingWorktreeFromHeadAndLaunchesThere(t 
 	tk := createWorkerTicket(t, rail, db, "ticketbox", "Old title", ticket.StatusReady)
 
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc, oc := newTestWorkerServiceWithOpenCode(launcher, nil)
 	started, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -268,14 +268,23 @@ func TestWorkerMultiWorkerClaimCreatesSiblingWorktreeFromHeadAndLaunchesThere(t 
 	if window.WorkDir != wantWorktree {
 		t.Fatalf("window workdir = %q, want ticket worktree %q", window.WorkDir, wantWorktree)
 	}
-	wantPrompt := expectedWorktreeWorkerPrompt("Ticketbox", tk.RecordId, "Old title", sessionId, "Follow Home rules", wantWorktree, wantBranch)
+	if window.Command != spawn.NewChatWindowCommand {
+		t.Fatalf("window command = %q, want %q", window.Command, spawn.NewChatWindowCommand)
+	}
 	wantEnv := []string{
 		"TICKETBOX_OPENCODE=" + launcher.opencodePath,
 		"TICKETBOX_SESSION_ID=" + sessionId,
-		"TICKETBOX_PROMPT=" + wantPrompt,
 	}
 	if !slices.Equal(window.Env, wantEnv) {
-		t.Fatalf("window env = %q, want %q", window.Env, wantEnv)
+		t.Fatalf("window env = %q, want %q without a prompt", window.Env, wantEnv)
+	}
+	creates, prompts, _ := oc.snapshot()
+	if len(creates) != 1 || creates[0].sessionId != sessionId || creates[0].workDir != wantWorktree {
+		t.Fatalf("session creates = %+v, want one for %s in %s", creates, sessionId, wantWorktree)
+	}
+	wantPrompt := expectedWorktreeWorkerPrompt("Ticketbox", tk.RecordId, "Old title", sessionId, "Follow Home rules", wantWorktree, wantBranch)
+	if len(prompts) != 1 || prompts[0].sessionId != sessionId || prompts[0].text != wantPrompt {
+		t.Fatalf("prompts = %+v, want exact Worker prompt for %s", prompts, sessionId)
 	}
 	if attachment.TmuxWindowId != "@w1" {
 		t.Fatalf("attachment window id = %q, want @w1", attachment.TmuxWindowId)
@@ -292,7 +301,7 @@ func TestWorkerSingleWorkerKeepsHomePathPromptAndCreatesNoWorktree(t *testing.T)
 	tk := createWorkerTicket(t, rail, db, "ticketbox", "Only ticket", ticket.StatusReady)
 
 	launcher := newFakeWorkerLauncher()
-	svc := NewService(launcher, nil)
+	svc, oc := newTestWorkerServiceWithOpenCode(launcher, nil)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -314,107 +323,106 @@ func TestWorkerSingleWorkerKeepsHomePathPromptAndCreatesNoWorktree(t *testing.T)
 	if window.WorkDir != repo {
 		t.Fatalf("single-worker workdir = %q, want Home path %q", window.WorkDir, repo)
 	}
+	if window.Command != spawn.NewChatWindowCommand {
+		t.Fatalf("single-worker window command = %q, want %q", window.Command, spawn.NewChatWindowCommand)
+	}
+	wantEnv := []string{
+		"TICKETBOX_OPENCODE=" + launcher.opencodePath,
+		"TICKETBOX_SESSION_ID=" + sessionId,
+	}
+	if !slices.Equal(window.Env, wantEnv) {
+		t.Fatalf("single-worker window env = %q, want %q", window.Env, wantEnv)
+	}
 	wantPrompt := expectedWorkerPrompt("ticketbox", tk.RecordId, "Only ticket", sessionId, "")
-	if got := window.Env[2]; got != "TICKETBOX_PROMPT="+wantPrompt {
-		t.Fatalf("single-worker prompt = %q, want %q", got, "TICKETBOX_PROMPT="+wantPrompt)
+	creates, prompts, _ := oc.snapshot()
+	if len(creates) != 1 || creates[0].sessionId != sessionId || creates[0].workDir != repo {
+		t.Fatalf("single-worker session creates = %+v, want one for %s in %s", creates, sessionId, repo)
+	}
+	if len(prompts) != 1 || prompts[0].text != wantPrompt {
+		t.Fatalf("single-worker prompts = %+v, want exact prompt %q", prompts, wantPrompt)
 	}
 }
 
 func TestWorkerMultiWorkerWorktreeFailureUsesLaunchFailurePolicy(t *testing.T) {
-	for _, mode := range []string{"branch exists", "path exists"} {
-		t.Run(mode, func(t *testing.T) {
-			db := newWorkerTestDB(t)
-			rail := miso.EmptyRail()
-			root := t.TempDir()
-			repo := filepath.Join(root, "repo")
-			initWorkerGitRepo(t, repo)
-			opt := createWorkerHomeOptionFull(t, rail, db, "ticketbox", repo, "", 2)
-			first := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
-			settleTickets()
-			second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
-			short := first.RecordId[len(first.RecordId)-8:]
-			wantWorktree := filepath.Join(root, "repo-worker-"+short)
-			wantBranch := "ticket-" + short
-			switch mode {
-			case "branch exists":
-				runWorkerGit(t, repo, "branch", wantBranch)
-			case "path exists":
-				if err := os.MkdirAll(wantWorktree, 0o755); err != nil {
-					t.Fatalf("mkdir blocking worktree path: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(wantWorktree, "blocker"), []byte("x"), 0o644); err != nil {
-					t.Fatalf("write blocking worktree file: %v", err)
-				}
-			}
+	db := newWorkerTestDB(t)
+	rail := miso.EmptyRail()
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	initWorkerGitRepo(t, repo)
+	opt := createWorkerHomeOptionFull(t, rail, db, "ticketbox", repo, "", 2)
+	first := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
+	settleTickets()
+	second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
+	short := first.RecordId[len(first.RecordId)-8:]
+	wantWorktree := filepath.Join(root, "repo-worker-"+short)
+	wantBranch := "ticket-" + short
+	if err := os.MkdirAll(wantWorktree, 0o755); err != nil {
+		t.Fatalf("mkdir blocking worktree path: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wantWorktree, "blocker"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("write blocking worktree file: %v", err)
+	}
 
-			launcher := newFakeWorkerLauncher()
-			svc := NewService(launcher, nil)
-			entry, err := svc.Start(rail, db, opt.RecordId)
-			if err != nil {
-				t.Fatalf("Start: %v", err)
-			}
-			if entry.Started || entry.State != StateStopped {
-				t.Fatalf("entry after worktree failure = %+v, want stopped", entry)
-			}
-			after, err := ticket.Get(rail, db, first.RecordId)
-			if err != nil {
-				t.Fatalf("Get first: %v", err)
-			}
-			if after.Status != ticket.StatusFollowed {
-				t.Fatalf("ticket status after worktree failure = %q, want followed", after.Status)
-			}
-			sessionId := ticket.RemarkSessionId(after.FollowedRemark)
-			if sessionId == "" || after.AgentChatSessionId != sessionId {
-				t.Fatalf("ticket remark/link after worktree failure = %q/%q, want session", after.FollowedRemark, after.AgentChatSessionId)
-			}
-			if _, attached, err := ticket.FindAgentSpawn(rail, db, first.RecordId); err != nil || attached {
-				t.Fatalf("agent attachment after worktree failure = %v, %v; want none", attached, err)
-			}
-			comments, err := ticket.ListComments(rail, db, first.RecordId)
-			if err != nil || len(comments) != 1 || comments[0].Content == "" {
-				t.Fatalf("failure comments = %+v, %v; want one", comments, err)
-			}
-			var session WorkerSession
-			if err := db.Where("session_id = ?", sessionId).First(&session).Error; err != nil {
-				t.Fatalf("load Worker Session: %v", err)
-			}
-			if session.State != SessionStateFinished || session.FinishedAt == nil {
-				t.Fatalf("session after worktree failure = %+v, want finished", session)
-			}
-			secondAfter, err := ticket.Get(rail, db, second.RecordId)
-			if err != nil || secondAfter.Status != ticket.StatusReady {
-				t.Fatalf("second ticket after worktree failure = %+v, %v; want still ready", secondAfter, err)
-			}
-			if mode == "branch exists" {
-				if _, err := os.Stat(wantWorktree); !os.IsNotExist(err) {
-					t.Fatalf("worktree path stat error = %v, want not created", err)
-				}
-			} else {
-				cmd := exec.Command("git", "-C", repo, "rev-parse", "--verify", "refs/heads/"+wantBranch)
-				cmd.Env = workerGitTestEnv()
-				if out, err := cmd.CombinedOutput(); err == nil {
-					t.Fatalf("branch created despite failing worktree add: %s", out)
-				}
-			}
-			if err := svc.Reconcile(rail, db); err != nil {
-				t.Fatalf("Reconcile: %v", err)
-			}
-			commentsAgain, err := ticket.ListComments(rail, db, first.RecordId)
-			if err != nil || len(commentsAgain) != 1 {
-				t.Fatalf("comments after reconcile = %+v, %v; want no retry", commentsAgain, err)
-			}
-			launcher.mu.Lock()
-			windowCount := len(launcher.windows)
-			launcher.mu.Unlock()
-			if windowCount != 0 {
-				t.Fatalf("windows = %d, want none launched", windowCount)
-			}
-			list, err := svc.List(rail, db, 0, 0)
-			if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateStopped || list.Workers[0].Started ||
-				list.Workers[0].NextTicket == nil || list.Workers[0].NextTicket.ID != second.RecordId {
-				t.Fatalf("worker after worktree failure = %+v, %v; want stopped with second queued", list.Workers, err)
-			}
-		})
+	launcher := newFakeWorkerLauncher()
+	svc := newTestWorkerService(launcher, nil)
+	entry, err := svc.Start(rail, db, opt.RecordId)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if entry.Started || entry.State != StateStopped {
+		t.Fatalf("entry after worktree failure = %+v, want stopped", entry)
+	}
+	after, err := ticket.Get(rail, db, first.RecordId)
+	if err != nil {
+		t.Fatalf("Get first: %v", err)
+	}
+	if after.Status != ticket.StatusFollowed {
+		t.Fatalf("ticket status after worktree failure = %q, want followed", after.Status)
+	}
+	sessionId := ticket.RemarkSessionId(after.FollowedRemark)
+	if sessionId == "" || after.AgentChatSessionId != sessionId {
+		t.Fatalf("ticket remark/link after worktree failure = %q/%q, want session", after.FollowedRemark, after.AgentChatSessionId)
+	}
+	if _, attached, err := ticket.FindAgentSpawn(rail, db, first.RecordId); err != nil || attached {
+		t.Fatalf("agent attachment after worktree failure = %v, %v; want none", attached, err)
+	}
+	comments, err := ticket.ListComments(rail, db, first.RecordId)
+	if err != nil || len(comments) != 1 || comments[0].Content == "" {
+		t.Fatalf("failure comments = %+v, %v; want one", comments, err)
+	}
+	var session WorkerSession
+	if err := db.Where("session_id = ?", sessionId).First(&session).Error; err != nil {
+		t.Fatalf("load Worker Session: %v", err)
+	}
+	if session.State != SessionStateFinished || session.FinishedAt == nil {
+		t.Fatalf("session after worktree failure = %+v, want finished", session)
+	}
+	secondAfter, err := ticket.Get(rail, db, second.RecordId)
+	if err != nil || secondAfter.Status != ticket.StatusReady {
+		t.Fatalf("second ticket after worktree failure = %+v, %v; want still ready", secondAfter, err)
+	}
+	cmd := exec.Command("git", "-C", repo, "rev-parse", "--verify", "refs/heads/"+wantBranch)
+	cmd.Env = workerGitTestEnv()
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("branch created despite failing worktree add: %s", out)
+	}
+	if err := svc.Reconcile(rail, db); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	commentsAgain, err := ticket.ListComments(rail, db, first.RecordId)
+	if err != nil || len(commentsAgain) != 1 {
+		t.Fatalf("comments after reconcile = %+v, %v; want no retry", commentsAgain, err)
+	}
+	launcher.mu.Lock()
+	windowCount := len(launcher.windows)
+	launcher.mu.Unlock()
+	if windowCount != 0 {
+		t.Fatalf("windows = %d, want none launched", windowCount)
+	}
+	list, err := svc.List(rail, db, 0, 0)
+	if err != nil || len(list.Workers) != 1 || list.Workers[0].State != StateStopped || list.Workers[0].Started ||
+		list.Workers[0].NextTicket == nil || list.Workers[0].NextTicket.ID != second.RecordId {
+		t.Fatalf("worker after worktree failure = %+v, %v; want stopped with second queued", list.Workers, err)
 	}
 }
 
@@ -428,7 +436,7 @@ func TestWorkerMultiWorkerNeverDeletesWorktreeOrBranch(t *testing.T) {
 	tk := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

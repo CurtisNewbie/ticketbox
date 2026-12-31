@@ -339,7 +339,7 @@ func TestWorkerLaunchFailureUsesDeadSessionPolicy(t *testing.T) {
 	second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
 	launcher := newFakeWorkerLauncher()
 	launcher.newWindowErr = errors.New("tmux failed")
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 	entry, err := svc.Start(rail, db, opt.RecordId)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -569,7 +569,7 @@ func TestWorkerRestartReconcileResumesLiveActiveSession(t *testing.T) {
 	svc1, _, sessionId := startWorkerClaim(t, rail, db, opt, launcher, status)
 	status.set(sessionId, spawn.SessionStatusWorking)
 
-	svc2 := NewService(launcher, status.get)
+	svc2 := newTestWorkerService(launcher, status.get)
 	if err := svc2.Reconcile(rail, db); err != nil {
 		t.Fatalf("restart Reconcile: %v", err)
 	}
@@ -618,7 +618,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 		launcher.removeWindow("@w1")
 		probe := newFakeWorkerProbe()
 		probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true})
-		svc2 := NewService(launcher, nil, WithOpenCodeSessionProbe(probe.probe))
+		svc2 := newTestWorkerService(launcher, nil, WithOpenCodeSessionProbe(probe.probe))
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -657,7 +657,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			}
 		}
 		launcher.mu.Unlock()
-		svc2 := NewService(launcher, status.get)
+		svc2 := newTestWorkerService(launcher, status.get)
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -689,7 +689,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 		settleTickets()
 		second := createWorkerTicket(t, rail, db, "ticketbox", "Second", ticket.StatusReady)
 		launcher := newFakeWorkerLauncher()
-		svc1 := NewService(launcher, nil)
+		svc1 := newTestWorkerService(launcher, nil)
 		if _, err := svc1.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
@@ -701,7 +701,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 		probe := newFakeWorkerProbe()
 		probe.set(sessionId, spawn.OpenCodeSessionProbe{Known: true})
 		launcher.removeWindow("@w1")
-		svc2 := NewService(launcher, nil, WithOpenCodeSessionProbe(probe.probe))
+		svc2 := newTestWorkerService(launcher, nil, WithOpenCodeSessionProbe(probe.probe))
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -729,7 +729,7 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 			t.Fatalf("Stop: %v", err)
 		}
 		status.set(sessionId, spawn.SessionStatusWorking)
-		svc2 := NewService(launcher, status.get)
+		svc2 := newTestWorkerService(launcher, status.get)
 		if err := svc2.Reconcile(rail, db); err != nil {
 			t.Fatalf("restart Reconcile: %v", err)
 		}
@@ -762,12 +762,12 @@ func TestWorkerRestartReconcileFinishesDeadFinishRequestedAndDrainingSessions(t 
 		rail := miso.EmptyRail()
 		opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 		launcher := newFakeWorkerLauncher()
-		svc1 := NewService(launcher, nil)
+		svc1 := newTestWorkerService(launcher, nil)
 		if _, err := svc1.Start(rail, db, opt.RecordId); err != nil {
 			t.Fatalf("Start: %v", err)
 		}
 		first := createWorkerTicket(t, rail, db, "ticketbox", "First", ticket.StatusReady)
-		svc2 := NewService(launcher, nil)
+		svc2 := newTestWorkerService(launcher, nil)
 		if _, err := svc2.List(rail, db, 0, 0); err != nil {
 			t.Fatalf("List: %v", err)
 		}

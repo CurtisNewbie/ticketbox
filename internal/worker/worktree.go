@@ -71,15 +71,46 @@ func ticketWorktreeFor(homePath, ticketId string) ticketWorktree {
 	}
 }
 
-func createTicketWorktree(opt homeoption.HomeOption, ticketId string) (ticketWorktree, error) {
-	homePath := strings.TrimSpace(opt.AbsolutePath)
-	worktree := ticketWorktreeFor(homePath, ticketId)
-	if _, err := os.Stat(worktree.path); err == nil {
-		return ticketWorktree{}, errs.NewErrf("ticket worktree path %s already exists", worktree.path)
-	} else if !os.IsNotExist(err) {
-		return ticketWorktree{}, errs.Wrapf(err, "failed to check ticket worktree path %s", worktree.path)
+func gitCommonDir(directory string) (string, error) {
+	out, err := gitCommandOutput(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
 	}
-	out, err := workerGitCommand(homePath, "worktree", "add", "-b", worktree.branch, worktree.path, "HEAD").CombinedOutput()
+	if out == "" {
+		return "", errs.NewErrf("git repository %s has no common directory", directory)
+	}
+	resolved, err := filepath.EvalSymlinks(out)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(resolved), nil
+}
+
+func matchingTicketWorktree(homePath string, worktree ticketWorktree) bool {
+	if !isGitWorktreeRoot(worktree.path) {
+		return false
+	}
+	homeCommon, err := gitCommonDir(homePath)
+	if err != nil {
+		return false
+	}
+	worktreeCommon, err := gitCommonDir(worktree.path)
+	if err != nil || worktreeCommon != homeCommon {
+		return false
+	}
+	branch, err := gitCommandOutput(worktree.path, "symbolic-ref", "--short", "-q", "HEAD")
+	if err != nil || branch != worktree.branch {
+		return false
+	}
+	return true
+}
+
+func localBranchExists(homePath, branch string) bool {
+	return workerGitCommand(homePath, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
+}
+
+func addTicketWorktree(homePath string, worktree ticketWorktree, args ...string) (ticketWorktree, error) {
+	out, err := workerGitCommand(homePath, append([]string{"worktree", "add"}, args...)...).CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(out))
 		if detail != "" {
@@ -88,4 +119,21 @@ func createTicketWorktree(opt homeoption.HomeOption, ticketId string) (ticketWor
 		return ticketWorktree{}, errs.Wrapf(err, "failed to create ticket worktree %s on branch %s", worktree.path, worktree.branch)
 	}
 	return worktree, nil
+}
+
+func createTicketWorktree(opt homeoption.HomeOption, ticketId string) (ticketWorktree, error) {
+	homePath := strings.TrimSpace(opt.AbsolutePath)
+	worktree := ticketWorktreeFor(homePath, ticketId)
+	if _, err := os.Stat(worktree.path); err == nil {
+		if !matchingTicketWorktree(homePath, worktree) {
+			return ticketWorktree{}, errs.NewErrf("ticket worktree path %s already exists", worktree.path)
+		}
+		return worktree, nil
+	} else if !os.IsNotExist(err) {
+		return ticketWorktree{}, errs.Wrapf(err, "failed to check ticket worktree path %s", worktree.path)
+	}
+	if localBranchExists(homePath, worktree.branch) {
+		return addTicketWorktree(homePath, worktree, worktree.path, worktree.branch)
+	}
+	return addTicketWorktree(homePath, worktree, "-b", worktree.branch, worktree.path, "HEAD")
 }

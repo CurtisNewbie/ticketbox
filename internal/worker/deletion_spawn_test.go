@@ -35,7 +35,7 @@ func TestWorkerHomeOptionDeleteGuardBlocksStartedOrUnfinishedWorker(t *testing.T
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 	launcher := newFakeWorkerLauncher()
 	status := newFakeWorkerStatus()
-	svc := NewService(launcher, status.get)
+	svc := newTestWorkerService(launcher, status.get)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestWorkerBlockedStateReportsRelativeFileAndMissingPaths(t *testing.T) {
 			rail := miso.EmptyRail()
 			opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
 			setHomeOptionPath(t, db, opt.RecordId, c.path(t))
-			svc := NewService(nil, nil)
+			svc := newTestWorkerService(nil, nil)
 			list, err := svc.List(rail, db, 0, 0)
 			if err != nil || len(list.Workers) != 1 {
 				t.Fatalf("List = %+v, %v", list, err)
@@ -186,7 +186,7 @@ func TestWorkerDeleteHomeOptionSerializesWithInFlightStart(t *testing.T) {
 	release := make(chan struct{})
 	launcher.newWindowEntered = entered
 	launcher.newWindowRelease = release
-	svc := NewService(launcher, nil)
+	svc := newTestWorkerService(launcher, nil)
 
 	startErr := make(chan error, 1)
 	go func() {
@@ -228,7 +228,7 @@ func TestWorkerDeleteHomeOptionDeletesStoppedIdleWorkerHome(t *testing.T) {
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	if _, err := svc.Start(rail, db, opt.RecordId); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -252,7 +252,7 @@ func TestWorkerStartRejectsHomeOptionDeletedBeforeAcquiringHomeLock(t *testing.T
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	unlock := homeLocks.Lock(opt.RecordId)
 	startErr := make(chan error, 1)
 	go func() {
@@ -286,7 +286,7 @@ func TestWorkerStopRejectsHomeOptionDeletedBeforeAcquiringHomeLock(t *testing.T)
 	db := newWorkerTestDB(t)
 	rail := miso.EmptyRail()
 	opt := createWorkerHomeOption(t, rail, db, "ticketbox", t.TempDir())
-	svc := NewService(nil, nil)
+	svc := newTestWorkerService(nil, nil)
 	unlock := homeLocks.Lock(opt.RecordId)
 	stopErr := make(chan error, 1)
 	go func() {

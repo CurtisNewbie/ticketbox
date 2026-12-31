@@ -72,6 +72,7 @@
 - [POST /ticket/workers/start](#post-ticketworkersstart)
 - [POST /ticket/workers/stop](#post-ticketworkersstop)
 - [POST /ticket/agent/session/finish](#post-ticketagentsessionfinish)
+- [POST /ticket/agent/session/release](#post-ticketagentsessionrelease)
 
 ## POST /ticket/agent-chats/new
 
@@ -220,6 +221,7 @@
           - "id": (string) 
           - "title": (string) 
           - "home": (string) 
+          - "status": (string) 
         - "createdByWorker": (bool) 
         - "workerState": (string) 
         - "running": (bool) 
@@ -293,6 +295,7 @@
   	Id string `json:"id"`
   	Title string `json:"title"`
   	Home string `json:"home"`
+  	Status string `json:"status"`
   }
 
   type AgentChatContextUsage struct {
@@ -382,6 +385,7 @@
     id?: string;
     title?: string;
     home?: string;
+    status?: string;
   }
 
   export interface AgentChatContextUsage {
@@ -648,6 +652,7 @@
           - "id": (string) 
           - "title": (string) 
           - "home": (string) 
+          - "status": (string) 
         - "createdByWorker": (bool) 
         - "workerState": (string) 
         - "running": (bool) 
@@ -718,6 +723,7 @@
   	Id string `json:"id"`
   	Title string `json:"title"`
   	Home string `json:"home"`
+  	Status string `json:"status"`
   }
 
   type AgentChatContextUsage struct {
@@ -801,6 +807,7 @@
     id?: string;
     title?: string;
     home?: string;
+    status?: string;
   }
 
   export interface AgentChatContextUsage {
@@ -8663,6 +8670,98 @@
             return;
           }
           let dat: FinishResult = resp.data;
+        },
+        error: (err) => {
+          console.log(err)
+          this.snackBar.open("Request failed, unknown error", "ok", { duration: 3000 })
+        }
+      });
+  }
+  ```
+
+## POST /ticket/agent/session/release
+
+- Description: Force release one Worker Session under the per-Home Worker lock: validates a trimmed sessionId rejecting blank input with VALIDATION_FAILED, unknown or non-worker sessions with AGENT_SESSION_NOT_WORKER, and a missing or deleted linked ticket when reset is needed with TICKET_NOT_FOUND; closes the tmux target and finishes an active or finish_requested session with finishReason "Released by user" while keeping an already finished session row unchanged; moves a linked non-deleted Followed ticket to Ready with an empty remark leaving Done or other ticket statuses unchanged; clears the Agent Chat ticket link while keeping the Agent Chat row, transcript, worktree and branch; sets the Home Worker started=true without the draining rejection even when other Worker Sessions remain; notifies workers-changed and wakes the Home Worker; leaves other Worker Sessions untouched and responds {sessionId, ticketId}
+- JSON Request:
+    - "sessionId": (string) 
+- JSON Response:
+    - "errorCode": (string) error code
+    - "msg": (string) message
+    - "error": (bool) whether the request was successful
+    - "data": (ReleaseResult) response data
+      - "sessionId": (string) 
+      - "ticketId": (string) 
+- cURL:
+  ```sh
+  curl -X POST 'http://localhost:7788/ticket/agent/session/release' \
+    -H 'Content-Type: application/json' \
+    -d '{"sessionId":""}'
+  ```
+
+- Miso HTTP Client (experimental, demo may not work):
+  ```go
+  type ReleaseAgentSessionReq struct {
+  	SessionId string `json:"sessionId"`
+  }
+
+  type ReleaseResult struct {
+  	SessionId string `json:"sessionId"`
+  	TicketId string `json:"ticketId"`
+  }
+
+  // Force release one Worker Session under the per-Home Worker lock: validates a trimmed sessionId rejecting blank input with VALIDATION_FAILED, unknown or non-worker sessions with AGENT_SESSION_NOT_WORKER, and a missing or deleted linked ticket when reset is needed with TICKET_NOT_FOUND; closes the tmux target and finishes an active or finish_requested session with finishReason "Released by user" while keeping an already finished session row unchanged; moves a linked non-deleted Followed ticket to Ready with an empty remark leaving Done or other ticket statuses unchanged; clears the Agent Chat ticket link while keeping the Agent Chat row, transcript, worktree and branch; sets the Home Worker started=true without the draining rejection even when other Worker Sessions remain; notifies workers-changed and wakes the Home Worker; leaves other Worker Sessions untouched and responds {sessionId, ticketId}
+  func ReleaseAgentSession(rail miso.Rail, req ReleaseAgentSessionReq) (ReleaseResult, error) {
+  	var res miso.GnResp[ReleaseResult]
+  	err := miso.NewDynClient(rail, "/ticket/agent/session/release", "ticketbox").
+  		PostJson(req).
+  		Json(&res)
+  	if err != nil {
+  		var dat ReleaseResult
+  		return dat, err
+  	}
+  	return res.Data, nil
+  }
+  ```
+
+- JSON Request / Response Object In TypeScript:
+  ```ts
+  export interface ReleaseAgentSessionReq {
+    sessionId?: string;
+  }
+
+  export interface Resp {
+    errorCode?: string;            // error code
+    msg?: string;                  // message
+    error?: boolean;               // whether the request was successful
+    data?: ReleaseResult;
+  }
+
+  export interface ReleaseResult {
+    sessionId?: string;
+    ticketId?: string;
+  }
+  ```
+
+- Angular HttpClient Demo:
+  ```ts
+  import { MatSnackBar } from "@angular/material/snack-bar";
+  import { HttpClient } from "@angular/common/http";
+
+  constructor(
+    private snackBar: MatSnackBar,
+    private http: HttpClient
+  ) {}
+
+  releaseAgentSession() {
+    let req: ReleaseAgentSessionReq | null = null;
+    this.http.post<any>(`/ticketbox/ticket/agent/session/release`, req)
+      .subscribe({
+        next: (resp) => {
+          if (resp.error) {
+            this.snackBar.open(resp.msg, "ok", { duration: 6000 })
+            return;
+          }
+          let dat: ReleaseResult = resp.data;
         },
         error: (err) => {
           console.log(err)

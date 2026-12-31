@@ -6,9 +6,39 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/curtisnewbie/miso/miso"
 )
+
+func CreateAgentSession(rail miso.Rail, sessionId, workDir string) error {
+	endpoint, ok := readOpenCodeEndpoint(rail)
+	if !ok {
+		return codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
+	}
+	return postOpenCodeSession(endpoint, sessionId, workDir)
+}
+
+func PromptAgentSession(rail miso.Rail, sessionId, text string) error {
+	endpoint, ok := readOpenCodeEndpoint(rail)
+	if !ok {
+		return codedErr(ErrCodeAgentServiceUnavailable, "OpenCode service is unavailable")
+	}
+	_, err := promptOpenCodeSession(endpoint, sessionId, text, "", nil)
+	return err
+}
+
+func DeleteAgentSession(rail miso.Rail, sessionId string) {
+	if strings.TrimSpace(sessionId) == "" {
+		return
+	}
+	endpoint, ok := readOpenCodeEndpoint(rail)
+	if !ok {
+		rail.Warnf("OpenCode service unavailable while deleting session %s", sessionId)
+		return
+	}
+	deleteOpenCodeSession(rail, endpoint, sessionId)
+}
 
 func postOpenCodeSession(endpoint openCodeEndpoint, sessionId, workDir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), openCodeRequestTimeout)

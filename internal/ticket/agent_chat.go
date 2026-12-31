@@ -45,9 +45,10 @@ func (AgentChat) TableName() string {
 }
 
 type AgentChatAttachedTicket struct {
-	Id    string `json:"id"`
-	Title string `json:"title"`
-	Home  string `json:"home"`
+	Id     string `json:"id"`
+	Title  string `json:"title"`
+	Home   string `json:"home"`
+	Status string `json:"status"`
 }
 
 type AgentChatContextUsage struct {
@@ -758,16 +759,17 @@ func applyAgentChatAttachedTicketDetails(rail miso.Rail, db *gorm.DB, entries []
 			RecordId string `gorm:"column:record_id"`
 			Title    string `gorm:"column:title"`
 			Home     string `gorm:"column:home"`
+			Status   string `gorm:"column:status"`
 		}
 		if _, err := dbquery.NewQuery(rail, db).
 			Table(TableTicket).
-			Select("record_id, title, home").
+			Select("record_id, title, home, status").
 			In("record_id", ids).
 			Scan(&rows); err != nil {
 			return errs.Wrapf(err, "failed to list attached tickets for Agent Chats")
 		}
 		for _, row := range rows {
-			details[row.RecordId] = AgentChatAttachedTicket{Id: row.RecordId, Title: row.Title, Home: row.Home}
+			details[row.RecordId] = AgentChatAttachedTicket{Id: row.RecordId, Title: row.Title, Home: row.Home, Status: row.Status}
 		}
 	}
 	for i := range entries {

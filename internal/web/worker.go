@@ -53,6 +53,10 @@ type FinishAgentSessionReq struct {
 	Reason    string `json:"reason"`
 }
 
+type ReleaseAgentSessionReq struct {
+	SessionId string `json:"sessionId"`
+}
+
 // misoapi-http: GET /ticket/workers
 // misoapi-desc: List Workers for active Home Options with non-stopped Workers (running, waiting, idle) first and stopped Workers last, each group in Home Option list order, before paging, with existing list paging defaults and limits; each entry carries state (waiting if any unfinished Worker Session waits, otherwise running if any unfinished session exists, otherwise stopped when stopped or blocked, otherwise idle), persisted started intent, draining (started=false with activeCount greater than 0), blocked and blockedReason for a Home Option without a usable absolute path or, when maxWorkers is greater than 1, without a Git worktree root path, maxWorkers, activeCount, currentTickets as a non-null array of {id,title,status} ordered oldest unfinished session first by startedAt then record id, queuedCount of claimable Ready tickets matching the Home name case-insensitively without a live Agent Attachment, and nextTicket {id,title} or null; invalid paging returns VALIDATION_FAILED
 func ListWorkers(inb *miso.Inbound, req ListWorkersReq) (ListWorkersRes, error) {
@@ -93,6 +97,12 @@ func FinishAgentSession(inb *miso.Inbound, req FinishAgentSessionReq) (worker.Fi
 		SessionId: req.SessionId,
 		Reason:    req.Reason,
 	})
+}
+
+// misoapi-http: POST /ticket/agent/session/release
+// misoapi-desc: Force release one Worker Session under the per-Home Worker lock: validates a trimmed sessionId rejecting blank input with VALIDATION_FAILED, unknown or non-worker sessions with AGENT_SESSION_NOT_WORKER, and a missing or deleted linked ticket when reset is needed with TICKET_NOT_FOUND; closes the tmux target and finishes an active or finish_requested session with finishReason "Released by user" while keeping an already finished session row unchanged; moves a linked non-deleted Followed ticket to Ready with an empty remark leaving Done or other ticket statuses unchanged; clears the Agent Chat ticket link while keeping the Agent Chat row, transcript, worktree and branch; sets the Home Worker started=true without the draining rejection even when other Worker Sessions remain; notifies workers-changed and wakes the Home Worker; leaves other Worker Sessions untouched and responds {sessionId, ticketId}
+func ReleaseAgentSession(inb *miso.Inbound, req ReleaseAgentSessionReq) (worker.ReleaseResult, error) {
+	return workerService.Release(inb.Rail(), sqlite.GetDB(), req.SessionId)
 }
 
 func StartWorkers(rail miso.Rail) func() {

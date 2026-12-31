@@ -140,11 +140,19 @@ type FinishResult struct {
 	State     string `json:"state"`
 }
 
+type ReleaseResult struct {
+	SessionId string `json:"sessionId"`
+	TicketId  string `json:"ticketId"`
+}
+
 type Service struct {
 	launcher               func() spawn.Launcher
 	sessionStatus          func(string) string
 	sessionProbe           func(miso.Rail, string) spawn.OpenCodeSessionProbe
 	openCodeLocationWarmup func(miso.Rail, string)
+	openCodeSessionCreate  func(miso.Rail, string, string) error
+	openCodeSessionPrompt  func(miso.Rail, string, string) error
+	openCodeSessionDelete  func(miso.Rail, string)
 	stateMu                sync.Mutex
 	targets                map[string]tmuxTarget
 	lastStates             map[string]string
@@ -162,6 +170,24 @@ func WithOpenCodeSessionProbe(probe func(miso.Rail, string) spawn.OpenCodeSessio
 func WithOpenCodeLocationWarmup(warmup func(miso.Rail, string)) ServiceOption {
 	return func(s *Service) {
 		s.openCodeLocationWarmup = warmup
+	}
+}
+
+func WithOpenCodeSessionCreate(create func(miso.Rail, string, string) error) ServiceOption {
+	return func(s *Service) {
+		s.openCodeSessionCreate = create
+	}
+}
+
+func WithOpenCodeSessionPrompt(prompt func(miso.Rail, string, string) error) ServiceOption {
+	return func(s *Service) {
+		s.openCodeSessionPrompt = prompt
+	}
+}
+
+func WithOpenCodeSessionDelete(delete func(miso.Rail, string)) ServiceOption {
+	return func(s *Service) {
+		s.openCodeSessionDelete = delete
 	}
 }
 
@@ -184,6 +210,9 @@ func NewDynamicService(launcher func() spawn.Launcher, sessionStatus func(string
 		launcher:               launcher,
 		sessionStatus:          sessionStatus,
 		openCodeLocationWarmup: spawn.WarmOpenCodeLocation,
+		openCodeSessionCreate:  spawn.CreateAgentSession,
+		openCodeSessionPrompt:  spawn.PromptAgentSession,
+		openCodeSessionDelete:  spawn.DeleteAgentSession,
 		targets:                make(map[string]tmuxTarget),
 		lastStates:             make(map[string]string),
 		wake:                   make(chan struct{}, 1),
@@ -208,6 +237,28 @@ func (s *Service) warmOpenCodeLocation(rail miso.Rail, directory string) {
 		return
 	}
 	s.openCodeLocationWarmup(rail, directory)
+}
+
+func (s *Service) createOpenCodeSession(rail miso.Rail, sessionId, workDir string) error {
+	if s == nil || s.openCodeSessionCreate == nil {
+		return spawn.CreateAgentSession(rail, sessionId, workDir)
+	}
+	return s.openCodeSessionCreate(rail, sessionId, workDir)
+}
+
+func (s *Service) promptOpenCodeSession(rail miso.Rail, sessionId, text string) error {
+	if s == nil || s.openCodeSessionPrompt == nil {
+		return spawn.PromptAgentSession(rail, sessionId, text)
+	}
+	return s.openCodeSessionPrompt(rail, sessionId, text)
+}
+
+func (s *Service) deleteOpenCodeSession(rail miso.Rail, sessionId string) {
+	if s == nil || s.openCodeSessionDelete == nil {
+		spawn.DeleteAgentSession(rail, sessionId)
+		return
+	}
+	s.openCodeSessionDelete(rail, sessionId)
 }
 
 func (s *Service) List(rail miso.Rail, db *gorm.DB, page, size int) (ListResult, error) {
@@ -274,22 +325,8 @@ func (s *Service) Start(rail miso.Rail, db *gorm.DB, homeOptionId string) (Entry
 	if len(sessions) > 0 && !state.Started {
 		return Entry{}, codedErr(ErrCodeWorkerDraining, "Worker for Home Option %s is still draining", id)
 	}
-	now := atom.Now()
-	if found {
-		if err := dbquery.NewQuery(rail, db).
-			Table(TableWorkerState).
-			Eq("home_option_id", id).
-			NotInsertModelFields().
-			Set("started", true).
-			Set("updated_at", now).
-			UpdateAny(); err != nil {
-			return Entry{}, errs.Wrapf(err, "failed to start Worker for Home Option %s", id)
-		}
-	} else {
-		row := WorkerState{HomeOptionId: id, Started: true, CreatedAt: now, UpdatedAt: now}
-		if _, err := dbquery.NewQuery(rail, db).Table(TableWorkerState).Create(&row); err != nil {
-			return Entry{}, errs.Wrapf(err, "failed to start Worker for Home Option %s", id)
-		}
+	if err := setWorkerStarted(rail, db, id); err != nil {
+		return Entry{}, err
 	}
 	ticket.NotifyWorkersChanged()
 	s.notifyWake()
@@ -400,6 +437,131 @@ func (s *Service) Finish(rail miso.Rail, db *gorm.DB, p FinishParam) (FinishResu
 	ticket.NotifyWorkersChanged()
 	s.notifyWake()
 	return FinishResult{TicketId: ticketId, SessionId: sessionId, State: SessionStateFinishRequested}, nil
+}
+
+func (s *Service) Release(rail miso.Rail, db *gorm.DB, sessionId string) (ReleaseResult, error) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return ReleaseResult{}, codedErr(ErrCodeValidationFailed, "Session id is required")
+	}
+	session, found, err := loadWorkerSessionRow(rail, db, id)
+	if err != nil {
+		return ReleaseResult{}, err
+	}
+	if !found {
+		return ReleaseResult{}, codedErr(ErrCodeAgentSessionNotWorker, "Session %s is not a Worker Session", id)
+	}
+	unlock := homeLocks.Lock(session.HomeOptionId)
+	defer unlock()
+	session, found, err = loadWorkerSessionRow(rail, db, id)
+	if err != nil {
+		return ReleaseResult{}, err
+	}
+	if !found {
+		return ReleaseResult{}, codedErr(ErrCodeAgentSessionNotWorker, "Session %s is not a Worker Session", id)
+	}
+	ticketRow, err := loadReleaseTicket(rail, db, session.TicketId)
+	if err != nil {
+		return ReleaseResult{}, err
+	}
+	if session.State != SessionStateFinished {
+		opt := homeoption.HomeOption{RecordId: session.HomeOptionId, Name: session.Home}
+		if err := s.closeSessionTarget(rail, db, opt, &session); err != nil {
+			return ReleaseResult{}, err
+		}
+		if err := finishReleasedSession(rail, db, session.SessionId); err != nil {
+			return ReleaseResult{}, err
+		}
+	}
+	if !ticketRow.Deleted && ticketRow.Status == ticket.StatusFollowed {
+		if _, err := ticket.Transition(rail, db, session.TicketId, ticket.StatusReady, ""); err != nil {
+			return ReleaseResult{}, err
+		}
+	}
+	if err := ticket.ClearAgentChatLink(rail, db, session.TicketId); err != nil {
+		return ReleaseResult{}, err
+	}
+	if err := setWorkerStarted(rail, db, session.HomeOptionId); err != nil {
+		return ReleaseResult{}, err
+	}
+	ticket.NotifyWorkersChanged()
+	s.notifyWake()
+	return ReleaseResult{SessionId: session.SessionId, TicketId: session.TicketId}, nil
+}
+
+func loadWorkerSessionRow(rail miso.Rail, db *gorm.DB, sessionId string) (WorkerSession, bool, error) {
+	var row WorkerSession
+	n, err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("session_id", sessionId).
+		Limit(1).
+		Scan(&row)
+	if err != nil {
+		return WorkerSession{}, false, errs.Wrapf(err, "failed to load Worker Session %s", sessionId)
+	}
+	return row, n > 0, nil
+}
+
+type releaseTicketRow struct {
+	RecordId string `gorm:"column:record_id"`
+	Status   string `gorm:"column:status"`
+	Deleted  bool   `gorm:"column:deleted"`
+}
+
+func loadReleaseTicket(rail miso.Rail, db *gorm.DB, ticketId string) (releaseTicketRow, error) {
+	var row releaseTicketRow
+	n, err := dbquery.NewQuery(rail, db).
+		Table(ticket.TableTicket).
+		Select("record_id, status, deleted").
+		Eq("record_id", ticketId).
+		Scan(&row)
+	if err != nil {
+		return releaseTicketRow{}, errs.Wrapf(err, "failed to load ticket %s", ticketId)
+	}
+	if n < 1 || (row.Deleted && row.Status == ticket.StatusFollowed) {
+		return releaseTicketRow{}, codedErr(ErrCodeTicketNotFound, "Ticket %s not found", ticketId)
+	}
+	return row, nil
+}
+
+func finishReleasedSession(rail miso.Rail, db *gorm.DB, sessionId string) error {
+	now := atom.Now()
+	if err := dbquery.NewQuery(rail, db).
+		Table(TableWorkerSession).
+		Eq("session_id", sessionId).
+		NotInsertModelFields().
+		Set("state", SessionStateFinished).
+		Set("finish_reason", "Released by user").
+		Set("finished_at", now).
+		UpdateAny(); err != nil {
+		return errs.Wrapf(err, "failed to release Worker Session %s", sessionId)
+	}
+	return nil
+}
+
+func setWorkerStarted(rail miso.Rail, db *gorm.DB, homeOptionId string) error {
+	_, found, err := loadWorkerState(rail, db, homeOptionId)
+	if err != nil {
+		return err
+	}
+	now := atom.Now()
+	if found {
+		if err := dbquery.NewQuery(rail, db).
+			Table(TableWorkerState).
+			Eq("home_option_id", homeOptionId).
+			NotInsertModelFields().
+			Set("started", true).
+			Set("updated_at", now).
+			UpdateAny(); err != nil {
+			return errs.Wrapf(err, "failed to start Worker for Home Option %s", homeOptionId)
+		}
+		return nil
+	}
+	row := WorkerState{HomeOptionId: homeOptionId, Started: true, CreatedAt: now, UpdatedAt: now}
+	if _, err := dbquery.NewQuery(rail, db).Table(TableWorkerState).Create(&row); err != nil {
+		return errs.Wrapf(err, "failed to start Worker for Home Option %s", homeOptionId)
+	}
+	return nil
 }
 
 func (s *Service) Reconcile(rail miso.Rail, db *gorm.DB) error {
@@ -1025,13 +1187,15 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 		workDir = worktree.path
 	}
 	s.warmOpenCodeLocation(rail, workDir)
+	if err := s.createOpenCodeSession(rail, sessionId, workDir); err != nil {
+		return err
+	}
 	prompt := buildWorkerPrompt(opt.Name, t.RecordId, t.Title, sessionId, opt.ExtraPrompt, worktree)
 	sessionName := TmuxSessionName(opt)
 	windowName := workerWindowName(opt.Name, t.Title)
 	env := []string{
 		spawn.EnvOpencode + "=" + opencodePath,
 		spawn.EnvSessionId + "=" + sessionId,
-		spawn.EnvPrompt + "=" + prompt,
 	}
 	windowId, err := launcher.NewSessionWindow(spawn.WindowRequest{
 		TmuxBinary: tmuxPath,
@@ -1039,9 +1203,10 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 		WindowName: windowName,
 		WorkDir:    workDir,
 		Env:        env,
-		Command:    spawn.WindowCommand,
+		Command:    spawn.NewChatWindowCommand,
 	})
 	if err != nil {
+		s.deleteOpenCodeSession(rail, sessionId)
 		return err
 	}
 	s.setTarget(sessionId, tmuxTarget{tmuxPath: tmuxPath, session: sessionName, windowId: windowId, windowName: windowName})
@@ -1056,6 +1221,12 @@ func (s *Service) launchSessionLocked(rail miso.Rail, db *gorm.DB, opt homeoptio
 		if killErr := launcher.KillWindow(tmuxPath, windowId); killErr != nil {
 			rail.Warnf("Failed to kill worker tmux window %s after Agent Attachment failure: %v", windowId, killErr)
 		}
+		s.removeTarget(sessionId)
+		s.deleteOpenCodeSession(rail, sessionId)
+		return err
+	}
+	if err := s.promptOpenCodeSession(rail, sessionId, prompt); err != nil {
+		s.deleteOpenCodeSession(rail, sessionId)
 		return err
 	}
 	return nil

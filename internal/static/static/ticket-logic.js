@@ -994,6 +994,7 @@
     var ticketTitles = [];
     var ticketItems = [];
     var homes = [];
+    var hasFollowedAttachedTicket = false;
     var chatHome = typeof chat.home === 'string' ? chat.home.trim() : '';
     if (chatHome !== '') {
       homes.push(chatHome);
@@ -1002,6 +1003,10 @@
       chat.attachedTickets.forEach(function (ticket) {
         if (!ticket || typeof ticket !== 'object') {
           return;
+        }
+        var ticketStatus = typeof ticket.status === 'string' ? ticket.status.trim() : '';
+        if (ticketStatus === 'followed') {
+          hasFollowedAttachedTicket = true;
         }
         var id = typeof ticket.id === 'string' ? ticket.id.trim() : '';
         var title = typeof ticket.title === 'string' ? ticket.title.trim() : '';
@@ -1044,6 +1049,7 @@
     }
     var unread = chat.unread === true;
     var canCloseTmux = chat.canCloseTmux === true;
+    var worker = workerMarkerView(chat);
     return {
       sessionId: chat.sessionId,
       sessionName: sessionName,
@@ -1061,9 +1067,10 @@
       canCloseTmux: canCloseTmux,
       status: statusView.visible ? statusView : null,
       subagentBadge: running ? agentChatSubagentBadgeView(chat.runningSubagentCount, chat.runningSubagentNames) : null,
-      worker: workerMarkerView(chat),
+      worker: worker,
       stateLabel: stateLabel,
       removeVisible: attachedCount === 0 && !homeAttached,
+      releaseVisible: !!(worker && hasFollowedAttachedTicket),
       createdAt: chat.createdAt
     };
   }
@@ -1196,12 +1203,13 @@
     };
   }
 
-  function agentRowMenu(chat, closeTmuxPending, removePending) {
+  function agentRowMenu(chat, closeTmuxPending, removePending, releasePending) {
     var view = agentChatView(chat);
     var closeState = agentChatCloseTmuxState(chat, closeTmuxPending);
     var removeVisible = !!(view && view.removeVisible);
+    var releaseVisible = !!(view && (view.releaseVisible || (chat && chat.releaseVisible)));
     return {
-      visible: closeState.visible || removeVisible,
+      visible: closeState.visible || removeVisible || releaseVisible,
       closeTmux: {
         visible: closeState.visible,
         disabled: closeState.disabled
@@ -1209,6 +1217,10 @@
       remove: {
         visible: removeVisible,
         disabled: !!removePending || !removeVisible
+      },
+      release: {
+        visible: releaseVisible,
+        disabled: !!releasePending || !releaseVisible
       }
     };
   }
@@ -2191,6 +2203,15 @@
       title: 'Remove Agent Chat',
       okLabel: 'Remove',
       message: 'Remove the Agent Chat for "' + id + '" from ticketbox? The opencode session stays untouched.'
+    };
+  }
+
+  function agentChatReleaseConfirm(sessionId) {
+    var id = typeof sessionId === 'string' ? sessionId : '';
+    return {
+      title: 'Release Worker',
+      okLabel: 'Release',
+      message: 'Force release the Worker Session for "' + id + '"? This stops the Worker Session, moves its ticket back to Ready, keeps the Agent Chat and restarts the Home Worker.'
     };
   }
 
@@ -7304,6 +7325,7 @@
     agentChatHeaderSubagentBadge: agentChatHeaderSubagentBadge,
     agentChatHeaderWorker: agentChatHeaderWorker,
     agentChatRemoveConfirm: agentChatRemoveConfirm,
+    agentChatReleaseConfirm: agentChatReleaseConfirm,
     agentChatCloseTmuxState: agentChatCloseTmuxState,
     agentChatTerminalButtonState: agentChatTerminalButtonState,
     AGENT_CHAT_TERMINAL_ACTION_FOCUS: AGENT_CHAT_TERMINAL_ACTION_FOCUS,

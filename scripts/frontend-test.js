@@ -4844,62 +4844,210 @@ test('agentChatCloseTmuxState shows the row action for attached chats with runni
   });
 });
 
-test('agentRowMenu exposes only applicable Close Tmux and Remove items and disables pending ones', () => {
+test('agentRowMenu exposes only applicable Close Tmux, Release and Remove items and disables pending ones', () => {
   const attached = { sessionId: 'ses_a', running: true, canCloseTmux: true, attachedTicketIds: ['t1'] };
   assert.deepEqual(logic.agentRowMenu(attached, false, false), {
     visible: true,
     closeTmux: { visible: true, disabled: false },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentRowMenu(attached, true, false), {
     visible: true,
     closeTmux: { visible: true, disabled: true },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_a', running: true, canCloseTmux: false, attachedTicketIds: ['t1'] }, false, false), {
     visible: true,
     closeTmux: { visible: true, disabled: true },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
 
   assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_a', running: false, canCloseTmux: true, attachedTicketIds: ['t1'] }, false, false), {
     visible: true,
     closeTmux: { visible: true, disabled: false },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_a', running: false, canCloseTmux: false, attachedTicketIds: ['t1'] }, false, false), {
     visible: false,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
 
   const detached = { sessionId: 'ses_b', running: false, canCloseTmux: true, attachedTicketIds: [] };
   assert.deepEqual(logic.agentRowMenu(detached, false, false), {
     visible: true,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: true, disabled: false }
+    remove: { visible: true, disabled: false },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentRowMenu(detached, false, true), {
     visible: true,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: true, disabled: true }
+    remove: { visible: true, disabled: true },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_c', running: true, canCloseTmux: true, attachedTicketIds: [] }, false, false), {
     visible: true,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: true, disabled: false }
+    remove: { visible: true, disabled: false },
+    release: { visible: false, disabled: true }
   });
 
   assert.deepEqual(logic.agentRowMenu({ sessionId: 'ses_d', running: false, canCloseTmux: false, attachedTicketIds: ['t1'] }, false, false), {
     visible: false,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentRowMenu(null, false, false), {
     visible: false,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
+});
+
+test('agentChatView exposes releaseVisible only for Worker chats with a followed attached ticket', () => {
+  const followed = logic.agentChatView({
+    sessionId: 'ses_w',
+    createdByWorker: true,
+    workerState: 'active',
+    attachedTickets: [{ id: 't1', title: 'Followed ticket', status: 'followed' }]
+  });
+  assert.equal(followed.releaseVisible, true);
+  assert.deepEqual(followed.attachedTicketItems, [{ id: 't1', title: 'Followed ticket' }]);
+  const viewMenu = logic.agentRowMenu(followed, false, false, false);
+  assert.equal(viewMenu.visible, true);
+  assert.equal(viewMenu.release.visible, true);
+  assert.equal(viewMenu.release.disabled, false);
+
+  const trimmed = logic.agentChatView({
+    sessionId: 'ses_trimmed',
+    createdByWorker: true,
+    attachedTickets: [{ id: 't1', title: 'Trimmed', status: '  followed  ' }]
+  });
+  assert.equal(trimmed.releaseVisible, true);
+
+  const mixed = logic.agentChatView({
+    sessionId: 'ses_mixed',
+    createdByWorker: true,
+    attachedTickets: [
+      { id: 't1', title: 'Ready ticket', status: 'ready' },
+      { id: 't2', title: 'Followed ticket', status: 'followed' }
+    ]
+  });
+  assert.equal(mixed.releaseVisible, true);
+
+  const nonWorker = logic.agentChatView({
+    sessionId: 'ses_manual',
+    attachedTickets: [{ id: 't1', title: 'Followed ticket', status: 'followed' }]
+  });
+  assert.equal(nonWorker.releaseVisible, false);
+
+  const ready = logic.agentChatView({
+    sessionId: 'ses_ready',
+    createdByWorker: true,
+    attachedTickets: [{ id: 't1', title: 'Ready ticket', status: 'ready' }]
+  });
+  assert.equal(ready.releaseVisible, false);
+
+  const done = logic.agentChatView({
+    sessionId: 'ses_done',
+    createdByWorker: true,
+    attachedTickets: [{ id: 't1', title: 'Done ticket', status: 'done' }]
+  });
+  assert.equal(done.releaseVisible, false);
+
+  const noStatus = logic.agentChatView({
+    sessionId: 'ses_nostatus',
+    createdByWorker: true,
+    attachedTickets: [{ id: 't1', title: 'No status ticket' }]
+  });
+  assert.equal(noStatus.releaseVisible, false);
+
+  const noDetails = logic.agentChatView({
+    sessionId: 'ses_nodetails',
+    createdByWorker: true,
+    attachedTicketIds: ['t1']
+  });
+  assert.equal(noDetails.releaseVisible, false);
+});
+
+test('agentRowMenu exposes Release only for Worker chats with a followed ticket and disables it while pending', () => {
+  const workerFollowed = {
+    sessionId: 'ses_w',
+    sessionName: 'Worker chat',
+    createdByWorker: true,
+    workerState: 'active',
+    running: false,
+    canCloseTmux: false,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'Followed ticket', status: 'followed' }]
+  };
+  assert.deepEqual(logic.agentRowMenu(workerFollowed, false, false), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true },
+    release: { visible: true, disabled: false }
+  });
+  assert.deepEqual(logic.agentRowMenu(workerFollowed, false, false, true), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true },
+    release: { visible: true, disabled: true }
+  });
+  assert.deepEqual(logic.agentRowMenu(workerFollowed, true, false), {
+    visible: true,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true },
+    release: { visible: true, disabled: false }
+  });
+
+  const manualFollowed = {
+    sessionId: 'ses_m',
+    running: false,
+    canCloseTmux: false,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'Followed ticket', status: 'followed' }]
+  };
+  assert.deepEqual(logic.agentRowMenu(manualFollowed, false, false), {
+    visible: false,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
+  });
+
+  const workerReady = {
+    sessionId: 'ses_r',
+    createdByWorker: true,
+    running: false,
+    canCloseTmux: false,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'Ready ticket', status: 'ready' }]
+  };
+  assert.deepEqual(logic.agentRowMenu(workerReady, false, false), {
+    visible: false,
+    closeTmux: { visible: false, disabled: true },
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
+  });
+});
+
+test('agentChatReleaseConfirm names the session and the force release consequences', () => {
+  const confirm = logic.agentChatReleaseConfirm('ses_a');
+  assert.equal(confirm.title, 'Release Worker');
+  assert.equal(confirm.okLabel, 'Release');
+  assert.match(confirm.message, /"ses_a"/);
+  assert.match(confirm.message, /force release/i);
+  assert.match(confirm.message, /stops the Worker Session/i);
+  assert.match(confirm.message, /moves its ticket back to Ready/i);
+  assert.match(confirm.message, /keeps the Agent Chat/i);
+  assert.match(confirm.message, /restarts the Home Worker/i);
 });
 
 test('headerRefreshVisible is true on every tab except Remote', () => {
@@ -5964,11 +6112,13 @@ test('embedded Agent Chat dialog header omits the Close Tmux control', () => {
   assert.equal(index.includes('closeAgentChatTmux'), false);
 });
 
-test('embedded Agents row action wires Close Tmux and Remove menu handlers with confirm, pending guard, refresh and Agents error row', () => {
+test('embedded Agents row action wires Close Tmux, Release and Remove menu handlers with confirm, pending guard, refresh and Agents error row', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /var items = TicketboxTicketLogic\.agentRowMenu\(view, agentChatClosePending, agentChatRemovePending\);/);
+  assert.match(index, /var agentChatReleasePending = false;/);
+  assert.match(index, /var items = TicketboxTicketLogic\.agentRowMenu\(view, agentChatClosePending, agentChatRemovePending, agentChatReleasePending\);/);
   assert.match(index, /function addMenuItem\(label, ariaLabel, disabled, onSelect\) \{/);
   assert.match(index, /addMenuItem\('Close Tmux', 'Close Tmux for ' \+ view\.sessionName, items\.closeTmux\.disabled, function \(\) \{\s*closeAgentRowTmux\(view\.sessionId\);\s*\}\);/);
+  assert.match(index, /addMenuItem\('Release Worker & Reset Ticket', 'Release Worker and reset ticket for ' \+ view\.sessionName, items\.release\.disabled, function \(\) \{\s*releaseWorker\(view\.sessionId\);\s*\}\);/);
   assert.match(index, /addMenuItem\('Remove', 'Remove Agent Chat ' \+ view\.sessionId, items\.remove\.disabled, function \(\) \{\s*removeAgentChat\(view\.sessionId\);\s*\}\);/);
   assert.match(index, /TicketboxTicketLogic\.agentChatCloseTmuxConfirm\(view\.sessionName\)/);
   const start = index.indexOf('async function closeAgentRowTmux(sessionId) {');
@@ -5982,6 +6132,18 @@ test('embedded Agents row action wires Close Tmux and Remove menu handlers with 
   assert.equal(body.includes('closeAgentChat('), false);
   assert.equal(body.includes('openAgentChat('), false);
 
+  const releaseStart = index.indexOf('async function releaseWorker(sessionId) {');
+  const releaseEnd = index.indexOf('async function removeAgentChat(sessionId) {', releaseStart);
+  assert.ok(releaseStart !== -1 && releaseEnd !== -1, 'missing releaseWorker');
+  const releaseBody = index.slice(releaseStart, releaseEnd);
+  assert.match(releaseBody, /if \(agentChatReleasePending \|\| state\.tab !== TicketboxTicketLogic\.TAB_AGENTS\) \{\s*return;\s*\}/);
+  assert.match(releaseBody, /var confirm = TicketboxTicketLogic\.agentChatReleaseConfirm\(sessionId\);/);
+  assert.match(releaseBody, /var ok = await askConfirm\(confirm\.title, confirm\.message, confirm\.okLabel, true, false\);/);
+  assert.match(releaseBody, /if \(!ok \|\| agentChatReleasePending \|\| state\.tab !== TicketboxTicketLogic\.TAB_AGENTS\) \{\s*return;\s*\}/);
+  assert.match(releaseBody, /agentChatReleasePending = true;\s*renderAgentChats\(\);/);
+  assert.match(releaseBody, /try \{\s*await postJson\('\/ticket\/agent\/session\/release', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*if \(typeof refreshWorkers === 'function'\) \{\s*await refreshWorkers\(true\);\s*\}\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Release failed'\);\s*\} finally \{\s*agentChatReleasePending = false;\s*renderAgentChats\(\);/);
+  assert.equal(releaseBody.includes('TAB_WORKERS'), false, 'Release runs only on the Agents tab');
+
   const removeStart = index.indexOf('async function removeAgentChat(sessionId) {');
   const removeEnd = index.indexOf('function renderAgentChatErrorRow()', removeStart);
   assert.ok(removeStart !== -1 && removeEnd !== -1, 'missing removeAgentChat');
@@ -5991,6 +6153,116 @@ test('embedded Agents row action wires Close Tmux and Remove menu handlers with 
   assert.match(removeBody, /agentChatRemovePending = true;\s*renderAgentChats\(\);/);
   assert.match(removeBody, /try \{\s*await postJson\('\/ticket\/agent-chats\/remove', \{ sessionId: sessionId \}\);\s*await loadAgentChats\(false\);\s*\} catch \(err\) \{\s*showError\('agents-error', err && err\.message \? err\.message : 'Remove failed'\);\s*\} finally \{\s*agentChatRemovePending = false;\s*renderAgentChats\(\);/);
   assert.equal(removeBody.includes('TAB_WORKERS'), false, 'Remove runs only on the Agents tab');
+});
+
+test('embedded releaseWorker confirms, guards pending/tab state, posts release, refreshes lists and reports errors', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = [
+    'var agentChatReleasePending = false;',
+    extractEmbeddedFunction(index, 'async function releaseWorker(sessionId) {')
+  ].join('\n\n');
+  const calls = {
+    confirms: [],
+    posts: [],
+    loads: [],
+    workerRefreshes: [],
+    renders: 0,
+    errors: []
+  };
+  let confirmResult = false;
+  let rejectPost = null;
+  let pendingDuringPost = false;
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    state: { tab: logic.TAB_AGENTS },
+    askConfirm(...args) {
+      calls.confirms.push(args);
+      return Promise.resolve(confirmResult);
+    },
+    postJson(url, payload) {
+      calls.posts.push({ url, payload });
+      pendingDuringPost = sandbox.agentChatReleasePending;
+      if (rejectPost) {
+        return Promise.reject(rejectPost);
+      }
+      return Promise.resolve({});
+    },
+    loadAgentChats(quiet) {
+      calls.loads.push(quiet);
+      return Promise.resolve(true);
+    },
+    refreshWorkers(quiet) {
+      calls.workerRefreshes.push(quiet);
+      return Promise.resolve();
+    },
+    renderAgentChats() {
+      calls.renders++;
+    },
+    showError(id, message) {
+      calls.errors.push({ id, message });
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#release-worker' });
+
+  await sandbox.releaseWorker('ses_cancel');
+  const expectedConfirm = logic.agentChatReleaseConfirm('ses_cancel');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.confirms[0])), [
+    expectedConfirm.title,
+    expectedConfirm.message,
+    expectedConfirm.okLabel,
+    true,
+    false
+  ]);
+  assert.deepEqual(calls.posts, []);
+  assert.equal(calls.renders, 0);
+
+  sandbox.state.tab = logic.TAB_TICKETS;
+  await sandbox.releaseWorker('ses_wrong_tab');
+  assert.equal(calls.confirms.length, 1);
+  sandbox.state.tab = logic.TAB_AGENTS;
+
+  sandbox.agentChatReleasePending = true;
+  await sandbox.releaseWorker('ses_pending');
+  assert.equal(calls.confirms.length, 1);
+  sandbox.agentChatReleasePending = false;
+
+  confirmResult = true;
+  await sandbox.releaseWorker('ses_a');
+  assert.equal(pendingDuringPost, true);
+  assert.equal(sandbox.agentChatReleasePending, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.posts)), [
+    { url: '/ticket/agent/session/release', payload: { sessionId: 'ses_a' } }
+  ]);
+  assert.deepEqual(calls.loads, [false]);
+  assert.deepEqual(calls.workerRefreshes, [true]);
+  assert.deepEqual(calls.errors, []);
+  assert.ok(calls.renders >= 2, 'release must render before and after the request');
+
+  calls.posts.length = 0;
+  calls.loads.length = 0;
+  calls.workerRefreshes.length = 0;
+  calls.errors.length = 0;
+  rejectPost = new Error('release exploded');
+  await sandbox.releaseWorker('ses_error');
+  assert.equal(sandbox.agentChatReleasePending, false);
+  assert.deepEqual(calls.errors, [{ id: 'agents-error', message: 'release exploded' }]);
+  assert.deepEqual(calls.loads, []);
+  assert.deepEqual(calls.workerRefreshes, []);
+
+  calls.errors.length = 0;
+  rejectPost = {};
+  await sandbox.releaseWorker('ses_fallback');
+  assert.deepEqual(calls.errors, [{ id: 'agents-error', message: 'Release failed' }]);
+
+  calls.posts.length = 0;
+  calls.loads.length = 0;
+  calls.errors.length = 0;
+  rejectPost = null;
+  sandbox.refreshWorkers = undefined;
+  await sandbox.releaseWorker('ses_no_worker_refresh');
+  assert.deepEqual(calls.loads, [false]);
+  assert.deepEqual(calls.errors, []);
 });
 
 test('embedded Agents row context menu opens on context menu, long press and keyboard and closes on dismiss', () => {
@@ -6091,6 +6363,7 @@ test('embedded Agents row context menu opens on context menu, long press and key
   menu.offsetHeight = 90;
   const closeCalls = [];
   const removeCalls = [];
+  const releaseCalls = [];
   let activeElement = null;
   const body = {
     focus() {
@@ -6119,8 +6392,10 @@ test('embedded Agents row context menu opens on context menu, long press and key
     },
     closeAgentRowTmux(id) { closeCalls.push(id); },
     removeAgentChat(id) { removeCalls.push(id); },
+    releaseWorker(id) { releaseCalls.push(id); },
     agentChatClosePending: false,
-    agentChatRemovePending: false
+    agentChatRemovePending: false,
+    agentChatReleasePending: false
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-row-menu' });
@@ -6187,6 +6462,38 @@ test('embedded Agents row context menu opens on context menu, long press and key
   menu.children[0].click();
   assert.equal(menu.hidden, true);
   assert.deepEqual(removeCalls, ['ses_b']);
+
+  const workerFollowed = {
+    sessionId: 'ses_w',
+    sessionName: 'Worker Chat',
+    createdByWorker: true,
+    workerState: 'active',
+    running: false,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'Followed ticket', status: 'followed' }]
+  };
+  assert.equal(sandbox.openAgentRowMenu(workerFollowed, 10, 20), true);
+  assert.equal(menu.children.length, 1);
+  assert.equal(menu.children[0].textContent, 'Release Worker & Reset Ticket');
+  assert.equal(menu.children[0].className, 'danger');
+  assert.equal(menu.children[0].getAttribute('role'), 'menuitem');
+  assert.equal(menu.children[0].getAttribute('aria-label'), 'Release Worker and reset ticket for Worker Chat');
+  assert.equal(menu.children[0].disabled, false);
+  sandbox.agentChatReleasePending = true;
+  assert.equal(sandbox.openAgentRowMenu(workerFollowed, 10, 20), true);
+  assert.equal(menu.children[0].disabled, true);
+  sandbox.agentChatReleasePending = false;
+  menu.children[0].click();
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(releaseCalls, ['ses_w']);
+
+  const manualFollowed = {
+    sessionId: 'ses_m',
+    running: false,
+    attachedTicketIds: ['t1'],
+    attachedTickets: [{ id: 't1', title: 'Followed ticket', status: 'followed' }]
+  };
+  assert.equal(sandbox.openAgentRowMenu(manualFollowed, 0, 0), false);
 
   const neither = { sessionId: 'ses_c', running: false, attachedTicketIds: ['t1'] };
   assert.equal(sandbox.openAgentRowMenu(neither, 0, 0), false);
@@ -6321,9 +6628,11 @@ test('embedded Agents long press timer is cancelled when the menu closes, the li
     },
     agentChatClosePending: false,
     agentChatRemovePending: false,
+    agentChatReleasePending: false,
     openAgentChat(id) { openAgentChatCalls.push(id); },
     closeAgentRowTmux() {},
-    removeAgentChat() {}
+    removeAgentChat() {},
+    releaseWorker() {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agents-long-press' });
@@ -25479,7 +25788,8 @@ test('agentChatView hides Remove while home-attached, shows Close Tmux for home-
   }, false, false), {
     visible: true,
     closeTmux: { visible: true, disabled: false },
-    remove: { visible: false, disabled: true }
+    remove: { visible: false, disabled: true },
+    release: { visible: false, disabled: true }
   });
   assert.deepEqual(logic.agentChatCloseTmuxState({
     sessionId: 'ses_home_live', home: 'home-a', homeAttached: true, running: true, canCloseTmux: true
@@ -25502,7 +25812,8 @@ test('agentChatView hides Remove while home-attached, shows Close Tmux for home-
   }, false, false), {
     visible: true,
     closeTmux: { visible: false, disabled: true },
-    remove: { visible: true, disabled: false }
+    remove: { visible: true, disabled: false },
+    release: { visible: false, disabled: true }
   });
 
   const combined = logic.agentChatView({
