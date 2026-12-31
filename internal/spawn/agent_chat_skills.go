@@ -259,7 +259,7 @@ func scanAgentChatSkillState(endpoint openCodeEndpoint, sessionId string, curren
 	var skills []string
 	if !rebuild {
 		if watermarkIndex := openCodeMessageIndex(visibleMessages, current.Watermark); watermarkIndex >= 0 {
-			skills = applyAgentChatSkillMessages(current.Skills, visibleMessages[watermarkIndex+1:])
+			skills = applyAgentChatSkillMessages(current.Skills, visibleMessages[watermarkIndex:])
 		} else {
 			skills = applyAgentChatSkillMessages(nil, visibleMessages)
 		}

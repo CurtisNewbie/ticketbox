@@ -143,6 +143,85 @@ func TestTailAgentChatSkillsAppliesNewMessagesAfterWatermarkInFirstLoadedOrder(t
 	}
 }
 
+func TestTailAgentChatSkillsAppliesSkillCompletedInsideWatermarkMessage(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_skills_watermark")
+	oc := newFakeAgentChatOpenCode(t)
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_skill","time":{"created":2000},"type":"assistant","content":[
+					{"type":"tool","id":"call_1","name":"skill","state":{"status":"completed","input":{"id":"ticketbox"}}},
+					{"type":"tool","id":"call_2","name":"skill","state":{"status":"running","input":{"id":"miso"}}}
+				]}
+			],
+			"cursor": {"next":""}
+		}`
+	})
+	installAgentChatSkillsService(t, oc)
+
+	changed, err := tailAgentChatSkills(rail, db, "ses_skills_watermark")
+	if err != nil {
+		t.Fatalf("first tailAgentChatSkills: %v", err)
+	}
+	if !changed {
+		t.Fatal("first changed = false, want true")
+	}
+	row, _, _ := ticket.FindAgentChatRow(rail, db, "ses_skills_watermark")
+	if row.LoadedSkills != `["ticketbox"]` {
+		t.Fatalf("loaded_skills after first tail = %q, want [ticketbox]", row.LoadedSkills)
+	}
+	if row.SkillsWatermark != "msg_skill" {
+		t.Fatalf("skills_watermark after first tail = %q, want msg_skill", row.SkillsWatermark)
+	}
+
+	oc.set(func(f *fakeAgentChatOpenCode) {
+		f.pages[""] = `{
+			"data": [
+				{"id":"msg_skill","time":{"created":2000},"type":"assistant","content":[
+					{"type":"tool","id":"call_1","name":"skill","state":{"status":"completed","input":{"id":"ticketbox"}}},
+					{"type":"tool","id":"call_2","name":"skill","state":{"status":"completed","input":{"id":"miso"}}}
+				]}
+			],
+			"cursor": {"next":""}
+		}`
+	})
+	changed, err = tailAgentChatSkills(rail, db, "ses_skills_watermark")
+	if err != nil {
+		t.Fatalf("second tailAgentChatSkills: %v", err)
+	}
+	if !changed {
+		t.Fatal("second changed = false, want true when watermark message skill completes")
+	}
+	row, _, _ = ticket.FindAgentChatRow(rail, db, "ses_skills_watermark")
+	if row.LoadedSkills != `["ticketbox","miso"]` {
+		t.Fatalf("loaded_skills after second tail = %q, want [ticketbox,miso]", row.LoadedSkills)
+	}
+	if row.SkillsWatermark != "msg_skill" {
+		t.Fatalf("skills_watermark after second tail = %q, want msg_skill", row.SkillsWatermark)
+	}
+	entry, err := GetAgentChatEntry(rail, db, NewChecker(), "ses_skills_watermark")
+	if err != nil {
+		t.Fatalf("GetAgentChatEntry: %v", err)
+	}
+	if len(entry.LoadedSkills) != 2 || entry.LoadedSkills[0] != "ticketbox" || entry.LoadedSkills[1] != "miso" {
+		t.Fatalf("entry.loadedSkills = %+v, want [ticketbox miso]", entry.LoadedSkills)
+	}
+
+	changed, err = tailAgentChatSkills(rail, db, "ses_skills_watermark")
+	if err != nil {
+		t.Fatalf("repeat tailAgentChatSkills: %v", err)
+	}
+	if changed {
+		t.Fatal("repeat changed = true, want false when watermark message rescanned unchanged")
+	}
+	row, _, _ = ticket.FindAgentChatRow(rail, db, "ses_skills_watermark")
+	if row.LoadedSkills != `["ticketbox","miso"]` {
+		t.Fatalf("loaded_skills after repeat tail = %q, want [ticketbox,miso]", row.LoadedSkills)
+	}
+}
+
 func TestTailAgentChatSkillsClearsOnCompactionAndRebuildsAfterIt(t *testing.T) {
 	db := newSpawnTestDB(t)
 	rail := miso.EmptyRail()
