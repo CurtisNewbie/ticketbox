@@ -342,16 +342,6 @@
   #home-option-table th:nth-child(2), #home-option-table td:nth-child(2) { width: 18%; }
   #home-option-table th:nth-child(3), #home-option-table td:nth-child(3) { width: 18%; }
   #home-option-table th:nth-child(4), #home-option-table td:nth-child(4) { width: 36%; }
-  #agent-chats-table { min-width: 57rem; }
-  #agent-chats-table th:nth-child(1), #agent-chats-table td:nth-child(1) { width: 29%; }
-  #agent-chats-table th:nth-child(2), #agent-chats-table td:nth-child(2) { width: 14%; }
-  #agent-chats-table th:nth-child(3), #agent-chats-table td:nth-child(3) { width: 14%; }
-  #agent-chats-table th:nth-child(4), #agent-chats-table td:nth-child(4) { width: 12%; }
-  #agent-chats-table th:nth-child(5), #agent-chats-table td:nth-child(5) { width: 31%; }
-  #agent-chats-table tbody tr { height: 44px; }
-  #agent-chats-table tbody td { vertical-align: middle; }
-  #agent-chats-table td.agent-chat-status-cell { overflow: hidden; }
-  #agent-chats-table td.agent-chat-status-cell .session-pill { max-width: 100%; }
   #workers-table { min-width: 56rem; border: 0; border-radius: 0; }
   #workers-table th { padding: 10px 12px; background: var(--surface-muted); border-bottom: 1px solid var(--border-inner); }
   #workers-table td { padding: 11px 12px; border-bottom: 1px solid var(--border-inner); font-size: 13.5px; }
@@ -433,7 +423,6 @@
   .worker-session-row .session-pill { flex: 0 0 auto; }
   .worker-session-id { flex: 0 0 auto; white-space: nowrap; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
   .worker-session-time { flex: 1 1 8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; text-align: right; }
-  .agent-chat-attached { white-space: nowrap; }
   #agents-split { min-width: 0; }
   #agents-list-panel { min-width: 0; }
   #agent-chat-panel { min-width: 0; }
@@ -506,23 +495,9 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
-  #agent-chats-table.agents-card-table { min-width: 0; display: block; table-layout: auto; border: none; background: transparent; }
-  #agent-chats-table.agents-card-table thead { display: none; }
-  #agent-chats-table.agents-card-table tbody { display: flex; flex-direction: column; gap: 8px; }
-  #agent-chats-table.agents-card-table tbody tr { display: flex; flex-direction: column; gap: 4px; height: auto; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
-  #agent-chats-table.agents-card-table td { display: flex; align-items: baseline; gap: 8px; width: auto; padding: 0; border: none; white-space: normal; overflow: visible; text-overflow: clip; }
-  #agent-chats-table.agents-card-table td.agent-chat-status-cell { overflow: visible; }
-  #agent-chats-table.agents-card-table td[data-label] { width: auto; align-self: stretch; align-items: center; min-height: 22px; }
-  #agent-chats-table.agents-card-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
-  #agent-chats-table.agents-card-table td > * { min-width: 0; }
-  #agent-chats-table.agents-card-table td:empty { display: none; }
-  #agent-chats-table.agents-card-table td.agent-chat-attached-cell { display: none; }
-  #agent-chats-table.agents-card-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
-  #agent-chats-table.agents-card-table .agent-chat-session-title { flex: 1 1 auto; align-items: baseline; }
-  #agent-chats-table.agents-card-table .agent-chat-session-button { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
-  #agent-chats-table.agents-card-table td.empty { display: block; width: auto; padding: 12px; text-align: center; color: var(--text-muted); }
   .agents-split-sections { display: none; }
   .agents-split-sections[hidden] { display: none !important; }
+  .agents-empty { margin: 0; padding: 12px; text-align: center; color: var(--text-muted); }
   .agent-split-section + .agent-split-section { margin-top: 14px; }
   .agent-split-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
   .agent-split-section-title { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; }
@@ -543,7 +518,6 @@
   .agent-chats-section-table td[data-label]::before { content: attr(data-label); flex: 0 0 4.5rem; color: var(--text-muted); font-size: 12px; }
   .agent-chats-section-table td > * { min-width: 0; }
   .agent-chats-section-table td:empty { display: none; }
-  .agent-chats-section-table td.agent-chat-attached-cell { display: none; }
   .agent-chats-section-table td.agent-chat-ticket-titles { overflow-wrap: anywhere; }
   .agent-chats-section-table .agent-chat-session-title { flex: 1 1 auto; align-items: baseline; }
   .agent-chats-section-table .agent-chat-session-button { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
@@ -775,9 +749,7 @@
     background: var(--session-bg);
     color: var(--session-text);
   }
-  #agent-chats-table.agents-card-table .agent-chat-worker-badge,
   .agent-chats-section-table .agent-chat-worker-badge { order: 2; }
-  #agent-chats-table.agents-card-table .agent-chat-unread-dot,
   .agent-chats-section-table .agent-chat-unread-dot { order: 1; align-self: center; }
   .agent-chat-context-usage {
     margin-right: auto;
@@ -1249,7 +1221,6 @@
       overflow-x: auto;
       overflow-wrap: normal;
     }
-    .agents-list-panel > .pager { display: none; }
     #workers-view.worker-focused #workers-list-panel { display: none; }
     .workers-table-card { border: none; border-radius: 0; background: transparent; overflow: visible; }
     .workers-table-card .table-wrap { overflow: visible; }
@@ -1306,16 +1277,7 @@
       overflow: hidden;
     }
     main.agents-split #agents-list-panel .error { flex: 0 0 auto; order: 2; }
-    main.agents-split #agents-list-panel .pager { flex: 0 0 auto; order: 3; margin-bottom: 12px; }
-    main.agents-split #agents-list-panel .table-wrap {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-x: hidden;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      order: 4;
-    }
-    main.agents-split #agents-list-panel > .pager { display: none; }
+    main.agents-split #agents-list-panel .agents-empty { flex: 0 0 auto; order: 3; }
     main.agents-split #agents-list-panel .agents-split-sections {
       display: block;
       flex: 1 1 auto;
@@ -1397,11 +1359,6 @@
     }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-composer { flex: 0 0 auto; min-width: 0; }
     main.agents-split #agent-chat-panel #agent-chat-dialog>.dialog-body>.agent-chat-model-picker { flex: 0 0 auto; min-width: 0; min-height: 0; max-height: 50vh; }
-    main.agents-split .agents-card-table tbody tr.agent-chat-row.selected {
-      background: var(--accent-bg-soft);
-      box-shadow: inset 3px 0 0 var(--accent);
-      border-color: var(--accent);
-    }
     main.agents-split #agents-split .agents-split-sections { padding: 2px 2px 10px; }
     main.agents-split #agents-split .agent-split-section + .agent-split-section { margin-top: 10px; }
     main.agents-split #agents-split .agent-split-section-head { margin-bottom: 2px; padding: 0 2px; gap: 4px; }
@@ -1456,7 +1413,7 @@
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table { min-width: 0; max-width: 100%; }
     main.agents-split #agents-split.agents-split-rail .agents-split-sections { padding: 4px 2px 10px; }
     main.agents-split #agents-split.agents-split-rail #agents-list-panel .error,
-    main.agents-split #agents-split.agents-split-rail #agents-list-panel td.empty { margin: 0; padding: 0; max-width: 100%; overflow: hidden; font-size: 0; line-height: 0; white-space: nowrap; }
+    main.agents-split #agents-split.agents-split-rail #agents-list-panel .agents-empty { margin: 0; padding: 0; max-width: 100%; overflow: hidden; font-size: 0; line-height: 0; white-space: nowrap; }
     main.agents-split #agents-split.agents-split-rail .agent-split-section + .agent-split-section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
     main.agents-split #agents-split.agents-split-rail .agent-split-section-head { justify-content: center; gap: 0; margin-bottom: 0; padding: 0; }
     main.agents-split #agents-split.agents-split-rail .agent-split-section-title,
@@ -1476,7 +1433,6 @@
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td[data-label]::before { display: none; }
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td:first-child { order: 0; flex: 1 1 100%; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0; gap: 0; align-items: center; justify-content: center; }
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-home-cell,
-    main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-attached-cell,
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table td.agent-chat-ticket-titles { display: none; }
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-title { position: relative; justify-content: center; gap: 0; width: 18px; height: 18px; min-width: 18px; max-width: none; }
     main.agents-split #agents-split.agents-split-rail .agent-chats-section-table .agent-chat-session-title::before { width: 18px; height: 18px; }
@@ -3242,25 +3198,7 @@
     <div id="agents-split" class="agents-split">
       <div id="agents-list-panel" class="agents-list-panel">
         <p id="agents-error" class="error" hidden></p>
-        <div class="table-wrap">
-          <table id="agent-chats-table">
-            <thead>
-              <tr>
-                <th>Session</th>
-                <th>Home</th>
-                <th>Status</th>
-                <th>Attached</th>
-                <th>Tickets</th>
-              </tr>
-            </thead>
-            <tbody id="agent-chats"></tbody>
-          </table>
-        </div>
-        <footer class="pager">
-          <button id="agents-prev" type="button" disabled>Previous</button>
-          <span id="agents-page-info"></span>
-          <button id="agents-next" type="button" disabled>Next</button>
-        </footer>
+        <p id="agents-empty" class="agents-empty" hidden>No agent chats yet.</p>
         <div id="agents-split-sections" class="agents-split-sections" hidden></div>
       </div>
       <div id="agents-split-handle" class="agents-split-handle" role="separator" aria-orientation="vertical" aria-label="Resize Agent Chat Split" tabindex="0"></div>
@@ -3954,13 +3892,7 @@
   var currentTickets = [];
   var agentSummary = null;
   var agentSummarySeq = 0;
-  var agentPage = {
-    page: 1,
-    size: TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE,
-    total: 0
-  };
   var agentChats = null;
-  var agentChatsSeq = 0;
   function newAgentSplitState(factory) {
     var map = {};
     TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (section) {
@@ -3979,7 +3911,6 @@
   });
   var agentSplitShown = false;
   var collapsedAgentGroups = Object.create(null);
-  var agentChatPagePending = false;
   var agentChatRemovePending = false;
   var agentChatReleasePending = false;
   var agentChatClosePending = false;
@@ -4128,11 +4059,7 @@
     if (presentation !== TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT) {
       return false;
     }
-    return TicketboxTicketLogic.agentChatSplitHost(
-      agentChatActiveTab(),
-      typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
-      typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
-    ) !== '';
+    return TicketboxTicketLogic.agentChatSplitHost(agentChatActiveTab()) !== '';
   }
 
   function agentChatDocumentVisible() {
@@ -4141,6 +4068,10 @@
 
   function currentAgentChatPresentation() {
     return TicketboxTicketLogic.agentChatPresentation(openedAgentChatSessionId, agentChatDraftHome, agentChatNarrow());
+  }
+
+  function agentChatHasSelection() {
+    return TicketboxTicketLogic.agentChatHasSelection(openedAgentChatSessionId, agentChatDraftHome);
   }
 
   function agentsNarrowGroupsActive() {
@@ -4401,12 +4332,7 @@
 
   function renderAgentsSplitLayout() {
     var presentation = currentAgentChatPresentation();
-    var split = presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT &&
-      TicketboxTicketLogic.agentChatSplitHost(
-        agentChatActiveTab(),
-        typeof openedAgentChatSessionId === 'string' ? openedAgentChatSessionId : '',
-        typeof agentChatDraftHome === 'string' ? agentChatDraftHome : ''
-      ) !== '';
+    var split = agentChatSplitVisible(presentation);
     var grouped = split || agentsNarrowGroupsActive();
     var panel = byId('agent-chat-panel');
     if (panel) {
@@ -4416,22 +4342,12 @@
     if (main && main.classList) {
       main.classList.toggle('agents-split', split);
     }
-    var table = byId('agent-chats-table');
-    if (table && table.classList) {
-      table.classList.toggle('agents-card-table', split || agentChatNarrow());
-    }
     var splitSections = byId('agents-split-sections');
     if (splitSections) {
       splitSections.hidden = !grouped;
     }
-    var chatsTable = byId('agent-chats-table');
-    var chatsTableWrap = chatsTable && chatsTable.parentNode ? chatsTable.parentNode : null;
-    if (chatsTableWrap) {
-      chatsTableWrap.hidden = split;
-    }
     if (grouped && !agentSplitShown) {
       clearAgentSplitChats();
-      agentChatsSeq++;
     } else if (!grouped && agentSplitShown) {
       TicketboxTicketLogic.AGENT_CHAT_SECTIONS.forEach(function (definition) {
         agentSplitSeq[definition.key]++;
@@ -4440,7 +4356,7 @@
     }
     agentSplitShown = grouped;
     var dialog = byId('agent-chat-dialog');
-    if (split) {
+    if (split && agentChatHasSelection()) {
       if (panel) {
         moveAgentChatDialog(panel);
       }
@@ -6113,7 +6029,6 @@
     keywordTimer = null;
     window.clearTimeout(homeKeywordTimer);
     homeKeywordTimer = null;
-    agentPage.page = 1;
     if (typeof resetAgentSplitPages === 'function') {
       resetAgentSplitPages();
     }
@@ -6754,15 +6669,7 @@
     closeDialogElement(byId('discover-dialog'));
   }
 
-  function renderAgentChatPager() {
-    var pager = TicketboxTicketLogic.agentChatPager(agentPage.page, agentPage.size, agentPage.total);
-    byId('agents-page-info').textContent = pager.label;
-    byId('agents-prev').disabled = pager.prevDisabled || agentChatPagePending;
-    byId('agents-next').disabled = pager.nextDisabled || agentChatPagePending;
-  }
-
   function applyAgentHomeFilter() {
-    agentPage.page = 1;
     if (typeof resetAgentSplitPages === 'function') {
       resetAgentSplitPages();
     }
@@ -6867,30 +6774,9 @@
 
   function renderAgentChats() {
     closeAgentRowMenu();
-    renderAgentChatPager();
     if (typeof agentsGroupedLayoutActive === 'function' && agentsGroupedLayoutActive()) {
       renderAgentSplitSections();
     }
-    var host = byId('agents-split-sections');
-    var narrowEmpty = !!(typeof agentsNarrowGroupsActive === 'function' && agentsNarrowGroupsActive() && host && host.hidden);
-    var readTab = agentChatActiveTab();
-    var selectedActive = agentChatSplitVisible(currentAgentChatPresentation());
-    var views = narrowEmpty ? [] : TicketboxTicketLogic.agentChatListView(agentChats);
-    var tbody = byId('agent-chats');
-    tbody.textContent = '';
-    if (views.length === 0) {
-      var row = document.createElement('tr');
-      var cell = document.createElement('td');
-      cell.colSpan = 5;
-      cell.className = 'empty';
-      cell.textContent = 'No agent chats yet.';
-      row.appendChild(cell);
-      tbody.appendChild(row);
-      return;
-    }
-    views.forEach(function (view) {
-      tbody.appendChild(createAgentChatRow(view, selectedActive, readTab));
-    });
   }
 
   function agentChatTicketLinksNode(ticketItems) {
@@ -6931,7 +6817,7 @@
     return ticketLinks;
   }
 
-  function createAgentChatRow(view, selectedActive, readTab, sectionKey) {
+  function createAgentChatRow(view, selectedActive, readTab, sectionKey, includeTickets) {
     var tr = document.createElement('tr');
     var selected = selectedActive && TicketboxTicketLogic.agentChatSessionSelected(openedAgentChatSessionId, view.sessionId);
     tr.className = selected ? 'agent-chat-row selected' : 'agent-chat-row';
@@ -7062,25 +6948,19 @@
       statusCell.appendChild(agentChatStatusNode(view));
       tr.appendChild(statusCell);
     }
-    var attachedCell = document.createElement('td');
-    attachedCell.className = 'agent-chat-attached-cell';
-    attachedCell.setAttribute('data-label', 'Attached');
-    var attached = document.createElement('span');
-    attached.className = 'agent-chat-attached';
-    attached.textContent = view.attachedLabel;
-    attachedCell.appendChild(attached);
-    tr.appendChild(attachedCell);
-    var ticketsCell = document.createElement('td');
-    ticketsCell.className = 'cut agent-chat-ticket-titles';
-    ticketsCell.setAttribute('data-label', 'Tickets');
-    ticketsCell.textContent = view.attachedTickets;
-    ticketsCell.title = view.attachedTickets;
-    var ticketItems = Array.isArray(view.attachedTicketItems) ? view.attachedTicketItems : [];
-    if (ticketItems.length > 0) {
-      ticketsCell.textContent = '';
-      ticketsCell.appendChild(agentChatTicketLinksNode(ticketItems));
+    if (includeTickets === true) {
+      var ticketsCell = document.createElement('td');
+      ticketsCell.className = 'cut agent-chat-ticket-titles';
+      ticketsCell.setAttribute('data-label', 'Tickets');
+      ticketsCell.textContent = view.attachedTickets;
+      ticketsCell.title = view.attachedTickets;
+      var ticketItems = Array.isArray(view.attachedTicketItems) ? view.attachedTicketItems : [];
+      if (ticketItems.length > 0) {
+        ticketsCell.textContent = '';
+        ticketsCell.appendChild(agentChatTicketLinksNode(ticketItems));
+      }
+      tr.appendChild(ticketsCell);
     }
-    tr.appendChild(ticketsCell);
     if (typeof showAgentSplitRailTooltip === 'function' && typeof hideAgentSplitRailTooltipForRow === 'function') {
       var showRowTooltip = function () {
         showAgentSplitRailTooltip(tr, view, sectionKey, unreadVisible, sessionButton);
@@ -7098,72 +6978,14 @@
     return tr;
   }
 
-  async function loadAgentChats(quiet, page) {
-    if (typeof agentsGroupedLayoutActive === 'function' && agentsGroupedLayoutActive()) {
-      return loadAgentSplitChats(quiet);
-    }
-    var target = typeof page === 'number' && page > 0 ? page : agentPage.page;
-    var size = agentPage.size > 0 ? agentPage.size : TicketboxTicketLogic.DEFAULT_LIST_PAGE_SIZE;
-    var home = homeFilter;
-    var seq = ++agentChatsSeq;
-    var fetchPage = function (url) {
-      return requestData(url).then(function (raw) {
-        if (seq !== agentChatsSeq) {
-          throw new Error('stale Agent Chat list request');
-        }
-        return raw;
-      });
-    };
-    try {
-      var data = await TicketboxTicketLogic.agentChatLoadPage(target, size, fetchPage, home);
-      if (seq !== agentChatsSeq) {
-        return false;
-      }
-      agentPage.page = data.page;
-      if (data.size > 0) {
-        agentPage.size = data.size;
-      }
-      agentPage.total = data.total;
-      var changed = TicketboxTicketLogic.agentChatListChanged(agentChats, data);
-      agentChats = data;
-      showError('agents-error', '');
-      if (changed) {
-        renderAgentChats();
-      }
-      if (openedAgentChatSessionId !== '') {
-        renderAgentChatTitle(openedAgentChatSessionId);
-        renderAgentChatHome(openedAgentChatSessionId);
-        renderAgentChatTickets(openedAgentChatSessionId);
-        renderAgentChatStatus(openedAgentChatSessionId);
-        renderAgentChatSubagentBadge(openedAgentChatSessionId);
-        if (typeof renderAgentChatWorkerBadge === 'function') {
-          renderAgentChatWorkerBadge(openedAgentChatSessionId);
-        }
-        if (TicketboxTicketLogic.agentChatStatusSource(openedAgentChatSessionId, agentChats, null) === null && openedAgentChatEntry === null) {
-          loadOpenedAgentChatEntry(openedAgentChatSessionId);
-        }
-      }
-      return true;
-    } catch (err) {
-      if (seq !== agentChatsSeq || quiet) {
-        return false;
-      }
-      throw err;
-    }
+  async function loadAgentChats(quiet) {
+    return loadAgentSplitChats(quiet);
   }
 
-  async function refreshAgentChats(quiet, page) {
-    var pagerPending = typeof page === 'number';
-    if (pagerPending && agentChatPagePending) {
-      return false;
-    }
-    if (pagerPending) {
-      agentChatPagePending = true;
-      renderAgentChatPager();
-    }
+  async function refreshAgentChats(quiet) {
     agentListLoads++;
     try {
-      var loaded = await loadAgentChats(quiet, page);
+      var loaded = await loadAgentChats(quiet);
       return loaded === true;
     } catch (err) {
       if (TicketboxTicketLogic.refreshErrorVisible(quiet)) {
@@ -7171,10 +6993,6 @@
       }
       return false;
     } finally {
-      if (pagerPending) {
-        agentChatPagePending = false;
-        renderAgentChatPager();
-      }
       agentListLoads--;
       if (agentListLoads === 0 && agentListReloadPending) {
         agentListReloadPending = false;
@@ -7220,13 +7038,6 @@
     return pagerWrap;
   }
 
-  function showAgentSplitSections(host, chatsTableWrap, hostVisible, tableVisible) {
-    host.hidden = !hostVisible;
-    if (chatsTableWrap) {
-      chatsTableWrap.hidden = !tableVisible;
-    }
-  }
-
   function renderNarrowAgentGroup(definition, section, readTab, selectedActive) {
     var key = definition.key;
     var label = definition.label;
@@ -7264,7 +7075,7 @@
     table.className = 'agent-chats-section-table narrow-agent-group-table';
     var tbody = document.createElement('tbody');
     TicketboxTicketLogic.agentChatListView(section.data).forEach(function (view) {
-      tbody.appendChild(createAgentChatRow(view, selectedActive, readTab));
+      tbody.appendChild(createAgentChatRow(view, selectedActive, readTab, undefined, true));
     });
     table.appendChild(tbody);
     rows.appendChild(table);
@@ -7302,8 +7113,6 @@
     host.textContent = '';
     var readTab = agentChatActiveTab();
     var selectedActive = agentChatSplitVisible(currentAgentChatPresentation());
-    var chatsTable = byId('agent-chats-table');
-    var chatsTableWrap = chatsTable && chatsTable.parentNode ? chatsTable.parentNode : null;
     var definitions = TicketboxTicketLogic.AGENT_CHAT_SECTIONS;
     var anyData = false;
     var total = 0;
@@ -7314,9 +7123,9 @@
         total += section.total;
       }
     });
+    var rendered = 0;
     if (agentsNarrowGroupsActive()) {
       host.className = 'agents-split-sections narrow-list agents-narrow-groups';
-      var rendered = 0;
       if (anyData && total > 0) {
         definitions.forEach(function (definition) {
           var section = agentSplitPages[definition.key];
@@ -7327,23 +7136,16 @@
           rendered++;
         });
       }
-      if (rendered === 0) {
-        showAgentSplitSections(host, chatsTableWrap, false, true);
-      } else {
-        showAgentSplitSections(host, chatsTableWrap, true, false);
-      }
+      host.hidden = rendered === 0;
+      showAgentEmpty(rendered === 0);
       return;
     }
     host.className = 'agents-split-sections';
-    if (!anyData) {
-      showAgentSplitSections(host, chatsTableWrap, true, false);
+    if (!anyData || total === 0) {
+      host.hidden = true;
+      showAgentEmpty(true);
       return;
     }
-    if (total === 0) {
-      showAgentSplitSections(host, chatsTableWrap, true, true);
-      return;
-    }
-    showAgentSplitSections(host, chatsTableWrap, true, false);
     definitions.forEach(function (definition) {
       var key = definition.key;
       var label = definition.label;
@@ -7380,7 +7182,7 @@
       var body = document.createElement('div');
       body.className = 'agent-split-section-body';
       var table = document.createElement('table');
-      table.className = 'agent-chats-section-table agents-card-table';
+      table.className = 'agent-chats-section-table';
       var tbody = document.createElement('tbody');
       views.forEach(function (view) {
         tbody.appendChild(createAgentChatRow(view, selectedActive, readTab, key));
@@ -7389,7 +7191,17 @@
       body.appendChild(table);
       node.appendChild(body);
       host.appendChild(node);
+      rendered++;
     });
+    host.hidden = rendered === 0;
+    showAgentEmpty(rendered === 0);
+  }
+
+  function showAgentEmpty(visible) {
+    var empty = byId('agents-empty');
+    if (empty) {
+      empty.hidden = !visible;
+    }
   }
 
   function applyAgentSplitSectionData(key, data) {
@@ -18212,20 +18024,6 @@
     byId('worker-panel-stop').addEventListener('click', function () {
       runWorkerAction(selectedWorkerId, TicketboxTicketLogic.WORKER_ACTION_STOP);
     });
-    byId('agents-prev').addEventListener('click', function () {
-      if (agentChatPagePending) {
-        return;
-      }
-      if (agentPage.page > 1) {
-        refreshAgentChats(false, agentPage.page - 1);
-      }
-    });
-    byId('agents-next').addEventListener('click', function () {
-      if (agentChatPagePending) {
-        return;
-      }
-      refreshAgentChats(false, agentPage.page + 1);
-    });
     byId('remote-refresh').addEventListener('click', function () {
       if (state.tab === TicketboxTicketLogic.TAB_REMOTE) {
         issueRemoteLink(remoteState.seq);
@@ -18421,8 +18219,9 @@
       }
       var presentation = currentAgentChatPresentation();
       var splitVisible = agentChatSplitVisible(presentation);
-      var escapePresentation = presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT && !splitVisible
-        ? TicketboxTicketLogic.AGENT_CHAT_MODE_TABLE
+      var escapePresentation = presentation === TicketboxTicketLogic.AGENT_CHAT_MODE_SPLIT &&
+        (!splitVisible || !agentChatHasSelection())
+        ? TicketboxTicketLogic.AGENT_CHAT_MODE_LIST
         : presentation;
       var agentChat = agentChatStatusFor(openedAgentChatSessionId);
       var escapeArmed = agentChatState.escapeArmed === true &&
