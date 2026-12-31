@@ -34,7 +34,13 @@ snaps immediately to 36px and rebases the drag start so further dragging behaves
 During pointer drag from the rail, left or small right movement stays at 36px; right movement
 beyond the `AGENT_SPLIT_RAIL_RELEASE_PX` 6px dead zone snaps straight to the compact minimum
 112px and rebases the drag start so continued right drag widens the compact list smoothly. The
-snapped width is persisted on pointerup. `applyAgentSplitWidth` toggles the `agents-split-rail`
+snapped width is persisted on pointerup. While a split drag is active, pointerdown clears any
+existing selection and adds the `agents-split-dragging` class to `document.body`; pointerup or
+pointercancel removes it, including no-move drags and repeated drags. Global CSS on
+`body.agents-split-dragging` and its descendants sets `user-select: none` and
+`-webkit-user-select: none`, and the body uses `cursor: col-resize`, so text cannot be selected
+in either pane while dragging with no visual change at rest. `applyAgentSplitWidth` toggles the
+`agents-split-rail`
 class on `#agents-split` for rail widths and the `agents-split-narrow-compact` class when
 compact and width is below 256px (112..255px, never in rail), sets the CSS left-width variable,
 and sets handle aria attributes: `aria-valuemin` is 36, `aria-valuemax` is the compact maximum
@@ -135,6 +141,11 @@ Agents table are unchanged.
       rail through left and at most 6px right movement, snaps straight to 112px beyond the
       dead zone with drag rebase, continues widening smoothly and persists the snapped width
       on pointerup while keeping pointer capture guards.
+- [x] Active split drags add `agents-split-dragging` to `document.body` and clear any current
+      selection on valid left-button pointerdown; the class is removed on pointerup and
+      pointercancel including no-move drags and multiple drags. Global CSS applies
+      `user-select: none` and `-webkit-user-select: none` to `body.agents-split-dragging` and
+      its descendants, with `cursor: col-resize` on the body and no change at rest.
 - [x] `applyAgentSplitWidth` toggles `agents-split-rail` and `agents-split-narrow-compact`
       (compact 112..255px only) on `#agents-split`, sets only the CSS left width and handle
       aria bounds (`aria-valuemin` 36, compact `aria-valuemax`, `aria-valuenow` current width);
@@ -202,7 +213,9 @@ Agents table are unchanged.
       non-pill suppression, unchanged narrow and full-width status cells, the 112px compact
       width clamp, rail detection, keyboard snapping (128 -> 112 -> 36 and 36 -> 112), pointer
       compact-to-rail snap below 112px, rail dead zone, rail-to-compact snap to 112px,
-      continued widening, persistence, reset, resize and stored 36/100/112 behavior.
+      continued widening, persistence, reset, resize and stored 36/100/112 behavior, plus
+      the drag body-class selection lock contract and add/remove behavior across pointerdown,
+      pointerup, pointercancel, no-move and repeated drags.
 - [x] `PATH="/Users/photon/sdk/go1.26.5/bin:$PATH" ./scripts/check.sh` passes.
 
 ## Out of Scope

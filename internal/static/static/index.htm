@@ -404,6 +404,9 @@
   #agents-list-panel { min-width: 0; }
   #agent-chat-panel { min-width: 0; }
   #agents-split-handle { display: none; }
+  body.agents-split-dragging,
+  body.agents-split-dragging * { user-select: none; -webkit-user-select: none; }
+  body.agents-split-dragging { cursor: col-resize; }
   #agents-split-handle::before { content: ""; width: 2px; height: 40px; border-radius: 999px; background: var(--border); }
   #agents-split-handle:hover::before,
   #agents-split-handle:focus-visible::before { width: 3px; background: var(--accent); }
@@ -4140,6 +4143,16 @@
     if (typeof handle.focus === 'function') {
       handle.focus();
     }
+    if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+      var selection = window.getSelection();
+      if (selection && typeof selection.removeAllRanges === 'function') {
+        selection.removeAllRanges();
+      }
+    }
+    if (typeof document !== 'undefined' && document.body && document.body.classList &&
+      typeof document.body.classList.add === 'function') {
+      document.body.classList.add('agents-split-dragging');
+    }
     var containerWidth = agentSplitContainerWidth();
     var startWidth = TicketboxTicketLogic.agentSplitClampWidth(agentSplitReadPreferredWidth(), containerWidth);
     agentSplitDrag = {
@@ -4202,6 +4215,10 @@
     var handle = byId('agents-split-handle');
     var drag = agentSplitDrag;
     agentSplitDrag = null;
+    if (typeof document !== 'undefined' && document.body && document.body.classList &&
+      typeof document.body.classList.remove === 'function') {
+      document.body.classList.remove('agents-split-dragging');
+    }
     if (handle && typeof handle.hasPointerCapture === 'function' &&
       handle.hasPointerCapture(drag.pointerId) && typeof handle.releasePointerCapture === 'function') {
       handle.releasePointerCapture(drag.pointerId);

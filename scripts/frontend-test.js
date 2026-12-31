@@ -30126,6 +30126,31 @@ function makeAgentSplitHandleHarness(indexSource, options) {
     }
   };
   const elements = { 'agents-split': split, 'agents-split-handle': handle };
+  const bodyClasses = new Set();
+  const body = {
+    classList: {
+      add(name) {
+        bodyClasses.add(name);
+      },
+      remove(name) {
+        bodyClasses.delete(name);
+      },
+      contains(name) {
+        return bodyClasses.has(name);
+      }
+    }
+  };
+  let selectionCleared = 0;
+  const documentRef = { body };
+  const windowRef = {
+    getSelection() {
+      return {
+        removeAllRanges() {
+          selectionCleared++;
+        }
+      };
+    }
+  };
   const storage = Object.assign({}, config.storage || {});
   const source = [
     'var agentSplitPreferredWidth = null;',
@@ -30157,6 +30182,8 @@ function makeAgentSplitHandleHarness(indexSource, options) {
     storageRemove(key) {
       delete storage[key];
     },
+    document: documentRef,
+    window: windowRef,
     console: { warn() {} }
   };
   vm.createContext(sandbox);
@@ -30175,6 +30202,7 @@ function makeAgentSplitHandleHarness(indexSource, options) {
     sandbox,
     split,
     handle,
+    body,
     storage,
     fire,
     properties,
@@ -30187,6 +30215,9 @@ function makeAgentSplitHandleHarness(indexSource, options) {
     },
     focused() {
       return focused;
+    },
+    selectionCleared() {
+      return selectionCleared;
     }
   };
 }
@@ -30449,6 +30480,53 @@ test('desktop Agent Chat split pointer drag snaps directly between the icon rail
   rail.fire('pointerup', { pointerId: 12, clientX: 120 });
   assert.equal(rail.storage['ticketbox.agents-split-width'], '125');
   assert.equal(rail.releasedPointer(), 12);
+});
+
+test('desktop Agent Chat split drag toggles a body class that blocks text selection across the split', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const style = styleCss(index);
+  const selectionRule = style.match(/body\.agents-split-dragging,\s*body\.agents-split-dragging \*\s*\{([^}]*)\}/);
+  assert.ok(selectionRule, 'missing body.agents-split-dragging selection rule');
+  assert.match(selectionRule[1], /user-select:\s*none/);
+  assert.match(selectionRule[1], /-webkit-user-select:\s*none/);
+  const cursorRule = style.match(/body\.agents-split-dragging\s*\{([^}]*)\}/);
+  assert.ok(cursorRule, 'missing body.agents-split-dragging cursor rule');
+  assert.match(cursorRule[1], /cursor:\s*col-resize/);
+});
+
+test('desktop Agent Chat split drag adds and removes the body dragging class across drags', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentSplitHandleHarness(index, {
+    storage: { 'ticketbox.agents-split-width': '500' }
+  });
+  harness.sandbox.initAgentSplitHandle();
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), false);
+  assert.equal(harness.selectionCleared(), 0);
+  harness.fire('pointerdown', { button: 0, pointerId: 21, clientX: 500 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), true);
+  assert.equal(harness.selectionCleared(), 1);
+  harness.fire('pointermove', { pointerId: 21, clientX: 520 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), true);
+  harness.fire('pointerup', { pointerId: 21, clientX: 520 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), false);
+  assert.equal(harness.storage['ticketbox.agents-split-width'], '520');
+
+  harness.fire('pointerdown', { button: 0, pointerId: 22, clientX: 520 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), true);
+  assert.equal(harness.selectionCleared(), 2);
+  harness.fire('pointerup', { pointerId: 22, clientX: 520 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), false);
+  assert.equal(harness.storage['ticketbox.agents-split-width'], '520');
+
+  harness.fire('pointerdown', { button: 0, pointerId: 23, clientX: 520 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), true);
+  assert.equal(harness.selectionCleared(), 3);
+  harness.fire('pointercancel', { pointerId: 23 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), false);
+
+  harness.fire('pointerdown', { button: 2, pointerId: 24, clientX: 520 });
+  assert.equal(harness.body.classList.contains('agents-split-dragging'), false);
+  assert.equal(harness.selectionCleared(), 3);
 });
 
 test('desktop Agent Chat split left list always uses the compact CSS row layout scoped to the split layout', () => {
