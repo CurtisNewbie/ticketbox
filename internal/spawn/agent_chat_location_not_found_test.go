@@ -634,6 +634,83 @@ func TestAgentChatDiffLocationNotFoundMovesSessionAndRetriesOnce(t *testing.T) {
 	}
 }
 
+func TestAgentChatDiffUpstreamErrorMovesSessionAndRetriesOnce(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatWithHome(t, db, "ses_chat", "chat-home")
+	chatDir := t.TempDir()
+	if _, err := createFixtureHomeOption(t, rail, db, "chat-home", chatDir); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	oc := newFakeAgentChatDiffOpenCode(t)
+	oc.set(func(f *fakeAgentChatDiffOpenCode) {
+		f.pages[""] = `{"data":[{"id":"msg_1","time":{"created":1000},"type":"user","text":"prompt"}],"cursor":{"previous":"","next":""}}`
+		f.diffStatus = http.StatusInternalServerError
+		f.diffBody = `{"error":"location gone"}`
+		f.diffBodyAfterMove = `{"data":[{"file":"a.go","patch":"diff --git a/a.go b/a.go\n","additions":1,"deletions":0,"status":"added"}]}`
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	got, err := GetAgentChatDiff(rail, db, "ses_chat")
+	if err != nil {
+		t.Fatalf("GetAgentChatDiff: %v", err)
+	}
+	if len(got.Files) != 1 || got.Files[0].File != "a.go" || got.Files[0].StatusLabel != "Added" {
+		t.Fatalf("files = %+v, want normal diff result after recovery", got.Files)
+	}
+	requests, diffRequests := oc.snapshot()
+	if len(diffRequests) != 2 {
+		t.Fatalf("diff requests = %+v, want failed diff and retried diff", diffRequests)
+	}
+	moveIdx := -1
+	for i, req := range requests {
+		if req.Method == http.MethodPost && req.Path == "/api/session/ses_chat/move" {
+			moveIdx = i
+			assertAgentChatMovePayload(t, req.Body, chatDir)
+			break
+		}
+	}
+	if moveIdx < 0 {
+		t.Fatalf("requests = %+v, want POST /api/session/ses_chat/move", requests)
+	}
+}
+
+func TestAgentChatDiffUpstreamErrorAfterMoveRetriesOnceAndKeepsError(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatWithHome(t, db, "ses_chat", "chat-home")
+	if _, err := createFixtureHomeOption(t, rail, db, "chat-home", t.TempDir()); err != nil {
+		t.Fatalf("create home option: %v", err)
+	}
+	oc := newFakeAgentChatDiffOpenCode(t)
+	oc.set(func(f *fakeAgentChatDiffOpenCode) {
+		f.pages[""] = `{"data":[{"id":"msg_1","time":{"created":1000},"type":"user","text":"prompt"}],"cursor":{"previous":"","next":""}}`
+		f.diffStatus = http.StatusInternalServerError
+		f.diffStatusAfterMove = http.StatusInternalServerError
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	_, err := GetAgentChatDiff(rail, db, "ses_chat")
+	assertAgentChatCodedError(t, err, ErrCodeAgentChatFailed, "OpenCode diff request returned status 500")
+	requests, diffRequests := oc.snapshot()
+	if len(diffRequests) != 2 {
+		t.Fatalf("diff requests = %+v, want failed diff and one retry", diffRequests)
+	}
+	moves := 0
+	for _, req := range requests {
+		if req.Method == http.MethodPost && req.Path == "/api/session/ses_chat/move" {
+			moves++
+		}
+	}
+	if moves != 1 {
+		t.Fatalf("move requests = %d, want 1", moves)
+	}
+}
+
 func TestAgentChatLocationRecoveryPreservesLocationErrorForUnusableHome(t *testing.T) {
 	cases := []struct {
 		name  string

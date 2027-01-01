@@ -24,6 +24,8 @@ const (
 	openCodeDiffStatusModified          = "modified"
 )
 
+var errOpenCodeDiffLocationRecovery = errors.New("OpenCode diff request needs location recovery")
+
 type AgentChatDiffFile struct {
 	File        string `json:"file"`
 	Patch       string `json:"patch"`
@@ -133,6 +135,9 @@ func fetchOpenCodeAgentChatDiff(ctx context.Context, endpoint openCodeEndpoint, 
 	case http.StatusNotFound:
 		return nil, openCodeResponseNotFoundFailure(resp, sessionId)
 	default:
+		if resp.StatusCode == http.StatusInternalServerError {
+			return nil, codedWrapErr(ErrCodeAgentChatFailed, errOpenCodeDiffLocationRecovery, "OpenCode diff request returned status %d", resp.StatusCode)
+		}
 		return nil, codedErr(ErrCodeAgentChatFailed, "OpenCode diff request returned status %d", resp.StatusCode)
 	}
 	var envelope struct {

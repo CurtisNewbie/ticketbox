@@ -22,13 +22,17 @@ func isAgentChatLocationNotFoundFailure(err error) bool {
 	return errors.As(err, &misoErr) && misoErr.Code() == ErrCodeAgentSessionLocationNotFound
 }
 
+func isAgentChatLocationRecoveryFailure(err error) bool {
+	return isAgentChatLocationNotFoundFailure(err) || errors.Is(err, errOpenCodeDiffLocationRecovery)
+}
+
 func withAgentChatLocationRecovery[T any](rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, call func() (T, error)) (T, error) {
 	return withAgentChatLocationRecoveryRetry(rail, db, endpoint, sessionId, call, nil)
 }
 
 func withAgentChatLocationRecoveryRetry[T any](rail miso.Rail, db *gorm.DB, endpoint openCodeEndpoint, sessionId string, call func() (T, error), beforeRetry func() error) (T, error) {
 	result, err := call()
-	if err == nil || !isAgentChatLocationNotFoundFailure(err) {
+	if err == nil || !isAgentChatLocationRecoveryFailure(err) {
 		return result, err
 	}
 	directory, resolveErr := resolveAgentChatRecoveryDirectory(rail, db, sessionId)

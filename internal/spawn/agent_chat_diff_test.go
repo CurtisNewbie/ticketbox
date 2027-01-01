@@ -35,13 +35,14 @@ type fakeAgentChatDiffOpenCode struct {
 	server            *httptest.Server
 	password          string
 	pages             map[string]string
-	diffStatus        int
-	diffBody          string
-	diffDelay         time.Duration
-	diffHang          bool
-	requests          []fakeAgentChatDiffRequest
-	diffRequests      []fakeAgentChatDiffRequest
-	diffBodyAfterMove string
+	diffStatus          int
+	diffStatusAfterMove int
+	diffBody            string
+	diffDelay           time.Duration
+	diffHang            bool
+	requests            []fakeAgentChatDiffRequest
+	diffRequests        []fakeAgentChatDiffRequest
+	diffBodyAfterMove   string
 }
 
 func newFakeAgentChatDiffOpenCode(t *testing.T) *fakeAgentChatDiffOpenCode {
@@ -91,7 +92,7 @@ func (f *fakeAgentChatDiffOpenCode) serveHTTP(w http.ResponseWriter, r *http.Req
 	}
 	if isMove {
 		f.mu.Lock()
-		f.diffStatus = 0
+		f.diffStatus = f.diffStatusAfterMove
 		f.diffBody = f.diffBodyAfterMove
 		f.diffBodyAfterMove = ""
 		f.mu.Unlock()
