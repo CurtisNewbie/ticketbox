@@ -160,6 +160,7 @@ func TestListAgentChatsSessionNameFallsBackToTmuxWindowRemarkWindowThenSessionId
 	}}
 	launcher.agentWindows = []AgentWindow{
 		{Session: "dev", WindowId: "@2", WindowName: "win-new"},
+		{Session: "dev", WindowId: "@3", WindowName: "win-first", Dead: true},
 		{Session: "dev", WindowId: "@4", WindowName: "remark-window", Panes: []AgentPane{{Pid: 12, Tty: "ttys001"}}},
 	}
 	if err := checker.Check(rail, db, launcher); err != nil {
@@ -204,10 +205,13 @@ func TestListAgentChatsTicketSpawnWithoutSpawnStatusKeepsEmptySessionStatus(t *t
 	}
 	process := liveOpencodeProcess(sessionId)
 	launcher.processes = []AgentProcess{process}
-	launcher.agentWindows = []AgentWindow{{
-		Session: "dev", WindowId: "@remark-live", WindowName: "remark-win",
-		Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
-	}}
+	launcher.agentWindows = []AgentWindow{
+		{Session: "dev", WindowId: "@spawn-missing", WindowName: "win-missing", Dead: true},
+		{
+			Session: "dev", WindowId: "@remark-live", WindowName: "remark-win",
+			Panes: []AgentPane{{Pid: process.Pid, Tty: process.Tty}},
+		},
+	}
 	if err := checker.Check(rail, db, launcher); err != nil {
 		t.Fatalf("checker check: %v", err)
 	}

@@ -304,6 +304,71 @@ func clearsAgentAttachmentOnStatus(target string) bool {
 	return slices.Contains(agentAttachmentClearingStatuses, target)
 }
 
+func ClearDeadAgentAttachments(rail miso.Rail, db *gorm.DB, spawnId string, sessionId string) error {
+	spawnId = strings.TrimSpace(spawnId)
+	if spawnId == "" {
+		return nil
+	}
+	var rows []struct {
+		RecordId string `gorm:"column:record_id"`
+	}
+	if _, err := dbquery.NewQuery(rail, db).
+		Table(TableTicket).
+		Select("record_id").
+		Eq("agent_spawn_id", spawnId).
+		Eq("status", StatusReady).
+		Eq("deleted", false).
+		Order("record_id").
+		Scan(&rows); err != nil {
+		return errs.Wrapf(err, "failed to list Ready tickets for dead agent spawn %s", spawnId)
+	}
+	cleared := make([]string, 0, len(rows))
+	var clearErr error
+	for _, row := range rows {
+		ok, err := clearReadyAgentAttachment(rail, db, row.RecordId, spawnId)
+		if err != nil {
+			clearErr = err
+			break
+		}
+		if ok {
+			cleared = append(cleared, row.RecordId)
+		}
+	}
+	if len(cleared) > 0 {
+		notifyTicketChanged()
+		NotifyAgentAttachmentsChanged(cleared)
+		NotifyAgentChatsChanged([]string{sessionId})
+		NotifyWorkersChanged()
+	}
+	return clearErr
+}
+
+func clearReadyAgentAttachment(rail miso.Rail, db *gorm.DB, ticketId, spawnId string) (bool, error) {
+	unlock := ticketLocks.Lock(ticketId)
+	defer unlock()
+	cleared := false
+	err := db.Transaction(func(tx *gorm.DB) error {
+		rowsAffected, err := dbquery.NewQuery(rail, tx).
+			Table(TableTicket).
+			Eq("record_id", ticketId).
+			Eq("agent_spawn_id", spawnId).
+			Eq("status", StatusReady).
+			Eq("deleted", false).
+			Set("agent_spawn_id", nil).
+			Set("updated_at", atom.Now()).
+			Update()
+		if err != nil {
+			return errs.Wrapf(err, "failed to clear Agent Attachment for ticket %s", ticketId)
+		}
+		if err := deleteOrphanAgentSpawn(rail, tx, spawnId); err != nil {
+			return err
+		}
+		cleared = rowsAffected > 0
+		return nil
+	})
+	return cleared, err
+}
+
 func deleteOrphanAgentSpawn(rail miso.Rail, db *gorm.DB, spawnId string) error {
 	if strings.TrimSpace(spawnId) == "" {
 		return nil

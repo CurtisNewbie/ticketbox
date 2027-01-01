@@ -126,7 +126,7 @@ func TestTicketAttachmentEndpointReturnsAttachmentOrNull(t *testing.T) {
 		t.Fatalf("agentAttachment = %+v, want recorded fields with running true", got)
 	}
 
-	launcher.agentWindows = nil
+	launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-t", Dead: true}}
 	if err := spawnChecker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
 		t.Fatalf("checker check: %v", err)
 	}

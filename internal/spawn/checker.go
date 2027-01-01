@@ -92,6 +92,20 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 			next[agent.RecordId] = liveness.tmux.live[windowKey(agent.TmuxSession, agent.TmuxWindowId)]
 		}
 	}
+	var clearErr error
+	if liveness.tmux.listed {
+		for _, agent := range attached {
+			if liveness.tmux.hasWindow(agent.TmuxSession, agent.TmuxWindowId) {
+				continue
+			}
+			if err := ticket.ClearDeadAgentAttachments(rail, db, agent.RecordId, agent.SessionId); err != nil {
+				rail.Warnf("Agent Attachment clear failed for spawn %s: %v", agent.RecordId, err)
+				if clearErr == nil {
+					clearErr = err
+				}
+			}
+		}
+	}
 	if len(homeChats) > 0 || len(remarkGroups) > 0 || len(linkedGroups) > 0 {
 		liveness.processes, liveness.processErr = snapshotProcesses(rail, launcher, "Agent Attachment checker")
 	}
@@ -164,7 +178,7 @@ func (c *Checker) Check(rail miso.Rail, db *gorm.DB, launcher Launcher) error {
 	if len(changes.sessionIds) > 0 {
 		ticket.NotifyAgentChatsChanged(changes.sessionIds)
 	}
-	return nil
+	return clearErr
 }
 
 type trackedStateChanges struct {
@@ -374,8 +388,13 @@ type tmuxWindowSnapshot struct {
 	listed      bool
 	windows     []AgentWindow
 	live        map[string]bool
+	listedKeys  map[string]bool
 	liveWindows []AgentWindow
 	hasPanes    bool
+}
+
+func (s tmuxWindowSnapshot) hasWindow(session, windowId string) bool {
+	return s.listedKeys[windowKey(session, windowId)]
 }
 
 func snapshotTmuxWindows(rail miso.Rail, launcher Launcher, label string) tmuxWindowSnapshot {
@@ -396,6 +415,7 @@ func snapshotTmuxWindows(rail miso.Rail, launcher Launcher, label string) tmuxWi
 		listed:      true,
 		windows:     windows,
 		live:        liveWindowKeys(windows),
+		listedKeys:  listedWindowKeys(windows),
 		liveWindows: liveAgentWindows(windows),
 		hasPanes:    windowsHavePanes(windows),
 	}
@@ -542,6 +562,14 @@ func (c *Checker) Start(rail miso.Rail, db *gorm.DB, launcher Launcher) func() {
 
 func windowKey(session, windowId string) string {
 	return session + "\x00" + windowId
+}
+
+func listedWindowKeys(windows []AgentWindow) map[string]bool {
+	keys := make(map[string]bool, len(windows))
+	for _, window := range windows {
+		keys[windowKey(window.Session, window.WindowId)] = true
+	}
+	return keys
 }
 
 func liveWindowKeys(windows []AgentWindow) map[string]bool {

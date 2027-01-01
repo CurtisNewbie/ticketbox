@@ -159,7 +159,8 @@ _Avoid_: Cross-page checkboxes, selection set
 **Agent Attachment**:
 The record of the agent, tmux session and window created for a **Ticket** by its latest **Spawn**.
 A **Ticket** has at most one Agent Attachment; it is replaced by a later Spawn and cleared when the
-**Ticket** moves to **Done**, returns to **Ready**, is **Closed**, or is **Deleted**.
+**Ticket** moves to **Done**, returns to **Ready**, is **Closed**, is **Deleted**, or, while
+**Ready**, when its tmux window no longer exists.
 _Avoid_: Agent link, spawn record, agent session
 
 **Agent Chat**:

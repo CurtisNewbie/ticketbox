@@ -377,7 +377,7 @@ func TestTicketEventsEmitsAgentChatsChangedOnAttachmentAndStatusChange(t *testin
 	sub.close()
 
 	sub = openTicketEvents(t, srv.URL)
-	launcher.agentWindows = nil
+	launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-t", Dead: true}}
 	if err := spawnChecker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
 		t.Fatalf("checker check stopped: %v", err)
 	}

@@ -1230,7 +1230,7 @@ func TestAttachmentResponsesCarrySessionStatusFieldsAdditively(t *testing.T) {
 		t.Fatalf("attachment = %+v, want existing fields plus waiting status", att)
 	}
 
-	launcher.agentWindows = nil
+	launcher.agentWindows = []spawn.AgentWindow{{Session: "dev", WindowId: "@7", WindowName: "ticketbox-t", Dead: true}}
 	if err := spawnChecker.Check(miso.EmptyRail(), testDB, launcher); err != nil {
 		t.Fatalf("checker check stopped: %v", err)
 	}

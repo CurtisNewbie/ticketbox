@@ -801,6 +801,9 @@ func TestSessionStatusHungServiceTimesOutPerRequest(t *testing.T) {
 func TestSessionStatusSkipsHttpWhenNoRunningAttachmentsAndClearsSnapshot(t *testing.T) {
 	rail, db, launcher, checker, oc := newSessionStatusFixture(t)
 	tk := createSpawnFixtureTicket(t, rail, db, "Skip")
+	if _, err := ticket.Transition(rail, db, tk.RecordId, ticket.StatusFollowed, ""); err != nil {
+		t.Fatalf("transition to followed: %v", err)
+	}
 	attachRunningFixture(t, rail, db, launcher, checker, "ses_main", tk)
 	oc.set(func(f *fakeOpenCode) {
 		f.sessions = []fakeOpenCodeSession{{ID: "ses_main", Directory: "/dir-main"}}
