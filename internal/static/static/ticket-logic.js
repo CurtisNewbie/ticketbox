@@ -76,6 +76,7 @@
   var TRIGGER_OPEN = 'open';
   var AGENT_CHAT_EVENT_DELTA = 'delta';
   var AGENT_CHAT_EVENT_REFRESH = 'refresh';
+  var AGENT_CHAT_ENTRY_REFRESH_THROTTLE_MS = 1000;
   var AGENT_CHAT_MODE_LIST = 'list';
   var AGENT_CHAT_MODE_SPLIT = 'split';
   var AGENT_CHAT_MODE_DIALOG = 'dialog';
@@ -4723,6 +4724,35 @@
       .replace(/'/g, '&#39;');
   }
 
+  function agentChatRenderSignature(value) {
+    if (value === null) {
+      return 'null';
+    }
+    var type = typeof value;
+    if (type === 'string' || type === 'boolean') {
+      return JSON.stringify(value);
+    }
+    if (type === 'number') {
+      return isNaN(value) ? 'NaN' : String(value);
+    }
+    if (type === 'undefined') {
+      return 'undefined';
+    }
+    if (type === 'function' || type === 'symbol' || type === 'bigint') {
+      return type + ':' + String(value);
+    }
+    if (Array.isArray(value)) {
+      return '[' + value.map(agentChatRenderSignature).join(',') + ']';
+    }
+    if (type !== 'object') {
+      return 'null';
+    }
+    var keys = Object.keys(value).sort();
+    return '{' + keys.map(function (key) {
+      return JSON.stringify(key) + ':' + agentChatRenderSignature(value[key]);
+    }).join(',') + '}';
+  }
+
   function markdownHtml(text, markedLib, purifyLib, options) {
     var source = typeof text === 'string' ? text : '';
     if (!markedLib || typeof markedLib.parse !== 'function' || !purifyLib || typeof purifyLib.sanitize !== 'function') {
@@ -7924,6 +7954,7 @@
     SPAWN_DEFAULT_AGENT: SPAWN_DEFAULT_AGENT,
     AGENT_CHAT_EVENT_DELTA: AGENT_CHAT_EVENT_DELTA,
     AGENT_CHAT_EVENT_REFRESH: AGENT_CHAT_EVENT_REFRESH,
+    AGENT_CHAT_ENTRY_REFRESH_THROTTLE_MS: AGENT_CHAT_ENTRY_REFRESH_THROTTLE_MS,
     AGENT_CHAT_MODE_LIST: AGENT_CHAT_MODE_LIST,
     AGENT_CHAT_MODE_SPLIT: AGENT_CHAT_MODE_SPLIT,
     AGENT_CHAT_MODE_DIALOG: AGENT_CHAT_MODE_DIALOG,
@@ -8157,6 +8188,7 @@
     agentChatButtonState: agentChatButtonState,
     agentChatErrorView: agentChatErrorView,
     markdownHtml: markdownHtml,
+    agentChatRenderSignature: agentChatRenderSignature,
     agentChatFormView: agentChatFormView,
     agentChatFormDefaultValues: agentChatFormDefaultValues,
     agentChatFormHasValue: agentChatFormHasValue,

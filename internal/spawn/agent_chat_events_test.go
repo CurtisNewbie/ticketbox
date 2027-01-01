@@ -200,6 +200,20 @@ func nextAgentChatEvent(t *testing.T, events <-chan ticket.AgentChatEvent) ticke
 	return ticket.AgentChatEvent{}
 }
 
+func nextAgentChatEventWithin(t *testing.T, events <-chan ticket.AgentChatEvent, wait time.Duration) ticket.AgentChatEvent {
+	t.Helper()
+	select {
+	case event, ok := <-events:
+		if !ok {
+			t.Fatal("agent chat event channel closed")
+		}
+		return event
+	case <-time.After(wait):
+		t.Fatalf("timed out after %s waiting for agent chat event", wait)
+	}
+	return ticket.AgentChatEvent{}
+}
+
 func assertNoAgentChatEvent(t *testing.T, events <-chan ticket.AgentChatEvent, wait time.Duration) {
 	t.Helper()
 	select {
@@ -249,11 +263,14 @@ func TestAgentChatEventSubscriberRelaysRootSessionTextAndRefreshSignals(t *testi
 		second.AssistantMessageId != "msg_1" || second.Ordinal != 0 || second.Delta != "lo" {
 		t.Fatalf("second event = %+v, want root delta lo", second)
 	}
-	for _, name := range []string{"text ended", "execution started", "execution succeeded", "execution failed", "execution interrupted"} {
-		event := nextAgentChatEvent(t, events)
-		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
-			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
-		}
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading refresh = %+v, want ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing refresh = %+v, want ses_root refresh", trailing)
 	}
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 
@@ -303,14 +320,14 @@ func TestAgentChatEventSubscriberRefreshesRootAgentChatOnStepAndUsageEvents(t *t
 	stop := sub.start()
 	defer stop()
 
-	for _, name := range []string{
-		"step started", "step first token", "step streamed", "step ended", "step failed",
-		"usage updated", "usage recorded",
-	} {
-		event := nextAgentChatEvent(t, events)
-		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
-			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
-		}
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading refresh = %+v, want ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing refresh = %+v, want ses_root refresh", trailing)
 	}
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 }
@@ -343,11 +360,14 @@ func TestAgentChatEventSubscriberRefreshesRootAgentChatOnToolLifecycleEvents(t *
 	stop := sub.start()
 	defer stop()
 
-	for _, name := range []string{"tool called", "tool success", "tool failed", "tool durable"} {
-		event := nextAgentChatEvent(t, events)
-		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
-			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
-		}
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading refresh = %+v, want ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing refresh = %+v, want ses_root refresh", trailing)
 	}
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 }
@@ -420,11 +440,14 @@ func TestAgentChatEventSubscriberToolLifecycleEventsDoNotMarkAgentChatUnread(t *
 	stop := sub.start()
 	defer stop()
 
-	for _, name := range []string{"tool called", "tool success", "tool failed", "tool durable"} {
-		event := nextAgentChatEvent(t, events)
-		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
-			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
-		}
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading refresh = %+v, want ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing refresh = %+v, want ses_root refresh", trailing)
 	}
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 	select {
@@ -472,11 +495,14 @@ func TestAgentChatEventSubscriberRefreshesAgentChatOnSessionInboxEvents(t *testi
 	stop := sub.start()
 	defer stop()
 
-	for _, name := range []string{"inbox enqueued", "inbox delivered", "inbox cancelled", "inbox delivery changed"} {
-		event := nextAgentChatEvent(t, events)
-		if event.SessionId != "ses_root" || event.Type != ticket.AgentChatEventRefresh {
-			t.Fatalf("%s event = %+v, want ses_root refresh", name, event)
-		}
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading refresh = %+v, want ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing refresh = %+v, want ses_root refresh", trailing)
 	}
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 	select {
@@ -493,6 +519,186 @@ func TestAgentChatEventSubscriberRefreshesAgentChatOnSessionInboxEvents(t *testi
 			t.Fatalf("chat %s unread = true after inbox events, want false", chat.SessionId)
 		}
 	}
+}
+
+func TestAgentChatEventSubscriberCoalescesBurstOfLifecycleRefreshes(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.step.started", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.step.ended", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.tool.called", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "input": map[string]any{}}),
+			openCodeSSEFrame(t, "session.tool.success", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "id": "call_1", "content": []any{}, "executed": true}),
+			openCodeSSEFrame(t, "session.execution.succeeded", map[string]any{"sessionID": "ses_root"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh ||
+		leading.AssistantMessageId != "" || leading.Ordinal != 0 || leading.Delta != "" {
+		t.Fatalf("leading event = %+v, want bare ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh ||
+		trailing.AssistantMessageId != "" || trailing.Ordinal != 0 || trailing.Delta != "" {
+		t.Fatalf("trailing event = %+v, want bare ses_root refresh", trailing)
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+}
+
+func TestAgentChatEventSubscriberKeepsDeltasAndUnreadImmediateDuringRefreshCoalescing(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.step.started", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"}),
+			openCodeSSEFrame(t, "session.text.delta", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "ordinal": 0, "delta": "Hel"}),
+			openCodeSSEFrame(t, "session.text.delta", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "ordinal": 0, "delta": "lo"}),
+			openCodeSSEFrame(t, "session.text.ended", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1", "ordinal": 0, "text": "Hello"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	changes, unsubscribeChanges := ticket.SubscribeAgentChatChanges()
+	defer unsubscribeChanges()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading event = %+v, want ses_root refresh", leading)
+	}
+	first := nextAgentChatEventWithin(t, events, 150*time.Millisecond)
+	if first.Type != ticket.AgentChatEventDelta || first.Delta != "Hel" {
+		t.Fatalf("first event after leading = %+v, want immediate delta Hel", first)
+	}
+	second := nextAgentChatEventWithin(t, events, 150*time.Millisecond)
+	if second.Type != ticket.AgentChatEventDelta || second.Delta != "lo" {
+		t.Fatalf("second event after leading = %+v, want immediate delta lo", second)
+	}
+	select {
+	case ids := <-changes:
+		if len(ids) != 1 || ids[0] != "ses_root" {
+			t.Fatalf("agent-chats-changed = %v, want [ses_root] unread immediately", ids)
+		}
+	case <-time.After(150 * time.Millisecond):
+		t.Fatal("timed out waiting for immediate unread change before trailing refresh")
+	}
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing event = %+v, want ses_root refresh", trailing)
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+}
+
+func TestAgentChatEventSubscriberCoalescesReconnectRefreshWithActiveWindow(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_root")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{
+			{openCodeSSEFrame(t, "session.step.started", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"})},
+			{openCodeSSEFrame(t, "session.text.started", map[string]any{"sessionID": "ses_root", "assistantMessageID": "msg_1"})},
+		}
+		f.hold = []bool{false, true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	leading := nextAgentChatEvent(t, events)
+	if leading.SessionId != "ses_root" || leading.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading event = %+v, want ses_root refresh", leading)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := nextAgentChatEvent(t, events)
+	if trailing.SessionId != "ses_root" || trailing.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("trailing event = %+v, want ses_root refresh", trailing)
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
+}
+
+func TestAgentChatEventSubscriberCoalescesRefreshesIndependentlyPerSession(t *testing.T) {
+	db := newSpawnTestDB(t)
+	rail := miso.EmptyRail()
+	seedAgentChatRow(t, db, "ses_a")
+	seedAgentChatRow(t, db, "ses_b")
+	oc := newFakeOpenCodeEventStream(t)
+	oc.set(func(f *fakeOpenCodeEventStream) {
+		f.frames = [][]string{{
+			openCodeSSEFrame(t, "session.step.started", map[string]any{"sessionID": "ses_a", "assistantMessageID": "msg_a"}),
+			openCodeSSEFrame(t, "session.step.started", map[string]any{"sessionID": "ses_b", "assistantMessageID": "msg_b"}),
+			openCodeSSEFrame(t, "session.step.ended", map[string]any{"sessionID": "ses_a", "assistantMessageID": "msg_a"}),
+			openCodeSSEFrame(t, "session.step.ended", map[string]any{"sessionID": "ses_b", "assistantMessageID": "msg_b"}),
+		}}
+		f.hold = []bool{true}
+	})
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeServiceFile(t, home, oc.server.URL, oc.password)
+
+	events, unsubscribe := ticket.SubscribeAgentChatEvents()
+	defer unsubscribe()
+	sub := newOpenCodeEventSubscriber(rail, db)
+	sub.minBackoff = 10 * time.Millisecond
+	sub.maxBackoff = 50 * time.Millisecond
+	stop := sub.start()
+	defer stop()
+
+	first := nextAgentChatEvent(t, events)
+	second := nextAgentChatEvent(t, events)
+	if first.SessionId != "ses_a" || first.Type != ticket.AgentChatEventRefresh ||
+		second.SessionId != "ses_b" || second.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("leading events = %+v, %+v, want ses_a refresh then ses_b refresh", first, second)
+	}
+	assertNoAgentChatEvent(t, events, 100*time.Millisecond)
+	trailing := map[string]int{}
+	for i := 0; i < 2; i++ {
+		event := nextAgentChatEvent(t, events)
+		if event.Type != ticket.AgentChatEventRefresh {
+			t.Fatalf("trailing event %d = %+v, want refresh", i, event)
+		}
+		trailing[event.SessionId]++
+	}
+	if trailing["ses_a"] != 1 || trailing["ses_b"] != 1 {
+		t.Fatalf("trailing events = %v, want one refresh per session", trailing)
+	}
+	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 }
 
 func TestAgentChatEventSubscriberReconnectsWithRefreshAfterStreamEnds(t *testing.T) {

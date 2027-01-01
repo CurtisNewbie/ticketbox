@@ -48,12 +48,20 @@ func TestAgentChatEventSubscriberMarksUnreadOnPermissionAskedAndRefreshesOnPermi
 	stop := sub.start()
 	defer stop()
 
-	wantSessions := []string{"ses_root", "ses_root", "ses_other_root"}
-	for i, want := range wantSessions {
+	first := nextAgentChatEvent(t, events)
+	if first.SessionId != "ses_root" || first.Type != ticket.AgentChatEventRefresh {
+		t.Fatalf("first event = %+v, want ses_root refresh", first)
+	}
+	counts := map[string]int{"ses_root": 1}
+	for i := 0; i < 2; i++ {
 		event := nextAgentChatEvent(t, events)
-		if event.SessionId != want || event.Type != ticket.AgentChatEventRefresh {
-			t.Fatalf("event %d = %+v, want %s refresh", i, event, want)
+		if event.Type != ticket.AgentChatEventRefresh {
+			t.Fatalf("event %d = %+v, want refresh", i+1, event)
 		}
+		counts[event.SessionId]++
+	}
+	if counts["ses_root"] != 2 || counts["ses_other_root"] != 1 || len(counts) != 2 {
+		t.Fatalf("refresh sessions = %v, want two immediate ses_root refreshes plus one ses_other_root", counts)
 	}
 	assertNoAgentChatEvent(t, events, 150*time.Millisecond)
 

@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	eventReconnectMin = 500 * time.Millisecond
-	eventReconnectMax = 10 * time.Second
+	eventReconnectMin           = 500 * time.Millisecond
+	eventReconnectMax           = 10 * time.Second
+	agentChatRefreshCoalesceGap = 200 * time.Millisecond
 )
 
 const (
@@ -57,21 +58,112 @@ const (
 	openCodeEventSessionInboxDelivery    = "session.inbox.delivery.changed"
 )
 
+type agentChatRefreshCoalescer struct {
+	mu       sync.Mutex
+	window   time.Duration
+	emit     func(sessionId string)
+	sessions map[string]*agentChatRefreshWindow
+	stopped  bool
+}
+
+type agentChatRefreshWindow struct {
+	timer *time.Timer
+	dirty bool
+}
+
+func newAgentChatRefreshCoalescer(window time.Duration, emit func(sessionId string)) *agentChatRefreshCoalescer {
+	return &agentChatRefreshCoalescer{
+		window:   window,
+		emit:     emit,
+		sessions: make(map[string]*agentChatRefreshWindow),
+	}
+}
+
+func (c *agentChatRefreshCoalescer) notify(sessionId string) {
+	id := strings.TrimSpace(sessionId)
+	if id == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.stopped {
+		c.mu.Unlock()
+		return
+	}
+	if window, ok := c.sessions[id]; ok {
+		window.dirty = true
+		if window.timer != nil {
+			window.timer.Stop()
+		}
+		window.timer = c.scheduleTrailing(id, window)
+		c.mu.Unlock()
+		return
+	}
+	window := &agentChatRefreshWindow{}
+	c.sessions[id] = window
+	window.timer = c.scheduleTrailing(id, window)
+	emit := c.emit
+	c.mu.Unlock()
+	emit(id)
+}
+
+func (c *agentChatRefreshCoalescer) scheduleTrailing(sessionId string, window *agentChatRefreshWindow) *time.Timer {
+	var timer *time.Timer
+	timer = time.AfterFunc(c.window, func() {
+		c.mu.Lock()
+		current, ok := c.sessions[sessionId]
+		if !ok || current != window || current.timer != timer {
+			c.mu.Unlock()
+			return
+		}
+		delete(c.sessions, sessionId)
+		emit := current.dirty
+		fn := c.emit
+		c.mu.Unlock()
+		if emit {
+			fn(sessionId)
+		}
+	})
+	return timer
+}
+
+func (c *agentChatRefreshCoalescer) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped = true
+	for sessionId, window := range c.sessions {
+		window.timer.Stop()
+		delete(c.sessions, sessionId)
+	}
+}
+
 type openCodeEventSubscriber struct {
 	rail       miso.Rail
 	db         *gorm.DB
 	client     *http.Client
 	minBackoff time.Duration
 	maxBackoff time.Duration
+	coalescer  *agentChatRefreshCoalescer
 }
 
 func newOpenCodeEventSubscriber(rail miso.Rail, db *gorm.DB) *openCodeEventSubscriber {
-	return &openCodeEventSubscriber{
+	s := &openCodeEventSubscriber{
 		rail:       rail,
 		db:         db,
 		client:     &http.Client{},
 		minBackoff: eventReconnectMin,
 		maxBackoff: eventReconnectMax,
+	}
+	s.coalescer = newAgentChatRefreshCoalescer(agentChatRefreshCoalesceGap, ticket.NotifyAgentChatRefresh)
+	return s
+}
+
+func (s *openCodeEventSubscriber) notifyAgentChatRefresh(sessionId string) {
+	s.coalescer.notify(sessionId)
+}
+
+func (s *openCodeEventSubscriber) notifyAgentChatRefreshImmediate(sessionId string) {
+	if strings.TrimSpace(sessionId) != "" {
+		ticket.NotifyAgentChatRefresh(sessionId)
 	}
 }
 
@@ -90,6 +182,7 @@ func (s *openCodeEventSubscriber) start() func() {
 	return func() {
 		cancel()
 		wg.Wait()
+		s.coalescer.stop()
 	}
 }
 
@@ -170,7 +263,7 @@ func (s *openCodeEventSubscriber) notifyReconnectRefresh() {
 	for _, row := range rows {
 		if row.SessionId != "" {
 			markAgentChatFooterStale(row.SessionId)
-			ticket.NotifyAgentChatRefresh(row.SessionId)
+			s.notifyAgentChatRefresh(row.SessionId)
 		}
 	}
 }
@@ -321,7 +414,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		}
 		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
-		ticket.NotifyAgentChatRefresh(data.SessionID)
+		s.notifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextEnded:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionTextEndedData](s, "text ended", envelope)
 		if !ok {
@@ -335,7 +428,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		if strings.TrimSpace(data.Text) != "" {
 			s.markAgentChatUnread(data.SessionID)
 		}
-		ticket.NotifyAgentChatRefresh(data.SessionID)
+		s.notifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionToolCalled, openCodeEventSessionToolDurable, openCodeEventSessionToolFailed,
 		openCodeEventSessionToolSuccess:
 		data, ok := decodeOpenCodeEventData[openCodeEventSessionData](s, "session", envelope)
@@ -347,7 +440,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		}
 		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
-		ticket.NotifyAgentChatRefresh(data.SessionID)
+		s.notifyAgentChatRefresh(data.SessionID)
 	case openCodeEventSessionTextStarted,
 		openCodeEventSessionReasoningStarted, openCodeEventSessionReasoningDelta, openCodeEventSessionReasoningEnded,
 		openCodeEventSessionToolInputDelta, openCodeEventSessionToolInputEnded, openCodeEventSessionToolInputStarted,
@@ -372,7 +465,7 @@ func (s *openCodeEventSubscriber) handleEvent(payload string) {
 		}
 		tailAgentChatSkillsBestEffort(s.rail, s.db, data.SessionID)
 		markAgentChatFooterStale(data.SessionID)
-		ticket.NotifyAgentChatRefresh(data.SessionID)
+		s.notifyAgentChatRefresh(data.SessionID)
 	}
 }
 
@@ -390,7 +483,7 @@ func (s *openCodeEventSubscriber) notifyAgentChatUnreadRoot(sessionId string) {
 	tailAgentChatSkillsBestEffort(s.rail, s.db, root)
 	markAgentChatFooterStale(root)
 	s.markAgentChatUnread(root)
-	ticket.NotifyAgentChatRefresh(root)
+	s.notifyAgentChatRefreshImmediate(root)
 }
 
 func (s *openCodeEventSubscriber) refreshAgentChatRoot(sessionId string) {
@@ -400,7 +493,7 @@ func (s *openCodeEventSubscriber) refreshAgentChatRoot(sessionId string) {
 	}
 	tailAgentChatSkillsBestEffort(s.rail, s.db, root)
 	markAgentChatFooterStale(root)
-	ticket.NotifyAgentChatRefresh(root)
+	s.notifyAgentChatRefreshImmediate(root)
 }
 
 func (s *openCodeEventSubscriber) rootAgentChatSessionId(sessionId string) string {

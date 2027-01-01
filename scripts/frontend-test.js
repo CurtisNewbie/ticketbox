@@ -9,6 +9,24 @@ const path = require('node:path');
 const vm = require('node:vm');
 const logic = require('../internal/static/static/ticket-logic.js');
 
+const AGENT_CHAT_RECONCILE_SIGNATURES = [
+  'function agentChatHasClass(node, name) {',
+  'function agentChatTranscriptNodeKey(node) {',
+  'function agentChatMessageRenderSignature(message) {',
+  'function agentChatMessageFrameSignature(message) {',
+  'function agentChatMessagePartsPatchable(message) {',
+  'function agentChatStampMessageNode(node, message) {',
+  'function agentChatBuildMessageNode(message) {',
+  'function agentChatDetachChild(container, child) {',
+  'function agentChatPlaceChildren(container, desired, reference) {',
+  'function patchAgentChatAssistantParts(wrap, message) {',
+  'function reconcileAgentChatMessageNode(existing, message) {',
+  'function reconcileAgentChatTranscript(container, items) {',
+  'function agentChatFormsSignature() {',
+  'function agentChatTextPartSignature(part) {',
+  'function agentChatAssistantTextPartNode(message, part) {'
+];
+
 test('browser global exposes TicketboxTicketLogic and not DtcTicketLogic without CommonJS', () => {
   const source = fs.readFileSync(
     path.join(__dirname, '..', 'internal/static/static/ticket-logic.js'),
@@ -8939,7 +8957,8 @@ function makeAgentChatJumpHarness(index, config) {
       'function agentChatQueuedDisplayMessages() {',
       'function agentChatStatusFor(sessionId) {',
       'function renderAgentChatMessages() {',
-      'function renderAgentChatDeltaMessage(messageId) {'
+      'function renderAgentChatDeltaMessage(messageId) {',
+      ...AGENT_CHAT_RECONCILE_SIGNATURES
     ],
     setup(sandbox) {
       sandbox.openedAgentChatSessionId = 'ses_a';
@@ -8987,6 +9006,7 @@ function makeAgentChatPrevUserHarness(index, config) {
       'function agentChatStatusFor(sessionId) {',
       'function renderAgentChatMessages() {',
       'function renderAgentChatDeltaMessage(messageId) {',
+      ...AGENT_CHAT_RECONCILE_SIGNATURES,
       'function captureAgentChatUserMessageTops(container) {',
       'function agentChatPrevUserTarget(container) {',
       'function syncAgentChatPrevUserButton() {',
@@ -18161,6 +18181,7 @@ function makeAgentChatOpenScrollHarness(index, config) {
       'function agentChatQueuedDisplayMessages() {',
       'function agentChatStatusFor(sessionId) {',
       'function renderAgentChatMessages() {',
+      ...AGENT_CHAT_RECONCILE_SIGNATURES,
       'function renderAgentChatForms() {',
       'function updateAgentChatControls() {',
       'function agentChatNarrow() {',
@@ -19930,6 +19951,8 @@ function renderAgentChatMessageNode(index, message, windowOverrides) {
     extractEmbeddedFunction(index, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
     extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
     extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatTextPartSignature(part) {'),
+    extractEmbeddedFunction(index, 'function agentChatAssistantTextPartNode(message, part) {'),
     extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {')
   ].join('\n\n');
   const sandbox = {
@@ -20286,6 +20309,8 @@ function renderAgentChatMessageNodeWithPreview(index, message) {
       'function agentChatSettledFormNode(form) {',
       'function agentChatCompactionNode(message) {',
       'function agentChatMessageImagesNode(images) {',
+      'function agentChatTextPartSignature(part) {',
+      'function agentChatAssistantTextPartNode(message, part) {',
       'function agentChatMessageNode(message) {'
     ]
   });
@@ -21011,6 +21036,7 @@ function makeAgentChatMessagesRenderHarness(index, state, config) {
     'function agentChatQueuedDisplayMessages() {',
     'function agentChatStatusFor(sessionId) {',
     'function renderAgentChatMessages() {',
+    ...AGENT_CHAT_RECONCILE_SIGNATURES,
     'function agentChatMessageNode(message) {',
     'function agentChatToolPartNode(messageId, part) {',
     'function agentChatSettledFormNode(form) {',
@@ -21518,6 +21544,39 @@ function makeQuestionFormNode(tagName) {
         child.parentNode = null;
       }
       return child;
+    },
+    insertBefore(child, reference) {
+      if (child && child.parentNode && typeof child.parentNode.removeChild === 'function' && child.parentNode !== node) {
+        child.parentNode.removeChild(child);
+      }
+      const index = reference ? node.children.indexOf(reference) : -1;
+      if (index === -1) {
+        node.children.push(child);
+      } else {
+        node.children.splice(index, 0, child);
+      }
+      if (child) {
+        child.parentNode = node;
+      }
+      return child;
+    },
+    replaceChild(child, previous) {
+      if (child && child.parentNode && typeof child.parentNode.removeChild === 'function' && child.parentNode !== node) {
+        child.parentNode.removeChild(child);
+      }
+      const index = node.children.indexOf(previous);
+      if (index !== -1) {
+        node.children[index] = child;
+      } else {
+        node.children.push(child);
+      }
+      if (previous) {
+        previous.parentNode = null;
+      }
+      if (child) {
+        child.parentNode = node;
+      }
+      return previous;
     },
     setAttribute(name, value) {
       node.attributes[name] = String(value);
@@ -25766,6 +25825,7 @@ function makeAgentChatCompletionLifecycleHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'async function sendAgentChatSuggestion(name) {'),
     extractEmbeddedFunction(indexSource, 'function updateAgentChatControls() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
+    ...AGENT_CHAT_RECONCILE_SIGNATURES.map((signature) => extractEmbeddedFunction(indexSource, signature)),
     extractEmbeddedFunction(indexSource, 'function agentChatRevertCardNode(cardView) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatStatus(sessionId) {'),
@@ -26706,6 +26766,7 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatQueuedDisplayMessages() {'),
     extractEmbeddedFunction(indexSource, 'function agentChatStatusFor(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatMessages() {'),
+    ...AGENT_CHAT_RECONCILE_SIGNATURES.map((signature) => extractEmbeddedFunction(indexSource, signature)),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDeltaMessage(messageId) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMessageNode(message) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatComposerDisabled() {'),
@@ -28756,6 +28817,8 @@ function makeAgentChatToolRowsHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function agentChatSettledFormNode(form) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatCompactionNode(message) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatToolPartNode(messageId, part) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatTextPartSignature(part) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatAssistantTextPartNode(message, part) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatMessageNode(message) {')
   ].join('\n\n');
   const sandbox = {
@@ -40912,6 +40975,8 @@ function makeLocalFileMarkdownHarness(index, config) {
     extractEmbeddedFunction(index, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
     extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
     extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatTextPartSignature(part) {'),
+    extractEmbeddedFunction(index, 'function agentChatAssistantTextPartNode(message, part) {'),
     extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {')
   ].join('\n\n');
   vm.createContext(sandbox);
@@ -42770,4 +42835,816 @@ test('frontend stored local edits derive time-only schedule from legacy window m
   assert.equal(newEdit.recurrenceEndTime, '11:45');
   assert.equal(newEdit.recurrenceWindowStart, undefined);
   assert.equal(newEdit.recurrenceWindowEnd, undefined);
+});
+
+// Seam: page Agent Chat SSE handler and fetch schedulers embedded in index.htm, run in a VM with injected requests/timers and fake DOM.
+
+function makeAgentChatFetchScheduleHarness(indexSource) {
+  const source = [
+    extractEmbeddedFunction(indexSource, 'function newAgentChatState() {'),
+    extractEmbeddedFunction(indexSource, 'async function loadAgentChat(sessionId, reset) {'),
+    extractEmbeddedFunction(indexSource, 'async function loadOpenedAgentChatEntry(sessionId) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatActiveTab() {'),
+    extractEmbeddedFunction(indexSource, 'function resetAgentChatEntryThrottle(state) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatEvent(event) {')
+  ].join('\n\n');
+  const requests = [];
+  const timers = [];
+  let timerSeq = 0;
+  const container = {
+    scrollTop: 0,
+    scrollHeight: 0,
+    clientHeight: 0,
+    querySelectorAll() { return []; },
+    getBoundingClientRect() { return { top: 0, bottom: 0 }; }
+  };
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    document: { hidden: true },
+    console: { warn() {} },
+    byId(id) {
+      return id === 'agent-chat-messages' ? container : { hidden: false, textContent: '', setAttribute() {} };
+    },
+    requestData(url) {
+      const deferred = deferredPromise();
+      const request = { url, resolve: deferred.resolve, reject: deferred.reject };
+      requests.push(request);
+      return deferred.promise;
+    },
+    setTimeout(handler, delay) {
+      const timer = { id: ++timerSeq, handler, delay, cleared: false, fired: false };
+      timers.push(timer);
+      return timer.id;
+    },
+    clearTimeout(id) {
+      const timer = timers.find((candidate) => candidate.id === id);
+      if (timer) {
+        timer.cleared = true;
+      }
+    },
+    syncAgentChatForms() {},
+    renderAgentChatMessages() {},
+    renderAgentChatError() {},
+    updateAgentChatControls() {},
+    renderAgentChatContextUsage() {},
+    resetAgentChatContextUsage() {},
+    renderAgentChatTitle() {},
+    renderAgentChatHome() {},
+    renderAgentChatTickets() {},
+    renderAgentChatStatus() {},
+    renderAgentChatSubagentBadge() {},
+    renderAgentChatWorkerBadge() {},
+    renderAgentChatDeltaMessage() {},
+    agentChatKeepAtBottom() {},
+    markAgentChatRead() { return Promise.resolve(); },
+    agentChats: null,
+    openedAgentChatSessionId: '',
+    agentChatDraftHome: '',
+    openedAgentChatEntry: null,
+    openedAgentChatTitle: '',
+    openedAgentChatContextUsage: null,
+    openedAgentChatLastResponse: null,
+    openedAgentChatSessionUsage: null,
+    agentChatEntrySeq: 0,
+    agentChatSeq: 0,
+    agentChatState: null
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-fetch-schedule' });
+  sandbox.agentChatState = sandbox.newAgentChatState();
+  return {
+    sandbox,
+    requests,
+    timers,
+    messageRequests() {
+      return requests.filter((request) => request.url.indexOf('/ticket/agent-chats/messages') === 0);
+    },
+    entryRequests() {
+      return requests.filter((request) => request.url.indexOf('/ticket/agent-chats/entry?sessionId=') === 0);
+    },
+    pendingTimers() {
+      return timers.filter((timer) => !timer.cleared && !timer.fired);
+    },
+    fireTimers() {
+      const pending = timers.filter((timer) => !timer.cleared && !timer.fired);
+      pending.forEach((timer) => {
+        timer.fired = true;
+        timer.handler();
+      });
+    },
+    openChat(id) {
+      sandbox.resetAgentChatEntryThrottle(sandbox.agentChatState);
+      sandbox.openedAgentChatSessionId = id;
+      sandbox.openedAgentChatEntry = null;
+      sandbox.openedAgentChatTitle = '';
+      sandbox.agentChatEntrySeq++;
+      sandbox.agentChatSeq++;
+      sandbox.agentChatState = sandbox.newAgentChatState();
+      sandbox.loadOpenedAgentChatEntry(id);
+      sandbox.loadAgentChat(id, true);
+    },
+    refresh(id) {
+      sandbox.onAgentChatEvent({ data: JSON.stringify({ sessionId: id, type: 'refresh' }) });
+    },
+    closeChat() {
+      sandbox.resetAgentChatEntryThrottle(sandbox.agentChatState);
+      sandbox.openedAgentChatSessionId = '';
+      sandbox.openedAgentChatEntry = null;
+      sandbox.openedAgentChatTitle = '';
+      sandbox.agentChatEntrySeq++;
+      sandbox.agentChatSeq++;
+      sandbox.agentChatState = sandbox.newAgentChatState();
+    },
+    async settle() {
+      for (let i = 0; i < 4; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+  };
+}
+
+function agentChatFetchPage(ids) {
+  return {
+    sessionId: 'ses_a',
+    maxImages: 20,
+    messages: ids.map((id, index) => ({
+      id,
+      role: index % 2 === 0 ? logic.AGENT_CHAT_ROLE_USER : logic.AGENT_CHAT_ROLE_ASSISTANT,
+      text: id,
+      createdAt: index + 1
+    })),
+    queuedMessages: [],
+    nextCursor: null,
+    pendingForms: [],
+    pendingPermissions: [],
+    settledForms: []
+  };
+}
+
+test('embedded Agent Chat keeps one transcript fetch in flight, preserves the open reset load and runs one trailing reload after a refresh burst', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatFetchScheduleHarness(index);
+  harness.openChat('ses_a');
+  assert.equal(harness.messageRequests().length, 1, 'opening starts the reset transcript load');
+  harness.refresh('ses_a');
+  harness.refresh('ses_a');
+  harness.refresh('ses_a');
+  assert.equal(
+    harness.messageRequests().length,
+    1,
+    'refresh events during the open reset load must not start parallel transcript fetches'
+  );
+  harness.messageRequests()[0].resolve(agentChatFetchPage(['m1']));
+  await harness.settle();
+  assert.deepEqual(
+    harness.sandbox.agentChatState.messages.map((message) => message.id),
+    ['m1'],
+    'open reset load response must apply even when refresh events arrived while it loaded'
+  );
+  assert.equal(harness.messageRequests().length, 2, 'one trailing reload must run after the reset load settles');
+  harness.messageRequests()[1].resolve(agentChatFetchPage(['m1', 'm2']));
+  await harness.settle();
+  assert.deepEqual(
+    harness.sandbox.agentChatState.messages.map((message) => message.id),
+    ['m1', 'm2']
+  );
+  assert.equal(harness.messageRequests().length, 2, 'a refresh burst must collapse to at most one trailing fetch');
+});
+
+test('embedded Agent Chat throttles refresh-driven entry fetches to once per 1000 ms with one trailing fetch after the burst', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatFetchScheduleHarness(index);
+  harness.openChat('ses_a');
+  assert.equal(harness.entryRequests().length, 1, 'opening fetches the entry immediately');
+  harness.entryRequests()[0].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'idle' } });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatEntry.sessionStatus, 'idle');
+
+  harness.refresh('ses_a');
+  assert.equal(harness.entryRequests().length, 2, 'first refresh activity fetches the entry immediately');
+  harness.entryRequests()[1].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'working' } });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatEntry.sessionStatus, 'working');
+
+  harness.refresh('ses_a');
+  harness.refresh('ses_a');
+  assert.equal(harness.entryRequests().length, 2, 'refresh events within 1000 ms must not start another entry fetch');
+  const pending = harness.pendingTimers();
+  assert.equal(pending.length, 1, 'one trailing entry timer must be pending after refresh activity');
+  assert.equal(pending[0].delay, 1000, 'entry refresh throttle window is 1000 ms');
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, 3, 'one trailing entry fetch must run after the burst settles');
+  harness.entryRequests()[2].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'idle' } });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatEntry.sessionStatus, 'idle');
+  assert.equal(harness.entryRequests().length, 3);
+});
+
+test('embedded Agent Chat keeps one entry fetch in flight and marks one trailing fetch for refresh events during it', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatFetchScheduleHarness(index);
+  harness.openChat('ses_a');
+  assert.equal(harness.entryRequests().length, 1, 'opening fetches the entry immediately');
+  harness.refresh('ses_a');
+  harness.refresh('ses_a');
+  assert.equal(
+    harness.entryRequests().length,
+    1,
+    'refresh events during the in-flight open entry fetch must not start a second entry fetch'
+  );
+  harness.entryRequests()[0].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'working' } });
+  await harness.settle();
+  assert.equal(
+    harness.sandbox.openedAgentChatEntry.sessionStatus,
+    'working',
+    'the in-flight open entry response must apply'
+  );
+  assert.equal(
+    harness.entryRequests().length,
+    1,
+    'the trailing entry fetch must wait for the throttle window to end'
+  );
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, 2, 'one trailing entry fetch must run when the throttle window ends');
+  harness.entryRequests()[1].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'idle' } });
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatEntry.sessionStatus, 'idle');
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, 2, 'the burst must not trigger another entry fetch');
+});
+
+test('embedded Agent Chat ignores late transcript and entry responses for switched-away or closed chats and starts no trailing fetch for them', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatFetchScheduleHarness(index);
+  harness.openChat('ses_a');
+  harness.refresh('ses_a');
+  const entryA = harness.entryRequests()[0];
+  const transcriptA = harness.messageRequests()[0];
+  harness.openChat('ses_b');
+  const entryB = harness.entryRequests()[1];
+  const transcriptB = harness.messageRequests()[1];
+  entryA.resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'working' } });
+  transcriptA.resolve(agentChatFetchPage(['a1']));
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatEntry, null, 'late entry for a switched-away chat must not mutate entry state');
+  assert.equal(
+    harness.sandbox.agentChatState.messages.length,
+    0,
+    'late transcript for a switched-away chat must not mutate transcript'
+  );
+  assert.equal(harness.entryRequests().length, 2, 'a switched-away chat must not start a trailing entry fetch');
+  assert.equal(harness.messageRequests().length, 2, 'a switched-away chat must not start a trailing transcript fetch');
+
+  transcriptB.resolve(agentChatFetchPage(['b1']));
+  entryB.resolve({ chat: { sessionId: 'ses_b', sessionStatus: 'idle' } });
+  await harness.settle();
+  assert.deepEqual(harness.sandbox.agentChatState.messages.map((message) => message.id), ['b1']);
+  assert.equal(harness.sandbox.openedAgentChatEntry.sessionStatus, 'idle');
+
+  harness.openChat('ses_c');
+  harness.refresh('ses_c');
+  const entryC = harness.entryRequests()[2];
+  const transcriptC = harness.messageRequests()[2];
+  harness.closeChat();
+  entryC.resolve({ chat: { sessionId: 'ses_c', sessionStatus: 'working' } });
+  transcriptC.resolve(agentChatFetchPage(['c1']));
+  await harness.settle();
+  assert.equal(harness.sandbox.openedAgentChatEntry, null, 'late entry for a closed chat must not mutate entry state');
+  assert.equal(
+    harness.sandbox.agentChatState.messages.length,
+    0,
+    'late transcript for a closed chat must not mutate transcript'
+  );
+  assert.equal(harness.entryRequests().length, 3, 'a closed chat must not start a trailing entry fetch');
+  assert.equal(harness.messageRequests().length, 3, 'a closed chat must not start a trailing transcript fetch');
+});
+
+test('embedded Agent Chat reconnect refetches the opened entry and transcript immediately', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const source = extractEmbeddedFunction(index, 'function openTicketEvents() {');
+  const loadAgentChats = [];
+  const loadEntries = [];
+  const refreshes = [];
+  function FakeEventSource(url) {
+    this.url = url;
+    this.listeners = {};
+    this.addEventListener = (type, handler) => {
+      if (!this.listeners[type]) {
+        this.listeners[type] = [];
+      }
+      this.listeners[type].push(handler);
+    };
+  }
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    EventSource: FakeEventSource,
+    remoteAuth: { signedOut: false, mode: '' },
+    ticketEvents: null,
+    ticketEventsOpened: false,
+    state: { tab: logic.TAB_AGENTS, page: 1 },
+    remoteState: { view: null, seq: 0 },
+    openedAgentChatSessionId: 'ses_a',
+    openedViewTicket: null,
+    byId() { return { open: false }; },
+    refresh() {},
+    refreshWorkers() {},
+    refreshAgentChats(quiet) { refreshes.push(quiet); return Promise.resolve(true); },
+    loadAgentSummary() {},
+    loadViewAgentAttachment() {},
+    loadRemoteSessions() {},
+    issueRemoteLink() {},
+    probeRemoteSessionAfterEventError() {},
+    loadAgentChat(id, reset) { loadAgentChats.push([id, reset]); return Promise.resolve(); },
+    loadOpenedAgentChatEntry(id) { loadEntries.push(id); return Promise.resolve(); },
+    onAgentChatEvent() {},
+    console: { warn() {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#open-ticket-events' });
+  sandbox.openTicketEvents();
+  const openHandlers = sandbox.ticketEvents.listeners.open;
+  assert.equal(openHandlers.length, 1, 'missing SSE open handler');
+  openHandlers[0]({ type: 'open' });
+  assert.deepEqual(loadEntries, [], 'initial event stream open must not refresh the opened entry');
+  openHandlers[0]({ type: 'open' });
+  assert.deepEqual(loadAgentChats, [['ses_a', false]], 'reconnect must reload the opened transcript');
+  assert.deepEqual(loadEntries, ['ses_a'], 'reconnect must refetch the opened entry immediately');
+  assert.deepEqual(refreshes, [true], 'reconnect must still refresh the Agents list');
+});
+
+// Seam: embedded Agent Chat transcript reconcile and scroll preservation with fake DOM and injected state.
+
+function makeAgentChatReconcileHarness(index, config) {
+  const options = config || {};
+  const mutations = { appendChild: 0, insertBefore: 0, removeChild: 0, replaceChild: 0, textContent: 0 };
+  const formRenderCalls = { forms: 0, permissions: 0 };
+  const hasClass = (node, name) => String((node && node.className) || '').split(/\s+/).includes(name);
+  const nodeHeight = (node) => {
+    if (!hasClass(node, 'agent-chat-message')) {
+      return 0;
+    }
+    let height = 0;
+    (node.children || []).forEach((child) => {
+      if (hasClass(child, 'agent-chat-tool-row')) {
+        height += 80;
+      } else if (hasClass(child, 'agent-chat-bubble')) {
+        height += 60;
+      }
+    });
+    return height;
+  };
+  const container = makeQuestionFormNode('div');
+  let clientHeight = options.clientHeight || 150;
+  let scrollTopValue = 0;
+  const baseQuerySelectorAll = container.querySelectorAll.bind(container);
+  Object.defineProperty(container, 'clientHeight', { get() { return clientHeight; } });
+  Object.defineProperty(container, 'scrollHeight', {
+    get() {
+      return container.children.reduce((sum, child) => sum + nodeHeight(child), 0);
+    }
+  });
+  Object.defineProperty(container, 'scrollTop', {
+    get() { return scrollTopValue; },
+    set(value) {
+      const max = Math.max(0, container.scrollHeight - clientHeight);
+      const numeric = Number(value);
+      scrollTopValue = Math.max(0, Math.min(max, isFinite(numeric) ? numeric : 0));
+    }
+  });
+  container.getBoundingClientRect = () => ({ top: 0, bottom: clientHeight, height: clientHeight });
+  const attachRect = (node) => {
+    if (node.getBoundingClientRect) {
+      return;
+    }
+    node.getBoundingClientRect = () => {
+      let top = 0;
+      const siblings = container.children;
+      for (let i = 0; i < siblings.length; i++) {
+        if (siblings[i] === node) {
+          break;
+        }
+        top += nodeHeight(siblings[i]);
+      }
+      top -= container.scrollTop;
+      const height = nodeHeight(node);
+      return { top, bottom: top + height, height };
+    };
+  };
+  container.querySelectorAll = (selector) => {
+    const list = baseQuerySelectorAll(selector);
+    list.forEach(attachRect);
+    return list;
+  };
+  ['appendChild', 'insertBefore', 'removeChild', 'replaceChild'].forEach((name) => {
+    const base = container[name].bind(container);
+    container[name] = (a, b) => {
+      mutations[name] += 1;
+      return base(a, b);
+    };
+  });
+  const source = [
+    'var openedAgentChatSessionId = "ses_a";',
+    'var expandedAgentChatTools = {};',
+    extractEmbeddedFunction(index, 'function agentChatPreviewBaseUrl() {'),
+    extractEmbeddedFunction(index, 'function agentChatResolvePreviewUrl(value) {'),
+    extractEmbeddedFunction(index, 'function agentChatBindLocalFileLinks(container, localFiles) {'),
+    extractEmbeddedFunction(index, 'function agentChatSettledFormNode(form) {'),
+    extractEmbeddedFunction(index, 'function agentChatCompactionNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageImagesNode(images) {'),
+    extractEmbeddedFunction(index, 'function agentChatToolPartNode(messageId, part) {'),
+    extractEmbeddedFunction(index, 'function agentChatMessageNode(message) {'),
+    extractEmbeddedFunction(index, 'function agentChatTextPartSignature(part) {'),
+    extractEmbeddedFunction(index, 'function agentChatAssistantTextPartNode(message, part) {'),
+    extractEmbeddedFunction(index, 'function agentChatRevertCardNode(cardView) {'),
+    extractEmbeddedFunction(index, 'function agentChatMergedMessages() {'),
+    extractEmbeddedFunction(index, 'function agentChatQueuedDisplayMessages() {'),
+    extractEmbeddedFunction(index, 'function captureAgentChatScrollAnchor(container) {'),
+    extractEmbeddedFunction(index, 'function findAgentChatMessageNode(container, messageId) {'),
+    extractEmbeddedFunction(index, 'function restoreAgentChatScrollAnchor(container, anchor) {'),
+    extractEmbeddedFunction(index, 'function syncAgentChatScroll(container, anchor) {'),
+    extractEmbeddedFunction(index, 'function agentChatKeepAtBottom() {'),
+    extractEmbeddedFunction(index, 'function scrollAgentChatToBottom() {'),
+    extractEmbeddedFunction(index, 'function syncAgentChatFollowBottom() {'),
+    ...AGENT_CHAT_RECONCILE_SIGNATURES.map((signature) => extractEmbeddedFunction(index, signature)),
+    extractEmbeddedFunction(index, 'function renderAgentChatMessages() {'),
+    extractEmbeddedFunction(index, 'function renderAgentChatDeltaMessage(messageId) {')
+  ].join('\n\n');
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    byId(id) {
+      return id === 'agent-chat-messages' ? container : null;
+    },
+    document: { createElement(tagName) { return makeQuestionFormNode(tagName); } },
+    window: {
+      marked: { parse(text) { return '<p>' + String(text) + '</p>'; } },
+      DOMPurify: { sanitize(html) { return html; } }
+    },
+    renderAgentChatForms() {
+      formRenderCalls.forms += 1;
+      if (options.normalizeFormQuestionIndex) {
+        sandbox.agentChatState.formQuestionIndex = Object.assign({}, sandbox.agentChatState.formQuestionIndex, {
+          [options.normalizeFormQuestionIndex]: 0
+        });
+      }
+      container.agentChatFormsSignature = sandbox.agentChatFormsSignature();
+    },
+    renderAgentChatPermissions() {
+      formRenderCalls.permissions += 1;
+      if (options.normalizePermissionActive) {
+        sandbox.agentChatState.permissionIndex = 0;
+        sandbox.agentChatState.permissionActiveId = options.normalizePermissionActive;
+      }
+      container.agentChatFormsSignature = sandbox.agentChatFormsSignature();
+    },
+    renderAgentChatCompletions() {},
+    agentChatState: null
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-reconcile' });
+  const applyPage = (page) => {
+    const data = logic.agentChatMessagesData(page);
+    sandbox.agentChatState.messages = data.messages;
+    sandbox.agentChatState.queuedMessages = data.queuedMessages;
+    sandbox.agentChatState.settledForms = data.settledForms;
+    sandbox.agentChatState.pendingForms = data.pendingForms;
+    sandbox.agentChatState.pendingPermissions = data.pendingPermissions;
+    sandbox.agentChatState.revert = data.revert;
+    if (!sandbox.agentChatState.live) {
+      sandbox.agentChatState.live = logic.agentChatEmptyLive();
+    }
+    sandbox.agentChatState.historyAvailable = true;
+  };
+  sandbox.agentChatState = {
+    messages: [],
+    live: logic.agentChatEmptyLive(),
+    revert: null,
+    queuedMessages: [],
+    pendingSends: [],
+    settledForms: [],
+    pendingForms: [],
+    pendingPermissions: [],
+    historyAvailable: true,
+    followBottom: options.followBottom === true,
+    seenMessageIds: {},
+    jumpCount: 0,
+    cancelPending: false,
+    sending: false,
+    loadingOlder: false,
+    olderLoadTimer: null
+  };
+  if (options.page) {
+    applyPage(options.page);
+  }
+  const messageNodes = () => container.children.filter((node) => hasClass(node, 'agent-chat-message'));
+  const messageNode = (id) => messageNodes().find((node) => node.getAttribute('data-message-id') === id) || null;
+  const toolRows = (id) => (messageNode(id) ? messageNode(id).children.filter((node) => hasClass(node, 'agent-chat-tool-row')) : []);
+  const toolRow = (id, partId) => toolRows(id).find((node) => node.getAttribute('data-tool-part-id') === partId) || null;
+  return {
+    container,
+    sandbox,
+    mutations,
+    formRenderCalls,
+    applyPage,
+    messageNodes,
+    messageNode,
+    toolRows,
+    toolRow,
+    render() {
+      sandbox.renderAgentChatMessages();
+    }
+  };
+}
+
+test('embedded Agent Chat refresh reuses unchanged message nodes and patches active assistant parts in place', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatReconcileHarness(index, {
+    page: {
+      sessionId: 'ses_a',
+      messages: [
+        { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 },
+        {
+          id: 'a1',
+          role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+          text: '',
+          createdAt: 2,
+          parts: [
+            { type: 'text', text: 'thinking' },
+            { type: 'tool', id: 't1', name: 'bash', status: 'running', input: { command: 'ls' }, output: 'out1' },
+            { type: 'tool', id: 't2', name: 'read', status: 'completed', input: { path: 'a' }, output: 'file' }
+          ]
+        }
+      ]
+    }
+  });
+  harness.render();
+  const userNode = harness.messageNode('u1');
+  const assistantNode = harness.messageNode('a1');
+  const t1Row = harness.toolRow('a1', 't1');
+  const t2Row = harness.toolRow('a1', 't2');
+  assert.ok(userNode && assistantNode && t1Row && t2Row);
+  assert.deepEqual(harness.toolRows('a1').map((row) => row.getAttribute('data-tool-part-id')), ['t1', 't2']);
+
+  harness.applyPage({
+    sessionId: 'ses_a',
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 },
+      {
+        id: 'a1',
+        role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+        text: '',
+        createdAt: 2,
+        parts: [
+          { type: 'text', text: 'thinking more' },
+          { type: 'tool', id: 't1', name: 'bash', status: 'running', input: { command: 'ls' }, output: 'out1' },
+          { type: 'tool', id: 't2', name: 'read', status: 'failed', input: { path: 'a' }, output: '', error: 'boom' },
+          { type: 'tool', id: 't3', name: 'bash', status: 'running', input: { command: 'pwd' }, output: '' }
+        ]
+      }
+    ]
+  });
+  harness.render();
+  assert.equal(harness.messageNode('u1'), userNode, 'unchanged user message node must be reused');
+  assert.equal(harness.messageNode('a1'), assistantNode, 'active assistant message node must be patched in place');
+  assert.equal(harness.toolRow('a1', 't1'), t1Row, 'unchanged tool part row must stay untouched');
+  const t2Changed = harness.toolRow('a1', 't2');
+  const t3Row = harness.toolRow('a1', 't3');
+  assert.notEqual(t2Changed, t2Row, 'changed tool part must be replaced');
+  assert.ok(flattenFakeDom(t2Changed).some((node) => node.textContent === 'boom'), 'changed tool part must show the new error');
+  assert.ok(t3Row, 'added tool part must render');
+  assert.deepEqual(
+    harness.toolRows('a1').map((row) => row.getAttribute('data-tool-part-id')),
+    ['t1', 't2', 't3'],
+    'tool parts must keep their accepted order'
+  );
+  const bubble = assistantNode.children.find((node) => node.className === 'agent-chat-bubble');
+  assert.ok(
+    bubble && flattenFakeDom(bubble).some((node) => typeof node.innerHTML === 'string' && node.innerHTML.includes('thinking more')),
+    'text part must show the new text'
+  );
+
+  harness.applyPage({
+    sessionId: 'ses_a',
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 },
+      {
+        id: 'a1',
+        role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+        text: '',
+        createdAt: 2,
+        parts: [
+          { type: 'text', text: 'thinking more' },
+          { type: 'tool', id: 't1', name: 'bash', status: 'running', input: { command: 'ls' }, output: 'out1' },
+          { type: 'tool', id: 't3', name: 'bash', status: 'running', input: { command: 'pwd' }, output: '' }
+        ]
+      }
+    ]
+  });
+  harness.render();
+  assert.equal(harness.toolRow('a1', 't1'), t1Row, 'kept tool part must not be rebuilt when another part is removed');
+  assert.equal(harness.toolRow('a1', 't3'), t3Row, 'kept tool part must not be rebuilt when another part is removed');
+  assert.equal(harness.toolRow('a1', 't2'), null, 'removed tool part must disappear');
+  assert.equal(
+    assistantNode.children.find((node) => node.className === 'agent-chat-bubble'),
+    bubble,
+    'unchanged text part must stay untouched'
+  );
+
+  harness.applyPage({
+    sessionId: 'ses_a',
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 },
+      {
+        id: 'a1',
+        role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+        text: '',
+        createdAt: 2,
+        parts: [
+          { type: 'text', text: 'thinking more' },
+          { type: 'tool', id: 't3', name: 'bash', status: 'running', input: { command: 'pwd' }, output: '' },
+          { type: 'tool', id: 't1', name: 'bash', status: 'running', input: { command: 'ls' }, output: 'out1' }
+        ]
+      }
+    ]
+  });
+  harness.render();
+  assert.equal(harness.toolRow('a1', 't3'), t3Row, 'reordered tool part must keep its node');
+  assert.equal(harness.toolRow('a1', 't1'), t1Row, 'reordered tool part must keep its node');
+  assert.deepEqual(
+    harness.toolRows('a1').map((row) => row.getAttribute('data-tool-part-id')),
+    ['t3', 't1'],
+    'tool parts must follow the refreshed order'
+  );
+});
+
+test('embedded Agent Chat refresh with unchanged transcript data does not mutate the transcript DOM', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = {
+    sessionId: 'ses_a',
+    messages: [
+      { id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 },
+      {
+        id: 'a1',
+        role: logic.AGENT_CHAT_ROLE_ASSISTANT,
+        text: '',
+        createdAt: 2,
+        parts: [
+          { type: 'text', text: 'reply' },
+          { type: 'tool', id: 't1', name: 'bash', status: 'completed', input: { command: 'ls' }, output: 'out1' }
+        ]
+      }
+    ]
+  };
+  const harness = makeAgentChatReconcileHarness(index, { page });
+  harness.render();
+  const userNode = harness.messageNode('u1');
+  const assistantNode = harness.messageNode('a1');
+  const row = harness.toolRow('a1', 't1');
+  const before = Object.assign({}, harness.mutations);
+  harness.applyPage(JSON.parse(JSON.stringify(page)));
+  harness.render();
+  assert.deepEqual(harness.mutations, before, 'unchanged refresh must not touch the transcript DOM');
+  assert.equal(harness.messageNode('u1'), userNode);
+  assert.equal(harness.messageNode('a1'), assistantNode);
+  assert.equal(harness.toolRow('a1', 't1'), row);
+});
+
+test('embedded Agent Chat refresh keeps the scroll anchor while scrolled up and follows bottom only when already at bottom', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pageFor = (ids) => ({
+    sessionId: 'ses_a',
+    messages: ids.map((id, index) => ({
+      id,
+      role: index % 2 === 0 ? logic.AGENT_CHAT_ROLE_USER : logic.AGENT_CHAT_ROLE_ASSISTANT,
+      text: id,
+      createdAt: index + 1
+    }))
+  });
+  const harness = makeAgentChatReconcileHarness(index, {
+    clientHeight: 150,
+    page: pageFor(['m1', 'm2', 'm3', 'm4', 'm5'])
+  });
+  harness.render();
+  assert.equal(harness.container.scrollHeight, 300);
+  harness.container.scrollTop = 30;
+  harness.sandbox.syncAgentChatFollowBottom();
+  assert.equal(harness.sandbox.agentChatState.followBottom, false);
+
+  harness.applyPage(pageFor(['m1', 'm2', 'm3', 'm4', 'm5', 'm6']));
+  harness.render();
+  assert.equal(harness.container.scrollTop, 30, 'refresh while scrolled up must preserve the anchor');
+  assert.equal(harness.sandbox.agentChatState.followBottom, false, 'refresh while scrolled up must not snap to the bottom');
+
+  harness.container.scrollTop = harness.container.scrollHeight - harness.container.clientHeight;
+  harness.sandbox.syncAgentChatFollowBottom();
+  assert.equal(harness.sandbox.agentChatState.followBottom, true);
+  harness.applyPage(pageFor(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']));
+  harness.render();
+  assert.equal(harness.sandbox.agentChatState.followBottom, true, 'refresh at the bottom keeps following');
+  assert.equal(
+    harness.container.scrollTop,
+    harness.container.scrollHeight - harness.container.clientHeight,
+    'refresh while already at the bottom must stay at the bottom'
+  );
+});
+
+test('agentChatRenderSignature ignores key order and keeps value types distinct', () => {
+  assert.equal(
+    logic.agentChatRenderSignature({ a: 1, b: [true, null], c: { d: 'x' } }),
+    logic.agentChatRenderSignature({ c: { d: 'x' }, b: [true, null], a: 1 })
+  );
+  assert.notEqual(logic.agentChatRenderSignature({ a: 1 }), logic.agentChatRenderSignature({ a: '1' }));
+  assert.notEqual(logic.agentChatRenderSignature(null), logic.agentChatRenderSignature(undefined));
+  assert.notEqual(logic.agentChatRenderSignature(NaN), logic.agentChatRenderSignature(null));
+  assert.notEqual(logic.agentChatRenderSignature(NaN), logic.agentChatRenderSignature('NaN'));
+  assert.notEqual(logic.agentChatRenderSignature(Infinity), logic.agentChatRenderSignature(-Infinity));
+  assert.notEqual(logic.agentChatRenderSignature(function one() {}), logic.agentChatRenderSignature(function two() {}));
+  assert.notEqual(logic.agentChatRenderSignature(function one() {}), logic.agentChatRenderSignature(null));
+  assert.notEqual(logic.agentChatRenderSignature(10n), logic.agentChatRenderSignature('10'));
+  assert.equal(logic.agentChatRenderSignature([1, 2]), '[1,2]');
+});
+
+test('embedded Agent Chat refresh reuses open question form and permission cards while their data is unchanged', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const page = {
+    sessionId: 'ses_a',
+    messages: [{ id: 'u1', role: logic.AGENT_CHAT_ROLE_USER, text: 'hello', createdAt: 1 }],
+    pendingForms: [sampleQuestionForm()],
+    pendingPermissions: []
+  };
+  const harness = makeAgentChatReconcileHarness(index, {
+    page,
+    normalizeFormQuestionIndex: sampleQuestionForm().id,
+    normalizePermissionActive: 'perm_1'
+  });
+  harness.render();
+  assert.equal(harness.formRenderCalls.forms, 1);
+  assert.equal(harness.formRenderCalls.permissions, 1);
+  harness.applyPage(JSON.parse(JSON.stringify(page)));
+  harness.render();
+  assert.equal(harness.formRenderCalls.forms, 1, 'unchanged pending forms must not rebuild form cards after state normalization');
+  assert.equal(harness.formRenderCalls.permissions, 1, 'unchanged pending permissions must not rebuild permission cards');
+  harness.applyPage(Object.assign({}, page, {
+    pendingForms: [sampleQuestionForm(), Object.assign(sampleQuestionForm(), { id: 'frm_2' })]
+  }));
+  harness.render();
+  assert.equal(harness.formRenderCalls.forms, 2, 'changed pending forms must rebuild form cards');
+  assert.equal(harness.formRenderCalls.permissions, 2);
+  const withPermission = Object.assign({}, page, {
+    pendingForms: [sampleQuestionForm()],
+    pendingPermissions: [{ id: 'perm_1', action: 'bash' }]
+  });
+  harness.applyPage(withPermission);
+  harness.render();
+  assert.equal(harness.formRenderCalls.permissions, 3, 'changed pending permissions must rebuild permission cards');
+  harness.applyPage(JSON.parse(JSON.stringify(withPermission)));
+  harness.render();
+  assert.equal(harness.formRenderCalls.permissions, 3, 'unchanged permissions must not rebuild after permission state normalization');
+});
+
+test('embedded Agent Chat clears the entry throttle timer when switching or closing the chat', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatFetchScheduleHarness(index);
+  harness.openChat('ses_a');
+  harness.refresh('ses_a');
+  assert.equal(harness.pendingTimers().length, 1, 'refresh arms one entry throttle timer');
+  harness.openChat('ses_b');
+  assert.equal(harness.pendingTimers().length, 0, 'switching chats must clear the previous entry throttle timer');
+  const beforeCloseEntry = harness.entryRequests().length;
+  harness.refresh('ses_b');
+  assert.equal(harness.pendingTimers().length, 1);
+  harness.closeChat();
+  assert.equal(harness.pendingTimers().length, 0, 'closing the chat must clear the entry throttle timer');
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, beforeCloseEntry, 'a cleared throttle timer must not trigger a trailing entry fetch');
+});
+
+test('embedded Agent Chat entry throttle rearms after a trailing fetch and coalesces the next burst', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatFetchScheduleHarness(index);
+  harness.openChat('ses_a');
+  assert.equal(harness.entryRequests().length, 1, 'opening fetches the entry immediately');
+  harness.refresh('ses_a');
+  assert.equal(harness.entryRequests().length, 1);
+  harness.entryRequests()[0].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'working' } });
+  await harness.settle();
+  assert.equal(harness.entryRequests().length, 1, 'trailing fetch waits for the throttle window end');
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, 2, 'first dirty window runs one trailing fetch');
+  harness.entryRequests()[1].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'idle' } });
+  await harness.settle();
+  assert.equal(harness.pendingTimers().length, 1, 'trailing fetch must re-arm one throttle timer');
+
+  harness.refresh('ses_a');
+  harness.refresh('ses_a');
+  assert.equal(harness.entryRequests().length, 2, 'the re-armed throttle must hold back immediate refresh fetches');
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, 3, 'the next burst runs one trailing fetch');
+  harness.entryRequests()[2].resolve({ chat: { sessionId: 'ses_a', sessionStatus: 'working' } });
+  await harness.settle();
+
+  harness.refresh('ses_a');
+  assert.equal(harness.entryRequests().length, 3, 'the throttle stays armed for later refreshes');
+  assert.equal(harness.pendingTimers().length, 1, 'the throttle must not stack timers');
+  harness.fireTimers();
+  assert.equal(harness.entryRequests().length, 4);
 });
