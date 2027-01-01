@@ -15588,6 +15588,45 @@ test('agents split left list hides its vertical scrollbar while remaining scroll
   assert.match(webkitScrollbar[1], /display:\s*none/, 'left list must hide its WebKit scrollbar');
 });
 
+test('agent chat transcript, ticket board groups and workers panes hide their vertical scrollbars while remaining scrollable', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const checks = [
+    {
+      label: 'agent chat transcript',
+      rule: /\n  \.agent-chat-messages\s*\{([^}]*)\}/,
+      webkit: /\n  \.agent-chat-messages::-webkit-scrollbar\s*\{([^}]*)\}/,
+      overflow: /overflow-y:\s*auto/
+    },
+    {
+      label: 'ticket board group list',
+      rule: /\n  \.ticket-board-card-list\s*\{([^}]*)\}/,
+      webkit: /\n  \.ticket-board-card-list::-webkit-scrollbar\s*\{([^}]*)\}/,
+      overflow: /overflow-y:\s*auto/
+    },
+    {
+      label: 'workers split list',
+      rule: /\n    main\.workers-split #workers-list-panel \.workers-table-card \.table-wrap\s*\{([^}]*)\}/,
+      webkit: /\n    main\.workers-split #workers-list-panel \.workers-table-card \.table-wrap::-webkit-scrollbar\s*\{([^}]*)\}/,
+      overflow: /overflow-y:\s*auto/
+    },
+    {
+      label: 'worker panel sessions',
+      rule: /\n  \.worker-panel-sessions-section\s*\{([^}]*)\}/,
+      webkit: /\n  \.worker-panel-sessions-section::-webkit-scrollbar\s*\{([^}]*)\}/,
+      overflow: /overflow-y:\s*auto/
+    }
+  ];
+  checks.forEach(({ label, rule, webkit, overflow }) => {
+    const match = index.match(rule);
+    assert.ok(match, 'missing ' + label + ' rule');
+    assert.match(match[1], overflow, label + ' must stay vertically scrollable');
+    assert.match(match[1], /scrollbar-width:\s*none/, label + ' must hide its standard scrollbar');
+    const webkitMatch = index.match(webkit);
+    assert.ok(webkitMatch, 'missing ' + label + ' ::-webkit-scrollbar rule');
+    assert.match(webkitMatch[1], /display:\s*none/, label + ' must hide its WebKit scrollbar');
+  });
+});
+
 test('narrow screens apply 12px main padding to every tab independently of narrow-list-mode', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const rules = narrowRules(index);

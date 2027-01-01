@@ -409,7 +409,8 @@
   .worker-panel .worker-panel-summary dt { color: var(--text-muted); font-weight: 400; }
   .worker-panel .worker-panel-summary dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
   .worker-panel-controls { display: flex; align-items: center; gap: 8px; margin: 0; }
-  .worker-panel-sessions-section { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; border-top: 1px solid var(--border-inner); min-width: 0; }
+  .worker-panel-sessions-section { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; border-top: 1px solid var(--border-inner); min-width: 0; scrollbar-width: none; }
+  .worker-panel-sessions-section::-webkit-scrollbar { display: none; }
   .worker-panel-sessions-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
   .worker-panel-sessions { min-width: 0; }
   #worker-panel-sessions .hint { margin: 0; padding: 18px 12px; border: 1px dashed var(--border-dashed); border-radius: 8px; background: var(--surface-muted); color: var(--text-muted); font-size: 13px; text-align: center; }
@@ -851,7 +852,9 @@
     max-height: 55vh;
     overflow-y: auto;
     padding-right: 4px;
+    scrollbar-width: none;
   }
+  .agent-chat-messages::-webkit-scrollbar { display: none; }
   .agent-chat-empty { margin: 0; color: var(--text-muted); }
   .agent-chat-message { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .agent-chat-role {
@@ -1496,7 +1499,9 @@
       overflow-y: auto;
       overscroll-behavior: contain;
       padding: 8px;
+      scrollbar-width: none;
     }
+    main.workers-split #workers-list-panel .workers-table-card .table-wrap::-webkit-scrollbar { display: none; }
     main.workers-split #workers-list-panel .workers-table-card .pager { flex: 0 0 auto; }
     main.workers-split #worker-panel { min-height: 0; }
     main.workers-split #worker-panel>.worker-panel-header { flex: 0 0 auto; }
@@ -2566,7 +2571,9 @@
     padding: 8px;
     overflow-y: auto;
     background: var(--surface-muted);
+    scrollbar-width: none;
   }
+  .ticket-board-card-list::-webkit-scrollbar { display: none; }
   .ticket-board-empty {
     margin: 0;
     padding: 24px 12px;
