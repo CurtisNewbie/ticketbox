@@ -881,7 +881,6 @@
     align-self: flex-start;
   }
   .agent-chat-message.user .agent-chat-bubble {
-    white-space: pre-wrap;
     background: var(--accent-bg);
     border-color: var(--accent-bg-soft);
     max-width: 85%;
@@ -8514,15 +8513,15 @@
       } else if (message.text !== '' || errorText === '') {
         var node = document.createElement('div');
         node.className = 'agent-chat-bubble';
+        var markdown = document.createElement('div');
+        markdown.className = 'agent-chat-markdown';
         if (message.role === TicketboxTicketLogic.AGENT_CHAT_ROLE_ASSISTANT) {
-          var container = document.createElement('div');
-          container.className = 'agent-chat-markdown';
-          container.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify, { ALLOWED_URI_REGEXP: TicketboxTicketLogic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP });
-          agentChatBindLocalFileLinks(container, message.localFiles);
-          node.appendChild(container);
+          markdown.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify, { ALLOWED_URI_REGEXP: TicketboxTicketLogic.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP });
+          agentChatBindLocalFileLinks(markdown, message.localFiles);
         } else {
-          node.textContent = message.text;
+          markdown.innerHTML = TicketboxTicketLogic.markdownHtml(message.text, window.marked, window.DOMPurify);
         }
+        node.appendChild(markdown);
         wrap.appendChild(node);
       }
       if (errorText !== '') {

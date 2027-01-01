@@ -9483,9 +9483,8 @@ test('embedded Agent Chat history uses vendored marked and DOMPurify with licens
   assert.match(index, /TicketboxTicketLogic\.agentChatButtonState\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatErrorView\(/);
   assert.match(index, /TicketboxTicketLogic\.agentChatLoadOlderDue\(/);
-  assert.match(index, /\.agent-chat-message\.user[\s\S]*?white-space:\s*pre-wrap/);
-  assert.match(index, /node\.textContent = message\.text/);
-  assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.markdownHtml\(/);
+  assert.match(index, /markdown\.innerHTML = TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify\);/);
+  assert.match(index, /markdown\.innerHTML = TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);/);
   assert.match(index, /setAttribute\('target', '_blank'\)/);
   assert.match(index, /setAttribute\('rel', 'noopener noreferrer'\)/);
   assert.equal(/addEventListener\('click', loadOlderAgentChat\)/.test(index), false, 'older-messages button click handler must be removed');
@@ -19924,7 +19923,7 @@ test('agentChatMessageTime formats positive timestamps as local 24-hour HH:mm an
   });
 });
 
-function renderAgentChatMessageNode(index, message) {
+function renderAgentChatMessageNode(index, message, windowOverrides) {
   const source = [
     extractEmbeddedFunction(index, 'function agentChatPreviewBaseUrl() {'),
     extractEmbeddedFunction(index, 'function agentChatResolvePreviewUrl(value) {'),
@@ -19936,11 +19935,64 @@ function renderAgentChatMessageNode(index, message) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     document: { createElement: fakeDomElement },
-    window: {}
+    window: windowOverrides || {}
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'index.htm#agent-chat-message-time' });
   return sandbox.agentChatMessageNode(message);
+}
+
+function loadVendoredMarked() {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/marked.umd.js'), 'utf8');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'marked.umd.js' });
+  return sandbox.marked;
+}
+
+function recordingMarkdownPurifier() {
+  const argumentCounts = [];
+  return {
+    argumentCounts,
+    purifier: {
+      sanitize(html) {
+        argumentCounts.push(arguments.length);
+        return String(html)
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+      }
+    }
+  };
+}
+
+function agentChatBubbleMarkdownNode(bubble) {
+  if (!bubble) {
+    return null;
+  }
+  return bubble.children.find((child) => child.className === 'agent-chat-markdown') || null;
+}
+
+function agentChatBubbleMarkdownHtml(bubble) {
+  if (!bubble) {
+    return '';
+  }
+  const markdown = agentChatBubbleMarkdownNode(bubble);
+  return markdown ? markdown.innerHTML : bubble.textContent;
+}
+
+function renderUserMarkdownBubble(index, message) {
+  const marked = loadVendoredMarked();
+  const recorded = recordingMarkdownPurifier();
+  const wrap = renderAgentChatMessageNode(index, message, {
+    marked: marked,
+    DOMPurify: recorded.purifier
+  });
+  const bubble = wrap.children.find((child) => child.className === 'agent-chat-bubble') || null;
+  return {
+    bubble: bubble,
+    markdown: agentChatBubbleMarkdownNode(bubble),
+    recorded: recorded
+  };
 }
 
 test('embedded Agent Chat shows local HH:mm inward of the role label with full date/time tooltip and omits time without a usable timestamp', () => {
@@ -20002,6 +20054,61 @@ test('embedded Agent Chat shows local HH:mm inward of the role label with full d
     'compaction cards must not render a role time'
   );
   assert.ok(flattenFakeDom(compaction).some((node) => node.className === 'agent-chat-compaction-card'));
+});
+
+test('embedded Agent Chat user bubbles render sanitized markdown in an agent-chat-markdown container', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { bubble, markdown, recorded } = renderUserMarkdownBubble(index, {
+    id: 'u1',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: '**bold**\n\n> Hint\n\n<script>alert(1)</script> <img src=x onerror=alert(1)>',
+    createdAt: 1,
+    settledForms: []
+  });
+  assert.ok(bubble, 'user message must render an agent-chat-bubble');
+  assert.ok(markdown, 'user bubble must contain an agent-chat-markdown container');
+  assert.match(markdown.innerHTML, /<strong>bold<\/strong>/);
+  assert.match(markdown.innerHTML, /<blockquote>[\s\S]*<p>Hint<\/p>[\s\S]*<\/blockquote>/);
+  assert.equal(/<script/i.test(markdown.innerHTML), false, 'sanitizer must strip script tags');
+  assert.equal(/onerror/i.test(markdown.innerHTML), false, 'sanitizer must strip event handler attributes');
+  assert.equal(bubble.children.length, 1, 'user bubble must hold only the markdown container');
+  assert.deepEqual(recorded.argumentCounts, [1], 'user markdown must use the default-options sanitizer call');
+});
+
+test('embedded Agent Chat queued user bubbles render markdown in an agent-chat-markdown container', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { bubble, markdown } = renderUserMarkdownBubble(index, {
+    id: 'q1',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: '**queued**',
+    createdAt: 2,
+    queued: true,
+    settledForms: []
+  });
+  assert.ok(bubble, 'queued user message must render an agent-chat-bubble');
+  assert.ok(markdown, 'queued user bubble must contain an agent-chat-markdown container');
+  assert.match(markdown.innerHTML, /<strong>queued<\/strong>/);
+});
+
+test('embedded Agent Chat user markdown collapses single newlines and drops user bubble pre-wrap', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const { bubble, markdown } = renderUserMarkdownBubble(index, {
+    id: 'u2',
+    role: logic.AGENT_CHAT_ROLE_USER,
+    text: 'line one\nline two',
+    createdAt: 3,
+    settledForms: []
+  });
+  assert.ok(bubble, 'user message must render an agent-chat-bubble');
+  assert.ok(markdown, 'user bubble must contain an agent-chat-markdown container');
+  assert.equal(/<br\b/i.test(markdown.innerHTML), false, 'single newlines must not render as hard breaks');
+  assert.match(markdown.innerHTML, /<p>line one\nline two<\/p>/);
+
+  const userBubbleRule = desktopCss(index).match(/\n\s*\.agent-chat-message\.user \.agent-chat-bubble\s*\{([^}]*)\}/);
+  assert.ok(userBubbleRule, 'missing .agent-chat-message.user .agent-chat-bubble rule');
+  assert.equal(/white-space\s*:\s*pre-wrap/.test(userBubbleRule[1]), false, 'user bubble must not override standard markdown newline behavior');
+  assert.match(userBubbleRule[1], /max-width:\s*85%/);
+  assert.match(userBubbleRule[1], /align-self:\s*flex-end/);
 });
 
 function makeImagePreviewHarness(indexSource, options) {
@@ -20506,7 +20613,9 @@ test('embedded Agent Chat renders image thumbnails below user, queued and assist
   const bubbleIndex = user.node.children.findIndex((node) => node.className === 'agent-chat-bubble');
   const rowIndex = user.node.children.indexOf(row);
   assert.ok(rowIndex > bubbleIndex, 'image row must render below the user bubble');
-  assert.equal(user.node.children[bubbleIndex].textContent, 'Look [image1] [image2]');
+  const userMarkdown = agentChatBubbleMarkdownNode(user.node.children[bubbleIndex]);
+  assert.ok(userMarkdown, 'user bubble must contain an agent-chat-markdown container');
+  assert.equal(userMarkdown.innerHTML, 'Look [image1] [image2]');
   assert.equal(row.children.length, 2);
   const nodes = flattenFakeDom(row);
   assert.equal(nodes.some((node) => String(node.className).split(/\s+/).includes('image-thumb-label')), false);
@@ -21091,8 +21200,8 @@ test('embedded Agent Chat renders queued user bubbles with a bold uppercase QUEU
     'queued user message must not render a timestamp'
   );
   const queuedBubble = queuedNode.children.find((node) => node.className === 'agent-chat-bubble');
-  assert.equal(queuedBubble.textContent, 'Images sent');
-  assert.equal(harness.container.children[2].children.find((node) => node.className === 'agent-chat-bubble').textContent, 'second queued');
+  assert.equal(agentChatBubbleMarkdownHtml(queuedBubble), 'Images sent');
+  assert.equal(agentChatBubbleMarkdownHtml(harness.container.children[2].children.find((node) => node.className === 'agent-chat-bubble')), 'second queued');
 
   const rule = index.match(/\n  \.agent-chat-role-queued\s*\{([^}]*)\}/);
   assert.ok(rule, 'missing .agent-chat-role-queued rule');
@@ -21122,7 +21231,7 @@ test('embedded Agent Chat renders server queued messages then pending sends once
     ['u1', 'q1', 'msg_pending']
   );
   assert.deepEqual(
-    harness.container.children.map((node) => node.children.find((child) => child.className === 'agent-chat-bubble').textContent),
+    harness.container.children.map((node) => agentChatBubbleMarkdownHtml(node.children.find((child) => child.className === 'agent-chat-bubble'))),
     ['history user', 'first queued', 'pending prompt']
   );
   const pendingNode = harness.container.children[2];
@@ -26670,7 +26779,19 @@ function makeAgentChatPendingSendHarness(indexSource, options) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     document: { createElement: makeQuestionFormNode },
-    window: { localStorage: localStorageRef },
+    window: {
+      localStorage: localStorageRef,
+      marked: {
+        parse(source) {
+          return source;
+        }
+      },
+      DOMPurify: {
+        sanitize(html) {
+          return html;
+        }
+      }
+    },
     console: { warn() {}, log() {} },
     byId,
     postJson(url, body) {
@@ -26787,7 +26908,7 @@ function pendingSendRoleClasses(node) {
 
 function pendingSendBubbleText(node) {
   const bubble = node.children.find((child) => child.className === 'agent-chat-bubble');
-  return bubble ? bubble.textContent : '';
+  return bubble ? agentChatBubbleMarkdownHtml(bubble) : '';
 }
 
 test('embedded Agent Chat shows no raw pending bubble while POST is in flight and reconciles server message text into a latest page message', async () => {
@@ -40915,7 +41036,18 @@ test('embedded Agent Chat binds local file links only from assistant metadata an
     localFiles: [file],
     settledForms: []
   });
-  assert.equal(user.children.find((node) => node.className === 'agent-chat-bubble').textContent, 'Read [Guide](docs/guide.md)');
+  const userBubble = user.children.find((node) => node.className === 'agent-chat-bubble');
+  const userMarkdown = agentChatBubbleMarkdownNode(userBubble);
+  assert.ok(userMarkdown, 'user bubble must contain an agent-chat-markdown container');
+  assert.equal(sanitizeOptions.length, 2);
+  assert.equal(sanitizeOptions[1], undefined, 'user markdown must use the default-options sanitizer call');
+  const userAnchors = userMarkdown.querySelectorAll('a');
+  assert.ok(userAnchors.length > 0, 'user markdown must render anchors');
+  userAnchors.forEach((anchor) => {
+    assert.equal(anchor.getAttribute('data-local-file-id'), null);
+    assert.equal(anchor.getAttribute('data-agent-chat-local-href'), null);
+    assert.equal(String(anchor.className).includes('agent-chat-local-file-link'), false);
+  });
 
   sandbox.window.marked.parse = function () {
     return '<p><a href="file:///etc/passwd">Blocked</a></p>';
@@ -40939,7 +41071,7 @@ test('embedded Agent Chat binds local file links only from assistant metadata an
   assert.equal(compaction.includes('agentChatBindLocalFileLinks'), false);
   assert.equal((index.match(/agentChatBindLocalFileLinks\(/g) || []).length, 3, 'only assistant markdown containers bind local file links');
   assert.match(index, /textMarkdown\.innerHTML = TicketboxTicketLogic\.markdownHtml\(part\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(textMarkdown, message\.localFiles\);/);
-  assert.match(index, /container\.innerHTML = TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(container, message\.localFiles\);/);
+  assert.match(index, /markdown\.innerHTML = TicketboxTicketLogic\.markdownHtml\(message\.text, window\.marked, window\.DOMPurify, \{ ALLOWED_URI_REGEXP: TicketboxTicketLogic\.AGENT_CHAT_LOCAL_FILE_ALLOWED_URI_REGEXP \}\);\s*agentChatBindLocalFileLinks\(markdown, message\.localFiles\);/);
 });
 
 // Seam: embedded Agent Chat Model Picker functions, markup and CSS executed in a VM with fake DOM and stubbed network calls.
