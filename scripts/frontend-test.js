@@ -5413,6 +5413,7 @@ test('headerRefreshVisible is true on every tab except Remote', () => {
   assert.equal(logic.headerRefreshVisible(logic.TAB_DELETED), true);
   assert.equal(logic.headerRefreshVisible(logic.TAB_HOMES), true);
   assert.equal(logic.headerRefreshVisible(logic.TAB_AGENTS), true);
+  assert.equal(logic.headerRefreshVisible(logic.TAB_DIFF), true);
   assert.equal(logic.headerRefreshVisible(logic.TAB_REMOTE), false);
 });
 
@@ -16414,12 +16415,12 @@ test('narrow mobile layout disables double-tap zoom with touch-action manipulati
     );
   });
   const desktopTouchRules = parseCssRules(desktopCss(index)).filter((rule) => /touch-action/.test(rule.body));
+  const allowedTouchSelectors = ['main.agents-split #agents-split-handle', 'main.diff-mode .diff-split-handle'];
   desktopTouchRules.forEach((rule) => {
     rule.selectors.forEach((selector) => {
-      assert.equal(
-        selector,
-        'main.agents-split #agents-split-handle',
-        'desktop touch-action is allowed only on the split drag handle: ' + selector
+      assert.ok(
+        allowedTouchSelectors.includes(selector),
+        'desktop touch-action is allowed only on a split drag handle: ' + selector
       );
     });
   });
@@ -29510,7 +29511,7 @@ test('embedded Agent Chat Diff button is hidden for a draft chat, shown for a se
   assert.equal(harness.elements['agent-chat-diff'].hidden, false);
 });
 
-test('embedded Diff view markup provides Back, the Agent Chat selector, Refresh and distinct state areas without a header tab', () => {
+test('embedded Diff view markup provides quiet toolbar controls, branch value triggers and distinct state areas without a header tab', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   assert.equal(index.includes('id="tab-diff"'), false, 'Diff must not be a header tab');
   const start = index.indexOf('<section id="diff-view"');
@@ -29518,10 +29519,31 @@ test('embedded Diff view markup provides Back, the Agent Chat selector, Refresh 
   const end = index.indexOf('</section>', start);
   const view = index.slice(start, end + '</section>'.length);
   assert.match(view, /^<section id="diff-view" hidden>/);
-  assert.match(
-    view,
-    /<div class="filters diff-toolbar">\s*<button id="diff-back" type="button">Back<\/button>\s*<div class="diff-mode-switch" role="group" aria-label="Diff Mode">\s*<button id="diff-mode-normal" type="button" aria-pressed="true">Normal<\/button>\s*<button id="diff-mode-branch" type="button" aria-pressed="false">Branch<\/button>\s*<\/div>\s*<div id="diff-branch-controls" class="diff-branch-controls" hidden>\s*<label>Repository\s*<select id="diff-branch-repository"><\/select>\s*<\/label>\s*<label>Base Branch\s*<select id="diff-branch-base"><\/select>\s*<\/label>\s*<label>Target Branch\s*<select id="diff-branch-target"><\/select>\s*<\/label>\s*<\/div>\s*<button id="diff-refresh" type="button">Refresh<\/button>\s*<\/div>/
-  );
+  assert.match(view, /<div class="filters diff-toolbar">/);
+  assert.match(view, /<button id="diff-back" class="diff-back" type="button"><svg[^>]*aria-hidden="true"><polyline points="15 18 9 12 15 6"><\/polyline><\/svg><span>Back<\/span><\/button>/);
+  assert.match(view, /<div id="diff-mode-switch" class="diff-mode-switch" role="group" aria-label="Diff Mode">\s*<span class="diff-mode-thumb" aria-hidden="true"><\/span>/);
+  assert.match(view, /<button id="diff-mode-normal" type="button" aria-pressed="true"><svg[^>]*aria-hidden="true">[\s\S]*?<\/svg><span>Normal<\/span><\/button>/);
+  assert.match(view, /<button id="diff-mode-branch" type="button" aria-pressed="false"><svg[^>]*aria-hidden="true">[\s\S]*?<\/svg><span>Branch<\/span><\/button>/);
+  assert.match(view, /<div id="diff-branch-controls" class="diff-branch-controls" hidden>/);
+  ['repository', 'base', 'target'].forEach((key) => {
+    assert.match(
+      view,
+      new RegExp('<button id="diff-branch-' + key + '-trigger" class="diff-branch-trigger" type="button" data-key="' + key + '" aria-haspopup="listbox" aria-expanded="false" aria-label="[^"]+">')
+    );
+    assert.match(view, new RegExp('<span id="diff-branch-' + key + '-value" class="diff-branch-value"><\\/span>'));
+    assert.match(view, new RegExp('<div id="diff-branch-' + key + '-menu" class="diff-branch-menu" role="listbox" aria-label="[^"]+" hidden>'));
+    assert.match(view, new RegExp('<div id="diff-branch-' + key + '-options" class="diff-branch-options"><\\/div>'));
+  });
+  assert.match(view, /<span class="diff-branch-prefix">Repo<\/span>/);
+  assert.match(view, /<span class="diff-branch-prefix">Base<\/span>/);
+  assert.match(view, /<span class="diff-branch-prefix">Target<\/span>/);
+  assert.match(view, /<div class="diff-branch-menu-head">Repository<\/div>/);
+  assert.match(view, /<div class="diff-branch-menu-head">Base Branch<\/div>/);
+  assert.match(view, /<div class="diff-branch-menu-head">Target Branch<\/div>/);
+  assert.match(view, /<select id="diff-branch-repository" hidden><\/select>/);
+  assert.match(view, /<select id="diff-branch-base" hidden><\/select>/);
+  assert.match(view, /<select id="diff-branch-target" hidden><\/select>/);
+  assert.equal(view.includes('diff-refresh'), false, 'Diff toolbar must not have a Refresh button');
   assert.match(view, /<div id="diff-state" class="diff-state">/);
   assert.match(view, /<p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff\.<\/p>/);
   assert.match(view, /<p id="diff-loading" class="hint" hidden>Loading diff\.\.\.<\/p>/);
@@ -29540,22 +29562,34 @@ function makeAgentChatDiffHarness(indexSource, options) {
   function makeElement(id, tagName) {
     const listeners = {};
     const classes = new Set();
+    const styleProperties = {};
+    let capturedPointer = null;
+    let releasedPointer = null;
+    let classNameValue = '';
     let text = '';
+    const syncClassName = () => {
+      classNameValue = Array.from(classes).join(' ');
+    };
     const element = {
       id: id || '',
       tagName: String(tagName || 'div').toUpperCase(),
       children: [],
       attributes: {},
-      className: '',
       title: '',
       hidden: false,
       disabled: false,
       value: '',
       colSpan: undefined,
-      style: {},
+      clientWidth: config.clientWidth === undefined ? 1200 : config.clientWidth,
+      scrollTop: 0,
+      style: {
+        setProperty(name, value) { styleProperties[name] = String(value); },
+        removeProperty(name) { delete styleProperties[name]; },
+        getPropertyValue(name) { return Object.prototype.hasOwnProperty.call(styleProperties, name) ? styleProperties[name] : ''; }
+      },
       classList: {
-        add(name) { classes.add(name); },
-        remove(name) { classes.delete(name); },
+        add(name) { classes.add(name); syncClassName(); },
+        remove(name) { classes.delete(name); syncClassName(); },
         toggle(name, force) {
           if (force === undefined) {
             if (classes.has(name)) {
@@ -29563,6 +29597,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
             } else {
               classes.add(name);
             }
+            syncClassName();
             return classes.has(name);
           }
           if (force) {
@@ -29570,6 +29605,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
           } else {
             classes.delete(name);
           }
+          syncClassName();
           return classes.has(name);
         },
         contains(name) { return classes.has(name); }
@@ -29594,14 +29630,40 @@ function makeAgentChatDiffHarness(indexSource, options) {
         listeners[type].push(handler);
       },
       dispatchEvent(type, event) {
-        (listeners[type] || []).forEach((handler) => handler(event || { target: element }));
+        const evt = event || {};
+        if (!evt.target) {
+          evt.target = element;
+        }
+        (listeners[type] || []).forEach((handler) => handler(evt));
+        return evt;
       },
       click() {
         element.dispatchEvent('click', { target: element });
       },
-      focus() {},
+      focus() {
+        element.focused = true;
+      },
+      setPointerCapture(pointerId) {
+        capturedPointer = pointerId;
+      },
+      hasPointerCapture(pointerId) {
+        return capturedPointer === pointerId && releasedPointer !== pointerId;
+      },
+      releasePointerCapture(pointerId) {
+        releasedPointer = pointerId;
+      },
       querySelectorAll() { return []; }
     };
+    Object.defineProperty(element, 'className', {
+      get() {
+        return classNameValue;
+      },
+      set(value) {
+        classNameValue = String(value);
+        classes.clear();
+        classNameValue.split(/\s+/).filter(Boolean).forEach((name) => classes.add(name));
+      }
+    });
     Object.defineProperty(element, 'textContent', {
       get() {
         return element.children.length > 0
@@ -29620,6 +29682,38 @@ function makeAgentChatDiffHarness(indexSource, options) {
       elements[id] = makeElement(id, 'div');
     }
     return elements[id];
+  };
+  const storage = Object.assign({}, config.storage || {});
+  const localStorageRef = {
+    getItem(key) {
+      return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null;
+    },
+    setItem(key, value) {
+      storage[key] = String(value);
+    },
+    removeItem(key) {
+      delete storage[key];
+    }
+  };
+  const documentListeners = {};
+  const body = makeElement('', 'body');
+  const documentRef = {
+    hidden: false,
+    body,
+    createElement(tagName) {
+      return makeElement('', tagName);
+    },
+    addEventListener(type, handler) {
+      if (!documentListeners[type]) {
+        documentListeners[type] = [];
+      }
+      documentListeners[type].push(handler);
+    },
+    dispatchEvent(type, event) {
+      const evt = event || {};
+      (documentListeners[type] || []).forEach((handler) => handler(evt));
+      return evt;
+    }
   };
   const requests = [];
   const warnings = [];
@@ -29651,7 +29745,28 @@ function makeAgentChatDiffHarness(indexSource, options) {
     'var agentSummary = null;',
     'var agentSummarySeq = 0;',
     'var homeState = { page: 1, size: 10, total: 0, maxNameLen: 0 };',
+    'var diffSplitPreferredWidth = null;',
+    'var diffSplitCollapsed = false;',
+    'var diffSplitLoaded = false;',
+    'var diffSplitDrag = null;',
+    'var diffSplitExpandedAt = 0;',
     extractEmbeddedFunction(indexSource, 'function newAgentChatDiffState() {'),
+    extractEmbeddedFunction(indexSource, 'function diffSplitLoad() {'),
+    extractEmbeddedFunction(indexSource, 'function diffSplitSidebarWidth(containerWidth) {'),
+    extractEmbeddedFunction(indexSource, 'function currentAgentChatDiffWorkbench() {'),
+    extractEmbeddedFunction(indexSource, 'function syncAgentChatDiffSplit(workbench, handle) {'),
+    extractEmbeddedFunction(indexSource, 'function applyAgentChatDiffSplitWidth(workbench, handle, width) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffRailStripNode(files) {'),
+    extractEmbeddedFunction(indexSource, 'function agentChatDiffSplitHandleNode() {'),
+    extractEmbeddedFunction(indexSource, 'function releaseAgentChatDiffSplitStatic(workbench) {'),
+    extractEmbeddedFunction(indexSource, 'function wireAgentChatDiffSplit(workbench, handle) {'),
+    extractEmbeddedFunction(indexSource, 'function onAgentChatDiffResize() {'),
+    extractEmbeddedFunction(indexSource, 'function closeAgentChatBranchMenus(exceptTriggerId) {'),
+    extractEmbeddedFunction(indexSource, 'function toggleAgentChatBranchMenu(key) {'),
+    extractEmbeddedFunction(indexSource, 'function selectAgentChatBranchOption(key, value) {'),
+    extractEmbeddedFunction(indexSource, 'function appendAgentChatBranchOption(container, key, value, label, selected) {'),
+    extractEmbeddedFunction(indexSource, 'function renderAgentChatBranchTrigger(key, title) {'),
+    extractEmbeddedFunction(indexSource, 'function initAgentChatDiffBranchControls() {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatDiffToolbar() {'),
     extractEmbeddedFunction(indexSource, 'function appendAgentChatDiffOption(select, value, label) {'),
     extractEmbeddedFunction(indexSource, 'function renderAgentChatBranchSelect(selectId, branches, selected, disabled) {'),
@@ -29678,6 +29793,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function onAgentChatBranchBranchChange(selectId, isBase) {'),
     extractEmbeddedFunction(indexSource, 'function openAgentChatDiff(sessionId) {'),
     extractEmbeddedFunction(indexSource, 'function backFromAgentChatDiff() {'),
+    extractEmbeddedFunction(indexSource, 'function refreshActiveTab() {'),
     extractEmbeddedFunction(indexSource, 'function renderTab() {'),
     extractEmbeddedFunction(indexSource, 'async function loadAgentsTab(options) {'),
     extractEmbeddedFunction(indexSource, 'async function switchTab(tab) {')
@@ -29689,7 +29805,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
     /byId\('diff-branch-repository'\)\.addEventListener\('change', function \(\) \{\s*onAgentChatBranchRepositoryChange\(\);\s*\}\);/,
     /byId\('diff-branch-base'\)\.addEventListener\('change', function \(\) \{\s*onAgentChatBranchBaseChange\(\);\s*\}\);/,
     /byId\('diff-branch-target'\)\.addEventListener\('change', function \(\) \{\s*onAgentChatBranchTargetChange\(\);\s*\}\);/,
-    /byId\('diff-refresh'\)\.addEventListener\('click', function \(\) \{\s*refreshAgentChatDiff\(\);\s*\}\);/,
+    /byId\('refresh'\)\.addEventListener\('click', refreshActiveTab\);/,
     /byId\('diff-retry'\)\.addEventListener\('click', function \(\) \{\s*retryAgentChatDiff\(\);\s*\}\);/
   ];
   wiringPatterns.forEach((pattern) => {
@@ -29697,6 +29813,7 @@ function makeAgentChatDiffHarness(indexSource, options) {
     assert.ok(match, 'missing Diff page event wiring ' + pattern);
     source.push(match[0]);
   });
+  source.push('initAgentChatDiffBranchControls();');
   const joinedSource = source.join('\n\n');
   const requestData = function (url) {
     requests.push(url);
@@ -29720,15 +29837,20 @@ function makeAgentChatDiffHarness(indexSource, options) {
   const sandbox = {
     TicketboxTicketLogic: logic,
     byId,
-    document: {
-      hidden: false,
-      createElement(tagName) {
-        return makeElement('', tagName);
-      }
-    },
+    document: documentRef,
     window: {
+      localStorage: localStorageRef,
       clearTimeout() {},
       setTimeout() { return 0; }
+    },
+    storageGet(key) {
+      return localStorageRef.getItem(key);
+    },
+    storageSet(key, value) {
+      localStorageRef.setItem(key, value);
+    },
+    storageRemove(key) {
+      localStorageRef.removeItem(key);
     },
     console: {
       warn() {
@@ -29777,12 +29899,22 @@ function makeAgentChatDiffHarness(indexSource, options) {
     sandbox,
     elements,
     byId,
+    document: documentRef,
+    body,
+    storage,
+    localStorage: localStorageRef,
     requests,
     warnings,
     errors,
     closedChat,
     openedChats,
     listLoads,
+    fire(element, type, event) {
+      return element.dispatchEvent(type, event);
+    },
+    fireDocument(type, event) {
+      return documentRef.dispatchEvent(type, event);
+    },
     async settle() {
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
@@ -29803,7 +29935,7 @@ test('embedded Diff page opens from Agent Chat with the selected chat, loads its
   assert.equal(harness.sandbox.state.tab, logic.TAB_DIFF);
   assert.equal(harness.elements['diff-view'].hidden, false);
   assert.equal(harness.elements['agents-view'].hidden, true);
-  assert.equal(harness.elements['refresh'].hidden, true);
+  assert.equal(harness.elements['refresh'].hidden, false, 'header Refresh stays visible on the Diff view');
   assert.equal(harness.elements['app-main'].classList.contains('diff-mode'), true);
   assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_a']);
   assert.equal(harness.elements['diff-loading'].hidden, true);
@@ -30000,7 +30132,6 @@ test('embedded Diff page Branch mode fetches the selected branch pair and render
   assert.equal(harness.elements['diff-loading'].hidden, false);
   assert.equal(harness.elements['diff-loading'].textContent, 'Loading diff...');
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
-  assert.equal(harness.elements['diff-refresh'].disabled, true);
   pendingDiff.resolve({
     files: [
       {
@@ -30024,12 +30155,12 @@ test('embedded Diff page Branch mode fetches the selected branch pair and render
   await harness.settle();
   assert.equal(harness.elements['diff-loading'].hidden, true);
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
-  assert.equal(harness.elements['diff-refresh'].disabled, false);
   const root = harness.elements['diff-files'];
   assert.equal(root.hidden, false);
   const workbench = root.children[0];
-  assert.equal(workbench.className, 'diff-workbench');
-  const fileNodes = flattenFakeDom(workbench.children[1]);
+  assert.equal(workbench.className, 'diff-workbench is-collapsible');
+  assert.equal(workbench.children[1].className, 'diff-split-handle');
+  const fileNodes = flattenFakeDom(workbench.children[2]);
   assert.equal(fileNodes.find((node) => node.className === 'diff-file-path').textContent, 'src/app.js');
   assert.equal(fileNodes.find((node) => node.className === 'diff-file-status').textContent, 'Modified');
   assert.equal(fileNodes.find((node) => node.className === 'diff-card-add').textContent, '+2');
@@ -30037,7 +30168,7 @@ test('embedded Diff page Branch mode fetches the selected branch pair and render
   const rows = flattenFakeDom(workbench.children[0]).filter((node) => node.className.includes('diff-tree-file'));
   assert.equal(rows.length, 2);
   rows[1].click();
-  const nextNodes = flattenFakeDom(root.children[0].children[1]);
+  const nextNodes = flattenFakeDom(root.children[0].children[2]);
   assert.equal(nextNodes.find((node) => node.className === 'diff-file-path').textContent, 'logo.png');
   assert.equal(nextNodes.find((node) => node.className === 'diff-card-note').textContent, 'No patch available for this file.');
 });
@@ -30112,7 +30243,7 @@ test('embedded Diff page Branch mode remembers selections per repository while o
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, false);
 });
 
-test('embedded Diff page Branch mode Refresh reloads repositories and branches, keeps valid selections and refetches the branch diff', async () => {
+test('embedded Diff page Branch mode header Refresh reloads repositories and branches, keeps valid selections and refetches the branch diff', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   let repositoriesCalls = 0;
   let branchCalls = 0;
@@ -30152,11 +30283,10 @@ test('embedded Diff page Branch mode Refresh reloads repositories and branches, 
   await harness.settle();
   assert.equal(harness.elements['diff-empty'].hidden, false);
 
-  harness.elements['diff-refresh'].click();
-  harness.elements['diff-refresh'].click();
+  harness.elements['refresh'].click();
+  harness.elements['refresh'].click();
   await harness.settle();
   assert.equal(repositoriesCalls, 2, 'Refresh must guard against duplicate in-flight reloads');
-  assert.equal(harness.elements['diff-refresh'].disabled, true);
   assert.equal(harness.elements['diff-loading'].hidden, false);
   assert.equal(harness.elements['diff-loading'].textContent, 'Loading repositories...');
   assert.equal(harness.elements['diff-branch-controls'].hidden, true);
@@ -30166,7 +30296,6 @@ test('embedded Diff page Branch mode Refresh reloads repositories and branches, 
   await harness.settle();
   assert.equal(harness.elements['diff-loading'].hidden, true);
   assert.equal(harness.elements['diff-branch-controls'].hidden, false);
-  assert.equal(harness.elements['diff-refresh'].disabled, false);
   assert.equal(base.value, 'main');
   assert.equal(target.value, 'feature');
   assert.equal(repositoriesCalls, 2);
@@ -30178,7 +30307,7 @@ test('embedded Diff page Branch mode Refresh reloads repositories and branches, 
   );
 });
 
-test('embedded Diff page Branch mode Refresh clears vanished branches and repositories and does not fetch an incomplete pair', async () => {
+test('embedded Diff page Branch mode header Refresh clears vanished branches and repositories and does not fetch an incomplete pair', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   let repositoriesCalls = 0;
   let branchCalls = 0;
@@ -30231,7 +30360,7 @@ test('embedded Diff page Branch mode Refresh clears vanished branches and reposi
   await harness.settle();
   assert.equal(branchCalls, 1);
 
-  harness.elements['diff-refresh'].click();
+  harness.elements['refresh'].click();
   await harness.settle();
   assert.equal(base.value, 'main');
   assert.equal(target.value, '');
@@ -30253,7 +30382,7 @@ test('embedded Diff page Branch mode Refresh clears vanished branches and reposi
   await harness.settle();
   assert.equal(branchCalls, 3);
 
-  harness.elements['diff-refresh'].click();
+  harness.elements['refresh'].click();
   await harness.settle();
   assert.equal(repository.value, '/repo-a');
   assert.equal(base.value, 'main');
@@ -30265,7 +30394,7 @@ test('embedded Diff page Branch mode Refresh clears vanished branches and reposi
   );
   assert.equal(branchCalls, 4);
 
-  harness.elements['diff-refresh'].click();
+  harness.elements['refresh'].click();
   await harness.settle();
   const callsAfterRefresh = branchCalls;
   repository.value = '/repo-b';
@@ -30373,7 +30502,6 @@ test('embedded Diff page Branch mode shows the no-repository hint and the neutra
   assert.equal(noRepos.elements['diff-branch-incomplete'].hidden, true);
   assert.equal(noRepos.elements['diff-empty'].hidden, true);
   assert.equal(noRepos.elements['diff-files'].hidden, true);
-  assert.equal(noRepos.elements['diff-refresh'].disabled, false);
   assert.equal(noRepos.requests.length, 2);
   assert.equal(noRepos.elements['diff-branch-repository'].value, '');
   assert.equal(noRepos.elements['diff-branch-base'].disabled, true);
@@ -30718,24 +30846,191 @@ test('embedded Diff page Branch mode Retry guards against duplicate in-flight re
   assert.equal(harness.elements['diff-empty'].hidden, false);
 });
 
-test('embedded Diff page styles the Normal/Branch switch and branch controls in the toolbar and narrow layout', () => {
+test('embedded Diff page styles the collapsible split grid, slide handle, collapsed strip and no-animation guards', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.match(index, /\.diff-mode-switch \{ display: inline-flex; align-items: center; gap: 4px; \}/);
-  assert.match(
-    index,
-    /\.diff-mode-switch button\[aria-pressed="true"\] \{[^}]*background: var\(--accent-bg\);[^}]*border-color: var\(--accent\);[^}]*color: var\(--accent-text\);[^}]*\}/
-  );
-  assert.match(index, /\.diff-branch-controls \{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; \}/);
-  assert.match(index, /\.diff-branch-controls\[hidden\] \{ display: none; \}/);
-  assert.match(index, /\.diff-branch-controls label \{ display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; \}/);
-  assert.match(
-    index,
-    /@media \(max-width: 48rem\) \{\s*\.diff-toolbar #diff-back \{ order: 1; \}\s*\.diff-toolbar \.diff-mode-switch \{ order: 2; \}\s*\.diff-toolbar #diff-refresh \{ order: 3; \}\s*\.diff-toolbar \.diff-branch-controls \{ order: 4; flex: 1 1 100%; \}/
-  );
-  assert.match(index, /main\.diff-mode \.diff-toolbar \{ flex: 0 0 auto; \}/);
+  const style = styleCss(index);
+  const bodyFor = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = style.match(new RegExp('(?:^|\\n)\\s*' + escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, 'missing CSS rule ' + selector);
+    return match[1].replace(/\s+/g, ' ');
+  };
+  const workbench = bodyFor('.diff-workbench');
+  assert.match(workbench, /display:\s*grid/);
+  assert.match(workbench, /grid-template-columns:\s*var\(--diff-sidebar-width, minmax\(8rem, 1fr\)\) 12px minmax\(0, 3fr\)/);
+  assert.match(workbench, /gap:\s*0/);
+  assert.match(workbench, /align-items:\s*start/);
+  assert.match(workbench, /min-width:\s*0/);
+  assert.match(bodyFor('.diff-workbench.is-collapsible'), /transition:\s*grid-template-columns 160ms ease/);
+  assert.match(bodyFor('.diff-workbench.is-collapsible.is-collapsed'), /grid-template-columns:\s*2\.25rem 12px minmax\(0, 1fr\)/);
+  assert.match(bodyFor('body.diff-split-dragging .diff-workbench.is-collapsible'), /transition:\s*none/);
+  assert.match(bodyFor('body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker, body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip'), /transition:\s*none/);
+  const staticRule = bodyFor('.diff-workbench.is-static, .diff-workbench.is-static .diff-split-handle, .diff-workbench.is-static .diff-tree-picker, .diff-workbench.is-static .diff-rail-strip');
+  assert.match(staticRule, /transition:\s*none/);
+  const draggingSelection = bodyFor('body.diff-split-dragging, body.diff-split-dragging *');
+  assert.match(draggingSelection, /user-select:\s*none/);
+  assert.match(draggingSelection, /-webkit-user-select:\s*none/);
+  assert.match(bodyFor('body.diff-split-dragging'), /cursor:\s*col-resize/);
+  assert.match(bodyFor('body.diff-split-dragging *'), /cursor:\s*col-resize !important/);
+  assert.match(bodyFor('.diff-split-handle'), /display:\s*none/);
+  const handle = bodyFor('main.diff-mode .diff-split-handle');
+  assert.match(handle, /display:\s*flex/);
+  assert.match(handle, /cursor:\s*col-resize/);
+  assert.match(handle, /touch-action:\s*none/);
+  assert.match(bodyFor('.diff-split-handle::before'), /width:\s*2px/);
+  assert.match(bodyFor('.diff-split-handle::before'), /height:\s*48px/);
+  assert.match(bodyFor('.diff-split-handle::before'), /background:\s*var\(--border\)/);
+  assert.match(bodyFor('.diff-split-handle:hover::before, .diff-split-handle:focus-visible::before, .diff-split-handle.is-dragging::before'), /width:\s*3px/);
+  assert.match(bodyFor('.diff-split-handle:hover::before, .diff-split-handle:focus-visible::before, .diff-split-handle.is-dragging::before'), /background:\s*var\(--accent\)/);
+  assert.match(bodyFor('.diff-split-handle:focus-visible'), /outline:\s*2px solid var\(--accent\)/);
+  assert.match(bodyFor('.diff-split-handle.is-dragging::before'), /height:\s*72px/);
+  const sidebar = bodyFor('main.diff-mode .diff-workbench.is-collapsible .diff-sidebar');
+  assert.match(sidebar, /position:\s*relative/);
+  assert.match(bodyFor('main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker'), /transition:\s*opacity 110ms ease 60ms/);
+  const collapsedPicker = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-tree-picker');
+  assert.match(collapsedPicker, /opacity:\s*0/);
+  assert.match(collapsedPicker, /pointer-events:\s*none/);
+  const rail = bodyFor('main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip');
+  assert.match(rail, /position:\s*absolute/);
+  assert.match(rail, /flex-direction:\s*column/);
+  assert.match(rail, /width:\s*2\.25rem/);
+  assert.match(rail, /background:\s*var\(--surface\)/);
+  assert.match(rail, /opacity:\s*0/);
+  assert.match(rail, /pointer-events:\s*none/);
+  assert.match(bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-rail-strip'), /opacity:\s*1/);
+  assert.match(bodyFor('.diff-rail-count'), /background:\s*var\(--badge-bg\)/);
+  assert.match(bodyFor('.diff-rail-count'), /border-radius:\s*999px/);
+  assert.match(bodyFor('.diff-rail-text'), /writing-mode:\s*vertical-rl/);
+  const collapsedHandle = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle');
+  assert.match(collapsedHandle, /cursor:\s*e-resize/);
+  const collapsedHandleBefore = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle::before');
+  assert.match(collapsedHandleBefore, /height:\s*34px/);
+  assert.match(collapsedHandleBefore, /background:\s*var\(--border-strong\)/);
+  const collapsedChevron = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle::after');
+  assert.match(collapsedChevron, /border-top:\s*1\.5px solid var\(--text-faint\)/);
+  assert.match(collapsedChevron, /transform:\s*rotate\(45deg\)/);
+  const narrow = styleCss(index);
+  assert.match(narrow, /@media \(max-width: 48rem\) \{[\s\S]*?\.diff-workbench \{ display: flex; flex-direction: column; gap: 12px; \}/);
+  assert.match(narrow, /\.diff-split-handle \{ display: none !important; \}/);
+  assert.match(narrow, /\.diff-rail-strip \{ display: none !important; \}/);
 });
 
-test('embedded Diff page Branch mode Refresh failure shows the repository error with Retry and Refresh still available', async () => {
+test('embedded Diff page styles the quiet toolbar, pill switch, branch value triggers and narrow layout', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const style = styleCss(index);
+  const bodyFor = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = style.match(new RegExp('(?:^|\\n)\\s*' + escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, 'missing CSS rule ' + selector);
+    return match[1].replace(/\s+/g, ' ');
+  };
+  assert.match(bodyFor('.diff-toolbar'), /display:\s*grid/);
+  assert.match(bodyFor('.diff-toolbar'), /grid-template-columns:\s*1fr auto 1fr/);
+  assert.match(bodyFor('.diff-toolbar'), /align-items:\s*center/);
+  assert.match(bodyFor('.diff-toolbar'), /gap:\s*8px 12px/);
+  const back = bodyFor('.diff-back');
+  assert.match(back, /grid-column:\s*1/);
+  assert.match(back, /justify-self:\s*start/);
+  assert.match(back, /border:\s*0/);
+  assert.match(back, /border-radius:\s*999px/);
+  assert.match(back, /background:\s*transparent/);
+  assert.match(back, /color:\s*var\(--text-muted\)/);
+  assert.match(bodyFor('.diff-back svg'), /width:\s*15px/);
+  assert.match(bodyFor('.diff-back:hover'), /background:\s*var\(--surface-alt\)/);
+  assert.match(bodyFor('.diff-back:active'), /background:\s*var\(--act-press\)/);
+  assert.match(bodyFor('.diff-back:focus-visible'), /outline:\s*2px solid var\(--accent\)/);
+  const mode = bodyFor('.diff-mode-switch');
+  assert.match(mode, /grid-column:\s*2/);
+  assert.match(mode, /justify-self:\s*center/);
+  assert.match(mode, /position:\s*relative/);
+  assert.match(mode, /display:\s*grid/);
+  assert.match(mode, /grid-template-columns:\s*1fr 1fr/);
+  assert.match(mode, /padding:\s*3px/);
+  assert.match(mode, /border:\s*1px solid var\(--border-soft\)/);
+  assert.match(mode, /border-radius:\s*999px/);
+  assert.match(mode, /background:\s*var\(--surface\)/);
+  const thumb = bodyFor('.diff-mode-thumb');
+  assert.match(thumb, /position:\s*absolute/);
+  assert.match(thumb, /top:\s*3px/);
+  assert.match(thumb, /bottom:\s*3px/);
+  assert.match(thumb, /left:\s*3px/);
+  assert.match(thumb, /width:\s*calc\(50% - 3px\)/);
+  assert.match(thumb, /background:\s*var\(--text\)/);
+  assert.match(thumb, /transition:\s*transform 190ms cubic-bezier\(\.3, \.7, \.4, 1\)/);
+  assert.match(bodyFor('.diff-mode-switch.is-branch .diff-mode-thumb'), /transform:\s*translateX\(100%\)/);
+  const modeButton = bodyFor('.diff-mode-switch button');
+  assert.match(modeButton, /position:\s*relative/);
+  assert.match(modeButton, /z-index:\s*1/);
+  assert.match(modeButton, /display:\s*inline-flex/);
+  assert.match(modeButton, /gap:\s*5px/);
+  assert.match(modeButton, /border:\s*0/);
+  assert.match(modeButton, /border-radius:\s*999px/);
+  assert.match(modeButton, /background:\s*transparent/);
+  assert.match(modeButton, /color:\s*var\(--text-muted\)/);
+  assert.match(bodyFor('.diff-mode-switch button svg'), /width:\s*13px/);
+  const activeMode = bodyFor('.diff-mode-switch button[aria-pressed="true"], .diff-mode-switch button[aria-pressed="true"]:hover');
+  assert.match(activeMode, /color:\s*var\(--surface\)/);
+  assert.match(activeMode, /font-weight:\s*600/);
+  assert.match(bodyFor('.diff-mode-switch button:focus-visible'), /outline:\s*2px solid var\(--accent\)/);
+  const controls = bodyFor('.diff-branch-controls');
+  assert.match(controls, /grid-column:\s*3/);
+  assert.match(controls, /justify-self:\s*end/);
+  assert.match(controls, /display:\s*flex/);
+  assert.match(controls, /flex-wrap:\s*wrap/);
+  assert.match(controls, /justify-content:\s*flex-end/);
+  assert.match(bodyFor('.diff-branch-controls[hidden]'), /display:\s*none/);
+  assert.match(bodyFor('.diff-branch-sep'), /width:\s*1px/);
+  assert.match(bodyFor('.diff-branch-item'), /position:\s*relative/);
+  const trigger = bodyFor('.diff-branch-trigger');
+  assert.match(trigger, /display:\s*inline-flex/);
+  assert.match(trigger, /align-items:\s*center/);
+  assert.match(trigger, /gap:\s*5px/);
+  assert.match(trigger, /height:\s*30px/);
+  assert.match(trigger, /border:\s*0/);
+  assert.match(trigger, /border-radius:\s*8px/);
+  assert.match(trigger, /background:\s*transparent/);
+  assert.match(trigger, /color:\s*var\(--text-muted\)/);
+  assert.match(bodyFor('.diff-branch-trigger:hover'), /background:\s*var\(--surface-alt\)/);
+  assert.match(bodyFor('.diff-branch-trigger[aria-expanded="true"]'), /background:\s*var\(--surface-alt\)/);
+  assert.match(bodyFor('.diff-branch-trigger:focus-visible'), /outline:\s*2px solid var\(--accent\)/);
+  assert.match(bodyFor('.diff-branch-prefix'), /color:\s*var\(--text-muted\)/);
+  assert.match(bodyFor('.diff-branch-value'), /color:\s*var\(--text\)/);
+  assert.match(bodyFor('.diff-branch-value'), /max-width:\s*10rem/);
+  assert.match(bodyFor('.diff-branch-trigger .diff-branch-chev'), /width:\s*12px/);
+  assert.match(bodyFor('.diff-branch-trigger .diff-branch-chev'), /color:\s*var\(--text-faint\)/);
+  const menu = bodyFor('.diff-branch-menu');
+  assert.match(menu, /position:\s*absolute/);
+  assert.match(menu, /top:\s*calc\(100% \+ 6px\)/);
+  assert.match(menu, /right:\s*0/);
+  assert.match(menu, /z-index:\s*40/);
+  assert.match(menu, /min-width:\s*12\.5rem/);
+  assert.match(menu, /border:\s*1px solid var\(--border\)/);
+  assert.match(menu, /border-radius:\s*8px/);
+  assert.match(menu, /background:\s*var\(--surface\)/);
+  assert.match(menu, /box-shadow:\s*0 8px 24px var\(--shadow\)/);
+  assert.match(bodyFor('.diff-branch-menu[hidden]'), /display:\s*none/);
+  assert.match(bodyFor('.diff-branch-menu-head'), /color:\s*var\(--text-muted\)/);
+  const option = bodyFor('.diff-branch-option');
+  assert.match(option, /display:\s*flex/);
+  assert.match(option, /gap:\s*8px/);
+  assert.match(option, /width:\s*100%/);
+  assert.match(option, /border:\s*0/);
+  assert.match(option, /border-radius:\s*6px/);
+  assert.match(option, /background:\s*transparent/);
+  assert.match(bodyFor('.diff-branch-option:hover'), /background:\s*var\(--surface-alt\)/);
+  const selected = bodyFor('.diff-branch-option.is-selected');
+  assert.match(selected, /background:\s*var\(--accent-bg\)/);
+  assert.match(selected, /color:\s*var\(--accent-text\)/);
+  assert.match(selected, /font-weight:\s*600/);
+  assert.match(bodyFor('.diff-branch-option-check'), /color:\s*var\(--accent\)/);
+  assert.match(index, /@media \(max-width: 48rem\) \{[\s\S]*?\.diff-toolbar \{ display: flex; flex-wrap: wrap; \}[\s\S]*?\.diff-toolbar #diff-back \{ order: 1; \}[\s\S]*?\.diff-toolbar \.diff-mode-switch \{ order: 2; margin-left: auto; \}[\s\S]*?\.diff-toolbar \.diff-branch-controls \{ order: 4; flex: 1 1 100%; justify-content: flex-start; \}[\s\S]*?\.diff-branch-value \{ max-width: 6rem; \}/);
+  assert.match(index, /main\.diff-mode \.diff-toolbar \{ flex: 0 0 auto; \}/);
+  assert.equal(index.includes('#diff-refresh'), false, 'diff toolbar refresh CSS must be removed');
+  assert.equal(index.includes('diff-refresh'), false, 'diff toolbar refresh markup, CSS and wiring must be removed');
+  assert.equal(index.includes('.diff-branch-controls label'), false, 'branch controls must not keep raw select label styles');
+});
+
+test('embedded Diff page Branch mode header Refresh failure shows the repository error with Retry still available', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   let repositoriesCalls = 0;
   let branchCalls = 0;
@@ -30773,13 +31068,12 @@ test('embedded Diff page Branch mode Refresh failure shows the repository error 
   target.dispatchEvent('change');
   await harness.settle();
   assert.equal(branchCalls, 1);
-  harness.elements['diff-refresh'].click();
+  harness.elements['refresh'].click();
   await harness.settle();
   assert.equal(repositoriesCalls, 2);
   assert.equal(harness.elements['diff-error-row'].hidden, false);
   assert.equal(harness.elements['diff-error'].textContent, 'git repository listing failed');
   assert.equal(harness.elements['diff-retry'].hidden, false);
-  assert.equal(harness.elements['diff-refresh'].disabled, false);
   assert.equal(harness.elements['diff-files'].hidden, true);
   assert.equal(harness.elements['diff-branch-controls'].hidden, true);
   assert.equal(harness.elements['diff-branch-incomplete'].hidden, true);
@@ -30793,7 +31087,7 @@ test('embedded Diff page Branch mode Refresh failure shows the repository error 
   assert.equal(harness.elements['diff-files'].hidden, false);
 });
 
-test('embedded Diff page Refresh button refetches the selected chat once', async () => {
+test('embedded Diff page header Refresh refetches the selected chat once', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatDiffHarness(index, {
     state: { tab: logic.TAB_AGENTS },
@@ -30803,10 +31097,375 @@ test('embedded Diff page Refresh button refetches the selected chat once', async
   });
   await harness.sandbox.openAgentChatDiff('ses_a');
   harness.requests.length = 0;
-  harness.elements['diff-refresh'].click();
+  harness.elements['refresh'].click();
   assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_a']);
   await harness.settle();
   assert.equal(harness.requests.length, 1, 'Refresh must refetch only the selected chat once');
+});
+
+test('embedded Diff page desktop workbench adds an accessible split handle, rail strip and drags width with persistence', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeAgentChatDiffHarness(index, {
+    requestData() {
+      return Promise.resolve({
+        files: [
+          { file: 'a.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+a' },
+          { file: 'b.txt', status: 'added', statusLabel: 'Added', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+b' }
+        ]
+      });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  const workbench = harness.elements['diff-files'].children[0];
+  assert.equal(workbench.children.length, 3, 'workbench must lay out sidebar, handle and pane');
+  const sidebar = workbench.children[0];
+  assert.equal(sidebar.children.length, 2, 'sidebar holds the tree picker and the collapsed rail strip');
+  const picker = sidebar.children[0];
+  assert.equal(picker.className, 'diff-tree-picker');
+  assert.equal(picker.getAttribute('inert'), null);
+  const rail = sidebar.children[1];
+  assert.equal(rail.className, 'diff-rail-strip');
+  assert.equal(rail.getAttribute('aria-hidden'), 'true');
+  assert.equal(flattenFakeDom(rail).find((node) => node.className === 'diff-rail-count').textContent, '2');
+  assert.equal(flattenFakeDom(rail).find((node) => node.className === 'diff-rail-text').textContent, 'Files');
+  const handle = workbench.children[1];
+  assert.equal(handle.className, 'diff-split-handle');
+  assert.equal(handle.id, 'diff-split-handle');
+  assert.equal(handle.getAttribute('role'), 'separator');
+  assert.equal(handle.getAttribute('aria-orientation'), 'vertical');
+  assert.equal(handle.getAttribute('aria-label'), 'Resize Changed Files Split');
+  assert.equal(handle.title, 'Resize Changed Files Split');
+  assert.equal(handle.getAttribute('tabindex'), '0');
+  assert.equal(handle.getAttribute('aria-valuemin'), '128');
+  assert.equal(handle.getAttribute('aria-valuemax'), '868');
+  assert.equal(handle.getAttribute('aria-valuenow'), '297');
+  assert.equal(handle.getAttribute('aria-valuetext'), 'Expanded');
+  assert.equal(workbench.className.includes('is-collapsible'), true);
+  assert.equal(workbench.classList.contains('is-static'), false);
+  assert.equal(workbench.classList.contains('is-collapsed'), false);
+  assert.equal(workbench.style.getPropertyValue('--diff-sidebar-width'), '');
+
+  harness.fire(handle, 'pointerdown', { button: 0, pointerId: 1, clientX: 297 });
+  assert.equal(harness.body.classList.contains('diff-split-dragging'), true);
+  assert.equal(handle.classList.contains('is-dragging'), true);
+  harness.fire(handle, 'pointermove', { pointerId: 1, clientX: 397 });
+  assert.equal(workbench.style.getPropertyValue('--diff-sidebar-width'), '397px');
+  assert.equal(handle.getAttribute('aria-valuenow'), '397');
+  assert.equal(Object.prototype.hasOwnProperty.call(harness.storage, 'ticketbox.diff-split-width'), false);
+  harness.fire(handle, 'pointerup', { pointerId: 1, clientX: 397 });
+  assert.equal(harness.body.classList.contains('diff-split-dragging'), false);
+  assert.equal(handle.classList.contains('is-dragging'), false);
+  assert.equal(harness.storage['ticketbox.diff-split-width'], '397');
+  assert.equal(harness.storage['ticketbox.diff-split-collapsed'], '0');
+  assert.equal(handle.hasPointerCapture(1), false);
+});
+
+test('embedded Diff page split handle collapses at the left limit, expands by click, drag-right, keyboard and double-click and clamps', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const filesResponse = () => Promise.resolve({
+    files: [{ file: 'a.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+a' }]
+  });
+  const openWith = async (storage, width) => {
+    const harness = makeAgentChatDiffHarness(index, { storage, requestData: filesResponse });
+    await harness.sandbox.openAgentChatDiff('ses_a');
+    const workbench = harness.elements['diff-files'].children[0];
+    if (width !== undefined) {
+      workbench.clientWidth = width;
+    }
+    const handle = workbench.children[1];
+    return { harness, workbench, handle };
+  };
+  const keyEvent = (key) => ({ key, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } });
+
+  const collapse = await openWith({ 'ticketbox.diff-split-width': '480', 'ticketbox.diff-split-collapsed': '0' });
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '480px');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '480');
+  assert.equal(collapse.handle.getAttribute('aria-valuetext'), 'Expanded');
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 2, clientX: 480 });
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 2, clientX: 100 });
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '128px');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '128');
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 2, clientX: 100 });
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), true);
+  assert.equal(collapse.workbench.className.includes('is-collapsed'), true);
+  assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), '');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '1');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '480');
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '36');
+  assert.equal(collapse.handle.getAttribute('aria-valuemax'), '868');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '36');
+  assert.equal(collapse.handle.getAttribute('aria-valuetext'), 'Collapsed');
+  assert.equal(collapse.handle.getAttribute('aria-label'), 'Expand Changed Files Split');
+  assert.equal(collapse.handle.title, 'Expand Changed Files Split');
+
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 3, clientX: 36 });
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 3, clientX: 36 });
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), null);
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '480px');
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '128');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '480');
+  assert.equal(collapse.handle.getAttribute('aria-valuetext'), 'Expanded');
+  assert.equal(collapse.handle.title, 'Resize Changed Files Split');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '480');
+
+  const enter = keyEvent('Enter');
+  collapse.harness.fire(collapse.handle, 'keydown', enter);
+  assert.equal(enter.prevented, true);
+  assert.equal(enter.stopped, true);
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), true);
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '1');
+  const space = keyEvent(' ');
+  collapse.harness.fire(collapse.handle, 'keydown', space);
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '480px');
+
+  collapse.harness.fire(collapse.handle, 'keydown', keyEvent('Enter'));
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 4, clientX: 36 });
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 50 });
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '128px');
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '128');
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 120 });
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '198px');
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 4, clientX: 120 });
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '198');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
+
+  collapse.harness.fire(collapse.handle, 'keydown', keyEvent('Enter'));
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 5, clientX: 36 });
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 5, clientX: 20 });
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 5, clientX: 20 });
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), true, 'drag left while collapsed must stay collapsed');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '1');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '198');
+
+  collapse.harness.fire(collapse.handle, 'dblclick', { preventDefault() {} });
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '198px');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '198', 'double-click collapsed must not reset stored width');
+  assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
+
+  const reset = await openWith({ 'ticketbox.diff-split-width': '480', 'ticketbox.diff-split-collapsed': '0' });
+  assert.equal(reset.workbench.style.getPropertyValue('--diff-sidebar-width'), '480px');
+  reset.harness.fire(reset.handle, 'dblclick', { preventDefault() {} });
+  assert.equal(reset.workbench.style.getPropertyValue('--diff-sidebar-width'), '');
+  assert.equal(reset.handle.getAttribute('aria-valuenow'), '297');
+  assert.equal(Object.prototype.hasOwnProperty.call(reset.harness.storage, 'ticketbox.diff-split-width'), false);
+
+  reset.harness.fire(reset.handle, 'pointerdown', { button: 0, pointerId: 6, clientX: 297 });
+  reset.harness.fire(reset.handle, 'pointermove', { pointerId: 6, clientX: 9000 });
+  assert.equal(reset.workbench.style.getPropertyValue('--diff-sidebar-width'), '868px');
+  assert.equal(reset.handle.getAttribute('aria-valuemax'), '868');
+  assert.equal(reset.handle.getAttribute('aria-valuenow'), '868');
+  reset.harness.fire(reset.handle, 'pointerup', { pointerId: 6, clientX: 9000 });
+  assert.equal(reset.harness.storage['ticketbox.diff-split-width'], '868');
+
+  const keyboard = await openWith({ 'ticketbox.diff-split-width': '400', 'ticketbox.diff-split-collapsed': '0' });
+  assert.equal(keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowRight')).prevented, true);
+  assert.equal(keyboard.workbench.style.getPropertyValue('--diff-sidebar-width'), '416px');
+  assert.equal(keyboard.harness.storage['ticketbox.diff-split-width'], '416');
+  keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowLeft'));
+  assert.equal(keyboard.workbench.style.getPropertyValue('--diff-sidebar-width'), '400px');
+  for (let i = 0; i < 25; i++) {
+    keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowLeft'));
+  }
+  assert.equal(keyboard.workbench.style.getPropertyValue('--diff-sidebar-width'), '128px');
+  assert.equal(keyboard.handle.getAttribute('aria-valuenow'), '128');
+  assert.equal(keyboard.workbench.classList.contains('is-collapsed'), false, 'ArrowLeft at the minimum must not collapse');
+  assert.equal(keyboard.harness.storage['ticketbox.diff-split-width'], '128');
+  keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowRight'));
+  assert.equal(keyboard.workbench.style.getPropertyValue('--diff-sidebar-width'), '144px');
+  assert.equal(keyboard.harness.storage['ticketbox.diff-split-width'], '144');
+  keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('Enter'));
+  assert.equal(keyboard.workbench.classList.contains('is-collapsed'), true);
+  keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowLeft'));
+  assert.equal(keyboard.workbench.classList.contains('is-collapsed'), true, 'ArrowLeft while collapsed does nothing');
+  keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowRight'));
+  assert.equal(keyboard.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(keyboard.workbench.style.getPropertyValue('--diff-sidebar-width'), '144px');
+  assert.equal(keyboard.harness.storage['ticketbox.diff-split-collapsed'], '0');
+
+  const resized = await openWith({ 'ticketbox.diff-split-width': '600', 'ticketbox.diff-split-collapsed': '0' });
+  assert.equal(resized.workbench.style.getPropertyValue('--diff-sidebar-width'), '600px');
+  resized.workbench.clientWidth = 700;
+  resized.harness.sandbox.onAgentChatDiffResize();
+  assert.equal(resized.workbench.style.getPropertyValue('--diff-sidebar-width'), '368px');
+  assert.equal(resized.handle.getAttribute('aria-valuemax'), '368');
+  assert.equal(resized.handle.getAttribute('aria-valuenow'), '368');
+  assert.equal(resized.harness.storage['ticketbox.diff-split-width'], '600');
+  resized.workbench.clientWidth = 1200;
+  resized.harness.sandbox.onAgentChatDiffResize();
+  assert.equal(resized.workbench.style.getPropertyValue('--diff-sidebar-width'), '600px');
+  assert.equal(resized.handle.getAttribute('aria-valuenow'), '600');
+
+  const fallback = await openWith({ 'ticketbox.diff-split-width': 'not-a-number', 'ticketbox.diff-split-collapsed': '0' });
+  assert.equal(fallback.workbench.style.getPropertyValue('--diff-sidebar-width'), '');
+  assert.equal(fallback.handle.getAttribute('aria-valuenow'), '297');
+  assert.equal(fallback.handle.getAttribute('aria-valuetext'), 'Expanded');
+});
+
+test('embedded Diff page removes the per-view Refresh, tracks the mode thumb and header Refresh refreshes the diff', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.equal(index.includes('diff-refresh'), false, 'diff toolbar Refresh must be removed');
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return Promise.resolve({
+          repositories: [{ directory: '/repo-a', name: 'repo-a', branches: ['main', 'feature'] }]
+        });
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  assert.equal(harness.elements['refresh'].hidden, false, 'header Refresh must stay visible on the Diff view');
+  const modeSwitch = harness.elements['diff-mode-switch'];
+  assert.equal(modeSwitch.classList.contains('is-branch'), false);
+  assert.equal(harness.elements['diff-mode-normal'].getAttribute('aria-pressed'), 'true');
+  assert.equal(harness.elements['diff-mode-branch'].getAttribute('aria-pressed'), 'false');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  assert.equal(modeSwitch.classList.contains('is-branch'), true);
+  assert.equal(harness.elements['diff-mode-normal'].getAttribute('aria-pressed'), 'false');
+  assert.equal(harness.elements['diff-mode-branch'].getAttribute('aria-pressed'), 'true');
+  harness.elements['diff-mode-normal'].click();
+  await harness.settle();
+  assert.equal(modeSwitch.classList.contains('is-branch'), false);
+  assert.equal(harness.elements['diff-mode-normal'].getAttribute('aria-pressed'), 'true');
+  assert.equal(harness.elements['diff-mode-branch'].getAttribute('aria-pressed'), 'false');
+
+  harness.requests.length = 0;
+  harness.elements['refresh'].click();
+  await harness.settle();
+  assert.deepEqual(harness.requests, ['/ticket/agent-chats/diff?sessionId=ses_a']);
+});
+
+test('embedded Diff page Branch mode renders quiet value triggers, opens and closes menus and applies selections', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const pendingRepositories = deferredPromise();
+  const harness = makeAgentChatDiffHarness(index, {
+    state: { tab: logic.TAB_AGENTS },
+    requestData(url) {
+      if (url.indexOf('/ticket/agent-chats/diff/repositories?') === 0) {
+        return pendingRepositories.promise;
+      }
+      return Promise.resolve({ files: [] });
+    }
+  });
+  await harness.sandbox.openAgentChatDiff('ses_a');
+  harness.elements['diff-mode-branch'].click();
+  await harness.settle();
+  const repositoryTrigger = harness.elements['diff-branch-repository-trigger'];
+  const baseTrigger = harness.elements['diff-branch-base-trigger'];
+  const targetTrigger = harness.elements['diff-branch-target-trigger'];
+  assert.equal(repositoryTrigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(repositoryTrigger.disabled, true, 'triggers are disabled while repositories load');
+  assert.equal(baseTrigger.disabled, true);
+  assert.equal(targetTrigger.disabled, true);
+  pendingRepositories.resolve({
+    repositories: [
+      { directory: '/repo-a', name: 'repo-a', currentBranch: 'main', branches: ['alpha', 'main'] },
+      { directory: '/repo-b', name: 'repo-b', currentBranch: 'release', branches: ['main', 'release'] }
+    ]
+  });
+  await harness.settle();
+  assert.equal(harness.elements['diff-branch-controls'].hidden, false);
+  assert.equal(repositoryTrigger.disabled, false);
+  assert.equal(baseTrigger.disabled, false);
+  assert.equal(targetTrigger.disabled, false);
+  assert.equal(repositoryTrigger.getAttribute('aria-label'), 'Repository: repo-a');
+  assert.equal(repositoryTrigger.title, 'Repository: repo-a');
+  assert.equal(harness.elements['diff-branch-repository-value'].textContent, 'repo-a');
+  assert.equal(baseTrigger.getAttribute('aria-label'), 'Base Branch: Select Branch');
+  assert.equal(baseTrigger.title, 'Base Branch: Select Branch');
+  assert.equal(harness.elements['diff-branch-base-value'].textContent, 'Select Branch');
+  assert.equal(targetTrigger.getAttribute('aria-label'), 'Target Branch: main');
+  assert.equal(targetTrigger.title, 'Target Branch: main');
+  assert.equal(harness.elements['diff-branch-target-value'].textContent, 'main');
+  const repositoryMenu = harness.elements['diff-branch-repository-menu'];
+  const baseMenu = harness.elements['diff-branch-base-menu'];
+  assert.equal(repositoryMenu.hidden, true);
+  assert.equal(baseMenu.hidden, true);
+  const repoOptions = flattenFakeDom(harness.elements['diff-branch-repository-options'])
+    .filter((node) => node.getAttribute('role') === 'option');
+  assert.deepEqual(repoOptions.map((option) => option.getAttribute('data-value')), ['/repo-a', '/repo-b']);
+  assert.equal(repoOptions[0].getAttribute('aria-selected'), 'true');
+  assert.equal(repoOptions[1].getAttribute('aria-selected'), 'false');
+  assert.equal(repoOptions[0].classList.contains('is-selected'), true);
+  assert.equal(repoOptions[1].classList.contains('is-selected'), false);
+  assert.equal(repoOptions[0].children[1].textContent, 'repo-a');
+  assert.equal(repoOptions[1].children[1].textContent, 'repo-b');
+  assert.equal(repoOptions[0].children[0].textContent, '\u2713');
+  assert.equal(repoOptions[1].children[0].textContent, '');
+
+  repositoryTrigger.click();
+  assert.equal(repositoryTrigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(repositoryMenu.hidden, false);
+  baseTrigger.click();
+  assert.equal(repositoryTrigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(repositoryMenu.hidden, true);
+  assert.equal(baseTrigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(baseMenu.hidden, false);
+  const baseOptions = flattenFakeDom(harness.elements['diff-branch-base-options'])
+    .filter((node) => node.getAttribute('role') === 'option');
+  assert.deepEqual(baseOptions.map((option) => option.getAttribute('data-value')), ['', 'alpha', 'main']);
+  assert.equal(baseOptions[0].children[1].textContent, 'Select Branch');
+  assert.equal(baseOptions[1].getAttribute('aria-selected'), 'false');
+  const escape = { key: 'Escape', preventDefault() {}, stopPropagation() {} };
+  harness.fireDocument('keydown', escape);
+  assert.equal(baseTrigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(baseMenu.hidden, true);
+  assert.equal(baseTrigger.focused, true);
+
+  baseTrigger.click();
+  harness.fireDocument('pointerdown', { target: { closest() { return null; } } });
+  assert.equal(baseMenu.hidden, true);
+  baseTrigger.click();
+  harness.fireDocument('pointerdown', { target: { closest() { return {}; } } });
+  assert.equal(baseMenu.hidden, false, 'pointerdown inside the branch item keeps the menu open');
+  baseTrigger.click();
+
+  repositoryTrigger.click();
+  const latestRepoOptions = flattenFakeDom(harness.elements['diff-branch-repository-options'])
+    .filter((node) => node.getAttribute('role') === 'option');
+  latestRepoOptions[1].click();
+  await harness.settle();
+  assert.equal(harness.elements['diff-branch-repository'].value, '/repo-b');
+  assert.equal(harness.elements['diff-branch-repository-value'].textContent, 'repo-b');
+  assert.equal(repositoryTrigger.getAttribute('aria-label'), 'Repository: repo-b');
+  assert.equal(repositoryTrigger.title, 'Repository: repo-b');
+  assert.equal(repositoryTrigger.focused, true, 'selecting an option returns focus to the trigger');
+  assert.equal(harness.elements['diff-branch-base-value'].textContent, 'Select Branch');
+  assert.equal(harness.elements['diff-branch-target-value'].textContent, 'release');
+  assert.equal(repositoryTrigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(repositoryMenu.hidden, true);
+  assert.equal(harness.requests.length, 2, 'incomplete branch pair must not fetch a branch diff');
+
+  repositoryTrigger.click();
+  const refreshedOptions = flattenFakeDom(harness.elements['diff-branch-repository-options'])
+    .filter((node) => node.getAttribute('role') === 'option');
+  assert.equal(refreshedOptions[0].getAttribute('aria-selected'), 'false');
+  assert.equal(refreshedOptions[1].getAttribute('aria-selected'), 'true');
+  repositoryTrigger.click();
+  baseTrigger.click();
+  const latestBaseOptions = flattenFakeDom(harness.elements['diff-branch-base-options'])
+    .filter((node) => node.getAttribute('role') === 'option');
+  latestBaseOptions.find((option) => option.getAttribute('data-value') === 'main').click();
+  await harness.settle();
+  assert.equal(harness.elements['diff-branch-base'].value, 'main');
+  assert.equal(harness.elements['diff-branch-base-value'].textContent, 'main');
+  assert.equal(baseTrigger.getAttribute('aria-label'), 'Base Branch: main');
+  assert.equal(baseTrigger.focused, true, 'selecting a branch returns focus to the trigger');
+  assert.equal(baseMenu.hidden, true);
+  assert.equal(harness.requests.length, 3);
+  assert.equal(
+    harness.requests[2],
+    '/ticket/agent-chats/diff/branch?sessionId=ses_a&directory=%2Frepo-b&base=main&target=release'
+  );
 });
 
 test('embedded Diff page renders a desktop workbench with the changed-file tree and selected file diff pane', async () => {
@@ -30848,8 +31507,8 @@ test('embedded Diff page renders a desktop workbench with the changed-file tree 
   assert.equal(root.hidden, false);
   assert.equal(root.children.length, 1);
   const workbench = root.children[0];
-  assert.equal(workbench.className, 'diff-workbench');
-  assert.equal(workbench.children.length, 2);
+  assert.equal(workbench.className, 'diff-workbench is-collapsible');
+  assert.equal(workbench.children.length, 3);
   const sidebar = workbench.children[0];
   assert.equal(sidebar.className, 'diff-sidebar');
   assert.equal(sidebar.children[0].className, 'diff-tree-picker');
@@ -30860,7 +31519,8 @@ test('embedded Diff page renders a desktop workbench with the changed-file tree 
   assert.equal(rows[1].className, 'diff-tree-file');
   assert.equal(rows[1].getAttribute('aria-current'), null);
 
-  const pane = workbench.children[1];
+  assert.equal(workbench.children[1].className, 'diff-split-handle');
+  const pane = workbench.children[2];
   assert.equal(pane.className, 'diff-pane');
   assert.equal(pane.children.length, 1);
   const fileView = pane.children[0];
@@ -30892,7 +31552,7 @@ test('embedded Diff page renders a desktop workbench with the changed-file tree 
 
   sidebar.scrollTop = 160;
   rows[1].click();
-  const nextPane = root.children[0].children[1];
+  const nextPane = root.children[0].children[2];
   const nextSidebar = root.children[0].children[0];
   assert.equal(nextSidebar.scrollTop, 160, 'selecting a file must keep the sidebar scroll position');
   const nextNodes = flattenFakeDom(nextPane.children[0]);
@@ -31010,8 +31670,8 @@ test('embedded Diff page styles the desktop workbench and file view with existin
   assert.match(rule('.diff-files'), /min-width:\s*0/);
   const workbench = rule('.diff-workbench');
   assert.match(workbench, /display:\s*grid/);
-  assert.match(workbench, /grid-template-columns:\s*minmax\(220px, 1fr\) minmax\(0, 3fr\)/);
-  assert.match(workbench, /gap:\s*12px/);
+  assert.match(workbench, /grid-template-columns:\s*var\(--diff-sidebar-width, minmax\(8rem, 1fr\)\) 12px minmax\(0, 3fr\)/);
+  assert.match(workbench, /gap:\s*0/);
   assert.match(workbench, /align-items:\s*start/);
   assert.match(rule('.diff-sidebar'), /min-width:\s*0/);
   assert.match(rule('.diff-pane'), /min-width:\s*0/);
@@ -31056,7 +31716,6 @@ test('embedded Diff page styles the desktop workbench and file view with existin
   assert.match(note, /margin:\s*0/);
   assert.match(note, /color:\s*var\(--text-muted\)/);
   assert.match(rule('.diff-file-view .diff-wrap'), /border:\s*none/);
-  assert.match(rule('#diff-refresh'), /margin-left:\s*auto/);
   assert.equal(/\.diff-file-view\s+table\.diff-table\s*\{/.test(desktop), false, 'file view must reuse the existing diff-table styling');
   assert.match(rule('.diff-wrap table.diff-table'), /font-family:[^;]*monospace/);
 });
@@ -31104,7 +31763,6 @@ test('embedded Diff page shows idle, loading, neutral empty and distinct error s
   assert.equal(idle.elements['diff-empty'].hidden, true);
   assert.equal(idle.elements['diff-error-row'].hidden, true);
   assert.equal(idle.elements['diff-files'].hidden, true);
-  assert.equal(idle.elements['diff-refresh'].disabled, true);
 
   const pending = deferredPromise();
   const loading = makeAgentChatDiffHarness(index, {
@@ -31121,12 +31779,10 @@ test('embedded Diff page shows idle, loading, neutral empty and distinct error s
   assert.equal(loading.elements['diff-empty'].hidden, true);
   assert.equal(loading.elements['diff-error-row'].hidden, true);
   assert.equal(loading.elements['diff-files'].hidden, true);
-  assert.equal(loading.elements['diff-refresh'].disabled, true);
   pending.resolve({ files: [] });
   await opening;
   assert.equal(loading.elements['diff-loading'].hidden, true);
   assert.equal(loading.elements['diff-empty'].hidden, false);
-  assert.equal(loading.elements['diff-refresh'].disabled, false);
 
   const cases = [
     { code: 'AGENT_SERVICE_UNAVAILABLE', message: 'ignored', expected: 'OpenCode service is offline. Retry when the service is running.' },
@@ -31159,8 +31815,7 @@ test('embedded Diff page shows idle, loading, neutral empty and distinct error s
     assert.equal(harness.elements['diff-loading'].hidden, true);
     assert.equal(harness.elements['diff-empty'].hidden, true);
     assert.equal(harness.elements['diff-files'].hidden, true);
-    assert.equal(harness.elements['diff-refresh'].disabled, false);
-    harness.elements['diff-retry'].click();
+      harness.elements['diff-retry'].click();
     assert.equal(diffCalls, 2, 'Retry must refetch the selected chat');
     await harness.settle();
     assert.equal(harness.elements['diff-error-row'].hidden, true);
@@ -31168,9 +31823,9 @@ test('embedded Diff page shows idle, loading, neutral empty and distinct error s
   }
 });
 
-test('embedded Diff page adds no polling or SSE auto-refresh and hides the header Refresh on the Diff view', () => {
+test('embedded Diff page adds no polling or SSE auto-refresh and keeps the header Refresh on the Diff view', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  assert.equal(logic.headerRefreshVisible(logic.TAB_DIFF), false);
+  assert.equal(logic.headerRefreshVisible(logic.TAB_DIFF), true);
   const start = index.indexOf('function agentChatDiffFileNode(file, showBack) {');
   const end = index.indexOf('function onAgentChatEvent(event) {', start);
   assert.ok(start !== -1 && end !== -1, 'missing Diff page functions');
@@ -31287,6 +31942,95 @@ test('agentSplit width logic parses stored widths, snaps between rail and compac
   assert.equal(logic.agentSplitKeyboardWidth(36, 'ArrowRight', 500), 112);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'Enter', 1200), 352);
   assert.equal(logic.agentSplitKeyboardWidth(352, 'Tab', 1200), 352);
+});
+
+test('diffSplit logic parses widths, clamps bounds, collapses on release, expands, steps keys and reads flags', () => {
+  assert.equal(logic.DIFF_SPLIT_WIDTH_KEY, 'ticketbox.diff-split-width');
+  assert.equal(logic.DIFF_SPLIT_COLLAPSED_KEY, 'ticketbox.diff-split-collapsed');
+  assert.equal(logic.DIFF_SPLIT_MIN_SIDEBAR_PX, 128);
+  assert.equal(logic.DIFF_SPLIT_MIN_PANE_PX, 320);
+  assert.equal(logic.DIFF_SPLIT_HANDLE_GAP_PX, 12);
+  assert.equal(logic.DIFF_SPLIT_RAIL_WIDTH_PX, 36);
+  assert.equal(logic.DIFF_SPLIT_COLLAPSE_RELEASE_PX, 6);
+  assert.equal(logic.DIFF_SPLIT_KEYBOARD_STEP_PX, 16);
+  assert.equal(logic.DIFF_SPLIT_KEY_LEFT, 'ArrowLeft');
+  assert.equal(logic.DIFF_SPLIT_KEY_RIGHT, 'ArrowRight');
+  assert.equal(logic.DIFF_SPLIT_KEY_ENTER, 'Enter');
+  assert.equal(logic.DIFF_SPLIT_KEY_SPACE, ' ');
+  assert.equal(logic.DIFF_SPLIT_KEY_ESCAPE, 'Escape');
+  assert.equal(logic.DIFF_SPLIT_EXPAND_GUARD_MS, 400);
+  assert.deepEqual(logic.DIFF_BRANCH_KEYS, ['repository', 'base', 'target']);
+  assert.deepEqual(logic.DIFF_BRANCH_TITLES, ['Repository', 'Base Branch', 'Target Branch']);
+  assert.equal(logic.diffSplitStoredWidth('480'), 480);
+  assert.equal(logic.diffSplitStoredWidth(' 400 '), 400);
+  assert.equal(logic.diffSplitStoredWidth(420), 420);
+  assert.equal(logic.diffSplitStoredWidth('128'), 128);
+  assert.equal(logic.diffSplitStoredWidth('36'), 36);
+  ['', '   ', 'abc', '0', '-5', 'Infinity', 'NaN', NaN, null, undefined, Infinity].forEach((raw) => {
+    assert.equal(logic.diffSplitStoredWidth(raw), 0, 'stored width ' + String(raw));
+  });
+  assert.deepEqual(logic.diffSplitWidthBounds(1200), { min: 128, max: 868 });
+  assert.deepEqual(logic.diffSplitWidthBounds(700), { min: 128, max: 368 });
+  assert.deepEqual(logic.diffSplitWidthBounds(500), { min: 128, max: 168 });
+  assert.deepEqual(logic.diffSplitWidthBounds(400), { min: 128, max: 128 });
+  assert.deepEqual(logic.diffSplitWidthBounds(0), { min: 128, max: 128 });
+  assert.equal(logic.diffSplitDefaultWidth(1200), 297);
+  assert.equal(logic.diffSplitDefaultWidth(700), 172);
+  assert.equal(logic.diffSplitDefaultWidth(500), 128);
+  assert.equal(logic.diffSplitDefaultWidth(400), 128);
+  assert.equal(logic.diffSplitDefaultWidth(0), 128);
+  assert.equal(logic.diffSplitClampWidth(352, 1200), 352);
+  assert.equal(logic.diffSplitClampWidth(100, 1200), 128);
+  assert.equal(logic.diffSplitClampWidth(128, 1200), 128);
+  assert.equal(logic.diffSplitClampWidth(1000, 1200), 868);
+  assert.equal(logic.diffSplitClampWidth(480, 700), 368);
+  assert.equal(logic.diffSplitClampWidth(300, 500), 168);
+  assert.equal(logic.diffSplitClampWidth('bad', 1200), 128);
+  assert.equal(logic.diffSplitClampWidth(0, 1200), 128);
+  assert.equal(logic.diffSplitReleaseCollapses(128), true);
+  assert.equal(logic.diffSplitReleaseCollapses(127), true);
+  assert.equal(logic.diffSplitReleaseCollapses(0), true);
+  assert.equal(logic.diffSplitReleaseCollapses(-10), true);
+  assert.equal(logic.diffSplitReleaseCollapses(129), false);
+  assert.equal(logic.diffSplitReleaseCollapses(200), false);
+  assert.equal(logic.diffSplitReleaseCollapses('128'), true);
+  assert.equal(logic.diffSplitReleaseCollapses(NaN), false);
+  assert.equal(logic.diffSplitReleaseCollapses(null), false);
+  assert.equal(logic.diffSplitReleaseCollapses(undefined), false);
+  assert.equal(logic.diffSplitReleaseCollapses(''), false);
+  assert.equal(logic.diffSplitReleaseCollapses('abc'), false);
+  assert.equal(logic.diffSplitExpandWidth(400, 1200), 400);
+  assert.equal(logic.diffSplitExpandWidth('400', 1200), 400);
+  assert.equal(logic.diffSplitExpandWidth(0, 1200), 297);
+  assert.equal(logic.diffSplitExpandWidth('bad', 1200), 297);
+  assert.equal(logic.diffSplitExpandWidth(1000, 1200), 868);
+  assert.equal(logic.diffSplitExpandWidth(100, 1200), 128);
+  assert.equal(logic.diffSplitExpandWidth(0, 700), 172);
+  assert.equal(logic.diffSplitExpandWidth(0, 400), 128);
+  assert.equal(logic.diffSplitExpandWidth(36, 1200), 128);
+  assert.equal(logic.diffSplitCollapsedFlag('1'), true);
+  assert.equal(logic.diffSplitCollapsedFlag('0'), false);
+  assert.equal(logic.diffSplitCollapsedFlag(null), false);
+  assert.equal(logic.diffSplitCollapsedFlag(''), false);
+  assert.equal(logic.diffSplitCollapsedFlag('true'), false);
+  assert.equal(logic.diffSplitCollapsedValue(true), '1');
+  assert.equal(logic.diffSplitCollapsedValue(false), '0');
+  assert.equal(logic.diffSplitCollapsedValue(undefined), '0');
+  assert.equal(logic.diffSplitKeyboardWidth(352, 'ArrowLeft', 1200), 336);
+  assert.equal(logic.diffSplitKeyboardWidth(352, 'ArrowRight', 1200), 368);
+  assert.equal(logic.diffSplitKeyboardWidth(144, 'ArrowLeft', 1200), 128);
+  assert.equal(logic.diffSplitKeyboardWidth(128, 'ArrowLeft', 1200), 128);
+  assert.equal(logic.diffSplitKeyboardWidth(128, 'ArrowRight', 1200), 144);
+  assert.equal(logic.diffSplitKeyboardWidth(868, 'ArrowRight', 1200), 868);
+  assert.equal(logic.diffSplitKeyboardWidth(36, 'ArrowLeft', 1200), 128);
+  assert.equal(logic.diffSplitKeyboardWidth(352, 'Enter', 1200), 352);
+  assert.equal(logic.diffSplitKeyboardWidth(352, 'Tab', 1200), 352);
+  assert.equal(logic.diffSplitKeyboardWidth(200, 'ArrowRight', 500), 168);
+});
+
+test('embedded Diff page sidebar width delegates to the shared diffSplitExpandWidth helper', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.match(index, /function diffSplitSidebarWidth\(containerWidth\) \{\s*return TicketboxTicketLogic\.diffSplitExpandWidth\(diffSplitPreferredWidth, containerWidth\);\s*\}/);
 });
 
 test('agentSplitWorkerLive marks only active or finishing Worker views', () => {

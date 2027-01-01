@@ -91,6 +91,22 @@
   var AGENT_SPLIT_KEYBOARD_STEP_PX = 16;
   var AGENT_SPLIT_KEY_LEFT = 'ArrowLeft';
   var AGENT_SPLIT_KEY_RIGHT = 'ArrowRight';
+  var DIFF_SPLIT_WIDTH_KEY = 'ticketbox.diff-split-width';
+  var DIFF_SPLIT_COLLAPSED_KEY = 'ticketbox.diff-split-collapsed';
+  var DIFF_SPLIT_MIN_SIDEBAR_PX = 128;
+  var DIFF_SPLIT_MIN_PANE_PX = 320;
+  var DIFF_SPLIT_HANDLE_GAP_PX = 12;
+  var DIFF_SPLIT_RAIL_WIDTH_PX = 36;
+  var DIFF_SPLIT_COLLAPSE_RELEASE_PX = 6;
+  var DIFF_SPLIT_KEYBOARD_STEP_PX = 16;
+  var DIFF_SPLIT_KEY_LEFT = 'ArrowLeft';
+  var DIFF_SPLIT_KEY_RIGHT = 'ArrowRight';
+  var DIFF_SPLIT_KEY_ENTER = 'Enter';
+  var DIFF_SPLIT_KEY_SPACE = ' ';
+  var DIFF_SPLIT_KEY_ESCAPE = 'Escape';
+  var DIFF_SPLIT_EXPAND_GUARD_MS = 400;
+  var DIFF_BRANCH_KEYS = ['repository', 'base', 'target'];
+  var DIFF_BRANCH_TITLES = ['Repository', 'Base Branch', 'Target Branch'];
   var AGENT_CHAT_ROLE_USER = 'user';
   var AGENT_CHAT_ROLE_ASSISTANT = 'assistant';
   var AGENT_CHAT_ROLE_COMPACTION = 'compaction';
@@ -1259,7 +1275,7 @@
   }
 
   function headerRefreshVisible(tab) {
-    return tab !== TAB_REMOTE && tab !== TAB_DIFF;
+    return tab !== TAB_REMOTE;
   }
 
   function agentChatCloseTmuxConfirm(sessionName) {
@@ -1867,6 +1883,86 @@
         return agentSplitClampWidth(AGENT_SPLIT_MIN_LEFT_PX, containerWidth);
       }
       return agentSplitClampWidth(current + AGENT_SPLIT_KEYBOARD_STEP_PX, containerWidth);
+    }
+    return current;
+  }
+
+  function diffSplitStoredWidth(raw) {
+    var text = typeof raw === 'number' ? String(raw) : (typeof raw === 'string' ? raw.trim() : '');
+    if (text === '') {
+      return 0;
+    }
+    var value = Number(text);
+    if (!isFinite(value) || value <= 0) {
+      return 0;
+    }
+    return value;
+  }
+
+  function diffSplitWidthBounds(containerWidth) {
+    var total = Number(containerWidth);
+    var min = DIFF_SPLIT_MIN_SIDEBAR_PX;
+    if (!isFinite(total) || total <= 0) {
+      return { min: min, max: min };
+    }
+    return {
+      min: min,
+      max: Math.max(min, total - DIFF_SPLIT_HANDLE_GAP_PX - DIFF_SPLIT_MIN_PANE_PX)
+    };
+  }
+
+  function diffSplitDefaultWidth(containerWidth) {
+    var bounds = diffSplitWidthBounds(containerWidth);
+    var total = Number(containerWidth);
+    if (!isFinite(total) || total <= 0) {
+      return bounds.min;
+    }
+    var width = Math.round((total - DIFF_SPLIT_HANDLE_GAP_PX) / 4);
+    return Math.min(bounds.max, Math.max(bounds.min, width));
+  }
+
+  function diffSplitClampWidth(width, containerWidth) {
+    var bounds = diffSplitWidthBounds(containerWidth);
+    var value = typeof width === 'number' ? width : Number(width);
+    if (!isFinite(value) || value <= 0) {
+      value = bounds.min;
+    }
+    return Math.min(bounds.max, Math.max(bounds.min, value));
+  }
+
+  function diffSplitReleaseCollapses(rawWidth) {
+    var value = typeof rawWidth === 'number' ? rawWidth : (typeof rawWidth === 'string' && rawWidth.trim() !== '' ? Number(rawWidth) : NaN);
+    return isFinite(value) && value <= DIFF_SPLIT_MIN_SIDEBAR_PX;
+  }
+
+  function diffSplitExpandWidth(storedWidth, containerWidth) {
+    var stored = diffSplitStoredWidth(storedWidth);
+    if (stored > 0) {
+      return Math.round(diffSplitClampWidth(stored, containerWidth));
+    }
+    return diffSplitDefaultWidth(containerWidth);
+  }
+
+  function diffSplitCollapsedFlag(raw) {
+    return raw === '1';
+  }
+
+  function diffSplitCollapsedValue(collapsed) {
+    return collapsed ? '1' : '0';
+  }
+
+  function diffSplitKeyboardWidth(currentWidth, key, containerWidth) {
+    var bounds = diffSplitWidthBounds(containerWidth);
+    var current = Math.round(diffSplitClampWidth(currentWidth, containerWidth));
+    if (key === DIFF_SPLIT_KEY_LEFT) {
+      var left = current - DIFF_SPLIT_KEYBOARD_STEP_PX;
+      if (left < bounds.min) {
+        return bounds.min;
+      }
+      return Math.round(diffSplitClampWidth(left, containerWidth));
+    }
+    if (key === DIFF_SPLIT_KEY_RIGHT) {
+      return Math.round(diffSplitClampWidth(current + DIFF_SPLIT_KEYBOARD_STEP_PX, containerWidth));
     }
     return current;
   }
@@ -7944,6 +8040,31 @@
     agentSplitIsRail: agentSplitIsRail,
     agentSplitClampWidth: agentSplitClampWidth,
     agentSplitKeyboardWidth: agentSplitKeyboardWidth,
+    DIFF_SPLIT_WIDTH_KEY: DIFF_SPLIT_WIDTH_KEY,
+    DIFF_SPLIT_COLLAPSED_KEY: DIFF_SPLIT_COLLAPSED_KEY,
+    DIFF_SPLIT_MIN_SIDEBAR_PX: DIFF_SPLIT_MIN_SIDEBAR_PX,
+    DIFF_SPLIT_MIN_PANE_PX: DIFF_SPLIT_MIN_PANE_PX,
+    DIFF_SPLIT_HANDLE_GAP_PX: DIFF_SPLIT_HANDLE_GAP_PX,
+    DIFF_SPLIT_RAIL_WIDTH_PX: DIFF_SPLIT_RAIL_WIDTH_PX,
+    DIFF_SPLIT_COLLAPSE_RELEASE_PX: DIFF_SPLIT_COLLAPSE_RELEASE_PX,
+    DIFF_SPLIT_KEYBOARD_STEP_PX: DIFF_SPLIT_KEYBOARD_STEP_PX,
+    DIFF_SPLIT_KEY_LEFT: DIFF_SPLIT_KEY_LEFT,
+    DIFF_SPLIT_KEY_RIGHT: DIFF_SPLIT_KEY_RIGHT,
+    DIFF_SPLIT_KEY_ENTER: DIFF_SPLIT_KEY_ENTER,
+    DIFF_SPLIT_KEY_SPACE: DIFF_SPLIT_KEY_SPACE,
+    DIFF_SPLIT_KEY_ESCAPE: DIFF_SPLIT_KEY_ESCAPE,
+    DIFF_SPLIT_EXPAND_GUARD_MS: DIFF_SPLIT_EXPAND_GUARD_MS,
+    DIFF_BRANCH_KEYS: DIFF_BRANCH_KEYS,
+    DIFF_BRANCH_TITLES: DIFF_BRANCH_TITLES,
+    diffSplitStoredWidth: diffSplitStoredWidth,
+    diffSplitWidthBounds: diffSplitWidthBounds,
+    diffSplitDefaultWidth: diffSplitDefaultWidth,
+    diffSplitClampWidth: diffSplitClampWidth,
+    diffSplitReleaseCollapses: diffSplitReleaseCollapses,
+    diffSplitExpandWidth: diffSplitExpandWidth,
+    diffSplitCollapsedFlag: diffSplitCollapsedFlag,
+    diffSplitCollapsedValue: diffSplitCollapsedValue,
+    diffSplitKeyboardWidth: diffSplitKeyboardWidth,
     agentSplitKindLetter: agentSplitKindLetter,
     agentSplitWorkerLive: agentSplitWorkerLive,
     agentSplitRailTooltip: agentSplitRailTooltip,

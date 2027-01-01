@@ -2356,28 +2356,59 @@
   .diff-table tr.ins td.code { background: var(--diff-ins-bg); }
   .diff-table tr.ins td.num { background: var(--diff-ins-num-bg); color: var(--diff-ins-num-text); }
   .diff-table tr.hunk td { background: var(--diff-hunk-bg); color: var(--text-muted); padding: 2px 8px; }
-  .diff-toolbar { margin-bottom: 12px; }
-  .diff-mode-switch { display: inline-flex; align-items: center; gap: 4px; }
-  .diff-mode-switch button[aria-pressed="true"] {
-    background: var(--accent-bg);
-    border-color: var(--accent);
-    color: var(--accent-text);
-    font-weight: 600;
-  }
-  .diff-branch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .diff-toolbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+  .diff-back { grid-column: 1; justify-self: start; display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 5px 11px 5px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
+  .diff-back svg { width: 15px; height: 15px; flex: none; }
+  .diff-back:hover { background: var(--surface-alt); color: var(--text); }
+  .diff-back:active { background: var(--act-press); color: var(--text); }
+  .diff-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .diff-mode-switch { grid-column: 2; justify-self: center; position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border: 1px solid var(--border-soft); border-radius: 999px; background: var(--surface); }
+  .diff-mode-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: var(--text); transition: transform 190ms cubic-bezier(.3, .7, .4, 1); }
+  .diff-mode-switch.is-branch .diff-mode-thumb { transform: translateX(100%); }
+  .diff-mode-switch button { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 13px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap; transition: color .16s ease; }
+  .diff-mode-switch button svg { width: 13px; height: 13px; flex: none; }
+  .diff-mode-switch button:hover { color: var(--text); }
+  .diff-mode-switch button[aria-pressed="true"], .diff-mode-switch button[aria-pressed="true"]:hover { color: var(--surface); font-weight: 600; }
+  .diff-mode-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .diff-branch-controls { grid-column: 3; justify-self: end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 2px; min-width: 0; }
   .diff-branch-controls[hidden] { display: none; }
-  .diff-branch-controls label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-  #diff-refresh { margin-left: auto; }
+  .diff-branch-sep { flex: none; width: 1px; height: 16px; background: var(--border-soft); margin: 0 2px; }
+  .diff-branch-item { position: relative; }
+  .diff-branch-trigger { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 7px 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font-size: 13px; white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
+  .diff-branch-trigger:hover { background: var(--surface-alt); color: var(--text); }
+  .diff-branch-trigger[aria-expanded="true"] { background: var(--surface-alt); color: var(--text); }
+  .diff-branch-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .diff-branch-prefix { color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
+  .diff-branch-value { color: var(--text); font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 10rem; }
+  .diff-branch-trigger .diff-branch-chev { width: 12px; height: 12px; flex: none; color: var(--text-faint); }
+  .diff-branch-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 12.5rem; max-width: min(18rem, calc(100vw - 24px)); padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px var(--shadow); }
+  .diff-branch-menu[hidden] { display: none; }
+  .diff-branch-menu-head { padding: 5px 8px 3px; color: var(--text-muted); font-size: 11px; font-weight: 600; }
+  .diff-branch-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; text-align: left; white-space: nowrap; }
+  .diff-branch-option:hover { background: var(--surface-alt); }
+  .diff-branch-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .diff-branch-option.is-selected { background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+  .diff-branch-option-check { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; color: var(--accent); }
+  .diff-branch-option-check svg { width: 13px; height: 13px; }
   .diff-state { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 12px; }
   .diff-state .hint { margin: 0; }
   .diff-files { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .diff-workbench {
     display: grid;
-    grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr);
-    gap: 12px;
+    grid-template-columns: var(--diff-sidebar-width, minmax(8rem, 1fr)) 12px minmax(0, 3fr);
+    gap: 0;
     align-items: start;
     min-width: 0;
   }
+  .diff-workbench.is-collapsible { transition: grid-template-columns 160ms ease; }
+  .diff-workbench.is-collapsible.is-collapsed { grid-template-columns: 2.25rem 12px minmax(0, 1fr); }
+  body.diff-split-dragging .diff-workbench.is-collapsible { transition: none; }
+  body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker, body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip { transition: none; }
+  .diff-workbench.is-static, .diff-workbench.is-static .diff-split-handle, .diff-workbench.is-static .diff-tree-picker, .diff-workbench.is-static .diff-rail-strip { transition: none; }
+  body.diff-split-dragging, body.diff-split-dragging * { user-select: none; -webkit-user-select: none; }
+  body.diff-split-dragging { cursor: col-resize; }
+  body.diff-split-dragging * { cursor: col-resize !important; }
+  .diff-split-handle { display: none; }
   .diff-sidebar { min-width: 0; }
   .diff-pane { min-width: 0; }
   @media (min-width: 48.0625rem) {
@@ -2411,6 +2442,54 @@
       overflow-y: auto;
       overscroll-behavior: contain;
     }
+    main.diff-mode .diff-workbench.is-collapsible .diff-sidebar { position: relative; overflow-x: hidden; }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-sidebar { overflow: hidden; }
+    main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker { transition: opacity 110ms ease 60ms; }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-tree-picker { opacity: 0; pointer-events: none; transition: opacity 80ms ease; }
+    main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 2.25rem;
+      min-height: 0;
+      padding: 10px 0;
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text-muted);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 60ms ease;
+    }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-rail-strip { opacity: 1; transition: opacity 140ms ease 100ms; }
+    .diff-rail-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--badge-bg); color: var(--text-muted); font-size: 10px; font-weight: 700; line-height: 1; }
+    .diff-rail-text { writing-mode: vertical-rl; font-size: 11px; font-weight: 600; letter-spacing: .03em; }
+    main.diff-mode .diff-split-handle {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      min-height: 0;
+      cursor: col-resize;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      outline: none;
+    }
+    .diff-split-handle::before { content: ""; width: 2px; height: 48px; border-radius: 999px; background: var(--border); transition: background-color .12s ease, width .12s ease; }
+    .diff-split-handle:hover::before, .diff-split-handle:focus-visible::before, .diff-split-handle.is-dragging::before { width: 3px; background: var(--accent); }
+    .diff-split-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+    .diff-split-handle.is-dragging::before { height: 72px; }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle { cursor: e-resize; }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle::before { height: 34px; background: var(--border-strong); border-radius: 999px; }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle::after { content: ""; width: 4px; height: 4px; margin-left: 3px; border-top: 1.5px solid var(--text-faint); border-right: 1.5px solid var(--text-faint); transform: rotate(45deg); }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle:hover::before, main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle:focus-visible::before, main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle.is-dragging::before { background: var(--accent); }
+    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle:hover::after, main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle:focus-visible::after, main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle.is-dragging::after { border-color: var(--accent); }
   }
   .diff-card-add { color: var(--diff-ins-num-text); }
   .diff-card-del { color: var(--diff-del-num-text); }
@@ -2506,10 +2585,14 @@
   .diff-file-breadcrumb { min-width: 0; overflow-wrap: anywhere; }
   .diff-file-view .diff-wrap { border: none; border-radius: 0; }
   @media (max-width: 48rem) {
+    .diff-workbench { display: flex; flex-direction: column; gap: 12px; }
+    .diff-split-handle { display: none !important; }
+    .diff-rail-strip { display: none !important; }
+    .diff-toolbar { display: flex; flex-wrap: wrap; }
     .diff-toolbar #diff-back { order: 1; }
-    .diff-toolbar .diff-mode-switch { order: 2; }
-    .diff-toolbar #diff-refresh { order: 3; }
-    .diff-toolbar .diff-branch-controls { order: 4; flex: 1 1 100%; }
+    .diff-toolbar .diff-mode-switch { order: 2; margin-left: auto; }
+    .diff-toolbar .diff-branch-controls { order: 4; flex: 1 1 100%; justify-content: flex-start; }
+    .diff-branch-value { max-width: 6rem; }
     .diff-file-view .diff-wrap table.diff-table { font-size: 13px; line-height: 22px; }
     .diff-file-view .diff-wrap table.diff-table td { height: 22px; }
   }
@@ -3281,23 +3364,52 @@
 
   <section id="diff-view" hidden>
     <div class="filters diff-toolbar">
-      <button id="diff-back" type="button">Back</button>
-      <div class="diff-mode-switch" role="group" aria-label="Diff Mode">
-        <button id="diff-mode-normal" type="button" aria-pressed="true">Normal</button>
-        <button id="diff-mode-branch" type="button" aria-pressed="false">Branch</button>
+      <button id="diff-back" class="diff-back" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg><span>Back</span></button>
+      <div id="diff-mode-switch" class="diff-mode-switch" role="group" aria-label="Diff Mode">
+        <span class="diff-mode-thumb" aria-hidden="true"></span>
+        <button id="diff-mode-normal" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="18" x2="14" y2="18"></line></svg><span>Normal</span></button>
+        <button id="diff-mode-branch" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>Branch</span></button>
       </div>
       <div id="diff-branch-controls" class="diff-branch-controls" hidden>
-        <label>Repository
-          <select id="diff-branch-repository"></select>
-        </label>
-        <label>Base Branch
-          <select id="diff-branch-base"></select>
-        </label>
-        <label>Target Branch
-          <select id="diff-branch-target"></select>
-        </label>
+        <div class="diff-branch-item">
+          <button id="diff-branch-repository-trigger" class="diff-branch-trigger" type="button" data-key="repository" aria-haspopup="listbox" aria-expanded="false" aria-label="Repository">
+            <span class="diff-branch-prefix">Repo</span>
+            <span id="diff-branch-repository-value" class="diff-branch-value"></span>
+            <svg class="diff-branch-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div id="diff-branch-repository-menu" class="diff-branch-menu" role="listbox" aria-label="Repository" hidden>
+            <div class="diff-branch-menu-head">Repository</div>
+            <div id="diff-branch-repository-options" class="diff-branch-options"></div>
+          </div>
+        </div>
+        <span class="diff-branch-sep" aria-hidden="true"></span>
+        <div class="diff-branch-item">
+          <button id="diff-branch-base-trigger" class="diff-branch-trigger" type="button" data-key="base" aria-haspopup="listbox" aria-expanded="false" aria-label="Base Branch">
+            <span class="diff-branch-prefix">Base</span>
+            <span id="diff-branch-base-value" class="diff-branch-value"></span>
+            <svg class="diff-branch-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div id="diff-branch-base-menu" class="diff-branch-menu" role="listbox" aria-label="Base Branch" hidden>
+            <div class="diff-branch-menu-head">Base Branch</div>
+            <div id="diff-branch-base-options" class="diff-branch-options"></div>
+          </div>
+        </div>
+        <span class="diff-branch-sep" aria-hidden="true"></span>
+        <div class="diff-branch-item">
+          <button id="diff-branch-target-trigger" class="diff-branch-trigger" type="button" data-key="target" aria-haspopup="listbox" aria-expanded="false" aria-label="Target Branch">
+            <span class="diff-branch-prefix">Target</span>
+            <span id="diff-branch-target-value" class="diff-branch-value"></span>
+            <svg class="diff-branch-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <div id="diff-branch-target-menu" class="diff-branch-menu" role="listbox" aria-label="Target Branch" hidden>
+            <div class="diff-branch-menu-head">Target Branch</div>
+            <div id="diff-branch-target-options" class="diff-branch-options"></div>
+          </div>
+        </div>
+        <select id="diff-branch-repository" hidden></select>
+        <select id="diff-branch-base" hidden></select>
+        <select id="diff-branch-target" hidden></select>
       </div>
-      <button id="diff-refresh" type="button">Refresh</button>
     </div>
     <div id="diff-state" class="diff-state">
       <p id="diff-idle" class="hint" hidden>Select an Agent Chat to view its diff.</p>
@@ -4107,6 +4219,11 @@
   var agentChatBreakpointTransfer = false;
   var agentSplitPreferredWidth = null;
   var agentSplitDrag = null;
+  var diffSplitPreferredWidth = null;
+  var diffSplitCollapsed = false;
+  var diffSplitLoaded = false;
+  var diffSplitDrag = null;
+  var diffSplitExpandedAt = 0;
   var agentSplitRailTooltipEl = null;
   var agentSplitRailTooltipRow = null;
   var agentSplitRailTooltipRestoreTitles = [];
@@ -11325,6 +11442,322 @@
     closeAgentChat();
   }
 
+  function diffSplitLoad() {
+    if (diffSplitLoaded) {
+      return;
+    }
+    diffSplitLoaded = true;
+    diffSplitPreferredWidth = TicketboxTicketLogic.diffSplitStoredWidth(storageGet(TicketboxTicketLogic.DIFF_SPLIT_WIDTH_KEY));
+    diffSplitCollapsed = TicketboxTicketLogic.diffSplitCollapsedFlag(storageGet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY));
+  }
+
+  function diffSplitSidebarWidth(containerWidth) {
+    return TicketboxTicketLogic.diffSplitExpandWidth(diffSplitPreferredWidth, containerWidth);
+  }
+
+  function currentAgentChatDiffWorkbench() {
+    var root = byId('diff-files');
+    if (!root || !root.children || root.children.length === 0) {
+      return null;
+    }
+    return root.children[0];
+  }
+
+  function syncAgentChatDiffSplit(workbench, handle) {
+    if (!workbench) {
+      return;
+    }
+    diffSplitLoad();
+    var collapsed = diffSplitCollapsed === true;
+    workbench.classList.toggle('is-collapsed', collapsed);
+    var sidebar = workbench.children && workbench.children.length > 0 ? workbench.children[0] : null;
+    var sidebarChildren = sidebar && sidebar.children ? sidebar.children : [];
+    for (var i = 0; i < sidebarChildren.length; i++) {
+      if (sidebarChildren[i] && sidebarChildren[i].className === 'diff-tree-picker') {
+        if (collapsed) {
+          sidebarChildren[i].setAttribute('inert', '');
+        } else {
+          sidebarChildren[i].removeAttribute('inert');
+        }
+        break;
+      }
+    }
+    var container = typeof workbench.clientWidth === 'number' ? workbench.clientWidth : 0;
+    var bounds = TicketboxTicketLogic.diffSplitWidthBounds(container);
+    var width = diffSplitSidebarWidth(container);
+    if (handle) {
+      var handleLabel = collapsed ? 'Expand Changed Files Split' : 'Resize Changed Files Split';
+      handle.setAttribute('aria-label', handleLabel);
+      handle.title = handleLabel;
+      handle.setAttribute('aria-valuemin', String(collapsed ? TicketboxTicketLogic.DIFF_SPLIT_RAIL_WIDTH_PX : TicketboxTicketLogic.DIFF_SPLIT_MIN_SIDEBAR_PX));
+      handle.setAttribute('aria-valuemax', String(Math.round(bounds.max)));
+      handle.setAttribute('aria-valuenow', String(Math.round(collapsed ? TicketboxTicketLogic.DIFF_SPLIT_RAIL_WIDTH_PX : width)));
+      handle.setAttribute('aria-valuetext', collapsed ? 'Collapsed' : 'Expanded');
+    }
+    if (container <= 0 || !workbench.style || typeof workbench.style.setProperty !== 'function') {
+      return;
+    }
+    if (diffSplitPreferredWidth > 0) {
+      workbench.style.setProperty('--diff-sidebar-width', width + 'px');
+    } else if (typeof workbench.style.removeProperty === 'function') {
+      workbench.style.removeProperty('--diff-sidebar-width');
+    }
+  }
+
+  function applyAgentChatDiffSplitWidth(workbench, handle, width) {
+    var applied = Math.round(width);
+    if (workbench && workbench.style && typeof workbench.style.setProperty === 'function') {
+      workbench.style.setProperty('--diff-sidebar-width', applied + 'px');
+    }
+    if (handle) {
+      var container = workbench && typeof workbench.clientWidth === 'number' ? workbench.clientWidth : 0;
+      var bounds = TicketboxTicketLogic.diffSplitWidthBounds(container);
+      handle.setAttribute('aria-valuemin', String(TicketboxTicketLogic.DIFF_SPLIT_MIN_SIDEBAR_PX));
+      handle.setAttribute('aria-valuemax', String(Math.round(bounds.max)));
+      handle.setAttribute('aria-valuenow', String(applied));
+    }
+  }
+
+  function agentChatDiffRailStripNode(files) {
+    var strip = document.createElement('div');
+    strip.className = 'diff-rail-strip';
+    strip.setAttribute('aria-hidden', 'true');
+    var count = document.createElement('span');
+    count.className = 'diff-rail-count';
+    count.textContent = String(files.length);
+    var label = document.createElement('span');
+    label.className = 'diff-rail-text';
+    label.textContent = files.length === 1 ? 'File' : 'Files';
+    strip.appendChild(count);
+    strip.appendChild(label);
+    return strip;
+  }
+
+  function agentChatDiffSplitHandleNode() {
+    var handle = document.createElement('div');
+    handle.id = 'diff-split-handle';
+    handle.className = 'diff-split-handle';
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('tabindex', '0');
+    return handle;
+  }
+
+  function releaseAgentChatDiffSplitStatic(workbench) {
+    var release = function () {
+      if (workbench && workbench.classList) {
+        workbench.classList.remove('is-static');
+      }
+    };
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(function () {
+        window.requestAnimationFrame(release);
+      });
+    } else {
+      release();
+    }
+  }
+
+  function wireAgentChatDiffSplit(workbench, handle) {
+    if (!workbench || !handle || typeof handle.addEventListener !== 'function') {
+      return;
+    }
+    syncAgentChatDiffSplit(workbench, handle);
+    releaseAgentChatDiffSplitStatic(workbench);
+    handle.addEventListener('pointerdown', function (event) {
+      if (event && typeof event.button === 'number' && event.button !== 0) {
+        return;
+      }
+      diffSplitLoad();
+      if (typeof handle.focus === 'function') {
+        handle.focus({ preventScroll: true });
+      }
+      var startWidth = diffSplitSidebarWidth(workbench.clientWidth);
+      diffSplitDrag = {
+        pointerId: event && typeof event.pointerId === 'number' ? event.pointerId : 0,
+        container: workbench.clientWidth,
+        startX: event && typeof event.clientX === 'number' ? event.clientX : 0,
+        startWidth: startWidth,
+        width: startWidth,
+        collapsed: diffSplitCollapsed === true,
+        wasCollapsed: diffSplitCollapsed === true,
+        moved: false,
+        atMin: false
+      };
+      if (typeof document !== 'undefined' && document.body && document.body.classList) {
+        document.body.classList.add('diff-split-dragging');
+      }
+      handle.classList.add('is-dragging');
+      if (typeof handle.setPointerCapture === 'function') {
+        try {
+          handle.setPointerCapture(diffSplitDrag.pointerId);
+        } catch (err) {
+          console.warn('Failed to set pointer capture', err);
+          handle.classList.remove('is-dragging');
+        }
+      }
+    });
+    handle.addEventListener('pointermove', function (event) {
+      if (!diffSplitDrag) {
+        return;
+      }
+      if (event && typeof event.pointerId === 'number' && diffSplitDrag.pointerId !== 0 && event.pointerId !== diffSplitDrag.pointerId) {
+        return;
+      }
+      var clientX = event && typeof event.clientX === 'number' ? event.clientX : diffSplitDrag.startX;
+      var dx = clientX - diffSplitDrag.startX;
+      if (diffSplitDrag.collapsed) {
+        if (dx <= -TicketboxTicketLogic.DIFF_SPLIT_COLLAPSE_RELEASE_PX) {
+          diffSplitDrag.moved = true;
+          return;
+        }
+        if (dx <= TicketboxTicketLogic.DIFF_SPLIT_COLLAPSE_RELEASE_PX) {
+          return;
+        }
+        diffSplitDrag.collapsed = false;
+        diffSplitDrag.moved = true;
+        diffSplitDrag.atMin = false;
+        diffSplitDrag.startX = clientX;
+        diffSplitDrag.startWidth = Math.round(TicketboxTicketLogic.diffSplitClampWidth(TicketboxTicketLogic.DIFF_SPLIT_MIN_SIDEBAR_PX, diffSplitDrag.container));
+        diffSplitDrag.width = diffSplitDrag.startWidth;
+        diffSplitPreferredWidth = diffSplitDrag.width;
+        diffSplitCollapsed = false;
+        syncAgentChatDiffSplit(workbench, handle);
+        return;
+      }
+      diffSplitDrag.moved = true;
+      var raw = diffSplitDrag.startWidth + dx;
+      diffSplitDrag.atMin = TicketboxTicketLogic.diffSplitReleaseCollapses(raw);
+      diffSplitDrag.width = Math.round(TicketboxTicketLogic.diffSplitClampWidth(raw, diffSplitDrag.container));
+      diffSplitPreferredWidth = diffSplitDrag.width;
+      applyAgentChatDiffSplitWidth(workbench, handle, diffSplitDrag.width);
+    });
+    function endDrag(event) {
+      if (!diffSplitDrag) {
+        return;
+      }
+      if (event && typeof event.pointerId === 'number' && diffSplitDrag.pointerId !== 0 && event.pointerId !== diffSplitDrag.pointerId) {
+        return;
+      }
+      var state = diffSplitDrag;
+      diffSplitDrag = null;
+      if (typeof document !== 'undefined' && document.body && document.body.classList) {
+        document.body.classList.remove('diff-split-dragging');
+      }
+      handle.classList.remove('is-dragging');
+      if (typeof handle.releasePointerCapture === 'function') {
+        try {
+          if (typeof handle.hasPointerCapture !== 'function' || handle.hasPointerCapture(state.pointerId)) {
+            handle.releasePointerCapture(state.pointerId);
+          }
+        } catch (err) {
+          console.warn('Failed to release pointer capture', err);
+          handle.classList.remove('is-dragging');
+        }
+      }
+      if (event && event.type === 'pointercancel') {
+        if (state.collapsed !== state.wasCollapsed) {
+          diffSplitCollapsed = state.wasCollapsed === true;
+          diffSplitPreferredWidth = TicketboxTicketLogic.diffSplitStoredWidth(storageGet(TicketboxTicketLogic.DIFF_SPLIT_WIDTH_KEY));
+          syncAgentChatDiffSplit(workbench, handle);
+          storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(diffSplitCollapsed));
+        }
+        return;
+      }
+      if (state.collapsed) {
+        if (!state.moved) {
+          diffSplitExpandedAt = Date.now();
+          diffSplitCollapsed = false;
+          syncAgentChatDiffSplit(workbench, handle);
+          storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(false));
+        }
+        return;
+      }
+      if (state.atMin) {
+        diffSplitPreferredWidth = TicketboxTicketLogic.diffSplitStoredWidth(storageGet(TicketboxTicketLogic.DIFF_SPLIT_WIDTH_KEY));
+        diffSplitCollapsed = true;
+        syncAgentChatDiffSplit(workbench, handle);
+        storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(true));
+        return;
+      }
+      if (state.moved) {
+        storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(false));
+        storageSet(TicketboxTicketLogic.DIFF_SPLIT_WIDTH_KEY, String(state.width));
+      }
+    }
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+    handle.addEventListener('keydown', function (event) {
+      var key = event ? event.key : '';
+      if (key === TicketboxTicketLogic.DIFF_SPLIT_KEY_ENTER || key === TicketboxTicketLogic.DIFF_SPLIT_KEY_SPACE) {
+        if (event && typeof event.preventDefault === 'function') {
+          event.preventDefault();
+        }
+        if (event && typeof event.stopPropagation === 'function') {
+          event.stopPropagation();
+        }
+        diffSplitCollapsed = diffSplitCollapsed !== true;
+        syncAgentChatDiffSplit(workbench, handle);
+        storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(diffSplitCollapsed));
+        return;
+      }
+      if (key !== TicketboxTicketLogic.DIFF_SPLIT_KEY_LEFT && key !== TicketboxTicketLogic.DIFF_SPLIT_KEY_RIGHT) {
+        return;
+      }
+      if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      if (event && typeof event.stopPropagation === 'function') {
+        event.stopPropagation();
+      }
+      if (diffSplitCollapsed) {
+        if (key === TicketboxTicketLogic.DIFF_SPLIT_KEY_RIGHT) {
+          diffSplitCollapsed = false;
+          syncAgentChatDiffSplit(workbench, handle);
+          storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(false));
+        }
+        return;
+      }
+      var container = workbench.clientWidth;
+      var current = diffSplitSidebarWidth(container);
+      var next = TicketboxTicketLogic.diffSplitKeyboardWidth(current, key, container);
+      if (next === current) {
+        return;
+      }
+      diffSplitPreferredWidth = next;
+      applyAgentChatDiffSplitWidth(workbench, handle, next);
+      storageSet(TicketboxTicketLogic.DIFF_SPLIT_WIDTH_KEY, String(next));
+    });
+    handle.addEventListener('dblclick', function (event) {
+      if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      if (diffSplitCollapsed) {
+        diffSplitExpandedAt = Date.now();
+        diffSplitCollapsed = false;
+        syncAgentChatDiffSplit(workbench, handle);
+        storageSet(TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_KEY, TicketboxTicketLogic.diffSplitCollapsedValue(false));
+        return;
+      }
+      if (Date.now() - diffSplitExpandedAt < TicketboxTicketLogic.DIFF_SPLIT_EXPAND_GUARD_MS) {
+        diffSplitExpandedAt = 0;
+        return;
+      }
+      diffSplitPreferredWidth = 0;
+      storageRemove(TicketboxTicketLogic.DIFF_SPLIT_WIDTH_KEY);
+      syncAgentChatDiffSplit(workbench, handle);
+    });
+  }
+
+  function onAgentChatDiffResize() {
+    var workbench = currentAgentChatDiffWorkbench();
+    if (!workbench) {
+      return;
+    }
+    var handle = workbench.children && workbench.children.length > 1 ? workbench.children[1] : null;
+    syncAgentChatDiffSplit(workbench, handle);
+  }
+
   function agentChatDiffTreeFileRow(file, selectedFile) {
     var row = document.createElement('button');
     row.type = 'button';
@@ -11470,11 +11903,15 @@
   }
 
   function agentChatDiffWorkbenchNode(files, selected) {
+    diffSplitLoad();
     var wrap = document.createElement('div');
-    wrap.className = 'diff-workbench';
+    wrap.id = 'diff-workbench';
+    wrap.className = 'diff-workbench is-collapsible is-static' + (diffSplitCollapsed ? ' is-collapsed' : '');
     var sidebar = document.createElement('aside');
     sidebar.className = 'diff-sidebar';
     sidebar.appendChild(agentChatDiffTreePickerNode(files, selected ? selected.file : ''));
+    sidebar.appendChild(agentChatDiffRailStripNode(files));
+    var handle = agentChatDiffSplitHandleNode();
     var pane = document.createElement('div');
     pane.className = 'diff-pane';
     if (selected) {
@@ -11486,14 +11923,172 @@
       pane.appendChild(hint);
     }
     wrap.appendChild(sidebar);
+    wrap.appendChild(handle);
     wrap.appendChild(pane);
     return wrap;
+  }
+
+  function closeAgentChatBranchMenus(exceptTriggerId) {
+    var keys = TicketboxTicketLogic.DIFF_BRANCH_KEYS;
+    for (var i = 0; i < keys.length; i++) {
+      var triggerId = 'diff-branch-' + keys[i] + '-trigger';
+      if (exceptTriggerId && triggerId === exceptTriggerId) {
+        continue;
+      }
+      var trigger = byId(triggerId);
+      var menu = byId('diff-branch-' + keys[i] + '-menu');
+      if (trigger) {
+        trigger.setAttribute('aria-expanded', 'false');
+      }
+      if (menu) {
+        menu.hidden = true;
+      }
+    }
+  }
+
+  function toggleAgentChatBranchMenu(key) {
+    var triggerId = 'diff-branch-' + key + '-trigger';
+    var trigger = byId(triggerId);
+    var menu = byId('diff-branch-' + key + '-menu');
+    if (!trigger || !menu || trigger.disabled === true) {
+      return;
+    }
+    var open = trigger.getAttribute('aria-expanded') === 'true';
+    closeAgentChatBranchMenus(triggerId);
+    trigger.setAttribute('aria-expanded', String(!open));
+    menu.hidden = open;
+  }
+
+  function selectAgentChatBranchOption(key, value) {
+    var select = byId('diff-branch-' + key);
+    if (!select || select.disabled === true) {
+      return Promise.resolve();
+    }
+    closeAgentChatBranchMenus();
+    select.value = value;
+    var keys = TicketboxTicketLogic.DIFF_BRANCH_KEYS;
+    var handlers = {};
+    handlers[keys[0]] = onAgentChatBranchRepositoryChange;
+    handlers[keys[1]] = onAgentChatBranchBaseChange;
+    handlers[keys[2]] = onAgentChatBranchTargetChange;
+    var handler = handlers[key];
+    var result = typeof handler === 'function' ? handler() : Promise.resolve();
+    var trigger = byId('diff-branch-' + key + '-trigger');
+    if (trigger && typeof trigger.focus === 'function') {
+      trigger.focus();
+    }
+    return result;
+  }
+
+  function appendAgentChatBranchOption(container, key, value, label, selected) {
+    var option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'diff-branch-option' + (selected ? ' is-selected' : '');
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(selected));
+    option.setAttribute('data-value', value);
+    var check = document.createElement('span');
+    check.className = 'diff-branch-option-check';
+    check.textContent = selected ? '\u2713' : '';
+    var text = document.createElement('span');
+    text.textContent = label;
+    option.appendChild(check);
+    option.appendChild(text);
+    option.addEventListener('click', function () {
+      selectAgentChatBranchOption(key, value);
+    });
+    container.appendChild(option);
+  }
+
+  function renderAgentChatBranchTrigger(key, title) {
+    var selectId = 'diff-branch-' + key;
+    var select = byId(selectId);
+    var trigger = byId(selectId + '-trigger');
+    var valueEl = byId(selectId + '-value');
+    var optionsEl = byId(selectId + '-options');
+    if (!select || !trigger || !valueEl || !optionsEl) {
+      return;
+    }
+    var selectedValue = select.value;
+    var selectedLabel = '';
+    var list = select.children || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].value === selectedValue) {
+        selectedLabel = list[i].textContent;
+      }
+    }
+    valueEl.textContent = selectedLabel;
+    trigger.disabled = select.disabled === true;
+    var accessibleLabel = title + ': ' + selectedLabel;
+    trigger.setAttribute('aria-label', accessibleLabel);
+    trigger.title = accessibleLabel;
+    optionsEl.textContent = '';
+    for (var j = 0; j < list.length; j++) {
+      var option = list[j];
+      appendAgentChatBranchOption(optionsEl, key, option.value, option.textContent, option.value === selectedValue);
+    }
+  }
+
+  function initAgentChatDiffBranchControls() {
+    var keys = TicketboxTicketLogic.DIFF_BRANCH_KEYS;
+    for (var i = 0; i < keys.length; i++) {
+      (function (key) {
+        var trigger = byId('diff-branch-' + key + '-trigger');
+        if (!trigger || typeof trigger.addEventListener !== 'function') {
+          return;
+        }
+        trigger.addEventListener('click', function () {
+          toggleAgentChatBranchMenu(key);
+        });
+        trigger.addEventListener('keydown', function (event) {
+          if (!event || event.key !== TicketboxTicketLogic.DIFF_SPLIT_KEY_ESCAPE) {
+            return;
+          }
+          closeAgentChatBranchMenus();
+          if (typeof trigger.focus === 'function') {
+            trigger.focus();
+          }
+        });
+      })(keys[i]);
+    }
+    document.addEventListener('pointerdown', function (event) {
+      var target = event ? event.target : null;
+      if (target && typeof target.closest === 'function' && target.closest('.diff-branch-item')) {
+        return;
+      }
+      closeAgentChatBranchMenus();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (!event || event.key !== TicketboxTicketLogic.DIFF_SPLIT_KEY_ESCAPE) {
+        return;
+      }
+      var open = null;
+      for (var i = 0; i < keys.length; i++) {
+        var trigger = byId('diff-branch-' + keys[i] + '-trigger');
+        if (trigger && trigger.getAttribute('aria-expanded') === 'true') {
+          open = trigger;
+          break;
+        }
+      }
+      if (!open) {
+        return;
+      }
+      closeAgentChatBranchMenus();
+      if (typeof open.focus === 'function') {
+        open.focus();
+      }
+    });
   }
 
   function renderAgentChatDiffToolbar() {
     var branchMode = diffState.mode === TicketboxTicketLogic.DIFF_MODE_BRANCH;
     byId('diff-mode-normal').setAttribute('aria-pressed', String(!branchMode));
     byId('diff-mode-branch').setAttribute('aria-pressed', String(branchMode));
+    var modeSwitch = byId('diff-mode-switch');
+    if (modeSwitch && modeSwitch.classList) {
+      modeSwitch.classList.toggle('is-branch', branchMode);
+    }
+    closeAgentChatBranchMenus();
     if (!branchMode) {
       byId('diff-branch-controls').hidden = true;
       return;
@@ -11515,6 +12110,9 @@
     var branches = selectedRepo ? selectedRepo.branches : [];
     renderAgentChatBranchSelect('diff-branch-base', branches, branch.base, loadingRepositories || !selectedRepo);
     renderAgentChatBranchSelect('diff-branch-target', branches, branch.target, loadingRepositories || !selectedRepo);
+    TicketboxTicketLogic.DIFF_BRANCH_KEYS.forEach(function (key, index) {
+      renderAgentChatBranchTrigger(key, TicketboxTicketLogic.DIFF_BRANCH_TITLES[index]);
+    });
   }
 
   function appendAgentChatDiffOption(select, value, label) {
@@ -11600,12 +12198,12 @@
     byId('diff-error-row').hidden = !hasError;
     byId('diff-retry').hidden = !hasError;
     byId('diff-retry').disabled = loading || !hasError;
-    byId('diff-refresh').disabled = loading || id === '';
     var filesRoot = byId('diff-files');
     var sidebarScrollTop = 0;
     if (!narrowMedia.matches && filesRoot.children.length > 0) {
       var previousWorkbench = filesRoot.children[0];
-      var previousSidebar = previousWorkbench && previousWorkbench.className === 'diff-workbench' &&
+      var previousSidebar = previousWorkbench && previousWorkbench.classList &&
+        previousWorkbench.classList.contains('diff-workbench') &&
         previousWorkbench.children.length > 0 ? previousWorkbench.children[0] : null;
       if (previousSidebar && typeof previousSidebar.scrollTop === 'number') {
         sidebarScrollTop = previousSidebar.scrollTop;
@@ -11625,6 +12223,7 @@
         var desktopSelected = TicketboxTicketLogic.agentChatDiffFindFile(files, diffState.selectedFile) || files[0];
         var workbench = agentChatDiffWorkbenchNode(files, desktopSelected);
         filesRoot.appendChild(workbench);
+        wireAgentChatDiffSplit(workbench, workbench.children[1]);
         if (sidebarScrollTop > 0 && workbench.children.length > 0) {
           workbench.children[0].scrollTop = sidebarScrollTop;
         }
@@ -19007,6 +19606,7 @@
     renderTicketTableHead();
     applyNarrowLayout();
     initAgentSplitHandle();
+    initAgentChatDiffBranchControls();
     document.addEventListener('contextmenu', function (event) {
       var target = event.target;
       if (target && target.closest && target.closest('input, textarea, [contenteditable="true"]')) {
@@ -19309,6 +19909,7 @@
     window.addEventListener('resize', autoGrowOpenFields);
     window.addEventListener('resize', updateTabFade);
     window.addEventListener('resize', onAgentSplitResize);
+    window.addEventListener('resize', onAgentChatDiffResize);
     var tabRail = document.querySelector('.tabs');
     if (tabRail) {
       tabRail.addEventListener('scroll', updateTabFade);
@@ -19622,7 +20223,6 @@
     byId('diff-branch-repository').addEventListener('change', function () { onAgentChatBranchRepositoryChange(); });
     byId('diff-branch-base').addEventListener('change', function () { onAgentChatBranchBaseChange(); });
     byId('diff-branch-target').addEventListener('change', function () { onAgentChatBranchTargetChange(); });
-    byId('diff-refresh').addEventListener('click', function () { refreshAgentChatDiff(); });
     byId('diff-retry').addEventListener('click', function () { retryAgentChatDiff(); });
     byId('agent-chat-retry').addEventListener('click', function () {
       if (agentChatState.terminalErrorMessage) {
