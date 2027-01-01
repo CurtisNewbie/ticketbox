@@ -3407,12 +3407,18 @@
       <label>Recurrence
         <select id="f-recurrence" name="recurrence"></select>
       </label>
+      <label id="f-recurrence-weekday-field" hidden>Weekday
+        <select id="f-recurrence-weekday" name="recurrenceWeekday"></select>
+      </label>
+      <label id="f-recurrence-monthday-field" hidden>Day of Month
+        <select id="f-recurrence-monthday" name="recurrenceMonthDay"></select>
+      </label>
       <div id="f-recurrence-window" class="recurrence-window" hidden>
-        <label>Window Start
-          <input id="f-recurrence-start" name="recurrenceWindowStart" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+        <label>Start Time
+          <input id="f-recurrence-start" name="recurrenceStartTime" type="time" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
         </label>
-        <label>Window End
-          <input id="f-recurrence-end" name="recurrenceWindowEnd" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+        <label>End Time
+          <input id="f-recurrence-end" name="recurrenceEndTime" type="time" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
         </label>
       </div>
       <label>Description
@@ -3476,7 +3482,9 @@
       </dl>
       <dl class="detail">
         <dt hidden>Recurrence</dt><dd id="v-recurrence" hidden></dd>
+        <dt hidden>Repeat Day</dt><dd id="v-recurrence-day" hidden></dd>
         <dt hidden>Recurrence Window</dt><dd id="v-recurrence-window" hidden></dd>
+        <dt hidden>Next Occurrence</dt><dd id="v-recurrence-next" hidden></dd>
       </dl>
       <div class="edit-form">
         <label>Status
@@ -3668,12 +3676,18 @@
         <label>Recurrence
           <select id="t-edit-recurrence"></select>
         </label>
+        <label id="t-edit-recurrence-weekday-field" hidden>Weekday
+          <select id="t-edit-recurrence-weekday"></select>
+        </label>
+        <label id="t-edit-recurrence-monthday-field" hidden>Day of Month
+          <select id="t-edit-recurrence-monthday"></select>
+        </label>
         <div id="t-edit-recurrence-window" class="recurrence-window" hidden>
-          <label>Window Start
-            <input id="t-edit-recurrence-start" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+          <label>Start Time
+            <input id="t-edit-recurrence-start" type="time" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
           </label>
-          <label>Window End
-            <input id="t-edit-recurrence-end" type="datetime-local" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
+          <label>End Time
+            <input id="t-edit-recurrence-end" type="time" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off">
           </label>
         </div>
       </div>
@@ -14901,22 +14915,48 @@
         select.appendChild(node);
       });
     });
+    ['f-recurrence-weekday', 't-edit-recurrence-weekday'].forEach(function (id) {
+      var select = byId(id);
+      select.textContent = '';
+      TicketboxTicketLogic.RECURRENCE_WEEKDAYS.forEach(function (day) {
+        var node = document.createElement('option');
+        node.value = String(day.value);
+        node.textContent = day.shortLabel;
+        select.appendChild(node);
+      });
+    });
+    ['f-recurrence-monthday', 't-edit-recurrence-monthday'].forEach(function (id) {
+      var select = byId(id);
+      select.textContent = '';
+      TicketboxTicketLogic.RECURRENCE_MONTH_DAYS.forEach(function (day) {
+        var node = document.createElement('option');
+        node.value = String(day);
+        node.textContent = String(day);
+        select.appendChild(node);
+      });
+    });
   }
 
-  function applyRecurrenceWindowDefaults(presetId, startId, endId) {
-    var values = TicketboxTicketLogic.recurrenceEnsureWindow(
+  function applyRecurrenceDefaults(presetId, weekdayId, monthDayId, startId, endId) {
+    var values = TicketboxTicketLogic.recurrenceEnsureSchedule(
       byId(presetId).value,
+      byId(weekdayId).value,
+      byId(monthDayId).value,
       byId(startId).value,
       byId(endId).value,
       Date.now()
     );
-    byId(startId).value = values.startLocal;
-    byId(endId).value = values.endLocal;
+    byId(weekdayId).value = values.recurrenceWeekday > 0 ? String(values.recurrenceWeekday) : '';
+    byId(monthDayId).value = values.recurrenceMonthDay > 0 ? String(values.recurrenceMonthDay) : '';
+    byId(startId).value = values.recurrenceStartTime;
+    byId(endId).value = values.recurrenceEndTime;
   }
 
-  function syncCreateRecurrenceState(defaultWindow) {
+  function syncCreateRecurrenceState(defaults) {
     var preset = byId('f-recurrence').value;
     var forced = TicketboxTicketLogic.recurrenceForcesDraft(preset);
+    byId('f-recurrence-weekday-field').hidden = preset !== 'weekly';
+    byId('f-recurrence-monthday-field').hidden = preset !== 'monthly';
     byId('f-recurrence-window').hidden = !forced;
     var trigger = byId('f-status-trigger');
     if (forced) {
@@ -14928,13 +14968,15 @@
       trigger.disabled = false;
       trigger.removeAttribute('aria-disabled');
     }
-    if (defaultWindow) {
-      applyRecurrenceWindowDefaults('f-recurrence', 'f-recurrence-start', 'f-recurrence-end');
+    if (defaults) {
+      applyRecurrenceDefaults('f-recurrence', 'f-recurrence-weekday', 'f-recurrence-monthday', 'f-recurrence-start', 'f-recurrence-end');
     }
   }
 
   function resetCreateRecurrenceControls() {
     byId('f-recurrence').value = '';
+    byId('f-recurrence-weekday').value = '';
+    byId('f-recurrence-monthday').value = '';
     byId('f-recurrence-start').value = '';
     byId('f-recurrence-end').value = '';
     syncCreateRecurrenceState(false);
@@ -15085,9 +15127,10 @@
   function ticketEditFields() {
     var recurrence = TicketboxTicketLogic.recurrencePayload(
       byId('t-edit-recurrence').value,
+      byId('t-edit-recurrence-weekday').value,
+      byId('t-edit-recurrence-monthday').value,
       byId('t-edit-recurrence-start').value,
-      byId('t-edit-recurrence-end').value,
-      openedTicket
+      byId('t-edit-recurrence-end').value
     );
     return {
       title: byId('t-edit-title').value,
@@ -15095,8 +15138,10 @@
       description: byId('t-edit-description').value,
       prioritized: byId('t-edit-prioritized').checked,
       recurrence: recurrence.recurrence,
-      recurrenceWindowStart: recurrence.recurrenceWindowStart,
-      recurrenceWindowEnd: recurrence.recurrenceWindowEnd
+      recurrenceWeekday: recurrence.recurrenceWeekday,
+      recurrenceMonthDay: recurrence.recurrenceMonthDay,
+      recurrenceStartTime: recurrence.recurrenceStartTime,
+      recurrenceEndTime: recurrence.recurrenceEndTime
     };
   }
 
@@ -15108,8 +15153,10 @@
         description: '',
         prioritized: false,
         recurrence: '',
-        recurrenceWindowStart: 0,
-        recurrenceWindowEnd: 0
+        recurrenceWeekday: 0,
+        recurrenceMonthDay: 0,
+        recurrenceStartTime: '',
+        recurrenceEndTime: ''
       };
     }
     return {
@@ -15118,8 +15165,10 @@
       description: openedTicket.description,
       prioritized: !!openedTicket.prioritized,
       recurrence: openedTicket.recurrence || '',
-      recurrenceWindowStart: openedTicket.recurrenceWindowStart || 0,
-      recurrenceWindowEnd: openedTicket.recurrenceWindowEnd || 0
+      recurrenceWeekday: openedTicket.recurrenceWeekday || 0,
+      recurrenceMonthDay: openedTicket.recurrenceMonthDay || 0,
+      recurrenceStartTime: openedTicket.recurrenceStartTime || '',
+      recurrenceEndTime: openedTicket.recurrenceEndTime || ''
     };
   }
 
@@ -15479,8 +15528,12 @@
     edit.prioritized = edit.prioritized === true;
     var recurrence = TicketboxTicketLogic.recurrenceData(edit);
     edit.recurrence = recurrence.recurrence;
-    edit.recurrenceWindowStart = recurrence.recurrenceWindowStart;
-    edit.recurrenceWindowEnd = recurrence.recurrenceWindowEnd;
+    edit.recurrenceWeekday = recurrence.recurrenceWeekday;
+    edit.recurrenceMonthDay = recurrence.recurrenceMonthDay;
+    edit.recurrenceStartTime = recurrence.recurrenceStartTime;
+    edit.recurrenceEndTime = recurrence.recurrenceEndTime;
+    delete edit.recurrenceWindowStart;
+    delete edit.recurrenceWindowEnd;
     edit.dirty = !!edit.dirty;
     return edit;
   }
@@ -15499,8 +15552,10 @@
       imageIds: imageData.imageIds,
       images: imageData.images,
       recurrence: recurrence.recurrence,
-      recurrenceWindowStart: recurrence.recurrenceWindowStart,
-      recurrenceWindowEnd: recurrence.recurrenceWindowEnd,
+      recurrenceWeekday: recurrence.recurrenceWeekday,
+      recurrenceMonthDay: recurrence.recurrenceMonthDay,
+      recurrenceStartTime: recurrence.recurrenceStartTime,
+      recurrenceEndTime: recurrence.recurrenceEndTime,
       dirty: !!edit.dirty
     }));
   }
@@ -15676,8 +15731,10 @@
       existing.description = fields.description;
       existing.prioritized = !!fields.prioritized;
       existing.recurrence = fields.recurrence;
-      existing.recurrenceWindowStart = fields.recurrenceWindowStart;
-      existing.recurrenceWindowEnd = fields.recurrenceWindowEnd;
+      existing.recurrenceWeekday = fields.recurrenceWeekday;
+      existing.recurrenceMonthDay = fields.recurrenceMonthDay;
+      existing.recurrenceStartTime = fields.recurrenceStartTime;
+      existing.recurrenceEndTime = fields.recurrenceEndTime;
       existing.editedAt = nextEditedAt(existing);
       existing.imageIds = imageData.imageIds;
       existing.images = imageData.images;
@@ -15695,8 +15752,10 @@
         imageIds: imageData.imageIds,
         images: imageData.images,
         recurrence: fields.recurrence,
-        recurrenceWindowStart: fields.recurrenceWindowStart,
-        recurrenceWindowEnd: fields.recurrenceWindowEnd,
+        recurrenceWeekday: fields.recurrenceWeekday,
+        recurrenceMonthDay: fields.recurrenceMonthDay,
+        recurrenceStartTime: fields.recurrenceStartTime,
+        recurrenceEndTime: fields.recurrenceEndTime,
         dirty: true
       });
     }
@@ -15746,8 +15805,10 @@
     byId('t-edit-prioritized').checked = !!edit.prioritized;
     var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
     byId('t-edit-recurrence').value = recurrence.preset;
-    byId('t-edit-recurrence-start').value = recurrence.startLocal;
-    byId('t-edit-recurrence-end').value = recurrence.endLocal;
+    byId('t-edit-recurrence-weekday').value = recurrence.weekday;
+    byId('t-edit-recurrence-monthday').value = recurrence.monthDay;
+    byId('t-edit-recurrence-start').value = recurrence.startTime;
+    byId('t-edit-recurrence-end').value = recurrence.endTime;
     syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
@@ -15767,8 +15828,10 @@
     byId('t-edit-prioritized').checked = base.prioritized;
     var recurrence = TicketboxTicketLogic.recurrenceFormValues(base);
     byId('t-edit-recurrence').value = recurrence.preset;
-    byId('t-edit-recurrence-start').value = recurrence.startLocal;
-    byId('t-edit-recurrence-end').value = recurrence.endLocal;
+    byId('t-edit-recurrence-weekday').value = recurrence.weekday;
+    byId('t-edit-recurrence-monthday').value = recurrence.monthDay;
+    byId('t-edit-recurrence-start').value = recurrence.startTime;
+    byId('t-edit-recurrence-end').value = recurrence.endTime;
     syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(ticketEditImageBaseline());
@@ -15851,8 +15914,10 @@
       description: server.description || '',
       prioritized: server.prioritized === true,
       recurrence: server.recurrence || '',
-      recurrenceWindowStart: server.recurrenceWindowStart || 0,
-      recurrenceWindowEnd: server.recurrenceWindowEnd || 0,
+      recurrenceWeekday: server.recurrenceWeekday || 0,
+      recurrenceMonthDay: server.recurrenceMonthDay || 0,
+      recurrenceStartTime: server.recurrenceStartTime || '',
+      recurrenceEndTime: server.recurrenceEndTime || '',
       editedAt: server.editedAt,
       imageIds: imageData.imageIds,
       images: imageData.images,
@@ -15872,8 +15937,10 @@
         description: sent.description,
         prioritized: !!sent.prioritized,
         recurrence: sent.recurrence,
-        recurrenceWindowStart: sent.recurrenceWindowStart,
-        recurrenceWindowEnd: sent.recurrenceWindowEnd,
+        recurrenceWeekday: sent.recurrenceWeekday,
+        recurrenceMonthDay: sent.recurrenceMonthDay,
+        recurrenceStartTime: sent.recurrenceStartTime,
+        recurrenceEndTime: sent.recurrenceEndTime,
         editedAt: sent.editedAt,
         imageIds: TicketboxTicketLogic.stagedImageIds(sent.images)
       })
@@ -16079,8 +16146,12 @@
     edit.imageIds = TicketboxTicketLogic.stagedImageIds(edit.images);
     var recurrence = TicketboxTicketLogic.recurrenceData(edit);
     edit.recurrence = recurrence.recurrence;
-    edit.recurrenceWindowStart = recurrence.recurrenceWindowStart;
-    edit.recurrenceWindowEnd = recurrence.recurrenceWindowEnd;
+    edit.recurrenceWeekday = recurrence.recurrenceWeekday;
+    edit.recurrenceMonthDay = recurrence.recurrenceMonthDay;
+    edit.recurrenceStartTime = recurrence.recurrenceStartTime;
+    edit.recurrenceEndTime = recurrence.recurrenceEndTime;
+    delete edit.recurrenceWindowStart;
+    delete edit.recurrenceWindowEnd;
     edit.dirty = !!edit.dirty;
     edit.followUpOf = TicketboxTicketLogic.normalizeFollowUpOf(edit.followUpOf);
     return edit;
@@ -16100,8 +16171,10 @@
       images: imageData.images,
       followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(edit.followUpOf),
       recurrence: recurrence.recurrence,
-      recurrenceWindowStart: recurrence.recurrenceWindowStart,
-      recurrenceWindowEnd: recurrence.recurrenceWindowEnd,
+      recurrenceWeekday: recurrence.recurrenceWeekday,
+      recurrenceMonthDay: recurrence.recurrenceMonthDay,
+      recurrenceStartTime: recurrence.recurrenceStartTime,
+      recurrenceEndTime: recurrence.recurrenceEndTime,
       dirty: !!edit.dirty
     }));
   }
@@ -16144,6 +16217,8 @@
   function newTicketEditFields() {
     var recurrence = TicketboxTicketLogic.recurrencePayload(
       byId('f-recurrence').value,
+      byId('f-recurrence-weekday').value,
+      byId('f-recurrence-monthday').value,
       byId('f-recurrence-start').value,
       byId('f-recurrence-end').value
     );
@@ -16154,8 +16229,10 @@
       status: byId('f-status').value,
       followUpOf: createFollowUpOf,
       recurrence: recurrence.recurrence,
-      recurrenceWindowStart: recurrence.recurrenceWindowStart,
-      recurrenceWindowEnd: recurrence.recurrenceWindowEnd
+      recurrenceWeekday: recurrence.recurrenceWeekday,
+      recurrenceMonthDay: recurrence.recurrenceMonthDay,
+      recurrenceStartTime: recurrence.recurrenceStartTime,
+      recurrenceEndTime: recurrence.recurrenceEndTime
     };
   }
 
@@ -16193,8 +16270,10 @@
         existing.description === fields.description && existing.status === fields.status &&
         existing.followUpOf === fields.followUpOf &&
         existing.recurrence === fields.recurrence &&
-        existing.recurrenceWindowStart === fields.recurrenceWindowStart &&
-        existing.recurrenceWindowEnd === fields.recurrenceWindowEnd &&
+        existing.recurrenceWeekday === fields.recurrenceWeekday &&
+        existing.recurrenceMonthDay === fields.recurrenceMonthDay &&
+        existing.recurrenceStartTime === fields.recurrenceStartTime &&
+        existing.recurrenceEndTime === fields.recurrenceEndTime &&
         TicketboxTicketLogic.ticketImagesEqual(existing.images, images)) {
       renderNewTicketChip();
       return;
@@ -16207,8 +16286,10 @@
       existing.status = fields.status;
       existing.followUpOf = fields.followUpOf;
       existing.recurrence = fields.recurrence;
-      existing.recurrenceWindowStart = fields.recurrenceWindowStart;
-      existing.recurrenceWindowEnd = fields.recurrenceWindowEnd;
+      existing.recurrenceWeekday = fields.recurrenceWeekday;
+      existing.recurrenceMonthDay = fields.recurrenceMonthDay;
+      existing.recurrenceStartTime = fields.recurrenceStartTime;
+      existing.recurrenceEndTime = fields.recurrenceEndTime;
       existing.editedAt = nextEditedAt(existing);
       existing.imageIds = imageData.imageIds;
       existing.images = imageData.images;
@@ -16228,8 +16309,10 @@
         images: imageData.images,
         followUpOf: fields.followUpOf,
         recurrence: fields.recurrence,
-        recurrenceWindowStart: fields.recurrenceWindowStart,
-        recurrenceWindowEnd: fields.recurrenceWindowEnd,
+        recurrenceWeekday: fields.recurrenceWeekday,
+        recurrenceMonthDay: fields.recurrenceMonthDay,
+        recurrenceStartTime: fields.recurrenceStartTime,
+        recurrenceEndTime: fields.recurrenceEndTime,
         dirty: true
       });
     }
@@ -16345,8 +16428,10 @@
     byId('f-description').value = edit.description || '';
     var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
     byId('f-recurrence').value = recurrence.preset;
-    byId('f-recurrence-start').value = recurrence.startLocal;
-    byId('f-recurrence-end').value = recurrence.endLocal;
+    byId('f-recurrence-weekday').value = recurrence.weekday;
+    byId('f-recurrence-monthday').value = recurrence.monthDay;
+    byId('f-recurrence-start').value = recurrence.startTime;
+    byId('f-recurrence-end').value = recurrence.endTime;
     autoGrowDescription('f-description');
     applyCreateStatus(edit.status);
     syncCreateRecurrenceState(false);
@@ -16440,8 +16525,10 @@
       images: imageData.images,
       followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(server.followUpOf),
       recurrence: server.recurrence || '',
-      recurrenceWindowStart: server.recurrenceWindowStart || 0,
-      recurrenceWindowEnd: server.recurrenceWindowEnd || 0,
+      recurrenceWeekday: server.recurrenceWeekday || 0,
+      recurrenceMonthDay: server.recurrenceMonthDay || 0,
+      recurrenceStartTime: server.recurrenceStartTime || '',
+      recurrenceEndTime: server.recurrenceEndTime || '',
       dirty: false
     });
   }
@@ -16460,8 +16547,10 @@
         imageIds: TicketboxTicketLogic.stagedImageIds(sent.images),
         followUpOf: TicketboxTicketLogic.normalizeFollowUpOf(sent.followUpOf),
         recurrence: sent.recurrence,
-        recurrenceWindowStart: sent.recurrenceWindowStart,
-        recurrenceWindowEnd: sent.recurrenceWindowEnd
+        recurrenceWeekday: sent.recurrenceWeekday,
+        recurrenceMonthDay: sent.recurrenceMonthDay,
+        recurrenceStartTime: sent.recurrenceStartTime,
+        recurrenceEndTime: sent.recurrenceEndTime
       })
     });
     if (result.ok) {
@@ -17065,8 +17154,14 @@
     var recurrence = TicketboxTicketLogic.recurrenceView(ticket);
     setDetailRow('v-recurrence', recurrence.visible);
     byId('v-recurrence').textContent = recurrence.visible ? recurrence.label : '';
-    setDetailRow('v-recurrence-window', recurrence.visible);
-    byId('v-recurrence-window').textContent = recurrence.visible ? TicketboxTicketLogic.recurrenceWindowText(recurrence) : '';
+    setDetailRow('v-recurrence-day', recurrence.visible && recurrence.repeatDay !== '');
+    byId('v-recurrence-day').textContent = recurrence.visible ? recurrence.repeatDay : '';
+    var windowText = recurrence.visible ? TicketboxTicketLogic.recurrenceWindowText(recurrence) : '';
+    setDetailRow('v-recurrence-window', windowText !== '');
+    byId('v-recurrence-window').textContent = windowText;
+    var nextText = recurrence.visible ? TicketboxTicketLogic.recurrenceNextText(recurrence) : '';
+    setDetailRow('v-recurrence-next', nextText !== '');
+    byId('v-recurrence-next').textContent = nextText;
     byId('v-created').textContent = TicketboxTicketLogic.formatTime(ticket.createdAt);
     byId('v-updated').textContent = TicketboxTicketLogic.formatTime(ticket.updatedAt);
     byId('v-followed-remark').textContent = ticket.followedRemark || '';
@@ -17216,15 +17311,19 @@
   function syncEditRecurrenceState() {
     var editable = TicketboxTicketLogic.recurrenceEditable(openedTicket);
     var preset = byId('t-edit-recurrence').value;
+    byId('t-edit-recurrence-weekday-field').hidden = preset !== 'weekly';
+    byId('t-edit-recurrence-monthday-field').hidden = preset !== 'monthly';
     byId('t-edit-recurrence-window').hidden = preset === '';
     byId('t-edit-recurrence').disabled = !editable;
+    byId('t-edit-recurrence-weekday').disabled = !editable;
+    byId('t-edit-recurrence-monthday').disabled = !editable;
     byId('t-edit-recurrence-start').disabled = !editable;
     byId('t-edit-recurrence-end').disabled = !editable;
   }
 
   function syncEditRecurrenceSelect() {
     if (TicketboxTicketLogic.recurrenceEditable(openedTicket)) {
-      applyRecurrenceWindowDefaults('t-edit-recurrence', 't-edit-recurrence-start', 't-edit-recurrence-end');
+      applyRecurrenceDefaults('t-edit-recurrence', 't-edit-recurrence-weekday', 't-edit-recurrence-monthday', 't-edit-recurrence-start', 't-edit-recurrence-end');
     }
     syncEditRecurrenceState();
   }
@@ -17235,13 +17334,17 @@
     section.hidden = !visible;
     if (!visible) {
       byId('t-edit-recurrence').value = '';
+      byId('t-edit-recurrence-weekday').value = '';
+      byId('t-edit-recurrence-monthday').value = '';
       byId('t-edit-recurrence-start').value = '';
       byId('t-edit-recurrence-end').value = '';
     } else if (!preserveFields) {
       var values = TicketboxTicketLogic.recurrenceFormValues(ticket);
       byId('t-edit-recurrence').value = values.preset;
-      byId('t-edit-recurrence-start').value = values.startLocal;
-      byId('t-edit-recurrence-end').value = values.endLocal;
+      byId('t-edit-recurrence-weekday').value = values.weekday;
+      byId('t-edit-recurrence-monthday').value = values.monthDay;
+      byId('t-edit-recurrence-start').value = values.startTime;
+      byId('t-edit-recurrence-end').value = values.endTime;
     }
     syncEditRecurrenceState();
   }
@@ -17524,17 +17627,23 @@
     if (action === 'noop' || action === 'ignore') {
       return;
     }
+    var fields = ticketEditFields();
+    var recurrenceError = TicketboxTicketLogic.recurrenceValidationError(fields);
+    if (recurrenceError !== '') {
+      showError('t-error', recurrenceError);
+      return;
+    }
     if (action === 'review') {
       setTicketReview(true);
       return;
     }
+    showError('t-error', '');
     ticketSavePending = true;
     var saveButton = byId('t-review-save');
     var cancelButton = byId('t-review-cancel');
     syncEditSaveState();
     cancelButton.disabled = true;
     try {
-      var fields = ticketEditFields();
       var payload = {
         id: ticket.id,
         title: byId('t-edit-title').value,
@@ -17543,8 +17652,10 @@
         imageIds: TicketboxTicketLogic.stagedImageIds(editImages),
         prioritized: byId('t-edit-prioritized').checked,
         recurrence: fields.recurrence,
-        recurrenceWindowStart: fields.recurrenceWindowStart,
-        recurrenceWindowEnd: fields.recurrenceWindowEnd
+        recurrenceWeekday: fields.recurrenceWeekday,
+        recurrenceMonthDay: fields.recurrenceMonthDay,
+        recurrenceStartTime: fields.recurrenceStartTime,
+        recurrenceEndTime: fields.recurrenceEndTime
       };
       var updated;
       try {
@@ -18409,6 +18520,19 @@
       return;
     }
     setHomeFieldError(homeAutocompletes.create, '');
+    var recurrence = TicketboxTicketLogic.recurrencePayload(
+      byId('f-recurrence').value,
+      byId('f-recurrence-weekday').value,
+      byId('f-recurrence-monthday').value,
+      byId('f-recurrence-start').value,
+      byId('f-recurrence-end').value
+    );
+    var recurrenceError = TicketboxTicketLogic.recurrenceValidationError(recurrence);
+    if (recurrenceError !== '') {
+      showError('form-error', recurrenceError);
+      return;
+    }
+    showError('form-error', '');
     createSubmitPending = true;
     syncCreateSaveState();
     var wasFollowUp = TicketboxTicketLogic.normalizeFollowUpOf(createFollowUpOf) !== '';
@@ -18417,11 +18541,6 @@
       cancel.disabled = true;
     }
     try {
-      var recurrence = TicketboxTicketLogic.recurrencePayload(
-        byId('f-recurrence').value,
-        byId('f-recurrence-start').value,
-        byId('f-recurrence-end').value
-      );
       var payload = {
         title: byId('f-title').value,
         home: homeState.value,
@@ -18430,8 +18549,10 @@
         imageIds: TicketboxTicketLogic.stagedImageIds(createImages),
         followUpOf: createFollowUpOf,
         recurrence: recurrence.recurrence,
-        recurrenceWindowStart: recurrence.recurrenceWindowStart,
-        recurrenceWindowEnd: recurrence.recurrenceWindowEnd
+        recurrenceWeekday: recurrence.recurrenceWeekday,
+        recurrenceMonthDay: recurrence.recurrenceMonthDay,
+        recurrenceStartTime: recurrence.recurrenceStartTime,
+        recurrenceEndTime: recurrence.recurrenceEndTime
       };
       try {
         await requestData('/ticket/create', {

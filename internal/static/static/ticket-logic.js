@@ -269,7 +269,24 @@
     { value: 'weekly', label: 'Weekly' },
     { value: 'monthly', label: 'Monthly' }
   ];
-  var RECURRENCE_DEFAULT_WINDOW_MS = 60 * 60 * 1000;
+  var RECURRENCE_WEEKDAYS = [
+    { value: 1, shortLabel: 'Mon', label: 'Monday' },
+    { value: 2, shortLabel: 'Tue', label: 'Tuesday' },
+    { value: 3, shortLabel: 'Wed', label: 'Wednesday' },
+    { value: 4, shortLabel: 'Thu', label: 'Thursday' },
+    { value: 5, shortLabel: 'Fri', label: 'Friday' },
+    { value: 6, shortLabel: 'Sat', label: 'Saturday' },
+    { value: 7, shortLabel: 'Sun', label: 'Sunday' }
+  ];
+  var RECURRENCE_MONTH_DAYS = (function () {
+    var days = [];
+    for (var day = 1; day <= 31; day++) {
+      days.push(day);
+    }
+    return days;
+  })();
+  var RECURRENCE_DEFAULT_START_TIME = '09:00';
+  var RECURRENCE_DEFAULT_END_TIME = '10:00';
 
   function splitLines(text) {
     return text === '' ? [] : text.split('\n');
@@ -5667,6 +5684,54 @@
     return recurrencePreset(value) !== '';
   }
 
+  function recurrenceWeekday(value) {
+    var n = typeof value === 'number' ? value : Number(value);
+    if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > 7) {
+      return 0;
+    }
+    return n;
+  }
+
+  function recurrenceWeekdayLabel(value) {
+    var weekday = recurrenceWeekday(value);
+    for (var i = 0; i < RECURRENCE_WEEKDAYS.length; i++) {
+      if (RECURRENCE_WEEKDAYS[i].value === weekday) {
+        return RECURRENCE_WEEKDAYS[i].label;
+      }
+    }
+    return '';
+  }
+
+  function recurrenceMonthDay(value) {
+    var n = typeof value === 'number' ? value : Number(value);
+    if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > 31) {
+      return 0;
+    }
+    return n;
+  }
+
+  function recurrenceTime(value) {
+    var text = typeof value === 'string' ? value.trim() : '';
+    var match = /^(\d{2}):(\d{2})$/.exec(text);
+    if (!match) {
+      return '';
+    }
+    var hours = Number(match[1]);
+    var minutes = Number(match[2]);
+    if (hours > 23 || minutes > 59) {
+      return '';
+    }
+    return match[1] + ':' + match[2];
+  }
+
+  function recurrenceTimeMinutes(value) {
+    var time = recurrenceTime(value);
+    if (time === '') {
+      return -1;
+    }
+    return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  }
+
   function recurrenceMillis(value) {
     var n = typeof value === 'number' ? value : Number(value);
     if (!isFinite(n) || n <= 0) {
@@ -5675,16 +5740,71 @@
     return Math.floor(n);
   }
 
+  function recurrenceLocalTime(ms) {
+    if (ms <= 0) {
+      return '';
+    }
+    var date = new Date(ms);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    return pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+  }
+
+  function recurrenceLocalDate(ms) {
+    if (ms <= 0) {
+      return null;
+    }
+    var date = new Date(ms);
+    return isNaN(date.getTime()) ? null : date;
+  }
+
   function recurrenceData(source) {
     var s = source && typeof source === 'object' ? source : {};
     var preset = recurrencePreset(s.recurrence);
     if (preset === '') {
-      return { recurrence: '', recurrenceWindowStart: 0, recurrenceWindowEnd: 0 };
+      return {
+        recurrence: '',
+        recurrenceWeekday: 0,
+        recurrenceMonthDay: 0,
+        recurrenceStartTime: '',
+        recurrenceEndTime: '',
+        recurrenceWindowStart: 0,
+        recurrenceWindowEnd: 0
+      };
+    }
+    var windowStart = recurrenceMillis(s.recurrenceWindowStart);
+    var windowEnd = recurrenceMillis(s.recurrenceWindowEnd);
+    var start = recurrenceTime(s.recurrenceStartTime);
+    var end = recurrenceTime(s.recurrenceEndTime);
+    var weekday = preset === 'weekly' ? recurrenceWeekday(s.recurrenceWeekday) : 0;
+    var monthDay = preset === 'monthly' ? recurrenceMonthDay(s.recurrenceMonthDay) : 0;
+    if (start === '' && windowStart > 0) {
+      start = recurrenceLocalTime(windowStart);
+    }
+    if (end === '' && windowEnd > 0) {
+      end = recurrenceLocalTime(windowEnd);
+    }
+    if (preset === 'weekly' && weekday === 0 && windowStart > 0) {
+      var weekdayDate = recurrenceLocalDate(windowStart);
+      if (weekdayDate) {
+        weekday = recurrenceIsoWeekday(weekdayDate);
+      }
+    }
+    if (preset === 'monthly' && monthDay === 0 && windowStart > 0) {
+      var monthDate = recurrenceLocalDate(windowStart);
+      if (monthDate) {
+        monthDay = monthDate.getDate();
+      }
     }
     return {
       recurrence: preset,
-      recurrenceWindowStart: recurrenceMillis(s.recurrenceWindowStart),
-      recurrenceWindowEnd: recurrenceMillis(s.recurrenceWindowEnd)
+      recurrenceWeekday: weekday,
+      recurrenceMonthDay: monthDay,
+      recurrenceStartTime: start,
+      recurrenceEndTime: end,
+      recurrenceWindowStart: windowStart,
+      recurrenceWindowEnd: windowEnd
     };
   }
 
@@ -5692,73 +5812,87 @@
     var left = recurrenceData(a);
     var right = recurrenceData(b);
     return left.recurrence === right.recurrence &&
-      left.recurrenceWindowStart === right.recurrenceWindowStart &&
-      left.recurrenceWindowEnd === right.recurrenceWindowEnd;
+      left.recurrenceWeekday === right.recurrenceWeekday &&
+      left.recurrenceMonthDay === right.recurrenceMonthDay &&
+      left.recurrenceStartTime === right.recurrenceStartTime &&
+      left.recurrenceEndTime === right.recurrenceEndTime;
   }
 
   function pad2(value) {
     return value < 10 ? '0' + value : String(value);
   }
 
-  function datetimeLocalValue(ms) {
-    var value = Number(ms);
-    if (!isFinite(value) || value <= 0) {
-      return '';
-    }
-    var date = new Date(value);
-    if (isNaN(date.getTime())) {
-      return '';
-    }
-    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) +
-      'T' + pad2(date.getHours()) + ':' + pad2(date.getMinutes());
-  }
-
-  function datetimeLocalToMillis(value) {
-    if (typeof value !== 'string' || value.trim() === '') {
-      return 0;
-    }
-    var time = new Date(value).getTime();
-    if (!isFinite(time) || time <= 0) {
-      return 0;
-    }
-    return time;
-  }
-
-  function recurrenceWindowMillis(local, saved) {
-    var savedMillis = recurrenceMillis(saved);
-    if (savedMillis > 0 && typeof local === 'string' && local === datetimeLocalValue(savedMillis)) {
-      return savedMillis;
-    }
-    return datetimeLocalToMillis(local);
-  }
-
-  function recurrencePayload(preset, startLocal, endLocal, baseline) {
+  function recurrencePayload(preset, weekday, monthDay, startTime, endTime) {
     var value = recurrencePreset(preset);
     if (value === '') {
-      return { recurrence: '', recurrenceWindowStart: 0, recurrenceWindowEnd: 0 };
+      return {
+        recurrence: '',
+        recurrenceWeekday: 0,
+        recurrenceMonthDay: 0,
+        recurrenceStartTime: '',
+        recurrenceEndTime: ''
+      };
     }
-    var saved = baseline && typeof baseline === 'object' ? baseline : {};
     return {
       recurrence: value,
-      recurrenceWindowStart: recurrenceWindowMillis(startLocal, saved.recurrenceWindowStart),
-      recurrenceWindowEnd: recurrenceWindowMillis(endLocal, saved.recurrenceWindowEnd)
+      recurrenceWeekday: value === 'weekly' ? recurrenceWeekday(weekday) : 0,
+      recurrenceMonthDay: value === 'monthly' ? recurrenceMonthDay(monthDay) : 0,
+      recurrenceStartTime: recurrenceTime(startTime),
+      recurrenceEndTime: recurrenceTime(endTime)
     };
   }
 
-  function recurrenceEnsureWindow(preset, startLocal, endLocal, now) {
+  function recurrenceValidationError(schedule) {
+    var s = schedule && typeof schedule === 'object' ? schedule : {};
+    var data = recurrencePayload(
+      s.recurrence,
+      s.recurrenceWeekday,
+      s.recurrenceMonthDay,
+      s.recurrenceStartTime,
+      s.recurrenceEndTime
+    );
+    if (data.recurrence === '') {
+      return '';
+    }
+    if (data.recurrence === 'weekly' && data.recurrenceWeekday === 0) {
+      return 'Pick a weekday for weekly recurrence.';
+    }
+    if (data.recurrence === 'monthly' && data.recurrenceMonthDay === 0) {
+      return 'Pick a day of month for monthly recurrence.';
+    }
+    if (data.recurrenceStartTime === '' || data.recurrenceEndTime === '') {
+      return 'Pick a start and end time for recurrence.';
+    }
+    if (recurrenceTimeMinutes(data.recurrenceEndTime) <= recurrenceTimeMinutes(data.recurrenceStartTime)) {
+      return 'End time must be after start time.';
+    }
+    return '';
+  }
+
+  function recurrenceIsoWeekday(date) {
+    return ((date.getDay() + 6) % 7) + 1;
+  }
+
+  function recurrenceEnsureSchedule(preset, weekday, monthDay, startTime, endTime, now) {
     var value = recurrencePreset(preset);
     if (value === '') {
-      return { startLocal: '', endLocal: '' };
+      return {
+        recurrenceWeekday: 0,
+        recurrenceMonthDay: 0,
+        recurrenceStartTime: '',
+        recurrenceEndTime: ''
+      };
     }
-    var start = typeof startLocal === 'string' ? startLocal : '';
-    var end = typeof endLocal === 'string' ? endLocal : '';
-    if (start !== '' || end !== '') {
-      return { startLocal: start, endLocal: end };
-    }
-    var base = typeof now === 'number' && isFinite(now) ? now : Date.now();
+    var base = new Date(typeof now === 'number' && isFinite(now) ? now : Date.now());
+    var wd = recurrenceWeekday(weekday);
+    var md = recurrenceMonthDay(monthDay);
+    var start = recurrenceTime(startTime);
+    var end = recurrenceTime(endTime);
     return {
-      startLocal: datetimeLocalValue(base),
-      endLocal: datetimeLocalValue(base + RECURRENCE_DEFAULT_WINDOW_MS)
+      recurrenceWeekday: wd > 0 ? wd : recurrenceIsoWeekday(base),
+      recurrenceMonthDay: md > 0 ? md : base.getDate(),
+      recurrenceStartTime: start !== '' ? start : RECURRENCE_DEFAULT_START_TIME,
+      recurrenceEndTime: end !== '' ? end : RECURRENCE_DEFAULT_END_TIME
     };
   }
 
@@ -5766,8 +5900,10 @@
     var data = recurrenceData(source);
     return {
       preset: data.recurrence,
-      startLocal: datetimeLocalValue(data.recurrenceWindowStart),
-      endLocal: datetimeLocalValue(data.recurrenceWindowEnd)
+      weekday: data.recurrenceWeekday > 0 ? String(data.recurrenceWeekday) : '',
+      monthDay: data.recurrenceMonthDay > 0 ? String(data.recurrenceMonthDay) : '',
+      startTime: data.recurrenceStartTime,
+      endTime: data.recurrenceEndTime
     };
   }
 
@@ -5783,6 +5919,18 @@
     return !!ticket && ticket.status === 'draft' && ticket.editable === true;
   }
 
+  function recurrenceRepeatDayText(preset, weekday, monthDay) {
+    var value = recurrencePreset(preset);
+    if (value === 'weekly') {
+      return recurrenceWeekdayLabel(weekday);
+    }
+    if (value === 'monthly') {
+      var day = recurrenceMonthDay(monthDay);
+      return day > 0 ? 'Day ' + day : '';
+    }
+    return '';
+  }
+
   function recurrenceView(ticket) {
     var data = recurrenceData(ticket);
     if (data.recurrence === '') {
@@ -5793,6 +5941,11 @@
         active: false,
         stopped: false,
         detailKind: '',
+        weekday: 0,
+        monthDay: 0,
+        startTime: '',
+        endTime: '',
+        repeatDay: '',
         windowStart: 0,
         windowEnd: 0
       };
@@ -5805,35 +5958,57 @@
       active: active,
       stopped: !active,
       detailKind: active ? 'next' : 'stopped',
+      weekday: data.recurrenceWeekday,
+      monthDay: data.recurrenceMonthDay,
+      startTime: data.recurrenceStartTime,
+      endTime: data.recurrenceEndTime,
+      repeatDay: recurrenceRepeatDayText(data.recurrence, data.recurrenceWeekday, data.recurrenceMonthDay),
       windowStart: data.recurrenceWindowStart,
       windowEnd: data.recurrenceWindowEnd
     };
   }
 
-  function recurrenceTimeFormatter(formatter) {
-    return typeof formatter === 'function' ? formatter : formatShortTime;
+  function recurrenceTimeFormatter(formatter, fallback) {
+    return typeof formatter === 'function' ? formatter : fallback;
   }
 
-  function recurrenceWindowText(view, formatter) {
+  function recurrenceWindowText(view) {
+    if (!view || !view.visible || view.startTime === '' || view.endTime === '') {
+      return '';
+    }
+    return view.startTime + ' \u2013 ' + view.endTime;
+  }
+
+  function recurrenceNextText(view, formatter) {
     if (!view || !view.visible) {
       return '';
     }
     if (view.stopped) {
       return 'Stopped';
     }
-    var fmt = recurrenceTimeFormatter(formatter);
-    return fmt(view.windowStart) + ' \u2013 ' + fmt(view.windowEnd);
+    if (!(view.windowStart > 0)) {
+      return '';
+    }
+    var fmt = recurrenceTimeFormatter(formatter, formatShortDate);
+    return fmt(view.windowStart);
   }
 
   function recurrenceIndicatorText(view, formatter) {
     if (!view || !view.visible) {
       return '';
     }
+    var range = recurrenceWindowText(view);
     if (view.stopped) {
-      return 'Recurring: ' + view.label + ' \u00b7 Stopped';
+      if (range === '') {
+        return 'Recurring: ' + view.label + ' \u00b7 Stopped';
+      }
+      return 'Recurring: ' + view.label + ' \u00b7 ' + range + ' \u00b7 Stopped';
     }
-    var fmt = recurrenceTimeFormatter(formatter);
-    return 'Recurring: ' + view.label + ' \u00b7 Next ' + fmt(view.windowStart) + ' \u2013 ' + fmt(view.windowEnd);
+    var fmt = recurrenceTimeFormatter(formatter, formatShortDate);
+    if (range === '') {
+      return 'Recurring: ' + view.label + ' \u00b7 Next ' + fmt(view.windowStart);
+    }
+    return 'Recurring: ' + view.label + ' \u00b7 Next ' + fmt(view.windowStart) + ' \u00b7 ' + range;
   }
 
   function fieldsMatch(fields, saved) {
@@ -5870,6 +6045,19 @@
       options.year = 'numeric';
     }
     return date.toLocaleString(undefined, options);
+  }
+
+  function formatShortDate(value, now) {
+    var date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return formatTime(value);
+    }
+    var options = { month: 'numeric', day: 'numeric' };
+    var reference = now === undefined ? new Date() : new Date(now);
+    if (date.getFullYear() !== reference.getFullYear()) {
+      options.year = 'numeric';
+    }
+    return date.toLocaleDateString(undefined, options);
   }
 
   function shortRecordId(recordId) {
@@ -8000,20 +8188,28 @@
     spawnRowSelection: spawnRowSelection,
     reconcileSpawnSelection: reconcileSpawnSelection,
     RECURRENCE_OPTIONS: RECURRENCE_OPTIONS,
+    RECURRENCE_WEEKDAYS: RECURRENCE_WEEKDAYS,
+    RECURRENCE_MONTH_DAYS: RECURRENCE_MONTH_DAYS,
     recurrencePreset: recurrencePreset,
     recurrencePresetLabel: recurrencePresetLabel,
     recurrenceForcesDraft: recurrenceForcesDraft,
+    recurrenceWeekday: recurrenceWeekday,
+    recurrenceWeekdayLabel: recurrenceWeekdayLabel,
+    recurrenceMonthDay: recurrenceMonthDay,
+    recurrenceTime: recurrenceTime,
+    recurrenceTimeMinutes: recurrenceTimeMinutes,
     recurrenceData: recurrenceData,
     recurrenceFieldsEqual: recurrenceFieldsEqual,
-    datetimeLocalValue: datetimeLocalValue,
-    datetimeLocalToMillis: datetimeLocalToMillis,
     recurrencePayload: recurrencePayload,
-    recurrenceEnsureWindow: recurrenceEnsureWindow,
+    recurrenceValidationError: recurrenceValidationError,
+    recurrenceEnsureSchedule: recurrenceEnsureSchedule,
     recurrenceFormValues: recurrenceFormValues,
     recurrenceEditVisible: recurrenceEditVisible,
     recurrenceEditable: recurrenceEditable,
+    recurrenceRepeatDayText: recurrenceRepeatDayText,
     recurrenceView: recurrenceView,
     recurrenceWindowText: recurrenceWindowText,
+    recurrenceNextText: recurrenceNextText,
     recurrenceIndicatorText: recurrenceIndicatorText,
     fieldsMatch: fieldsMatch,
     statusChangeOutcome: statusChangeOutcome,
@@ -8049,6 +8245,7 @@
     agentChatEscapeAction: agentChatEscapeAction,
     formatTime: formatTime,
     formatShortTime: formatShortTime,
+    formatShortDate: formatShortDate,
     commentPanel: commentPanel,
     commentAppendPayload: commentAppendPayload,
     commentUpdatePayload: commentUpdatePayload,

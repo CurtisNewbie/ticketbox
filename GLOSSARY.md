@@ -57,14 +57,16 @@ copies its title, home, description and **Ticket Images** and starts with no **R
 _Avoid_: Recurring task, template ticket, cron ticket
 
 **Recurrence**:
-The schedule of a **Recurring Ticket**: a preset (daily, weekly or monthly) and the next
+The schedule of a **Recurring Ticket**: a preset (daily, weekly or monthly), the repeat day the
+preset needs (weekday for weekly, day of month for monthly) and the time-of-day
 **Recurrence Window**.
 _Avoid_: Schedule, rule, cron
 
 **Recurrence Window**:
-The start and end time range in which a **Recurrence** spawns its next **Ready** ticket. A
-**Recurrence** spawns at most one ticket per window; a window that ends without spawning is skipped
-and the window advances by the preset period until it reaches the current time or a future time.
+The start and end time of day (`HH:MM`–`HH:MM`) in which a **Recurrence** spawns its next
+**Ready** ticket, on the repeat day the preset selects. A **Recurrence** spawns at most one ticket
+per window; a window that ends without spawning is skipped and the window advances by the preset
+period until it reaches the current time or a future time.
 _Avoid_: Slot, period, due time
 
 **Follow-Up Ticket**:

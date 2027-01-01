@@ -3,11 +3,14 @@
 package editdraft
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/CurtisNewbie/ticketbox/internal/homeoption"
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -181,15 +184,15 @@ func TestSaveNewTicketEditRejectsInvalidFields(t *testing.T) {
 		EditedAt:    1,
 	}
 	cases := map[string]func(*NewTicketEditParam){
-		"short record id":   func(p *NewTicketEditParam) { p.RecordId = "abc" },
-		"blank title":       func(p *NewTicketEditParam) { p.Title = "  " },
-		"long title":        func(p *NewTicketEditParam) { p.Title = longTitle },
-		"long home":         func(p *NewTicketEditParam) { p.Home = long },
-		"empty status":      func(p *NewTicketEditParam) { p.Status = "" },
-		"followed status":   func(p *NewTicketEditParam) { p.Status = ticket.StatusFollowed },
-		"done status":       func(p *NewTicketEditParam) { p.Status = ticket.StatusDone },
-		"closed status":     func(p *NewTicketEditParam) { p.Status = ticket.StatusClosed },
-		"unknown status":    func(p *NewTicketEditParam) { p.Status = "bogus" },
+		"short record id": func(p *NewTicketEditParam) { p.RecordId = "abc" },
+		"blank title":     func(p *NewTicketEditParam) { p.Title = "  " },
+		"long title":      func(p *NewTicketEditParam) { p.Title = longTitle },
+		"long home":       func(p *NewTicketEditParam) { p.Home = long },
+		"empty status":    func(p *NewTicketEditParam) { p.Status = "" },
+		"followed status": func(p *NewTicketEditParam) { p.Status = ticket.StatusFollowed },
+		"done status":     func(p *NewTicketEditParam) { p.Status = ticket.StatusDone },
+		"closed status":   func(p *NewTicketEditParam) { p.Status = ticket.StatusClosed },
+		"unknown status":  func(p *NewTicketEditParam) { p.Status = "bogus" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -202,7 +205,6 @@ func TestSaveNewTicketEditRejectsInvalidFields(t *testing.T) {
 		})
 	}
 }
-
 
 func TestSaveNewTicketEditAllowsBlankDescriptionWithTitle(t *testing.T) {
 	db, rail := newDB(t)
@@ -683,6 +685,176 @@ func TestReadsDoNotFilterOldOrIneligibleRows(t *testing.T) {
 	got, err = GetTicketEdit(rail, db, tk.RecordId)
 	if err != nil || got == nil || got.RecordId != recordId {
 		t.Fatalf("deleted ticket edit = %+v, %v; want stored row", got, err)
+	}
+}
+
+func TestAutoMigrateBackfillsLegacyRecurrenceEditPayloads(t *testing.T) {
+	db, rail := newDB(t)
+	weeklyStart := time.Date(2026, time.January, 5, 9, 30, 0, 0, time.Local)
+	weeklyEnd := time.Date(2026, time.January, 5, 10, 45, 0, 0, time.Local)
+	monthlyStart := time.Date(2026, time.January, 31, 14, 0, 0, 0, time.Local)
+	monthlyEnd := time.Date(2026, time.January, 31, 15, 15, 0, 0, time.Local)
+	dailyStart := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.Local)
+	dailyEnd := time.Date(2026, time.January, 1, 1, 0, 0, 0, time.Local)
+	overnightStart := time.Date(2026, time.January, 5, 23, 0, 0, 0, time.Local)
+	overnightEnd := time.Date(2026, time.January, 6, 1, 0, 0, 0, time.Local)
+
+	const weeklyId = "20123456789ABCDEFGHJKMNPQR0"
+	const monthlyId = "20123456789ABCDEFGHJKMNPQR1"
+	const dailyId = "20123456789ABCDEFGHJKMNPQR2"
+	const overnightId = "20123456789ABCDEFGHJKMNPQR3"
+	const currentId = "20123456789ABCDEFGHJKMNPQR4"
+	const nonRecurringId = "20123456789ABCDEFGHJKMNPQR5"
+	const ticketForWeekly = "20123456789ABCDEFGHJKMNPQR7"
+	const ticketForDaily = "20123456789ABCDEFGHJKMNPQR8"
+	const ticketForCurrent = "20123456789ABCDEFGHJKMNPQR9"
+
+	weeklyPayload := fmt.Sprintf(`{"title":"Legacy weekly","home":"ticketbox","description":"keep weekly","prioritized":true,"imageIds":["imgA","imgB"],"recurrence":"weekly","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, weeklyStart.UnixMilli(), weeklyEnd.UnixMilli())
+	monthlyPayload := fmt.Sprintf(`{"title":"Legacy monthly","home":"ticketbox","description":"keep monthly","status":"draft","imageIds":[],"followUpOf":%q,"recurrence":"monthly","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, ticketForWeekly, monthlyStart.UnixMilli(), monthlyEnd.UnixMilli())
+	dailyPayload := fmt.Sprintf(`{"title":"Legacy daily","home":"ticketbox","description":"keep daily","prioritized":false,"imageIds":[],"recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, dailyStart.UnixMilli(), dailyEnd.UnixMilli())
+	overnightPayload := fmt.Sprintf(`{"title":"Overnight","home":"ticketbox","description":"keep overnight","prioritized":false,"imageIds":[],"recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, overnightStart.UnixMilli(), overnightEnd.UnixMilli())
+	currentPayload := `{"title":"Current","home":"ticketbox","description":"keep current","prioritized":false,"imageIds":[],"recurrence":"daily","recurrenceWeekday":0,"recurrenceMonthDay":0,"recurrenceStartTime":"09:00","recurrenceEndTime":"10:00"}`
+	nonRecurringPayload := `{"title":"Ordinary","home":"ticketbox","description":"keep ordinary","prioritized":false,"imageIds":[],"recurrence":"","recurrenceWindowStart":0,"recurrenceWindowEnd":0}`
+
+	insertTicketEdit := func(recordId, ticketId, payload string, editedAt int64) {
+		t.Helper()
+		if err := db.Exec("INSERT INTO "+TableTicketEdit+" (record_id, ticket_record_id, payload, edited_at) VALUES (?, ?, ?, ?)", recordId, ticketId, payload, editedAt).Error; err != nil {
+			t.Fatalf("insert ticket edit %s: %v", recordId, err)
+		}
+	}
+	insertNewTicketEdit := func(recordId, payload string, editedAt int64) {
+		t.Helper()
+		if err := db.Exec("INSERT INTO "+TableNewTicketEdit+" (record_id, payload, edited_at) VALUES (?, ?, ?)", recordId, payload, editedAt).Error; err != nil {
+			t.Fatalf("insert new ticket edit %s: %v", recordId, err)
+		}
+	}
+	readPayload := func(table, recordId string) string {
+		t.Helper()
+		var row editPayloadRow
+		if err := db.Table(table).Select("payload").Where("record_id = ?", recordId).Scan(&row).Error; err != nil {
+			t.Fatalf("read %s %s payload: %v", table, recordId, err)
+		}
+		return row.Payload
+	}
+	payloadFields := func(table, recordId string) map[string]any {
+		t.Helper()
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(readPayload(table, recordId)), &fields); err != nil {
+			t.Fatalf("decode %s %s payload: %v", table, recordId, err)
+		}
+		return fields
+	}
+	assertNoLegacyWindowFields := func(name string, fields map[string]any) {
+		t.Helper()
+		for _, key := range []string{"recurrenceWindowStart", "recurrenceWindowEnd"} {
+			if _, ok := fields[key]; ok {
+				t.Fatalf("%s payload still has %s: %+v", name, key, fields)
+			}
+		}
+	}
+
+	insertTicketEdit(weeklyId, ticketForWeekly, weeklyPayload, 111)
+	insertNewTicketEdit(monthlyId, monthlyPayload, 222)
+	insertTicketEdit(dailyId, ticketForDaily, dailyPayload, 333)
+	insertNewTicketEdit(overnightId, overnightPayload, 444)
+	insertTicketEdit(currentId, ticketForCurrent, currentPayload, 555)
+	insertNewTicketEdit(nonRecurringId, nonRecurringPayload, 666)
+
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("first AutoMigrate: %v", err)
+	}
+
+	weekly := payloadFields(TableTicketEdit, weeklyId)
+	assertNoLegacyWindowFields("weekly", weekly)
+	if weekly["recurrence"] != "weekly" || weekly["recurrenceWeekday"] != float64(1) || weekly["recurrenceMonthDay"] != float64(0) ||
+		weekly["recurrenceStartTime"] != "09:30" || weekly["recurrenceEndTime"] != "10:45" {
+		t.Fatalf("weekly schedule = %+v, want weekday 1 month day 0 09:30-10:45", weekly)
+	}
+	if weekly["title"] != "Legacy weekly" || weekly["home"] != "ticketbox" || weekly["description"] != "keep weekly" || weekly["prioritized"] != true {
+		t.Fatalf("weekly unrelated fields = %+v", weekly)
+	}
+	weeklyImages, ok := weekly["imageIds"].([]any)
+	if !ok || len(weeklyImages) != 2 || weeklyImages[0] != "imgA" || weeklyImages[1] != "imgB" {
+		t.Fatalf("weekly imageIds = %#v, want [imgA imgB]", weekly["imageIds"])
+	}
+	var weeklyRow ticketEdit
+	if err := db.Table(TableTicketEdit).Where("record_id = ?", weeklyId).Scan(&weeklyRow).Error; err != nil {
+		t.Fatalf("read weekly row: %v", err)
+	}
+	if weeklyRow.EditedAt != 111 || weeklyRow.TicketRecordId != ticketForWeekly {
+		t.Fatalf("weekly row = %+v, want edited_at 111 and ticket %s", weeklyRow, ticketForWeekly)
+	}
+	weeklyEntry, err := GetTicketEdit(rail, db, ticketForWeekly)
+	if err != nil || weeklyEntry == nil {
+		t.Fatalf("weekly entry = %+v, %v", weeklyEntry, err)
+	}
+	if weeklyEntry.Recurrence != "weekly" || weeklyEntry.RecurrenceWeekday != 1 || weeklyEntry.RecurrenceMonthDay != 0 ||
+		weeklyEntry.RecurrenceStartTime != "09:30" || weeklyEntry.RecurrenceEndTime != "10:45" {
+		t.Fatalf("weekly entry schedule = %+v, want weekly weekday 1 09:30-10:45", weeklyEntry)
+	}
+
+	monthly := payloadFields(TableNewTicketEdit, monthlyId)
+	assertNoLegacyWindowFields("monthly", monthly)
+	if monthly["recurrence"] != "monthly" || monthly["recurrenceWeekday"] != float64(0) || monthly["recurrenceMonthDay"] != float64(31) ||
+		monthly["recurrenceStartTime"] != "14:00" || monthly["recurrenceEndTime"] != "15:15" {
+		t.Fatalf("monthly schedule = %+v, want weekday 0 month day 31 14:00-15:15", monthly)
+	}
+	if monthly["title"] != "Legacy monthly" || monthly["description"] != "keep monthly" || monthly["status"] != "draft" || monthly["followUpOf"] != ticketForWeekly {
+		t.Fatalf("monthly unrelated fields = %+v", monthly)
+	}
+	newEdits, err := ListNewTicketEdits(rail, db)
+	if err != nil {
+		t.Fatalf("ListNewTicketEdits: %v", err)
+	}
+	var monthlyEntry *NewTicketEditEntry
+	for i := range newEdits {
+		if newEdits[i].RecordId == monthlyId {
+			monthlyEntry = &newEdits[i]
+		}
+	}
+	if monthlyEntry == nil || monthlyEntry.Recurrence != "monthly" || monthlyEntry.RecurrenceMonthDay != 31 ||
+		monthlyEntry.RecurrenceStartTime != "14:00" || monthlyEntry.RecurrenceEndTime != "15:15" {
+		t.Fatalf("monthly entry = %+v, want monthly 31 14:00-15:15", monthlyEntry)
+	}
+
+	daily := payloadFields(TableTicketEdit, dailyId)
+	assertNoLegacyWindowFields("daily", daily)
+	if daily["recurrence"] != "daily" || daily["recurrenceWeekday"] != float64(0) || daily["recurrenceMonthDay"] != float64(0) ||
+		daily["recurrenceStartTime"] != "00:00" || daily["recurrenceEndTime"] != "01:00" {
+		t.Fatalf("daily schedule = %+v, want weekday 0 month day 0 00:00-01:00", daily)
+	}
+	if daily["title"] != "Legacy daily" || daily["description"] != "keep daily" || daily["prioritized"] != false {
+		t.Fatalf("daily unrelated fields = %+v", daily)
+	}
+
+	if got := readPayload(TableNewTicketEdit, overnightId); got != overnightPayload {
+		t.Fatalf("overnight payload = %s, want untouched %s", got, overnightPayload)
+	}
+	if got := readPayload(TableTicketEdit, currentId); got != currentPayload {
+		t.Fatalf("current payload = %s, want untouched %s", got, currentPayload)
+	}
+	if got := readPayload(TableNewTicketEdit, nonRecurringId); got != nonRecurringPayload {
+		t.Fatalf("non-recurring payload = %s, want untouched %s", got, nonRecurringPayload)
+	}
+	current := payloadFields(TableTicketEdit, currentId)
+	assertNoLegacyWindowFields("current", current)
+
+	migratedPayloads := map[string]string{
+		TableTicketEdit + "/" + weeklyId:          readPayload(TableTicketEdit, weeklyId),
+		TableNewTicketEdit + "/" + monthlyId:      readPayload(TableNewTicketEdit, monthlyId),
+		TableTicketEdit + "/" + dailyId:           readPayload(TableTicketEdit, dailyId),
+		TableNewTicketEdit + "/" + overnightId:    readPayload(TableNewTicketEdit, overnightId),
+		TableTicketEdit + "/" + currentId:         readPayload(TableTicketEdit, currentId),
+		TableNewTicketEdit + "/" + nonRecurringId: readPayload(TableNewTicketEdit, nonRecurringId),
+	}
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("second AutoMigrate: %v", err)
+	}
+	for key, want := range migratedPayloads {
+		parts := strings.SplitN(key, "/", 2)
+		if got := readPayload(parts[0], parts[1]); got != want {
+			t.Fatalf("second AutoMigrate changed %s payload = %s, want %s", key, got, want)
+		}
 	}
 }
 

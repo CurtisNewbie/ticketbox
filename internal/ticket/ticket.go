@@ -118,33 +118,162 @@ func nextStatusesOf(t Ticket) []string {
 
 type RecurrenceValues struct {
 	Preset      string
+	Weekday     int
+	MonthDay    int
+	StartTime   int
+	EndTime     int
 	WindowStart int64
 	WindowEnd   int64
-	AnchorDay   int
 }
 
-func ResolveRecurrence(preset string, start, end int64) (RecurrenceValues, error) {
+const minutesPerDay = 24 * 60
+
+func ResolveRecurrence(preset string, weekday, monthDay int, startTime, endTime string) (RecurrenceValues, error) {
 	preset = strings.TrimSpace(preset)
 	if preset == "" {
 		return RecurrenceValues{}, nil
 	}
-	if preset != RecurrenceDaily && preset != RecurrenceWeekly && preset != RecurrenceMonthly {
+	switch preset {
+	case RecurrenceDaily:
+		if weekday != 0 || monthDay != 0 {
+			return RecurrenceValues{}, validationErr("Recurrence weekday and month day must be 0 for daily")
+		}
+	case RecurrenceWeekly:
+		if weekday < 1 || weekday > 7 {
+			return RecurrenceValues{}, validationErr("Recurrence weekday must be 1 (Monday) to 7 (Sunday)")
+		}
+		if monthDay != 0 {
+			return RecurrenceValues{}, validationErr("Recurrence month day must be 0 for weekly")
+		}
+	case RecurrenceMonthly:
+		if monthDay < 1 || monthDay > 31 {
+			return RecurrenceValues{}, validationErr("Recurrence month day must be 1 to 31")
+		}
+		if weekday != 0 {
+			return RecurrenceValues{}, validationErr("Recurrence weekday must be 0 for monthly")
+		}
+	default:
 		return RecurrenceValues{}, validationErr("Recurrence must be daily, weekly or monthly")
 	}
-	if start <= 0 || end <= start {
-		return RecurrenceValues{}, validationErr("Recurrence window requires a start and an end after start")
+	start, ok := parseRecurrenceTime(startTime)
+	if !ok {
+		return RecurrenceValues{}, validationErr("Recurrence start time must be HH:MM")
 	}
-	anchor := 0
-	if preset == RecurrenceMonthly {
-		anchor = time.UnixMilli(start).In(time.Local).Day()
+	end, ok := parseRecurrenceTime(endTime)
+	if !ok {
+		return RecurrenceValues{}, validationErr("Recurrence end time must be HH:MM")
 	}
-	return RecurrenceValues{Preset: preset, WindowStart: start, WindowEnd: end, AnchorDay: anchor}, nil
+	if end <= start {
+		return RecurrenceValues{}, validationErr("Recurrence end time must be after start time")
+	}
+	return RecurrenceValues{Preset: preset, Weekday: weekday, MonthDay: monthDay, StartTime: start, EndTime: end}, nil
 }
 
-func sameLocalDate(a, b int64) bool {
-	left := time.UnixMilli(a).In(time.Local)
-	right := time.UnixMilli(b).In(time.Local)
-	return left.Year() == right.Year() && left.Month() == right.Month() && left.Day() == right.Day()
+func parseRecurrenceTime(value string) (int, bool) {
+	value = strings.TrimSpace(value)
+	if len(value) != 5 || value[2] != ':' {
+		return 0, false
+	}
+	hour, ok := twoDigitNumber(value[0:2])
+	if !ok {
+		return 0, false
+	}
+	minute, ok := twoDigitNumber(value[3:5])
+	if !ok {
+		return 0, false
+	}
+	if hour > 23 || minute > 59 {
+		return 0, false
+	}
+	return hour*60 + minute, true
+}
+
+func twoDigitNumber(value string) (int, bool) {
+	if len(value) != 2 || value[0] < '0' || value[0] > '9' || value[1] < '0' || value[1] > '9' {
+		return 0, false
+	}
+	return int(value[0]-'0')*10 + int(value[1]-'0'), true
+}
+
+func FormatRecurrenceTime(minutes int) string {
+	if minutes < 0 || minutes >= minutesPerDay {
+		minutes = 0
+	}
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
+}
+
+func StoredRecurrenceMonthDay(t Ticket) int {
+	if t.Recurrence != RecurrenceMonthly {
+		return 0
+	}
+	return t.RecurrenceAnchorDay
+}
+
+func isoWeekday(t time.Time) int {
+	weekday := int(t.Weekday())
+	if weekday == 0 {
+		return 7
+	}
+	return weekday
+}
+
+func daysInMonth(year int, month time.Month) int {
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.Local).Day()
+}
+
+func NextRecurrenceWindow(v RecurrenceValues, now time.Time) (startMillis, endMillis int64) {
+	if v.Preset == "" {
+		return 0, 0
+	}
+	local := now.In(time.Local)
+	nowMillis := local.UnixMilli()
+	candidate := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.Local)
+	switch v.Preset {
+	case RecurrenceDaily:
+		for {
+			startMillis, endMillis = recurrenceWindowMillis(candidate, v.StartTime, v.EndTime)
+			if endMillis >= nowMillis {
+				return startMillis, endMillis
+			}
+			candidate = candidate.AddDate(0, 0, 1)
+		}
+	case RecurrenceWeekly:
+		candidate = candidate.AddDate(0, 0, (v.Weekday-isoWeekday(local)+7)%7)
+		for {
+			startMillis, endMillis = recurrenceWindowMillis(candidate, v.StartTime, v.EndTime)
+			if endMillis >= nowMillis {
+				return startMillis, endMillis
+			}
+			candidate = candidate.AddDate(0, 0, 7)
+		}
+	case RecurrenceMonthly:
+		year, month := local.Year(), local.Month()
+		for {
+			day := v.MonthDay
+			if last := daysInMonth(year, month); day > last {
+				day = last
+			}
+			startMillis, endMillis = recurrenceWindowMillis(
+				time.Date(year, month, day, 0, 0, 0, 0, time.Local), v.StartTime, v.EndTime)
+			if endMillis >= nowMillis {
+				return startMillis, endMillis
+			}
+			month++
+			if month > time.December {
+				month = time.January
+				year++
+			}
+		}
+	default:
+		return 0, 0
+	}
+}
+
+func recurrenceWindowMillis(date time.Time, startMinutes, endMinutes int) (int64, int64) {
+	year, month, day := date.Date()
+	start := time.Date(year, month, day, startMinutes/60, startMinutes%60, 0, 0, time.Local).UnixMilli()
+	end := time.Date(year, month, day, endMinutes/60, endMinutes%60, 0, 0, time.Local).UnixMilli()
+	return start, end
 }
 
 var agentAttachmentClearingStatuses = []string{StatusDone, StatusReady, StatusClosed, StatusDraft}
@@ -177,6 +306,9 @@ type Ticket struct {
 	Prioritized           bool             `json:"prioritized" gorm:"not null;default:false"`
 	FollowUpOf            string           `json:"followUpOf" gorm:"not null;default:''"`
 	Recurrence            string           `json:"-" gorm:"not null;default:''"`
+	RecurrenceWeekday     int              `json:"-" gorm:"not null;default:0"`
+	RecurrenceStartTime   int              `json:"-" gorm:"not null;default:0"`
+	RecurrenceEndTime     int              `json:"-" gorm:"not null;default:0"`
 	RecurrenceWindowStart int64            `json:"-" gorm:"not null;default:0"`
 	RecurrenceWindowEnd   int64            `json:"-" gorm:"not null;default:0"`
 	RecurrenceAnchorDay   int              `json:"-" gorm:"not null;default:0"`
@@ -209,6 +341,10 @@ type Entry struct {
 	Prioritized           bool             `json:"prioritized"`
 	FollowUpOf            string           `json:"followUpOf"`
 	Recurrence            string           `json:"recurrence"`
+	RecurrenceWeekday     int              `json:"recurrenceWeekday"`
+	RecurrenceMonthDay    int              `json:"recurrenceMonthDay"`
+	RecurrenceStartTime   string           `json:"recurrenceStartTime"`
+	RecurrenceEndTime     string           `json:"recurrenceEndTime"`
 	RecurrenceWindowStart int64            `json:"recurrenceWindowStart"`
 	RecurrenceWindowEnd   int64            `json:"recurrenceWindowEnd"`
 	FollowedRemark        string           `json:"followedRemark"`
@@ -288,6 +424,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&AgentChatTicketLink{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate agent_chat_ticket_link table")
 	}
+	if err := backfillRecurrenceTimes(miso.EmptyRail(), db); err != nil {
+		return err
+	}
 	if err := backfillCommentCounts(miso.EmptyRail(), db); err != nil {
 		return err
 	}
@@ -298,6 +437,49 @@ func AutoMigrate(db *gorm.DB) error {
 		return nil
 	}
 	return backfillAgentChatTicketLinks(miso.EmptyRail(), db)
+}
+
+func backfillRecurrenceTimes(rail miso.Rail, db *gorm.DB) error {
+	type legacyRow struct {
+		RecordId              string `gorm:"column:record_id"`
+		Recurrence            string `gorm:"column:recurrence"`
+		RecurrenceWindowStart int64  `gorm:"column:recurrence_window_start"`
+		RecurrenceWindowEnd   int64  `gorm:"column:recurrence_window_end"`
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		rows := make([]legacyRow, 0)
+		if _, err := dbquery.NewQuery(rail, tx).
+			Table(TableTicket).
+			Select("record_id, recurrence, recurrence_window_start, recurrence_window_end").
+			Where("recurrence != '' AND recurrence_end_time = 0 AND recurrence_window_start > 0 AND recurrence_window_end > recurrence_window_start").
+			Scan(&rows); err != nil {
+			return errs.Wrapf(err, "failed to load tickets for recurrence time backfill")
+		}
+		for _, row := range rows {
+			start := time.UnixMilli(row.RecurrenceWindowStart).In(time.Local)
+			end := time.UnixMilli(row.RecurrenceWindowEnd).In(time.Local)
+			startMinutes := start.Hour()*60 + start.Minute()
+			endMinutes := end.Hour()*60 + end.Minute()
+			if endMinutes <= startMinutes {
+				continue
+			}
+			weekday := 0
+			if row.Recurrence == RecurrenceWeekly {
+				weekday = isoWeekday(start)
+			}
+			if err := dbquery.NewQuery(rail, tx).
+				Table(TableTicket).
+				Eq("record_id", row.RecordId).
+				NotInsertModelFields().
+				Set("recurrence_weekday", weekday).
+				Set("recurrence_start_time", startMinutes).
+				Set("recurrence_end_time", endMinutes).
+				UpdateAny(); err != nil {
+				return errs.Wrapf(err, "failed to backfill recurrence times of ticket %s", row.RecordId)
+			}
+		}
+		return nil
+	})
 }
 
 func backfillCommentCounts(rail miso.Rail, db *gorm.DB) error {
@@ -385,23 +567,26 @@ func backfillCommentIdentity(rail miso.Rail, db *gorm.DB) error {
 }
 
 type CreateParam struct {
-	Title                 string
-	Home                  string
-	Description           string
-	Status                string
-	ImageIds              []string
-	FollowUpOf            string
-	Recurrence            string
-	RecurrenceWindowStart int64
-	RecurrenceWindowEnd   int64
+	Title               string
+	Home                string
+	Description         string
+	Status              string
+	ImageIds            []string
+	FollowUpOf          string
+	Recurrence          string
+	RecurrenceWeekday   int
+	RecurrenceMonthDay  int
+	RecurrenceStartTime string
+	RecurrenceEndTime   string
 }
 
 func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
-	recurrence, err := ResolveRecurrence(p.Recurrence, p.RecurrenceWindowStart, p.RecurrenceWindowEnd)
+	recurrence, err := ResolveRecurrence(p.Recurrence, p.RecurrenceWeekday, p.RecurrenceMonthDay, p.RecurrenceStartTime, p.RecurrenceEndTime)
 	if err != nil {
 		return Entry{}, err
 	}
 	now := atom.Now()
+	windowStart, windowEnd := NextRecurrenceWindow(recurrence, now.Time)
 	zero := 0
 	t := Ticket{
 		RecordId:              idutil.New(),
@@ -411,9 +596,12 @@ func Create(rail miso.Rail, db *gorm.DB, p CreateParam) (Entry, error) {
 		Status:                p.Status,
 		FollowUpOf:            strings.TrimSpace(p.FollowUpOf),
 		Recurrence:            recurrence.Preset,
-		RecurrenceWindowStart: recurrence.WindowStart,
-		RecurrenceWindowEnd:   recurrence.WindowEnd,
-		RecurrenceAnchorDay:   recurrence.AnchorDay,
+		RecurrenceWeekday:     recurrence.Weekday,
+		RecurrenceStartTime:   recurrence.StartTime,
+		RecurrenceEndTime:     recurrence.EndTime,
+		RecurrenceWindowStart: windowStart,
+		RecurrenceWindowEnd:   windowEnd,
+		RecurrenceAnchorDay:   recurrence.MonthDay,
 		CreatedAt:             now,
 		UpdatedAt:             now,
 		CommentCount:          &zero,
@@ -636,15 +824,17 @@ func applyRemark(q *dbquery.Query, t *Ticket, target string, remark string) *dbq
 }
 
 type UpdateParam struct {
-	RecordId              string
-	Title                 string
-	Home                  string
-	Description           string
-	Prioritized           *bool
-	ImageIds              []string
-	Recurrence            string
-	RecurrenceWindowStart int64
-	RecurrenceWindowEnd   int64
+	RecordId            string
+	Title               string
+	Home                string
+	Description         string
+	Prioritized         *bool
+	ImageIds            []string
+	Recurrence          string
+	RecurrenceWeekday   int
+	RecurrenceMonthDay  int
+	RecurrenceStartTime string
+	RecurrenceEndTime   string
 }
 
 func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
@@ -654,7 +844,7 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	if err := validateFields(title, home); err != nil {
 		return Entry{}, err
 	}
-	recurrence, err := ResolveRecurrence(p.Recurrence, p.RecurrenceWindowStart, p.RecurrenceWindowEnd)
+	recurrence, err := ResolveRecurrence(p.Recurrence, p.RecurrenceWeekday, p.RecurrenceMonthDay, p.RecurrenceStartTime, p.RecurrenceEndTime)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -672,14 +862,12 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	if err := EnsureEditable(t); err != nil {
 		return Entry{}, err
 	}
-	if recurrence.Preset == RecurrenceMonthly && t.Recurrence == RecurrenceMonthly &&
-		sameLocalDate(recurrence.WindowStart, t.RecurrenceWindowStart) &&
-		t.RecurrenceAnchorDay >= 1 && t.RecurrenceAnchorDay <= 31 {
-		recurrence.AnchorDay = t.RecurrenceAnchorDay
-	}
-	if t.Status != StatusDraft && (recurrence.Preset != t.Recurrence ||
-		recurrence.WindowStart != t.RecurrenceWindowStart ||
-		recurrence.WindowEnd != t.RecurrenceWindowEnd) {
+	scheduleChanged := recurrence.Preset != t.Recurrence ||
+		recurrence.Weekday != t.RecurrenceWeekday ||
+		recurrence.MonthDay != StoredRecurrenceMonthDay(t) ||
+		recurrence.StartTime != t.RecurrenceStartTime ||
+		recurrence.EndTime != t.RecurrenceEndTime
+	if t.Status != StatusDraft && scheduleChanged {
 		return Entry{}, readOnlyErr(t)
 	}
 	if home != t.Home {
@@ -693,6 +881,12 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 		}
 	}
 	now := atom.Now()
+	windowStart, windowEnd := t.RecurrenceWindowStart, t.RecurrenceWindowEnd
+	anchorDay := t.RecurrenceAnchorDay
+	if scheduleChanged {
+		windowStart, windowEnd = NextRecurrenceWindow(recurrence, now.Time)
+		anchorDay = recurrence.MonthDay
+	}
 	var images []TicketImage
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var ids []string
@@ -711,9 +905,12 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 			Set("home", home).
 			Set("description", description).
 			Set("recurrence", recurrence.Preset).
-			Set("recurrence_window_start", recurrence.WindowStart).
-			Set("recurrence_window_end", recurrence.WindowEnd).
-			Set("recurrence_anchor_day", recurrence.AnchorDay).
+			Set("recurrence_weekday", recurrence.Weekday).
+			Set("recurrence_start_time", recurrence.StartTime).
+			Set("recurrence_end_time", recurrence.EndTime).
+			Set("recurrence_window_start", windowStart).
+			Set("recurrence_window_end", windowEnd).
+			Set("recurrence_anchor_day", anchorDay).
 			Set("updated_at", now)
 		if p.Prioritized != nil {
 			update = update.Set("prioritized", *p.Prioritized)
@@ -735,9 +932,12 @@ func Update(rail miso.Rail, db *gorm.DB, p UpdateParam) (Entry, error) {
 	notifyTicketChanged()
 	t.Title, t.Home, t.Description = title, home, description
 	t.Recurrence = recurrence.Preset
-	t.RecurrenceWindowStart = recurrence.WindowStart
-	t.RecurrenceWindowEnd = recurrence.WindowEnd
-	t.RecurrenceAnchorDay = recurrence.AnchorDay
+	t.RecurrenceWeekday = recurrence.Weekday
+	t.RecurrenceStartTime = recurrence.StartTime
+	t.RecurrenceEndTime = recurrence.EndTime
+	t.RecurrenceWindowStart = windowStart
+	t.RecurrenceWindowEnd = windowEnd
+	t.RecurrenceAnchorDay = anchorDay
 	if p.Prioritized != nil {
 		t.Prioritized = *p.Prioritized
 	}
@@ -1569,6 +1769,11 @@ func toEntry(t Ticket, images []TicketImage) Entry {
 	if images == nil {
 		images = make([]TicketImage, 0)
 	}
+	startTime, endTime := "", ""
+	if t.Recurrence != "" && (t.RecurrenceStartTime != 0 || t.RecurrenceEndTime != 0) {
+		startTime = FormatRecurrenceTime(t.RecurrenceStartTime)
+		endTime = FormatRecurrenceTime(t.RecurrenceEndTime)
+	}
 	return Entry{
 		RecordId:              t.RecordId,
 		Title:                 t.Title,
@@ -1578,6 +1783,10 @@ func toEntry(t Ticket, images []TicketImage) Entry {
 		Prioritized:           t.Prioritized,
 		FollowUpOf:            t.FollowUpOf,
 		Recurrence:            t.Recurrence,
+		RecurrenceWeekday:     t.RecurrenceWeekday,
+		RecurrenceMonthDay:    StoredRecurrenceMonthDay(t),
+		RecurrenceStartTime:   startTime,
+		RecurrenceEndTime:     endTime,
 		RecurrenceWindowStart: t.RecurrenceWindowStart,
 		RecurrenceWindowEnd:   t.RecurrenceWindowEnd,
 		FollowedRemark:        t.FollowedRemark,

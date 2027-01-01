@@ -3,6 +3,7 @@ package editdraft
 import (
 	"encoding/json"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/CurtisNewbie/ticketbox/internal/ticket"
@@ -42,82 +43,99 @@ func (newTicketEdit) TableName() string {
 }
 
 type ticketEditPayload struct {
-	Title                 string   `json:"title"`
-	Home                  string   `json:"home"`
-	Description           string   `json:"description"`
-	Prioritized           bool     `json:"prioritized"`
-	ImageIds              []string `json:"imageIds"`
-	Recurrence            string   `json:"recurrence"`
-	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
+	Title               string   `json:"title"`
+	Home                string   `json:"home"`
+	Description         string   `json:"description"`
+	Prioritized         bool     `json:"prioritized"`
+	ImageIds            []string `json:"imageIds"`
+	Recurrence          string   `json:"recurrence"`
+	RecurrenceWeekday   int      `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int      `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string   `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string   `json:"recurrenceEndTime"`
 }
 
 type newTicketEditPayload struct {
-	Title                 string   `json:"title"`
-	Home                  string   `json:"home"`
-	Description           string   `json:"description"`
-	Status                string   `json:"status"`
-	ImageIds              []string `json:"imageIds"`
-	FollowUpOf            string   `json:"followUpOf"`
-	Recurrence            string   `json:"recurrence"`
-	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
+	Title               string   `json:"title"`
+	Home                string   `json:"home"`
+	Description         string   `json:"description"`
+	Status              string   `json:"status"`
+	ImageIds            []string `json:"imageIds"`
+	FollowUpOf          string   `json:"followUpOf"`
+	Recurrence          string   `json:"recurrence"`
+	RecurrenceWeekday   int      `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int      `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string   `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string   `json:"recurrenceEndTime"`
 }
 
 type TicketEditEntry struct {
-	RecordId              string               `json:"recordId"`
-	TicketId              string               `json:"ticketId"`
-	Title                 string               `json:"title"`
-	Home                  string               `json:"home"`
-	Description           string               `json:"description"`
-	Prioritized           bool                 `json:"prioritized"`
-	Recurrence            string               `json:"recurrence"`
-	RecurrenceWindowStart int64                `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64                `json:"recurrenceWindowEnd"`
-	EditedAt              int64                `json:"editedAt"`
-	Images                []ticket.TicketImage `json:"images"`
+	RecordId            string               `json:"recordId"`
+	TicketId            string               `json:"ticketId"`
+	Title               string               `json:"title"`
+	Home                string               `json:"home"`
+	Description         string               `json:"description"`
+	Prioritized         bool                 `json:"prioritized"`
+	Recurrence          string               `json:"recurrence"`
+	RecurrenceWeekday   int                  `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int                  `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string               `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string               `json:"recurrenceEndTime"`
+	EditedAt            int64                `json:"editedAt"`
+	Images              []ticket.TicketImage `json:"images"`
 }
 
 type TicketEditParam struct {
-	RecordId              string
-	TicketId              string
-	Title                 string
-	Home                  string
-	Description           string
-	Prioritized           bool
-	EditedAt              int64
-	ImageIds              []string
-	Recurrence            string
-	RecurrenceWindowStart int64
-	RecurrenceWindowEnd   int64
+	RecordId            string
+	TicketId            string
+	Title               string
+	Home                string
+	Description         string
+	Prioritized         bool
+	EditedAt            int64
+	ImageIds            []string
+	Recurrence          string
+	RecurrenceWeekday   int
+	RecurrenceMonthDay  int
+	RecurrenceStartTime string
+	RecurrenceEndTime   string
 }
 
 type NewTicketEditEntry struct {
-	RecordId              string               `json:"recordId"`
-	Title                 string               `json:"title"`
-	Home                  string               `json:"home"`
-	Description           string               `json:"description"`
-	Status                string               `json:"status"`
-	FollowUpOf            string               `json:"followUpOf"`
-	Recurrence            string               `json:"recurrence"`
-	RecurrenceWindowStart int64                `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64                `json:"recurrenceWindowEnd"`
-	EditedAt              int64                `json:"editedAt"`
-	Images                []ticket.TicketImage `json:"images"`
+	RecordId            string               `json:"recordId"`
+	Title               string               `json:"title"`
+	Home                string               `json:"home"`
+	Description         string               `json:"description"`
+	Status              string               `json:"status"`
+	FollowUpOf          string               `json:"followUpOf"`
+	Recurrence          string               `json:"recurrence"`
+	RecurrenceWeekday   int                  `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int                  `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string               `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string               `json:"recurrenceEndTime"`
+	EditedAt            int64                `json:"editedAt"`
+	Images              []ticket.TicketImage `json:"images"`
 }
 
 type NewTicketEditParam struct {
-	RecordId              string
-	Title                 string
-	Home                  string
-	Description           string
-	Status                string
-	EditedAt              int64
-	ImageIds              []string
-	FollowUpOf            string
-	Recurrence            string
-	RecurrenceWindowStart int64
-	RecurrenceWindowEnd   int64
+	RecordId            string
+	Title               string
+	Home                string
+	Description         string
+	Status              string
+	EditedAt            int64
+	ImageIds            []string
+	FollowUpOf          string
+	Recurrence          string
+	RecurrenceWeekday   int
+	RecurrenceMonthDay  int
+	RecurrenceStartTime string
+	RecurrenceEndTime   string
+}
+
+type editPayloadRow struct {
+	RecordId string `gorm:"column:record_id"`
+	Payload  string `gorm:"column:payload"`
 }
 
 func AutoMigrate(db *gorm.DB) error {
@@ -127,7 +145,131 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&newTicketEdit{}); err != nil {
 		return errs.Wrapf(err, "failed to migrate new_ticket_edit table")
 	}
-	return nil
+	return backfillLegacyRecurrencePayloads(miso.EmptyRail(), db)
+}
+
+func backfillLegacyRecurrencePayloads(rail miso.Rail, db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, table := range []string{TableTicketEdit, TableNewTicketEdit} {
+			rows := make([]editPayloadRow, 0)
+			if _, err := dbquery.NewQuery(rail, tx).
+				Table(table).
+				Select("record_id, payload").
+				Scan(&rows); err != nil {
+				return errs.Wrapf(err, "failed to load %s payloads for recurrence backfill", table)
+			}
+			for _, row := range rows {
+				updated, changed, err := migrateLegacyRecurrencePayload(row.Payload)
+				if err != nil {
+					return errs.Wrapf(err, "failed to migrate recurrence payload of %s %s", table, row.RecordId)
+				}
+				if !changed {
+					continue
+				}
+				if err := dbquery.NewQuery(rail, tx).
+					Table(table).
+					Eq("record_id", row.RecordId).
+					NotInsertModelFields().
+					Set("payload", updated).
+					UpdateAny(); err != nil {
+					return errs.Wrapf(err, "failed to backfill recurrence payload of %s %s", table, row.RecordId)
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func migrateLegacyRecurrencePayload(raw string) (string, bool, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return "", false, err
+	}
+	var recurrence string
+	if value, ok := fields["recurrence"]; ok {
+		if err := json.Unmarshal(value, &recurrence); err != nil {
+			return "", false, err
+		}
+	}
+	recurrence = strings.TrimSpace(recurrence)
+	if recurrence != ticket.RecurrenceDaily && recurrence != ticket.RecurrenceWeekly && recurrence != ticket.RecurrenceMonthly {
+		return "", false, nil
+	}
+	var weekday, monthDay int
+	if value, ok := fields["recurrenceWeekday"]; ok {
+		if err := json.Unmarshal(value, &weekday); err != nil {
+			return "", false, err
+		}
+	}
+	if value, ok := fields["recurrenceMonthDay"]; ok {
+		if err := json.Unmarshal(value, &monthDay); err != nil {
+			return "", false, err
+		}
+	}
+	var startTime, endTime string
+	if value, ok := fields["recurrenceStartTime"]; ok {
+		if err := json.Unmarshal(value, &startTime); err != nil {
+			return "", false, err
+		}
+	}
+	if value, ok := fields["recurrenceEndTime"]; ok {
+		if err := json.Unmarshal(value, &endTime); err != nil {
+			return "", false, err
+		}
+	}
+	if weekday != 0 || monthDay != 0 || startTime != "" || endTime != "" {
+		return "", false, nil
+	}
+	var windowStart, windowEnd int64
+	if value, ok := fields["recurrenceWindowStart"]; ok {
+		if err := json.Unmarshal(value, &windowStart); err != nil {
+			return "", false, err
+		}
+	}
+	if value, ok := fields["recurrenceWindowEnd"]; ok {
+		if err := json.Unmarshal(value, &windowEnd); err != nil {
+			return "", false, err
+		}
+	}
+	if windowStart <= 0 || windowEnd <= windowStart {
+		return "", false, nil
+	}
+	start := time.UnixMilli(windowStart).In(time.Local)
+	end := time.UnixMilli(windowEnd).In(time.Local)
+	startMinutes := start.Hour()*60 + start.Minute()
+	endMinutes := end.Hour()*60 + end.Minute()
+	if endMinutes <= startMinutes {
+		return "", false, nil
+	}
+	if recurrence == ticket.RecurrenceWeekly {
+		weekday = int(start.Weekday())
+		if weekday == 0 {
+			weekday = 7
+		}
+	}
+	if recurrence == ticket.RecurrenceMonthly {
+		monthDay = start.Day()
+	}
+	updates := map[string]any{
+		"recurrenceWeekday":   weekday,
+		"recurrenceMonthDay":  monthDay,
+		"recurrenceStartTime": ticket.FormatRecurrenceTime(startMinutes),
+		"recurrenceEndTime":   ticket.FormatRecurrenceTime(endMinutes),
+	}
+	for key, value := range updates {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return "", false, err
+		}
+		fields[key] = encoded
+	}
+	delete(fields, "recurrenceWindowStart")
+	delete(fields, "recurrenceWindowEnd")
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return "", false, err
+	}
+	return string(encoded), true, nil
 }
 
 func withImageLifecycleTx(rail miso.Rail, db *gorm.DB, fn func(tx *gorm.DB) error) error {
@@ -142,7 +284,7 @@ func SaveNewTicketEdit(rail miso.Rail, db *gorm.DB, p NewTicketEditParam) (NewTi
 	description := strings.TrimSpace(p.Description)
 	followUpOf := strings.TrimSpace(p.FollowUpOf)
 	imageIds := normalizeImageIds(p.ImageIds)
-	recurrence, err := ticket.ResolveRecurrence(p.Recurrence, p.RecurrenceWindowStart, p.RecurrenceWindowEnd)
+	recurrence, err := ticket.ResolveRecurrence(p.Recurrence, p.RecurrenceWeekday, p.RecurrenceMonthDay, p.RecurrenceStartTime, p.RecurrenceEndTime)
 	if err != nil {
 		return NewTicketEditEntry{}, err
 	}
@@ -168,16 +310,19 @@ func SaveNewTicketEdit(rail miso.Rail, db *gorm.DB, p NewTicketEditParam) (NewTi
 		if err := ticket.ValidateUnsavedEditImageIds(rail, tx, "", imageIds); err != nil {
 			return err
 		}
+		startTime, endTime := recurrenceTimes(recurrence)
 		payload, err := json.Marshal(newTicketEditPayload{
-			Title:                 title,
-			Home:                  home,
-			Description:           description,
-			Status:                p.Status,
-			ImageIds:              imageIds,
-			FollowUpOf:            followUpOf,
-			Recurrence:            recurrence.Preset,
-			RecurrenceWindowStart: recurrence.WindowStart,
-			RecurrenceWindowEnd:   recurrence.WindowEnd,
+			Title:               title,
+			Home:                home,
+			Description:         description,
+			Status:              p.Status,
+			ImageIds:            imageIds,
+			FollowUpOf:          followUpOf,
+			Recurrence:          recurrence.Preset,
+			RecurrenceWeekday:   recurrence.Weekday,
+			RecurrenceMonthDay:  recurrence.MonthDay,
+			RecurrenceStartTime: startTime,
+			RecurrenceEndTime:   endTime,
 		})
 		if err != nil {
 			return errs.Wrapf(err, "failed to encode new ticket edit payload")
@@ -260,7 +405,7 @@ func SaveTicketEdit(rail miso.Rail, db *gorm.DB, p TicketEditParam) (TicketEditE
 	if err := validateTicketEdit(p.RecordId, title, home); err != nil {
 		return TicketEditEntry{}, err
 	}
-	recurrence, err := ticket.ResolveRecurrence(p.Recurrence, p.RecurrenceWindowStart, p.RecurrenceWindowEnd)
+	recurrence, err := ticket.ResolveRecurrence(p.Recurrence, p.RecurrenceWeekday, p.RecurrenceMonthDay, p.RecurrenceStartTime, p.RecurrenceEndTime)
 	if err != nil {
 		return TicketEditEntry{}, err
 	}
@@ -275,8 +420,10 @@ func SaveTicketEdit(rail miso.Rail, db *gorm.DB, p TicketEditParam) (TicketEditE
 			return err
 		}
 		if tk.Status != ticket.StatusDraft && (recurrence.Preset != tk.Recurrence ||
-			recurrence.WindowStart != tk.RecurrenceWindowStart ||
-			recurrence.WindowEnd != tk.RecurrenceWindowEnd) {
+			recurrence.Weekday != tk.RecurrenceWeekday ||
+			recurrence.MonthDay != ticket.StoredRecurrenceMonthDay(tk) ||
+			recurrence.StartTime != tk.RecurrenceStartTime ||
+			recurrence.EndTime != tk.RecurrenceEndTime) {
 			return errs.NewErrfCode(ticket.ErrCodeTicketReadOnly, "Ticket %s is read only in status %s", tk.RecordId, tk.Status)
 		}
 		existingByTicket, err := loadByTicket(rail, tx, p.TicketId)
@@ -310,15 +457,18 @@ func SaveTicketEdit(rail miso.Rail, db *gorm.DB, p TicketEditParam) (TicketEditE
 		if err := ticket.ValidateUnsavedEditImageIds(rail, tx, p.TicketId, imageIds); err != nil {
 			return err
 		}
+		startTime, endTime := recurrenceTimes(recurrence)
 		payload, err := json.Marshal(ticketEditPayload{
-			Title:                 title,
-			Home:                  home,
-			Description:           description,
-			Prioritized:           p.Prioritized,
-			ImageIds:              imageIds,
-			Recurrence:            recurrence.Preset,
-			RecurrenceWindowStart: recurrence.WindowStart,
-			RecurrenceWindowEnd:   recurrence.WindowEnd,
+			Title:               title,
+			Home:                home,
+			Description:         description,
+			Prioritized:         p.Prioritized,
+			ImageIds:            imageIds,
+			Recurrence:          recurrence.Preset,
+			RecurrenceWeekday:   recurrence.Weekday,
+			RecurrenceMonthDay:  recurrence.MonthDay,
+			RecurrenceStartTime: startTime,
+			RecurrenceEndTime:   endTime,
 		})
 		if err != nil {
 			return errs.Wrapf(err, "failed to encode ticket edit payload")
@@ -562,17 +712,19 @@ func toEntry(rail miso.Rail, db *gorm.DB, row ticketEdit) (TicketEditEntry, erro
 		return TicketEditEntry{}, err
 	}
 	return TicketEditEntry{
-		RecordId:              row.RecordId,
-		TicketId:              row.TicketRecordId,
-		Title:                 payload.Title,
-		Home:                  payload.Home,
-		Description:           payload.Description,
-		Prioritized:           payload.Prioritized,
-		Recurrence:            payload.Recurrence,
-		RecurrenceWindowStart: payload.RecurrenceWindowStart,
-		RecurrenceWindowEnd:   payload.RecurrenceWindowEnd,
-		EditedAt:              row.EditedAt,
-		Images:                images,
+		RecordId:            row.RecordId,
+		TicketId:            row.TicketRecordId,
+		Title:               payload.Title,
+		Home:                payload.Home,
+		Description:         payload.Description,
+		Prioritized:         payload.Prioritized,
+		Recurrence:          payload.Recurrence,
+		RecurrenceWeekday:   payload.RecurrenceWeekday,
+		RecurrenceMonthDay:  payload.RecurrenceMonthDay,
+		RecurrenceStartTime: payload.RecurrenceStartTime,
+		RecurrenceEndTime:   payload.RecurrenceEndTime,
+		EditedAt:            row.EditedAt,
+		Images:              images,
 	}, nil
 }
 
@@ -586,17 +738,19 @@ func newToEntry(rail miso.Rail, db *gorm.DB, row newTicketEdit) (NewTicketEditEn
 		return NewTicketEditEntry{}, err
 	}
 	return NewTicketEditEntry{
-		RecordId:              row.RecordId,
-		Title:                 payload.Title,
-		Home:                  payload.Home,
-		Description:           payload.Description,
-		Status:                payload.Status,
-		FollowUpOf:            payload.FollowUpOf,
-		Recurrence:            payload.Recurrence,
-		RecurrenceWindowStart: payload.RecurrenceWindowStart,
-		RecurrenceWindowEnd:   payload.RecurrenceWindowEnd,
-		EditedAt:              row.EditedAt,
-		Images:                images,
+		RecordId:            row.RecordId,
+		Title:               payload.Title,
+		Home:                payload.Home,
+		Description:         payload.Description,
+		Status:              payload.Status,
+		FollowUpOf:          payload.FollowUpOf,
+		Recurrence:          payload.Recurrence,
+		RecurrenceWeekday:   payload.RecurrenceWeekday,
+		RecurrenceMonthDay:  payload.RecurrenceMonthDay,
+		RecurrenceStartTime: payload.RecurrenceStartTime,
+		RecurrenceEndTime:   payload.RecurrenceEndTime,
+		EditedAt:            row.EditedAt,
+		Images:              images,
 	}, nil
 }
 
@@ -605,6 +759,13 @@ func normalizeImageIds(ids []string) []string {
 		return make([]string, 0)
 	}
 	return ids
+}
+
+func recurrenceTimes(v ticket.RecurrenceValues) (string, string) {
+	if v.Preset == "" {
+		return "", ""
+	}
+	return ticket.FormatRecurrenceTime(v.StartTime), ticket.FormatRecurrenceTime(v.EndTime)
 }
 
 func validateNewTicketEdit(recordId, title, home, status string, hasImages bool, hasRecurrence bool) error {

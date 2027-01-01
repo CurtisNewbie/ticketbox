@@ -22,20 +22,39 @@ func addDaysMillis(ms int64, days int) int64 {
 	return time.UnixMilli(ms).In(time.Local).AddDate(0, 0, days).UnixMilli()
 }
 
+func recurrenceWindowTimes(start, end int64) (string, string) {
+	localStart := time.UnixMilli(start).In(time.Local)
+	localEnd := time.UnixMilli(end).In(time.Local)
+	return FormatRecurrenceTime(localStart.Hour()*60 + localStart.Minute()),
+		FormatRecurrenceTime(localEnd.Hour()*60 + localEnd.Minute())
+}
+
 func createFollowedTemplate(t *testing.T, rail miso.Rail, db *gorm.DB, title, preset string, start, end int64) Entry {
 	t.Helper()
+	startTime, endTime := recurrenceWindowTimes(start, end)
+	localStart := time.UnixMilli(start).In(time.Local)
+	weekday, monthDay := 0, 0
+	switch preset {
+	case RecurrenceWeekly:
+		weekday = isoWeekday(localStart)
+	case RecurrenceMonthly:
+		monthDay = localStart.Day()
+	}
 	entry, err := Create(rail, db, CreateParam{
-		Title:                 title,
-		Home:                  "ticketbox",
-		Description:           "template description",
-		Status:                StatusDraft,
-		Recurrence:            preset,
-		RecurrenceWindowStart: start,
-		RecurrenceWindowEnd:   end,
+		Title:               title,
+		Home:                "ticketbox",
+		Description:         "template description",
+		Status:              StatusDraft,
+		Recurrence:          preset,
+		RecurrenceWeekday:   weekday,
+		RecurrenceMonthDay:  monthDay,
+		RecurrenceStartTime: startTime,
+		RecurrenceEndTime:   endTime,
 	})
 	if err != nil {
 		t.Fatalf("Create template %q: %v", title, err)
 	}
+	setTicketWindow(t, db, entry.RecordId, start, end)
 	followed, err := Transition(rail, db, entry.RecordId, StatusFollowed, "")
 	if err != nil {
 		t.Fatalf("Follow template %q: %v", title, err)
@@ -53,18 +72,19 @@ func TestRecurrenceSchedulerSpawnsReadyCopyAndAdvancesDaily(t *testing.T) {
 	imgA := uploadDomainImage(t, rail, db, "a.png", imageTestPNG())
 	imgB := uploadDomainImage(t, rail, db, "b.jpg", imageTestJPEG())
 	template, err := Create(rail, db, CreateParam{
-		Title:                 "Weekly deps",
-		Home:                  "ticketbox",
-		Description:           "Update dependencies",
-		Status:                StatusDraft,
-		ImageIds:              []string{imgA.RecordId, imgB.RecordId},
-		Recurrence:            RecurrenceDaily,
-		RecurrenceWindowStart: start,
-		RecurrenceWindowEnd:   end,
+		Title:               "Weekly deps",
+		Home:                "ticketbox",
+		Description:         "Update dependencies",
+		Status:              StatusDraft,
+		ImageIds:            []string{imgA.RecordId, imgB.RecordId},
+		Recurrence:          RecurrenceDaily,
+		RecurrenceStartTime: "09:00",
+		RecurrenceEndTime:   "10:00",
 	})
 	if err != nil {
 		t.Fatalf("Create template: %v", err)
 	}
+	setTicketWindow(t, db, template.RecordId, start, end)
 	if _, err := Transition(rail, db, template.RecordId, StatusFollowed, ""); err != nil {
 		t.Fatalf("Follow template: %v", err)
 	}
@@ -176,18 +196,20 @@ func TestRecurrenceSchedulerOnlySchedulesFollowedNonDeletedTemplates(t *testing.
 
 	draft, err := Create(rail, db, CreateParam{
 		Title: "Draft", Home: "ticketbox", Description: "d", Status: StatusDraft,
-		Recurrence: RecurrenceDaily, RecurrenceWindowStart: start, RecurrenceWindowEnd: end,
+		Recurrence: RecurrenceDaily, RecurrenceStartTime: "09:00", RecurrenceEndTime: "10:00",
 	})
 	if err != nil {
 		t.Fatalf("Create draft: %v", err)
 	}
+	setTicketWindow(t, db, draft.RecordId, start, end)
 	closedDraft, err := Create(rail, db, CreateParam{
 		Title: "Closed", Home: "ticketbox", Description: "d", Status: StatusDraft,
-		Recurrence: RecurrenceDaily, RecurrenceWindowStart: start, RecurrenceWindowEnd: end,
+		Recurrence: RecurrenceDaily, RecurrenceStartTime: "09:00", RecurrenceEndTime: "10:00",
 	})
 	if err != nil {
 		t.Fatalf("Create closed candidate: %v", err)
 	}
+	setTicketWindow(t, db, closedDraft.RecordId, start, end)
 	if _, err := Transition(rail, db, closedDraft.RecordId, StatusClosed, ""); err != nil {
 		t.Fatalf("Close candidate: %v", err)
 	}

@@ -22,12 +22,17 @@ func followServerTemplate(t *testing.T, rail miso.Rail, db *gorm.DB, title strin
 			t.Fatalf("create home option: %v", err)
 		}
 	}
+	startTime := time.UnixMilli(start).In(time.Local).Format("15:04")
+	endTime := time.UnixMilli(end).In(time.Local).Format("15:04")
 	entry, err := ticket.Create(rail, db, ticket.CreateParam{
 		Title: title, Home: "ticketbox", Description: "d", Status: ticket.StatusDraft,
-		Recurrence: ticket.RecurrenceDaily, RecurrenceWindowStart: start, RecurrenceWindowEnd: end,
+		Recurrence: ticket.RecurrenceDaily, RecurrenceStartTime: startTime, RecurrenceEndTime: endTime,
 	})
 	if err != nil {
 		t.Fatalf("Create template: %v", err)
+	}
+	if err := db.Exec("UPDATE ticket SET recurrence_window_start = ?, recurrence_window_end = ? WHERE record_id = ?", start, end, entry.RecordId).Error; err != nil {
+		t.Fatalf("Set template window: %v", err)
 	}
 	followed, err := ticket.Transition(rail, db, entry.RecordId, ticket.StatusFollowed, "")
 	if err != nil {

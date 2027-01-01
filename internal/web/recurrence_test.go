@@ -13,15 +13,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type recurrenceScheduleJSON struct {
+	Recurrence          string `json:"recurrence"`
+	RecurrenceWeekday   int    `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int    `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string `json:"recurrenceEndTime"`
+}
+
 type recurrenceEntryJSON struct {
 	RecordId              string   `json:"id"`
 	Title                 string   `json:"title"`
 	Status                string   `json:"status"`
-	Recurrence            string   `json:"recurrence"`
 	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
 	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
 	NextStatuses          []string `json:"nextStatuses"`
 	Editable              bool     `json:"editable"`
+	recurrenceScheduleJSON
 }
 
 type recurrenceListJSON struct {
@@ -30,24 +38,44 @@ type recurrenceListJSON struct {
 }
 
 type recurrenceEditJSON struct {
-	RecordId              string `json:"recordId"`
-	TicketId              string `json:"ticketId"`
-	Title                 string `json:"title"`
-	Status                string `json:"status"`
-	Recurrence            string `json:"recurrence"`
-	RecurrenceWindowStart int64  `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64  `json:"recurrenceWindowEnd"`
+	RecordId string `json:"recordId"`
+	TicketId string `json:"ticketId"`
+	Title    string `json:"title"`
+	recurrenceScheduleJSON
 }
 
-func recurrenceWindow() (int64, int64) {
-	start := time.Date(2026, time.January, 31, 9, 0, 0, 0, time.Local).UnixMilli()
-	return start, start + 60*60*1000
+func recurrenceJSON(preset string, weekday, monthDay int, startTime, endTime string) string {
+	return fmt.Sprintf(`"recurrence":%q,"recurrenceWeekday":%d,"recurrenceMonthDay":%d,"recurrenceStartTime":%q,"recurrenceEndTime":%q`, preset, weekday, monthDay, startTime, endTime)
 }
 
-func postCreateRecurring(t *testing.T, engine *gin.Engine, status, recurrence string, start, end int64) miso.GnResp[recurrenceEntryJSON] {
+func assertRecurrenceSchedule(t *testing.T, name string, got recurrenceScheduleJSON, preset string, weekday, monthDay int, startTime, endTime string) {
+	t.Helper()
+	if got.Recurrence != preset || got.RecurrenceWeekday != weekday || got.RecurrenceMonthDay != monthDay ||
+		got.RecurrenceStartTime != startTime || got.RecurrenceEndTime != endTime {
+		t.Fatalf("%s recurrence = %+v, want preset %q weekday %d month day %d %q-%q", name, got, preset, weekday, monthDay, startTime, endTime)
+	}
+}
+
+func assertRecurrenceWindow(t *testing.T, name string, entry recurrenceEntryJSON, startTime, endTime string, after time.Time) time.Time {
+	t.Helper()
+	if entry.RecurrenceWindowStart <= 0 || entry.RecurrenceWindowEnd <= entry.RecurrenceWindowStart {
+		t.Fatalf("%s window = %d/%d, want valid window", name, entry.RecurrenceWindowStart, entry.RecurrenceWindowEnd)
+	}
+	start := time.UnixMilli(entry.RecurrenceWindowStart).In(time.Local)
+	end := time.UnixMilli(entry.RecurrenceWindowEnd).In(time.Local)
+	if start.Format("15:04") != startTime || end.Format("15:04") != endTime {
+		t.Fatalf("%s window times = %s - %s, want %s - %s", name, start.Format("15:04"), end.Format("15:04"), startTime, endTime)
+	}
+	if end.Before(after) {
+		t.Fatalf("%s window end %v is before %v", name, end, after)
+	}
+	return start
+}
+
+func postCreateRecurring(t *testing.T, engine *gin.Engine, status, preset string, weekday, monthDay int, startTime, endTime string) miso.GnResp[recurrenceEntryJSON] {
 	t.Helper()
 	home := ensureWebHomeOption(t, "ticketbox")
-	body := fmt.Sprintf(`{"title":"Recurring","home":%q,"description":"d","status":%q,"recurrence":%q,"recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, home, status, recurrence, start, end)
+	body := fmt.Sprintf(`{"title":"Recurring","home":%q,"description":"d","status":%q,%s}`, home, status, recurrenceJSON(preset, weekday, monthDay, startTime, endTime))
 	return decodeResp[recurrenceEntryJSON](t, serve(t, engine, http.MethodPost, "/ticket/create", body))
 }
 
@@ -75,38 +103,63 @@ func listRecurrenceEntry(t *testing.T, engine *gin.Engine, id string) recurrence
 	return recurrenceEntryJSON{}
 }
 
-func updateRecurrenceRaw(t *testing.T, engine *gin.Engine, id, title, recurrence string, start, end int64) miso.GnResp[recurrenceEntryJSON] {
+func updateRecurrenceRaw(t *testing.T, engine *gin.Engine, id, title, preset string, weekday, monthDay int, startTime, endTime string) miso.GnResp[recurrenceEntryJSON] {
 	t.Helper()
-	body := fmt.Sprintf(`{"id":%q,"title":%q,"home":"ticketbox","description":"d","recurrence":%q,"recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, id, title, recurrence, start, end)
+	body := fmt.Sprintf(`{"id":%q,"title":%q,"home":"ticketbox","description":"d",%s}`, id, title, recurrenceJSON(preset, weekday, monthDay, startTime, endTime))
 	return decodeResp[recurrenceEntryJSON](t, serve(t, engine, http.MethodPost, "/ticket/update", body))
 }
 
 func TestCreateTicketEndpointRecurrenceAndValidation(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
-	start, end := recurrenceWindow()
+	before := time.Now()
 
-	created := postCreateRecurring(t, engine, ticket.StatusDraft, "daily", start, end)
+	created := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 	if created.Error {
 		t.Fatalf("create recurring: %+v", created)
 	}
-	if created.Data.Recurrence != "daily" || created.Data.RecurrenceWindowStart != start || created.Data.RecurrenceWindowEnd != end {
-		t.Fatalf("created recurrence = %q %d %d, want daily %d %d", created.Data.Recurrence, created.Data.RecurrenceWindowStart, created.Data.RecurrenceWindowEnd, start, end)
-	}
+	assertRecurrenceSchedule(t, "created", created.Data.recurrenceScheduleJSON, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
+	assertRecurrenceWindow(t, "created", created.Data, "09:00", "10:00", before)
+
 	got := getRecurrenceEntry(t, engine, created.Data.RecordId)
-	if got.Recurrence != "daily" || got.RecurrenceWindowStart != start || got.RecurrenceWindowEnd != end {
-		t.Fatalf("get recurrence = %+v, want daily window", got)
-	}
-	listed := listRecurrenceEntry(t, engine, created.Data.RecordId)
-	if listed.Recurrence != "daily" || listed.RecurrenceWindowStart != start || listed.RecurrenceWindowEnd != end {
-		t.Fatalf("list recurrence = %+v, want daily window", listed)
+	assertRecurrenceSchedule(t, "get", got.recurrenceScheduleJSON, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
+	if got.RecurrenceWindowStart != created.Data.RecurrenceWindowStart || got.RecurrenceWindowEnd != created.Data.RecurrenceWindowEnd {
+		t.Fatalf("get window = %d/%d, want %d/%d", got.RecurrenceWindowStart, got.RecurrenceWindowEnd, created.Data.RecurrenceWindowStart, created.Data.RecurrenceWindowEnd)
 	}
 
+	listed := listRecurrenceEntry(t, engine, created.Data.RecordId)
+	assertRecurrenceSchedule(t, "list", listed.recurrenceScheduleJSON, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
+
+	weekly := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
+	if weekly.Error {
+		t.Fatalf("create weekly recurring: %+v", weekly)
+	}
+	assertRecurrenceSchedule(t, "weekly", weekly.Data.recurrenceScheduleJSON, ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
+	if start := assertRecurrenceWindow(t, "weekly", weekly.Data, "08:15", "09:45", before); start.Weekday() != time.Monday {
+		t.Fatalf("weekly window weekday = %v, want Monday", start.Weekday())
+	}
+
+	monthly := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15")
+	if monthly.Error {
+		t.Fatalf("create monthly recurring: %+v", monthly)
+	}
+	assertRecurrenceSchedule(t, "monthly", monthly.Data.recurrenceScheduleJSON, ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15")
+	if start := assertRecurrenceWindow(t, "monthly", monthly.Data, "14:00", "15:15", before); start.Day() != time.Date(start.Year(), start.Month()+1, 0, 0, 0, 0, 0, time.Local).Day() {
+		t.Fatalf("monthly window day = %d, want clamped last day of %s", start.Day(), start.Month())
+	}
+
+	home := ensureWebHomeOption(t, "ticketbox")
 	invalid := map[string]string{
-		"bad preset":          fmt.Sprintf(`{"title":"t","home":"ticketbox","description":"d","status":"draft","recurrence":"yearly","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, start, end),
-		"missing start":       fmt.Sprintf(`{"title":"t","home":"ticketbox","description":"d","status":"draft","recurrence":"daily","recurrenceWindowStart":0,"recurrenceWindowEnd":%d}`, end),
-		"end not after start": fmt.Sprintf(`{"title":"t","home":"ticketbox","description":"d","status":"draft","recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, start, start),
-		"non-draft status":    fmt.Sprintf(`{"title":"t","home":"ticketbox","description":"d","status":"ready","recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, start, end),
+		"bad preset":                fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("yearly", 0, 0, "09:00", "10:00")),
+		"missing start":             fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("daily", 0, 0, "", "10:00")),
+		"invalid time":              fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("daily", 0, 0, "24:00", "25:00")),
+		"end not after start":       fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("daily", 0, 0, "10:00", "10:00")),
+		"weekly without weekday":    fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("weekly", 0, 0, "09:00", "10:00")),
+		"weekly with month day":     fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("weekly", 1, 15, "09:00", "10:00")),
+		"monthly without month day": fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("monthly", 0, 0, "09:00", "10:00")),
+		"monthly with weekday":      fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("monthly", 1, 15, "09:00", "10:00")),
+		"daily with weekday":        fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"draft",%s}`, home, recurrenceJSON("daily", 1, 0, "09:00", "10:00")),
+		"non-draft status":          fmt.Sprintf(`{"title":"t","home":%q,"description":"d","status":"ready",%s}`, home, recurrenceJSON("daily", 0, 0, "09:00", "10:00")),
 	}
 	for name, body := range invalid {
 		t.Run(name, func(t *testing.T) {
@@ -117,62 +170,86 @@ func TestCreateTicketEndpointRecurrenceAndValidation(t *testing.T) {
 		})
 	}
 	list := decodeResp[recurrenceListJSON](t, serve(t, engine, http.MethodGet, "/ticket/list?size=50", ""))
-	if list.Error || list.Data.Total != 1 {
-		t.Fatalf("list after failed creates = %+v, want total 1", list)
+	if list.Error || list.Data.Total != 3 {
+		t.Fatalf("list after failed creates = %+v, want total 3", list)
 	}
 }
 
 func TestUpdateTicketEndpointRecurrenceDraftOnly(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
-	start, end := recurrenceWindow()
 
-	created := postCreateRecurring(t, engine, ticket.StatusDraft, "daily", start, end)
+	created := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 	if created.Error {
 		t.Fatalf("create recurring: %+v", created)
 	}
-	nextStart := start + 24*60*60*1000
-	nextEnd := nextStart + 60*60*1000
-	updated := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", "weekly", nextStart, nextEnd)
+	before := time.Now()
+	updated := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
 	if updated.Error {
 		t.Fatalf("update recurring: %+v", updated)
 	}
-	if updated.Data.Recurrence != "weekly" || updated.Data.RecurrenceWindowStart != nextStart || updated.Data.RecurrenceWindowEnd != nextEnd {
-		t.Fatalf("updated recurrence = %+v, want weekly next window", updated.Data)
+	assertRecurrenceSchedule(t, "updated", updated.Data.recurrenceScheduleJSON, ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
+	if start := assertRecurrenceWindow(t, "updated", updated.Data, "08:15", "09:45", before); start.Weekday() != time.Monday {
+		t.Fatalf("updated weekly window weekday = %v, want Monday", start.Weekday())
 	}
-	if stored := listRecurrenceEntry(t, engine, created.Data.RecordId); stored.Recurrence != "weekly" || stored.RecurrenceWindowStart != nextStart || stored.RecurrenceWindowEnd != nextEnd {
-		t.Fatalf("stored recurrence = %+v, want weekly next window", stored)
+	stored := listRecurrenceEntry(t, engine, created.Data.RecordId)
+	assertRecurrenceSchedule(t, "stored", stored.recurrenceScheduleJSON, ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
+	if stored.RecurrenceWindowStart != updated.Data.RecurrenceWindowStart || stored.RecurrenceWindowEnd != updated.Data.RecurrenceWindowEnd {
+		t.Fatalf("stored window = %d/%d, want %d/%d", stored.RecurrenceWindowStart, stored.RecurrenceWindowEnd, updated.Data.RecurrenceWindowStart, updated.Data.RecurrenceWindowEnd)
 	}
 
-	cleared := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", "", nextStart, nextEnd)
+	retitled := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Only title changed", ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
+	if retitled.Error {
+		t.Fatalf("update title with same schedule: %+v", retitled)
+	}
+	assertRecurrenceSchedule(t, "retitled", retitled.Data.recurrenceScheduleJSON, ticket.RecurrenceWeekly, 1, 0, "08:15", "09:45")
+	if retitled.Data.Title != "Only title changed" {
+		t.Fatalf("retitled title = %q, want Only title changed", retitled.Data.Title)
+	}
+	if retitled.Data.RecurrenceWindowStart != updated.Data.RecurrenceWindowStart || retitled.Data.RecurrenceWindowEnd != updated.Data.RecurrenceWindowEnd {
+		t.Fatalf("non-schedule update window = %d/%d, want stored %d/%d", retitled.Data.RecurrenceWindowStart, retitled.Data.RecurrenceWindowEnd, updated.Data.RecurrenceWindowStart, updated.Data.RecurrenceWindowEnd)
+	}
+
+	cleared := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", "", 0, 0, "", "")
 	if cleared.Error {
 		t.Fatalf("clear recurrence: %+v", cleared)
 	}
-	if cleared.Data.Recurrence != "" || cleared.Data.RecurrenceWindowStart != 0 || cleared.Data.RecurrenceWindowEnd != 0 {
-		t.Fatalf("cleared recurrence = %+v, want empty zeros", cleared.Data)
+	assertRecurrenceSchedule(t, "cleared", cleared.Data.recurrenceScheduleJSON, "", 0, 0, "", "")
+	if cleared.Data.RecurrenceWindowStart != 0 || cleared.Data.RecurrenceWindowEnd != 0 {
+		t.Fatalf("cleared window = %d/%d, want 0/0", cleared.Data.RecurrenceWindowStart, cleared.Data.RecurrenceWindowEnd)
 	}
 
 	ordinaryReady := createTicket(t, engine, ticket.StatusReady)
-	rejected := updateRecurrenceRaw(t, engine, ordinaryReady.RecordId, ordinaryReady.Title, "daily", start, end)
+	rejected := updateRecurrenceRaw(t, engine, ordinaryReady.RecordId, ordinaryReady.Title, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 	if !rejected.Error || rejected.ErrorCode != ticket.ErrCodeTicketReadOnly {
 		t.Fatalf("update ready recurrence response = %+v, want %q", rejected, ticket.ErrCodeTicketReadOnly)
 	}
 	if stored := listRecurrenceEntry(t, engine, ordinaryReady.RecordId); stored.Recurrence != "" || stored.RecurrenceWindowStart != 0 || stored.RecurrenceWindowEnd != 0 {
 		t.Fatalf("ready recurrence after rejected update = %+v, want empty", stored)
 	}
+	ordinaryUpdated := updateRecurrenceRaw(t, engine, ordinaryReady.RecordId, "Ordinary renamed", "", 0, 0, "", "")
+	if ordinaryUpdated.Error {
+		t.Fatalf("update ready ordinary ticket: %+v", ordinaryUpdated)
+	}
+	if ordinaryUpdated.Data.RecurrenceWindowStart != 0 || ordinaryUpdated.Data.RecurrenceWindowEnd != 0 {
+		t.Fatalf("ordinary ticket window = %d/%d, want 0/0", ordinaryUpdated.Data.RecurrenceWindowStart, ordinaryUpdated.Data.RecurrenceWindowEnd)
+	}
 
-	invalid := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", "bogus", start, end)
+	invalid := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", "bogus", 0, 0, "09:00", "10:00")
 	if !invalid.Error || invalid.ErrorCode != ticket.ErrCodeValidationFailed {
 		t.Fatalf("invalid update response = %+v, want %q", invalid, ticket.ErrCodeValidationFailed)
+	}
+	invalidWindow := updateRecurrenceRaw(t, engine, created.Data.RecordId, "Renamed", ticket.RecurrenceDaily, 0, 0, "10:00", "09:00")
+	if !invalidWindow.Error || invalidWindow.ErrorCode != ticket.ErrCodeValidationFailed {
+		t.Fatalf("invalid window update response = %+v, want %q", invalidWindow, ticket.ErrCodeValidationFailed)
 	}
 }
 
 func TestRecurringTemplateStatusEndpointGraphAndRestore(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
-	start, end := recurrenceWindow()
 
-	created := postCreateRecurring(t, engine, ticket.StatusDraft, "daily", start, end)
+	created := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 	if created.Error {
 		t.Fatalf("create recurring: %+v", created)
 	}
@@ -221,7 +298,7 @@ func TestRecurringTemplateStatusEndpointGraphAndRestore(t *testing.T) {
 		t.Fatalf("closed to draft = %+v, want draft", reopened)
 	}
 
-	second := postCreateRecurring(t, engine, ticket.StatusDraft, "monthly", start, end)
+	second := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15")
 	if second.Error {
 		t.Fatalf("create second recurring: %+v", second)
 	}
@@ -238,35 +315,35 @@ func TestRecurringTemplateStatusEndpointGraphAndRestore(t *testing.T) {
 	if restored.Data.Status != ticket.StatusDraft {
 		t.Fatalf("restored recurring status = %q, want %q", restored.Data.Status, ticket.StatusDraft)
 	}
-	if restored.Data.Recurrence != "monthly" || restored.Data.RecurrenceWindowStart != start || restored.Data.RecurrenceWindowEnd != end {
-		t.Fatalf("restored recurring fields = %+v, want monthly window preserved", restored.Data)
+	assertRecurrenceSchedule(t, "restored", restored.Data.recurrenceScheduleJSON, ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15")
+	if restored.Data.RecurrenceWindowStart != second.Data.RecurrenceWindowStart || restored.Data.RecurrenceWindowEnd != second.Data.RecurrenceWindowEnd {
+		t.Fatalf("restored window = %d/%d, want preserved %d/%d", restored.Data.RecurrenceWindowStart, restored.Data.RecurrenceWindowEnd, second.Data.RecurrenceWindowStart, second.Data.RecurrenceWindowEnd)
 	}
 }
 
 func TestEditDraftEndpointsCarryRecurrenceFields(t *testing.T) {
 	prepare(t)
 	engine := newRouter()
-	start, end := recurrenceWindow()
 
-	newBody := fmt.Sprintf(`{"recordId":%q,"title":"New recurring","home":"ticketbox","description":"d","status":"draft","editedAt":10,"recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, newEditRecord1, start, end)
+	newBody := fmt.Sprintf(`{"recordId":%q,"title":"New recurring","home":"ticketbox","description":"d","status":"draft","editedAt":10,%s}`, newEditRecord1, recurrenceJSON(ticket.RecurrenceDaily, 0, 0, "09:00", "10:00"))
 	newResp := decodeResp[recurrenceEditJSON](t, serve(t, engine, http.MethodPost, "/edit-draft/new/save", newBody))
 	if newResp.Error {
 		t.Fatalf("save new ticket edit: %+v", newResp)
 	}
-	if newResp.Data.Recurrence != "daily" || newResp.Data.RecurrenceWindowStart != start || newResp.Data.RecurrenceWindowEnd != end {
-		t.Fatalf("new edit recurrence = %+v, want daily window", newResp.Data)
-	}
+	assertRecurrenceSchedule(t, "new edit", newResp.Data.recurrenceScheduleJSON, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 	newList := decodeResp[struct {
 		Edits []recurrenceEditJSON `json:"edits"`
 	}](t, serve(t, engine, http.MethodGet, "/edit-draft/new/list", ""))
-	if newList.Error || len(newList.Data.Edits) != 1 || newList.Data.Edits[0].Recurrence != "daily" || newList.Data.Edits[0].RecurrenceWindowEnd != end {
-		t.Fatalf("new edit list = %+v, want daily window", newList)
+	if newList.Error || len(newList.Data.Edits) != 1 {
+		t.Fatalf("new edit list = %+v, want one edit", newList)
 	}
+	assertRecurrenceSchedule(t, "new edit list", newList.Data.Edits[0].recurrenceScheduleJSON, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 
 	newInvalid := []string{
-		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"ready","editedAt":1,"recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, newEditRecord2, start, end),
-		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"draft","editedAt":1,"recurrence":"bogus","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, newEditRecord2, start, end),
-		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"draft","editedAt":1,"recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, newEditRecord2, start, start),
+		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"ready","editedAt":1,%s}`, newEditRecord2, recurrenceJSON(ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")),
+		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"draft","editedAt":1,%s}`, newEditRecord2, recurrenceJSON("bogus", 0, 0, "09:00", "10:00")),
+		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"draft","editedAt":1,%s}`, newEditRecord2, recurrenceJSON(ticket.RecurrenceDaily, 0, 0, "09:00", "09:00")),
+		fmt.Sprintf(`{"recordId":%q,"title":"t","home":"h","description":"d","status":"draft","editedAt":1,%s}`, newEditRecord2, recurrenceJSON(ticket.RecurrenceWeekly, 0, 0, "09:00", "10:00")),
 	}
 	for _, body := range newInvalid {
 		resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/edit-draft/new/save", body))
@@ -275,34 +352,37 @@ func TestEditDraftEndpointsCarryRecurrenceFields(t *testing.T) {
 		}
 	}
 
-	draft := postCreateRecurring(t, engine, ticket.StatusDraft, "daily", start, end)
+	draft := postCreateRecurring(t, engine, ticket.StatusDraft, ticket.RecurrenceDaily, 0, 0, "09:00", "10:00")
 	if draft.Error {
 		t.Fatalf("create draft recurring: %+v", draft)
 	}
-	nextStart := start + 24*60*60*1000
-	nextEnd := nextStart + 60*60*1000
-	ticketEditBody := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","prioritized":false,"editedAt":20,"recurrence":"monthly","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, newEditRecord3, draft.Data.RecordId, nextStart, nextEnd)
+	ticketEditBody := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","prioritized":false,"editedAt":20,%s}`, newEditRecord3, draft.Data.RecordId, recurrenceJSON(ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15"))
 	ticketEdit := decodeResp[recurrenceEditJSON](t, serve(t, engine, http.MethodPost, "/edit-draft/ticket/save", ticketEditBody))
 	if ticketEdit.Error {
 		t.Fatalf("save ticket edit: %+v", ticketEdit)
 	}
-	if ticketEdit.Data.Recurrence != "monthly" || ticketEdit.Data.RecurrenceWindowStart != nextStart || ticketEdit.Data.RecurrenceWindowEnd != nextEnd {
-		t.Fatalf("ticket edit recurrence = %+v, want monthly next window", ticketEdit.Data)
-	}
+	assertRecurrenceSchedule(t, "ticket edit", ticketEdit.Data.recurrenceScheduleJSON, ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15")
 	gotEdit := decodeResp[recurrenceEditJSON](t, serve(t, engine, http.MethodGet, "/edit-draft/ticket?ticketId="+draft.Data.RecordId, ""))
-	if gotEdit.Error || gotEdit.Data.Recurrence != "monthly" || gotEdit.Data.RecurrenceWindowStart != nextStart || gotEdit.Data.RecurrenceWindowEnd != nextEnd {
-		t.Fatalf("get ticket edit = %+v, want monthly next window", gotEdit)
+	if gotEdit.Error {
+		t.Fatalf("get ticket edit: %+v", gotEdit)
+	}
+	assertRecurrenceSchedule(t, "get ticket edit", gotEdit.Data.recurrenceScheduleJSON, ticket.RecurrenceMonthly, 0, 31, "14:00", "15:15")
+
+	ticketEditInvalid := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","editedAt":21,%s}`, newEditRecord3, draft.Data.RecordId, recurrenceJSON(ticket.RecurrenceMonthly, 1, 31, "14:00", "15:15"))
+	if resp := decodeResp[any](t, serve(t, engine, http.MethodPost, "/edit-draft/ticket/save", ticketEditInvalid)); !resp.Error || resp.ErrorCode != ticket.ErrCodeValidationFailed {
+		t.Fatalf("ticket edit invalid response = %+v, want %q", resp, ticket.ErrCodeValidationFailed)
 	}
 
 	ready := createTicket(t, engine, ticket.StatusReady)
-	rejectedBody := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","editedAt":30,"recurrence":"daily","recurrenceWindowStart":%d,"recurrenceWindowEnd":%d}`, "20123456789ABCDEFGHJKMNPQR4", ready.RecordId, start, end)
+	rejectedBody := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","editedAt":30,%s}`, "20123456789ABCDEFGHJKMNPQR4", ready.RecordId, recurrenceJSON(ticket.RecurrenceDaily, 0, 0, "09:00", "10:00"))
 	rejected := decodeResp[any](t, serve(t, engine, http.MethodPost, "/edit-draft/ticket/save", rejectedBody))
 	if !rejected.Error || rejected.ErrorCode != ticket.ErrCodeTicketReadOnly {
 		t.Fatalf("ready ticket edit recurrence response = %+v, want %q", rejected, ticket.ErrCodeTicketReadOnly)
 	}
-	allowedBody := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","editedAt":31,"recurrence":"","recurrenceWindowStart":0,"recurrenceWindowEnd":0}`, "20123456789ABCDEFGHJKMNPQR5", ready.RecordId)
+	allowedBody := fmt.Sprintf(`{"recordId":%q,"ticketId":%q,"title":"Edited","home":"ticketbox","description":"d","editedAt":31,%s}`, "20123456789ABCDEFGHJKMNPQR5", ready.RecordId, recurrenceJSON("", 0, 0, "", ""))
 	allowed := decodeResp[recurrenceEditJSON](t, serve(t, engine, http.MethodPost, "/edit-draft/ticket/save", allowedBody))
 	if allowed.Error {
 		t.Fatalf("ready ticket ordinary edit: %+v", allowed)
 	}
+	assertRecurrenceSchedule(t, "allowed ready edit", allowed.Data.recurrenceScheduleJSON, "", 0, 0, "", "")
 }

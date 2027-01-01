@@ -14,15 +14,17 @@ import (
 )
 
 type CreateTicketReq struct {
-	Title                 string   `json:"title"`
-	Home                  string   `json:"home"`
-	Description           string   `json:"description"`
-	Status                string   `json:"status"`
-	ImageIds              []string `json:"imageIds"`
-	FollowUpOf            string   `json:"followUpOf"`
-	Recurrence            string   `json:"recurrence"`
-	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
+	Title               string   `json:"title"`
+	Home                string   `json:"home"`
+	Description         string   `json:"description"`
+	Status              string   `json:"status"`
+	ImageIds            []string `json:"imageIds"`
+	FollowUpOf          string   `json:"followUpOf"`
+	Recurrence          string   `json:"recurrence"`
+	RecurrenceWeekday   int      `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int      `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string   `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string   `json:"recurrenceEndTime"`
 }
 
 type ListTicketReq struct {
@@ -50,15 +52,17 @@ type StatusTicketReq struct {
 }
 
 type UpdateTicketReq struct {
-	RecordId              string   `json:"id"`
-	Title                 string   `json:"title"`
-	Home                  string   `json:"home"`
-	Description           string   `json:"description"`
-	Prioritized           *bool    `json:"prioritized"`
-	ImageIds              []string `json:"imageIds"`
-	Recurrence            string   `json:"recurrence"`
-	RecurrenceWindowStart int64    `json:"recurrenceWindowStart"`
-	RecurrenceWindowEnd   int64    `json:"recurrenceWindowEnd"`
+	RecordId            string   `json:"id"`
+	Title               string   `json:"title"`
+	Home                string   `json:"home"`
+	Description         string   `json:"description"`
+	Prioritized         *bool    `json:"prioritized"`
+	ImageIds            []string `json:"imageIds"`
+	Recurrence          string   `json:"recurrence"`
+	RecurrenceWeekday   int      `json:"recurrenceWeekday"`
+	RecurrenceMonthDay  int      `json:"recurrenceMonthDay"`
+	RecurrenceStartTime string   `json:"recurrenceStartTime"`
+	RecurrenceEndTime   string   `json:"recurrenceEndTime"`
 }
 
 type TicketIDReq struct {
@@ -304,18 +308,20 @@ func watchRemoteSession(rail miso.Rail, r *http.Request) <-chan struct{} {
 }
 
 // misoapi-http: POST /ticket/create
-// misoapi-desc: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with a valid next recurrence window and requires draft status
+// misoapi-desc: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with recurrenceWeekday (1-7, Monday-Sunday; weekly only), recurrenceMonthDay (1-31; monthly only), recurrenceStartTime and recurrenceEndTime (HH:MM, end after start), requires draft status; the response exposes the computed next recurrence window
 func CreateTicket(inb *miso.Inbound, req CreateTicketReq) (ticket.Entry, error) {
 	return ticket.Create(inb.Rail(), sqlite.GetDB(), ticket.CreateParam{
-		Title:                 req.Title,
-		Home:                  req.Home,
-		Description:           req.Description,
-		Status:                req.Status,
-		ImageIds:              req.ImageIds,
-		FollowUpOf:            req.FollowUpOf,
-		Recurrence:            req.Recurrence,
-		RecurrenceWindowStart: req.RecurrenceWindowStart,
-		RecurrenceWindowEnd:   req.RecurrenceWindowEnd,
+		Title:               req.Title,
+		Home:                req.Home,
+		Description:         req.Description,
+		Status:              req.Status,
+		ImageIds:            req.ImageIds,
+		FollowUpOf:          req.FollowUpOf,
+		Recurrence:          req.Recurrence,
+		RecurrenceWeekday:   req.RecurrenceWeekday,
+		RecurrenceMonthDay:  req.RecurrenceMonthDay,
+		RecurrenceStartTime: req.RecurrenceStartTime,
+		RecurrenceEndTime:   req.RecurrenceEndTime,
 	})
 }
 
@@ -332,18 +338,20 @@ func StatusTicket(inb *miso.Inbound, req StatusTicketReq) (ticket.Entry, error) 
 }
 
 // misoapi-http: POST /ticket/update
-// misoapi-desc: Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+// misoapi-desc: Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields (recurrence, recurrenceWeekday, recurrenceMonthDay, recurrenceStartTime, recurrenceEndTime); recurrence changes require draft status and recompute the next recurrence window, unchanged schedule fields keep the stored window; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
 func UpdateTicket(inb *miso.Inbound, req UpdateTicketReq) (ticket.Entry, error) {
 	return ticket.Update(inb.Rail(), sqlite.GetDB(), ticket.UpdateParam{
-		RecordId:              req.RecordId,
-		Title:                 req.Title,
-		Home:                  req.Home,
-		Description:           req.Description,
-		Prioritized:           req.Prioritized,
-		ImageIds:              req.ImageIds,
-		Recurrence:            req.Recurrence,
-		RecurrenceWindowStart: req.RecurrenceWindowStart,
-		RecurrenceWindowEnd:   req.RecurrenceWindowEnd,
+		RecordId:            req.RecordId,
+		Title:               req.Title,
+		Home:                req.Home,
+		Description:         req.Description,
+		Prioritized:         req.Prioritized,
+		ImageIds:            req.ImageIds,
+		Recurrence:          req.Recurrence,
+		RecurrenceWeekday:   req.RecurrenceWeekday,
+		RecurrenceMonthDay:  req.RecurrenceMonthDay,
+		RecurrenceStartTime: req.RecurrenceStartTime,
+		RecurrenceEndTime:   req.RecurrenceEndTime,
 	})
 }
 

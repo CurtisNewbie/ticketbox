@@ -3148,8 +3148,10 @@
     - "editedAt": (int64) 
     - "imageIds": ([]string) 
     - "recurrence": (string) 
-    - "recurrenceWindowStart": (int64) 
-    - "recurrenceWindowEnd": (int64) 
+    - "recurrenceWeekday": (int) 
+    - "recurrenceMonthDay": (int) 
+    - "recurrenceStartTime": (string) 
+    - "recurrenceEndTime": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3162,8 +3164,10 @@
       - "description": (string) 
       - "prioritized": (bool) 
       - "recurrence": (string) 
-      - "recurrenceWindowStart": (int64) 
-      - "recurrenceWindowEnd": (int64) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3175,7 +3179,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/edit-draft/ticket/save' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"prioritized":false,"recordId":"","recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"ticketId":"","title":""}'
+    -d '{"description":"","editedAt":0,"home":"","imageIds":[],"prioritized":false,"recordId":"","recurrence":"","recurrenceEndTime":"","recurrenceMonthDay":0,"recurrenceStartTime":"","recurrenceWeekday":0,"ticketId":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3190,8 +3194,10 @@
   	EditedAt int64 `json:"editedAt"`
   	ImageIds []string `json:"imageIds"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   }
 
   type TicketEditEntry struct {
@@ -3202,8 +3208,10 @@
   	Description string `json:"description"`
   	Prioritized bool `json:"prioritized"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3242,8 +3250,10 @@
     editedAt?: number;
     imageIds?: string[];
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
   }
 
   export interface Resp {
@@ -3261,8 +3271,10 @@
     description?: string;
     prioritized?: boolean;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3322,8 +3334,10 @@
       - "description": (string) 
       - "prioritized": (bool) 
       - "recurrence": (string) 
-      - "recurrenceWindowStart": (int64) 
-      - "recurrenceWindowEnd": (int64) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3346,8 +3360,10 @@
   	Description string `json:"description"`
   	Prioritized bool `json:"prioritized"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3391,8 +3407,10 @@
     description?: string;
     prioritized?: boolean;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3534,8 +3552,10 @@
         - "description": (string) 
         - "prioritized": (bool) 
         - "recurrence": (string) 
-        - "recurrenceWindowStart": (int64) 
-        - "recurrenceWindowEnd": (int64) 
+        - "recurrenceWeekday": (int) 
+        - "recurrenceMonthDay": (int) 
+        - "recurrenceStartTime": (string) 
+        - "recurrenceEndTime": (string) 
         - "editedAt": (int64) 
         - "images": ([]ticket.TicketImage) 
           - "id": (string) 
@@ -3562,8 +3582,10 @@
   	Description string `json:"description"`
   	Prioritized bool `json:"prioritized"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3611,8 +3633,10 @@
     description?: string;
     prioritized?: boolean;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3667,8 +3691,10 @@
     - "imageIds": ([]string) 
     - "followUpOf": (string) 
     - "recurrence": (string) 
-    - "recurrenceWindowStart": (int64) 
-    - "recurrenceWindowEnd": (int64) 
+    - "recurrenceWeekday": (int) 
+    - "recurrenceMonthDay": (int) 
+    - "recurrenceStartTime": (string) 
+    - "recurrenceEndTime": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -3681,8 +3707,10 @@
       - "status": (string) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
-      - "recurrenceWindowStart": (int64) 
-      - "recurrenceWindowEnd": (int64) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "editedAt": (int64) 
       - "images": ([]ticket.TicketImage) 
         - "id": (string) 
@@ -3694,7 +3722,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/edit-draft/new/save' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","editedAt":0,"followUpOf":"","home":"","imageIds":[],"recordId":"","recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"status":"","title":""}'
+    -d '{"description":"","editedAt":0,"followUpOf":"","home":"","imageIds":[],"recordId":"","recurrence":"","recurrenceEndTime":"","recurrenceMonthDay":0,"recurrenceStartTime":"","recurrenceWeekday":0,"status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -3709,8 +3737,10 @@
   	ImageIds []string `json:"imageIds"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   }
 
   type NewTicketEditEntry struct {
@@ -3721,8 +3751,10 @@
   	Status string `json:"status"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3761,8 +3793,10 @@
     imageIds?: string[];
     followUpOf?: string;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
   }
 
   export interface Resp {
@@ -3780,8 +3814,10 @@
     status?: string;
     followUpOf?: string;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -3840,8 +3876,10 @@
         - "status": (string) 
         - "followUpOf": (string) 
         - "recurrence": (string) 
-        - "recurrenceWindowStart": (int64) 
-        - "recurrenceWindowEnd": (int64) 
+        - "recurrenceWeekday": (int) 
+        - "recurrenceMonthDay": (int) 
+        - "recurrenceStartTime": (string) 
+        - "recurrenceEndTime": (string) 
         - "editedAt": (int64) 
         - "images": ([]ticket.TicketImage) 
           - "id": (string) 
@@ -3868,8 +3906,10 @@
   	Status string `json:"status"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	EditedAt int64 `json:"editedAt"`
   	Images []TicketImage `json:"images"`
   }
@@ -3917,8 +3957,10 @@
     status?: string;
     followUpOf?: string;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     editedAt?: number;
     images?: TicketImage[];
   }
@@ -5655,7 +5697,7 @@
 
 ## POST /ticket/create
 
-- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with a valid next recurrence window and requires draft status
+- Description: Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with recurrenceWeekday (1-7, Monday-Sunday; weekly only), recurrenceMonthDay (1-31; monthly only), recurrenceStartTime and recurrenceEndTime (HH:MM, end after start), requires draft status; the response exposes the computed next recurrence window
 - JSON Request:
     - "title": (string) 
     - "home": (string) 
@@ -5664,8 +5706,10 @@
     - "imageIds": ([]string) 
     - "followUpOf": (string) 
     - "recurrence": (string) 
-    - "recurrenceWindowStart": (int64) 
-    - "recurrenceWindowEnd": (int64) 
+    - "recurrenceWeekday": (int) 
+    - "recurrenceMonthDay": (int) 
+    - "recurrenceStartTime": (string) 
+    - "recurrenceEndTime": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -5679,6 +5723,10 @@
       - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "recurrenceWindowStart": (int64) 
       - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
@@ -5710,7 +5758,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/create' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","followUpOf":"","home":"","imageIds":[],"recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"status":"","title":""}'
+    -d '{"description":"","followUpOf":"","home":"","imageIds":[],"recurrence":"","recurrenceEndTime":"","recurrenceMonthDay":0,"recurrenceStartTime":"","recurrenceWeekday":0,"status":"","title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -5723,8 +5771,10 @@
   	ImageIds []string `json:"imageIds"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   }
 
   type Entry struct {
@@ -5736,6 +5786,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -5771,7 +5825,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with a valid next recurrence window and requires draft status
+  // Create a ticket in draft or ready; optional followUpOf names an existing non-deleted Previous Ticket record id; optional recurrence is daily, weekly or monthly with recurrenceWeekday (1-7, Monday-Sunday; weekly only), recurrenceMonthDay (1-31; monthly only), recurrenceStartTime and recurrenceEndTime (HH:MM, end after start), requires draft status; the response exposes the computed next recurrence window
   func CreateTicket(rail miso.Rail, req CreateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/create", "ticketbox").
@@ -5795,8 +5849,10 @@
     imageIds?: string[];
     followUpOf?: string;
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
   }
 
   export interface Resp {
@@ -5815,6 +5871,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -5898,6 +5958,10 @@
       - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "recurrenceWindowStart": (int64) 
       - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
@@ -5941,6 +6005,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -6009,6 +6077,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -6094,6 +6166,10 @@
       - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "recurrenceWindowStart": (int64) 
       - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
@@ -6145,6 +6221,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -6218,6 +6298,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -6285,7 +6369,7 @@
 
 ## POST /ticket/update
 
-- Description: Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+- Description: Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields (recurrence, recurrenceWeekday, recurrenceMonthDay, recurrenceStartTime, recurrenceEndTime); recurrence changes require draft status and recompute the next recurrence window, unchanged schedule fields keep the stored window; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
 - JSON Request:
     - "id": (string) 
     - "title": (string) 
@@ -6294,8 +6378,10 @@
     - "prioritized": (*bool) 
     - "imageIds": ([]string) 
     - "recurrence": (string) 
-    - "recurrenceWindowStart": (int64) 
-    - "recurrenceWindowEnd": (int64) 
+    - "recurrenceWeekday": (int) 
+    - "recurrenceMonthDay": (int) 
+    - "recurrenceStartTime": (string) 
+    - "recurrenceEndTime": (string) 
 - JSON Response:
     - "errorCode": (string) error code
     - "msg": (string) message
@@ -6309,6 +6395,10 @@
       - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "recurrenceWindowStart": (int64) 
       - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
@@ -6340,7 +6430,7 @@
   ```sh
   curl -X POST 'http://localhost:7788/ticket/update' \
     -H 'Content-Type: application/json' \
-    -d '{"description":"","home":"","id":"","imageIds":[],"prioritized":false,"recurrence":"","recurrenceWindowEnd":0,"recurrenceWindowStart":0,"title":""}'
+    -d '{"description":"","home":"","id":"","imageIds":[],"prioritized":false,"recurrence":"","recurrenceEndTime":"","recurrenceMonthDay":0,"recurrenceStartTime":"","recurrenceWeekday":0,"title":""}'
   ```
 
 - Miso HTTP Client (experimental, demo may not work):
@@ -6353,8 +6443,10 @@
   	Prioritized *bool `json:"prioritized"`
   	ImageIds []string `json:"imageIds"`
   	Recurrence string `json:"recurrence"`
-  	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
-  	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   }
 
   type Entry struct {
@@ -6366,6 +6458,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -6401,7 +6497,7 @@
   	Unread bool `json:"unread"`
   }
 
-  // Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
+  // Edit a ticket title, home, description, prioritized flag (omitted preserves it) and draft recurrence fields (recurrence, recurrenceWeekday, recurrenceMonthDay, recurrenceStartTime, recurrenceEndTime); recurrence changes require draft status and recompute the next recurrence window, unchanged schedule fields keep the stored window; omitted or null imageIds keeps attached Ticket Images, [] removes all, a list replaces the ordered set
   func UpdateTicket(rail miso.Rail, req UpdateTicketReq) (Entry, error) {
   	var res miso.GnResp[Entry]
   	err := miso.NewDynClient(rail, "/ticket/update", "ticketbox").
@@ -6425,8 +6521,10 @@
     prioritized?: boolean;
     imageIds?: string[];
     recurrence?: string;
-    recurrenceWindowStart?: number;
-    recurrenceWindowEnd?: number;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
   }
 
   export interface Resp {
@@ -6445,6 +6543,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -7252,6 +7354,10 @@
         - "prioritized": (bool) 
         - "followUpOf": (string) 
         - "recurrence": (string) 
+        - "recurrenceWeekday": (int) 
+        - "recurrenceMonthDay": (int) 
+        - "recurrenceStartTime": (string) 
+        - "recurrenceEndTime": (string) 
         - "recurrenceWindowStart": (int64) 
         - "recurrenceWindowEnd": (int64) 
         - "followedRemark": (string) 
@@ -7313,6 +7419,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -7403,6 +7513,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -7506,6 +7620,10 @@
         - "prioritized": (bool) 
         - "followUpOf": (string) 
         - "recurrence": (string) 
+        - "recurrenceWeekday": (int) 
+        - "recurrenceMonthDay": (int) 
+        - "recurrenceStartTime": (string) 
+        - "recurrenceEndTime": (string) 
         - "recurrenceWindowStart": (int64) 
         - "recurrenceWindowEnd": (int64) 
         - "followedRemark": (string) 
@@ -7567,6 +7685,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -7657,6 +7779,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -7744,6 +7870,10 @@
       - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "recurrenceWindowStart": (int64) 
       - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
@@ -7793,6 +7923,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -7864,6 +7998,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;
@@ -7947,6 +8085,10 @@
       - "prioritized": (bool) 
       - "followUpOf": (string) 
       - "recurrence": (string) 
+      - "recurrenceWeekday": (int) 
+      - "recurrenceMonthDay": (int) 
+      - "recurrenceStartTime": (string) 
+      - "recurrenceEndTime": (string) 
       - "recurrenceWindowStart": (int64) 
       - "recurrenceWindowEnd": (int64) 
       - "followedRemark": (string) 
@@ -7996,6 +8138,10 @@
   	Prioritized bool `json:"prioritized"`
   	FollowUpOf string `json:"followUpOf"`
   	Recurrence string `json:"recurrence"`
+  	RecurrenceWeekday int `json:"recurrenceWeekday"`
+  	RecurrenceMonthDay int `json:"recurrenceMonthDay"`
+  	RecurrenceStartTime string `json:"recurrenceStartTime"`
+  	RecurrenceEndTime string `json:"recurrenceEndTime"`
   	RecurrenceWindowStart int64 `json:"recurrenceWindowStart"`
   	RecurrenceWindowEnd int64 `json:"recurrenceWindowEnd"`
   	FollowedRemark string `json:"followedRemark"`
@@ -8067,6 +8213,10 @@
     prioritized?: boolean;
     followUpOf?: string;
     recurrence?: string;
+    recurrenceWeekday?: number;
+    recurrenceMonthDay?: number;
+    recurrenceStartTime?: string;
+    recurrenceEndTime?: string;
     recurrenceWindowStart?: number;
     recurrenceWindowEnd?: number;
     followedRemark?: string;

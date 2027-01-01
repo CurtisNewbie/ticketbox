@@ -14887,7 +14887,7 @@ test('embedded dialogs wrap only create and edit save payloads and keep drafts a
   );
   assert.match(
     index,
-    /function ticketEditFields\(\) \{\s*var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?\);\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value,\s*prioritized: byId\('t-edit-prioritized'\)\.checked,\s*recurrence: recurrence\.recurrence,\s*recurrenceWindowStart: recurrence\.recurrenceWindowStart,\s*recurrenceWindowEnd: recurrence\.recurrenceWindowEnd\s*\};/
+    /function ticketEditFields\(\) \{\s*var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?\);\s*return \{\s*title: byId\('t-edit-title'\)\.value,\s*home: byId\('t-edit-home'\)\.value,\s*description: byId\('t-edit-description'\)\.value,\s*prioritized: byId\('t-edit-prioritized'\)\.checked,\s*recurrence: recurrence\.recurrence,\s*recurrenceWeekday: recurrence\.recurrenceWeekday,\s*recurrenceMonthDay: recurrence\.recurrenceMonthDay,\s*recurrenceStartTime: recurrence\.recurrenceStartTime,\s*recurrenceEndTime: recurrence\.recurrenceEndTime\s*\};/
   );
   assert.match(
     index,
@@ -41757,13 +41757,23 @@ test('agentChatCommandsData and command suggestions keep the server local models
   assert.deepEqual(logic.agentChatCommandSuggestions(commands, ''), ['compact', 'models', 'redo', 'undo']);
 });
 
-test('recurrence helpers normalize presets, windows, local datetime values and payloads', () => {
+test('recurrence helpers normalize presets, schedule fields, times and payloads', () => {
   assert.deepEqual(logic.RECURRENCE_OPTIONS.map((option) => [option.value, option.label]), [
     ['', 'None'],
     ['daily', 'Daily'],
     ['weekly', 'Weekly'],
     ['monthly', 'Monthly']
   ]);
+  assert.deepEqual(logic.RECURRENCE_WEEKDAYS.map((day) => [day.value, day.shortLabel, day.label]), [
+    [1, 'Mon', 'Monday'],
+    [2, 'Tue', 'Tuesday'],
+    [3, 'Wed', 'Wednesday'],
+    [4, 'Thu', 'Thursday'],
+    [5, 'Fri', 'Friday'],
+    [6, 'Sat', 'Saturday'],
+    [7, 'Sun', 'Sunday']
+  ]);
+  assert.deepEqual(logic.RECURRENCE_MONTH_DAYS, new Array(31).fill(0).map((_, index) => index + 1));
   assert.equal(logic.recurrencePresetLabel('daily'), 'Daily');
   assert.equal(logic.recurrencePresetLabel('weekly'), 'Weekly');
   assert.equal(logic.recurrencePresetLabel('monthly'), 'Monthly');
@@ -41772,144 +41782,313 @@ test('recurrence helpers normalize presets, windows, local datetime values and p
   assert.equal(logic.recurrenceForcesDraft('daily'), true);
   assert.equal(logic.recurrenceForcesDraft(''), false);
 
+  assert.equal(logic.recurrenceWeekday(1), 1);
+  assert.equal(logic.recurrenceWeekday('7'), 7);
+  assert.equal(logic.recurrenceWeekday(0), 0);
+  assert.equal(logic.recurrenceWeekday(8), 0);
+  assert.equal(logic.recurrenceWeekday('x'), 0);
+  assert.equal(logic.recurrenceWeekdayLabel(1), 'Monday');
+  assert.equal(logic.recurrenceWeekdayLabel(7), 'Sunday');
+  assert.equal(logic.recurrenceWeekdayLabel(0), '');
+  assert.equal(logic.recurrenceMonthDay(15), 15);
+  assert.equal(logic.recurrenceMonthDay('3'), 3);
+  assert.equal(logic.recurrenceMonthDay(0), 0);
+  assert.equal(logic.recurrenceMonthDay(32), 0);
+
+  assert.equal(logic.recurrenceTime('09:30'), '09:30');
+  assert.equal(logic.recurrenceTime('9:05'), '');
+  assert.equal(logic.recurrenceTime('09:5'), '');
+  assert.equal(logic.recurrenceTime('23:59'), '23:59');
+  assert.equal(logic.recurrenceTime('24:00'), '');
+  assert.equal(logic.recurrenceTime('10:60'), '');
+  assert.equal(logic.recurrenceTime(''), '');
+  assert.equal(logic.recurrenceTime('abc'), '');
+  assert.equal(logic.recurrenceTimeMinutes('09:30'), 570);
+  assert.equal(logic.recurrenceTimeMinutes('9:30'), -1);
+  assert.equal(logic.recurrenceTimeMinutes('00:00'), 0);
+  assert.equal(logic.recurrenceTimeMinutes('23:59'), 1439);
+  assert.equal(logic.recurrenceTimeMinutes(''), -1);
+  assert.equal(logic.recurrenceTimeMinutes('bad'), -1);
+
   const startMs = new Date(2026, 0, 31, 9, 30).getTime();
   const endMs = new Date(2026, 0, 31, 11, 45).getTime();
-  assert.equal(logic.datetimeLocalValue(startMs), '2026-01-31T09:30');
-  assert.equal(logic.datetimeLocalValue(endMs), '2026-01-31T11:45');
-  assert.equal(logic.datetimeLocalValue(0), '');
-  assert.equal(logic.datetimeLocalToMillis('2026-01-31T09:30'), startMs);
-  assert.equal(logic.datetimeLocalToMillis(''), 0);
-  assert.equal(logic.datetimeLocalToMillis('not-a-date'), 0);
-
-  assert.deepEqual(logic.recurrencePayload('monthly', '2026-01-31T09:30', '2026-01-31T11:45'), {
+  const monthly = logic.recurrencePayload('monthly', '2', 15, '09:30', '11:45');
+  assert.deepEqual(monthly, {
     recurrence: 'monthly',
-    recurrenceWindowStart: startMs,
-    recurrenceWindowEnd: endMs
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 15,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45'
   });
-  assert.deepEqual(logic.recurrencePayload('', '2026-01-31T09:30', '2026-01-31T11:45'), {
-    recurrence: '',
-    recurrenceWindowStart: 0,
-    recurrenceWindowEnd: 0
-  });
-  assert.deepEqual(logic.recurrenceData({ recurrence: 'yearly', recurrenceWindowStart: startMs, recurrenceWindowEnd: endMs }), {
-    recurrence: '',
-    recurrenceWindowStart: 0,
-    recurrenceWindowEnd: 0
-  });
-  assert.deepEqual(logic.recurrenceData({ recurrence: 'weekly', recurrenceWindowStart: startMs, recurrenceWindowEnd: endMs }), {
+  assert.deepEqual(Object.keys(monthly).sort(), [
+    'recurrence',
+    'recurrenceEndTime',
+    'recurrenceMonthDay',
+    'recurrenceStartTime',
+    'recurrenceWeekday'
+  ]);
+  assert.deepEqual(logic.recurrencePayload('weekly', 3, 15, '09:30', '11:45'), {
     recurrence: 'weekly',
+    recurrenceWeekday: 3,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45'
+  });
+  assert.deepEqual(logic.recurrencePayload('daily', 3, 15, '09:30', '11:45'), {
+    recurrence: 'daily',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45'
+  });
+  assert.deepEqual(logic.recurrencePayload('', 3, 15, '09:30', '11:45'), {
+    recurrence: '',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '',
+    recurrenceEndTime: ''
+  });
+
+  assert.deepEqual(logic.recurrenceData({
+    recurrence: 'yearly',
+    recurrenceWeekday: 2,
+    recurrenceMonthDay: 5,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  }), {
+    recurrence: '',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '',
+    recurrenceEndTime: '',
+    recurrenceWindowStart: 0,
+    recurrenceWindowEnd: 0
+  });
+  assert.deepEqual(logic.recurrenceData({
+    recurrence: 'weekly',
+    recurrenceWeekday: 4,
+    recurrenceMonthDay: 20,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45',
+    recurrenceWindowStart: startMs,
+    recurrenceWindowEnd: endMs
+  }), {
+    recurrence: 'weekly',
+    recurrenceWeekday: 4,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45',
     recurrenceWindowStart: startMs,
     recurrenceWindowEnd: endMs
   });
+  assert.equal(logic.recurrenceData({
+    recurrence: 'daily',
+    recurrenceStartTime: '9:30',
+    recurrenceEndTime: '10:00'
+  }).recurrenceStartTime, '');
+
+  assert.equal(logic.recurrenceValidationError(monthly), '');
+  assert.equal(logic.recurrenceValidationError({
+    recurrence: '',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '',
+    recurrenceEndTime: ''
+  }), '');
+  assert.notEqual(logic.recurrenceValidationError({
+    recurrence: 'weekly',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00'
+  }), '');
+  assert.notEqual(logic.recurrenceValidationError({
+    recurrence: 'monthly',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00'
+  }), '');
+  assert.notEqual(logic.recurrenceValidationError({
+    recurrence: 'daily',
+    recurrenceStartTime: '',
+    recurrenceEndTime: ''
+  }), '');
+  assert.notEqual(logic.recurrenceValidationError({
+    recurrence: 'daily',
+    recurrenceStartTime: '10:00',
+    recurrenceEndTime: '10:00'
+  }), '');
+  assert.notEqual(logic.recurrenceValidationError({
+    recurrence: 'daily',
+    recurrenceStartTime: '10:00',
+    recurrenceEndTime: '09:00'
+  }), '');
+  assert.equal(logic.recurrenceValidationError({
+    recurrence: 'daily',
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00'
+  }), '');
 
   const now = new Date(2026, 1, 2, 8, 15).getTime();
-  assert.deepEqual(logic.recurrenceEnsureWindow('daily', '', '', now), {
-    startLocal: '2026-02-02T08:15',
-    endLocal: '2026-02-02T09:15'
+  assert.deepEqual(logic.recurrenceEnsureSchedule('daily', '', '', '', '', now), {
+    recurrenceWeekday: 1,
+    recurrenceMonthDay: 2,
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00'
   });
-  assert.deepEqual(logic.recurrenceEnsureWindow('daily', '2026-02-03T10:00', '', now), {
-    startLocal: '2026-02-03T10:00',
-    endLocal: ''
+  assert.deepEqual(logic.recurrenceEnsureSchedule('weekly', '3', '', '08:00', '', now), {
+    recurrenceWeekday: 3,
+    recurrenceMonthDay: 2,
+    recurrenceStartTime: '08:00',
+    recurrenceEndTime: '10:00'
   });
-  assert.deepEqual(logic.recurrenceEnsureWindow('', '2026-02-03T10:00', '2026-02-03T11:00', now), {
-    startLocal: '',
-    endLocal: ''
+  assert.deepEqual(logic.recurrenceEnsureSchedule('monthly', '4', '20', '08:00', '09:30', now), {
+    recurrenceWeekday: 4,
+    recurrenceMonthDay: 20,
+    recurrenceStartTime: '08:00',
+    recurrenceEndTime: '09:30'
   });
+  assert.deepEqual(logic.recurrenceEnsureSchedule('', '3', '20', '08:00', '09:30', now), {
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '',
+    recurrenceEndTime: ''
+  });
+
   assert.deepEqual(logic.recurrenceFormValues({
     recurrence: 'monthly',
+    recurrenceWeekday: 4,
+    recurrenceMonthDay: 20,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45',
     recurrenceWindowStart: startMs,
     recurrenceWindowEnd: endMs
   }), {
     preset: 'monthly',
-    startLocal: '2026-01-31T09:30',
-    endLocal: '2026-01-31T11:45'
+    weekday: '',
+    monthDay: '20',
+    startTime: '09:30',
+    endTime: '11:45'
+  });
+  assert.deepEqual(logic.recurrenceFormValues({
+    recurrence: 'weekly',
+    recurrenceWeekday: 2,
+    recurrenceMonthDay: 20,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45'
+  }), {
+    preset: 'weekly',
+    weekday: '2',
+    monthDay: '',
+    startTime: '09:30',
+    endTime: '11:45'
+  });
+  assert.deepEqual(logic.recurrenceFormValues({ recurrence: '' }), {
+    preset: '',
+    weekday: '',
+    monthDay: '',
+    startTime: '',
+    endTime: ''
   });
 });
 
-test('recurrence payload preserves exact stored window ms when formatted inputs are unchanged', () => {
-  const startMs = new Date(2026, 0, 31, 9, 30, 42, 123).getTime();
-  const endMs = new Date(2026, 0, 31, 11, 45, 17, 456).getTime();
-  const saved = {
-    title: 'Recurring',
-    home: 'ticketbox',
-    description: 'd',
-    prioritized: false,
-    recurrence: 'monthly',
-    recurrenceWindowStart: startMs,
-    recurrenceWindowEnd: endMs
-  };
-  const startLocal = logic.datetimeLocalValue(startMs);
-  const endLocal = logic.datetimeLocalValue(endMs);
-  assert.equal(startLocal, '2026-01-31T09:30');
-  assert.equal(endLocal, '2026-01-31T11:45');
-  const unchanged = logic.recurrencePayload('monthly', startLocal, endLocal, saved);
-  assert.deepEqual(unchanged, {
-    recurrence: 'monthly',
-    recurrenceWindowStart: startMs,
-    recurrenceWindowEnd: endMs
+test('recurrenceData derives time-only schedule from legacy window ms when schedule fields are empty', () => {
+  const weeklyStart = new Date(2026, 0, 5, 9, 30).getTime();
+  const weeklyEnd = new Date(2026, 0, 5, 11, 45).getTime();
+  const weekly = logic.recurrenceData({
+    recurrence: 'weekly',
+    recurrenceWindowStart: weeklyStart,
+    recurrenceWindowEnd: weeklyEnd
   });
-  assert.equal(logic.fieldsMatch(Object.assign({}, saved, unchanged), saved), true);
+  assert.equal(weekly.recurrenceWeekday, 1);
+  assert.equal(weekly.recurrenceMonthDay, 0);
+  assert.equal(weekly.recurrenceStartTime, '09:30');
+  assert.equal(weekly.recurrenceEndTime, '11:45');
+  assert.equal(weekly.recurrenceWindowStart, weeklyStart);
+  assert.equal(weekly.recurrenceWindowEnd, weeklyEnd);
 
-  const edited = logic.recurrencePayload('monthly', '2026-01-31T09:45', endLocal, saved);
-  assert.deepEqual(edited, {
+  const monthly = logic.recurrenceData({
     recurrence: 'monthly',
-    recurrenceWindowStart: new Date(2026, 0, 31, 9, 45).getTime(),
-    recurrenceWindowEnd: endMs
+    recurrenceWindowStart: new Date(2026, 0, 31, 9, 30).getTime(),
+    recurrenceWindowEnd: new Date(2026, 0, 31, 11, 45).getTime()
   });
+  assert.equal(monthly.recurrenceWeekday, 0);
+  assert.equal(monthly.recurrenceMonthDay, 31);
+  assert.equal(monthly.recurrenceStartTime, '09:30');
+  assert.equal(monthly.recurrenceEndTime, '11:45');
 
-  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
-  const sandbox = {
-    TicketboxTicketLogic: logic,
-    openedTicket: saved,
-    fields: [],
-    byId(id) {
-      return {
-        't-edit-recurrence': { value: 'monthly' },
-        't-edit-recurrence-start': { value: startLocal },
-        't-edit-recurrence-end': { value: endLocal },
-        't-edit-title': { value: saved.title },
-        't-edit-home': { value: saved.home },
-        't-edit-description': { value: saved.description },
-        't-edit-prioritized': { checked: false }
-      }[id];
-    }
-  };
-  vm.runInNewContext(extractEmbeddedFunction(index, 'function ticketEditFields() {') + '\nthis.fields = ticketEditFields();', sandbox);
-  assert.equal(logic.fieldsMatch(sandbox.fields, saved), true);
-  assert.equal(sandbox.fields.recurrenceWindowStart, startMs);
-  assert.equal(sandbox.fields.recurrenceWindowEnd, endMs);
+  const daily = logic.recurrenceData({
+    recurrence: 'daily',
+    recurrenceWindowStart: new Date(2026, 0, 31, 9, 30).getTime(),
+    recurrenceWindowEnd: new Date(2026, 0, 31, 11, 45).getTime()
+  });
+  assert.equal(daily.recurrenceWeekday, 0);
+  assert.equal(daily.recurrenceMonthDay, 0);
+  assert.equal(daily.recurrenceStartTime, '09:30');
+  assert.equal(daily.recurrenceEndTime, '11:45');
+
+  const explicit = logic.recurrenceData({
+    recurrence: 'weekly',
+    recurrenceWeekday: 4,
+    recurrenceStartTime: '08:00',
+    recurrenceEndTime: '09:00',
+    recurrenceWindowStart: weeklyStart,
+    recurrenceWindowEnd: weeklyEnd
+  });
+  assert.equal(explicit.recurrenceWeekday, 4);
+  assert.equal(explicit.recurrenceStartTime, '08:00');
+  assert.equal(explicit.recurrenceEndTime, '09:00');
 });
 
-test('fieldsMatch and recurrenceFieldsEqual include recurrence preset and window', () => {
+test('recurrenceFieldsEqual and fieldsMatch compare schedule fields and ignore the computed window', () => {
   const saved = {
     title: 'Title',
     home: 'Home',
     description: 'Description',
     prioritized: false,
-    recurrence: 'daily',
+    recurrence: 'weekly',
+    recurrenceWeekday: 1,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00',
     recurrenceWindowStart: 1000,
     recurrenceWindowEnd: 2000
   };
-  const same = {
+  const sameSchedule = {
     title: 'Title',
     home: 'Home',
     description: 'Description',
     prioritized: false,
-    recurrence: 'daily',
-    recurrenceWindowStart: 1000,
-    recurrenceWindowEnd: 2000
+    recurrence: 'weekly',
+    recurrenceWeekday: 1,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00',
+    recurrenceWindowStart: 9000,
+    recurrenceWindowEnd: 9500
   };
-  assert.equal(logic.recurrenceFieldsEqual(saved, same), true);
-  assert.equal(logic.fieldsMatch(same, saved), true);
-  assert.equal(logic.fieldsMatch(Object.assign({}, same, { recurrence: 'weekly' }), saved), false);
-  assert.equal(logic.fieldsMatch(Object.assign({}, same, { recurrenceWindowStart: 1001 }), saved), false);
-  assert.equal(logic.fieldsMatch(Object.assign({}, same, { recurrenceWindowEnd: 2001 }), saved), false);
-  assert.equal(logic.recurrenceFieldsEqual({ recurrence: '' }, { recurrence: '', recurrenceWindowStart: 5, recurrenceWindowEnd: 9 }), true);
+  assert.equal(logic.recurrenceFieldsEqual(saved, sameSchedule), true);
+  assert.equal(logic.fieldsMatch(sameSchedule, saved), true);
+  assert.equal(logic.fieldsMatch(Object.assign({}, sameSchedule, { recurrence: 'monthly', recurrenceMonthDay: 1 }), saved), false);
+  assert.equal(logic.fieldsMatch(Object.assign({}, sameSchedule, { recurrenceWeekday: 2 }), saved), false);
+  assert.equal(logic.fieldsMatch(Object.assign({}, sameSchedule, { recurrenceStartTime: '09:30' }), saved), false);
+  assert.equal(logic.fieldsMatch(Object.assign({}, sameSchedule, { recurrenceEndTime: '10:30' }), saved), false);
+  assert.equal(logic.recurrenceFieldsEqual(
+    { recurrence: 'monthly', recurrenceMonthDay: 5, recurrenceStartTime: '09:00', recurrenceEndTime: '10:00' },
+    { recurrence: 'monthly', recurrenceMonthDay: 6, recurrenceStartTime: '09:00', recurrenceEndTime: '10:00' }
+  ), false);
+  assert.equal(logic.recurrenceFieldsEqual(
+    { recurrence: '' },
+    { recurrence: '', recurrenceWeekday: 3, recurrenceMonthDay: 4, recurrenceStartTime: '09:00', recurrenceEndTime: '10:00', recurrenceWindowStart: 5, recurrenceWindowEnd: 9 }
+  ), true);
 });
 
 test('recurrence edit helpers expose controls for draft or recurring tickets and lock non-draft templates', () => {
   assert.equal(logic.recurrenceEditVisible({ status: 'draft', editable: true, recurrence: '' }), true);
-  assert.equal(logic.recurrenceEditVisible({ status: 'draft', editable: true, recurrence: 'daily', recurrenceWindowStart: 1, recurrenceWindowEnd: 2 }), true);
+  assert.equal(logic.recurrenceEditVisible({ status: 'draft', editable: true, recurrence: 'daily', recurrenceStartTime: '09:00', recurrenceEndTime: '10:00' }), true);
   assert.equal(logic.recurrenceEditVisible({ status: 'followed', editable: false, recurrence: 'daily' }), true);
   assert.equal(logic.recurrenceEditVisible({ status: 'closed', editable: false, recurrence: 'daily' }), true);
   assert.equal(logic.recurrenceEditVisible({ status: 'ready', editable: true, recurrence: '' }), false);
@@ -41921,8 +42100,15 @@ test('recurrence edit helpers expose controls for draft or recurring tickets and
   assert.equal(logic.recurrenceEditable(null), false);
 });
 
-test('recurrenceView describes a recurring indicator with next window or stopped state', () => {
-  const stopped = logic.recurrenceView({ recurrence: 'daily', status: 'draft', recurrenceWindowStart: 10, recurrenceWindowEnd: 20 });
+test('recurrenceView, Repeat Day and time-only range show the next date or Stopped', () => {
+  const stopped = logic.recurrenceView({
+    recurrence: 'daily',
+    status: 'draft',
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00',
+    recurrenceWindowStart: 10,
+    recurrenceWindowEnd: 20
+  });
   assert.deepEqual(stopped, {
     visible: true,
     preset: 'daily',
@@ -41930,16 +42116,40 @@ test('recurrenceView describes a recurring indicator with next window or stopped
     active: false,
     stopped: true,
     detailKind: 'stopped',
+    weekday: 0,
+    monthDay: 0,
+    startTime: '09:00',
+    endTime: '10:00',
+    repeatDay: '',
     windowStart: 10,
     windowEnd: 20
   });
-  const active = logic.recurrenceView({ recurrence: 'weekly', status: 'followed', recurrenceWindowStart: 10, recurrenceWindowEnd: 20 });
+  const active = logic.recurrenceView({
+    recurrence: 'weekly',
+    recurrenceWeekday: 1,
+    status: 'followed',
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00',
+    recurrenceWindowStart: 10,
+    recurrenceWindowEnd: 20
+  });
   assert.equal(active.visible, true);
   assert.equal(active.label, 'Weekly');
   assert.equal(active.active, true);
   assert.equal(active.stopped, false);
   assert.equal(active.detailKind, 'next');
-  assert.equal(logic.recurrenceView({ recurrence: 'weekly', status: 'followed', restorable: true }).stopped, true);
+  assert.equal(active.repeatDay, 'Monday');
+  assert.equal(active.startTime, '09:00');
+  assert.equal(active.endTime, '10:00');
+  const monthly = logic.recurrenceView({
+    recurrence: 'monthly',
+    recurrenceMonthDay: 15,
+    status: 'followed',
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00'
+  });
+  assert.equal(monthly.repeatDay, 'Day 15');
+  assert.equal(logic.recurrenceView({ recurrence: 'weekly', recurrenceWeekday: 1, status: 'followed', restorable: true }).stopped, true);
   assert.deepEqual(logic.recurrenceView({ recurrence: '', status: 'ready' }), {
     visible: false,
     preset: '',
@@ -41947,39 +42157,85 @@ test('recurrenceView describes a recurring indicator with next window or stopped
     active: false,
     stopped: false,
     detailKind: '',
+    weekday: 0,
+    monthDay: 0,
+    startTime: '',
+    endTime: '',
+    repeatDay: '',
     windowStart: 0,
     windowEnd: 0
   });
-  const fmt = (ms) => 'T' + ms;
-  assert.equal(logic.recurrenceIndicatorText(stopped, fmt), 'Recurring: Daily \u00b7 Stopped');
-  assert.equal(logic.recurrenceIndicatorText(active, fmt), 'Recurring: Weekly \u00b7 Next T10 \u2013 T20');
-  assert.equal(logic.recurrenceWindowText(stopped, fmt), 'Stopped');
-  assert.equal(logic.recurrenceWindowText(active, fmt), 'T10 \u2013 T20');
+
+  assert.equal(logic.recurrenceRepeatDayText('weekly', 1, 0), 'Monday');
+  assert.equal(logic.recurrenceRepeatDayText('weekly', 7, 0), 'Sunday');
+  assert.equal(logic.recurrenceRepeatDayText('monthly', 0, 15), 'Day 15');
+  assert.equal(logic.recurrenceRepeatDayText('daily', 0, 0), '');
+  assert.equal(logic.recurrenceRepeatDayText('monthly', 0, 0), '');
+
+  const fmt = (ms) => 'D' + ms;
+  assert.equal(logic.recurrenceWindowText(stopped), '09:00 \u2013 10:00');
+  assert.equal(logic.recurrenceWindowText(active), '09:00 \u2013 10:00');
+  assert.equal(logic.recurrenceWindowText(logic.recurrenceView({ recurrence: '', status: 'ready' })), '');
+  assert.equal(logic.recurrenceNextText(stopped), 'Stopped');
+  assert.equal(logic.recurrenceNextText(active, fmt), 'D10');
+  assert.equal(logic.recurrenceNextText(logic.recurrenceView({ recurrence: '', status: 'ready' })), '');
+  const blankTimes = logic.recurrenceView({ recurrence: 'daily', status: 'draft' });
+  assert.equal(logic.recurrenceWindowText(blankTimes), '');
+  assert.equal(logic.recurrenceNextText(blankTimes), 'Stopped');
+  const followedNoWindow = logic.recurrenceView({
+    recurrence: 'daily',
+    status: 'followed',
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00'
+  });
+  assert.equal(logic.recurrenceWindowText(followedNoWindow), '09:00 \u2013 10:00');
+  assert.equal(logic.recurrenceNextText(followedNoWindow), '');
+  assert.equal(logic.recurrenceIndicatorText(stopped), 'Recurring: Daily \u00b7 09:00 \u2013 10:00 \u00b7 Stopped');
+  assert.equal(logic.recurrenceIndicatorText(active, fmt), 'Recurring: Weekly \u00b7 Next D10 \u00b7 09:00 \u2013 10:00');
+  assert.equal(logic.recurrenceIndicatorText(logic.recurrenceView({ recurrence: '', status: 'ready' })), '');
+
+  const sameYear = new Date(2026, 0, 4).getTime();
+  const otherYear = new Date(2025, 11, 31).getTime();
+  const now = new Date(2026, 5, 15).getTime();
+  assert.equal(logic.formatShortDate(sameYear, now), new Date(sameYear).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' }));
+  assert.equal(logic.formatShortDate(otherYear, now), new Date(otherYear).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', year: 'numeric' }));
 });
 
-test('frontend create and edit dialogs expose recurrence controls and force draft status', () => {
+test('frontend create and edit dialogs expose time-only recurrence controls and force draft status', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const createDialog = index.match(/<dialog id="create-dialog">([\s\S]*?)<\/dialog>/)[1];
   assert.match(createDialog, /<select id="f-recurrence" name="recurrence"><\/select>/);
+  assert.match(createDialog, /<select id="f-recurrence-weekday" name="recurrenceWeekday"><\/select>/);
+  assert.match(createDialog, /<select id="f-recurrence-monthday" name="recurrenceMonthDay"><\/select>/);
+  assert.match(createDialog, /id="f-recurrence-weekday-field"[^>]*hidden/);
+  assert.match(createDialog, /id="f-recurrence-monthday-field"[^>]*hidden/);
   const createStart = createDialog.match(/<input[^>]*id="f-recurrence-start"[^>]*>/);
   const createEnd = createDialog.match(/<input[^>]*id="f-recurrence-end"[^>]*>/);
-  assert.ok(createStart && createEnd, 'missing create recurrence window inputs');
-  assert.match(createStart[0], /type="datetime-local"/);
-  assert.match(createEnd[0], /type="datetime-local"/);
+  assert.ok(createStart && createEnd, 'missing create recurrence time inputs');
+  assert.match(createStart[0], /type="time"/);
+  assert.match(createEnd[0], /type="time"/);
+  assert.doesNotMatch(createDialog, /datetime-local/);
 
   const editDialog = index.match(/<dialog id="edit-dialog"[^>]*>([\s\S]*?)<\/dialog>/)[1];
   assert.match(editDialog, /id="t-edit-recurrence-section"/);
   assert.match(editDialog, /<select id="t-edit-recurrence"><\/select>/);
+  assert.match(editDialog, /<select id="t-edit-recurrence-weekday"><\/select>/);
+  assert.match(editDialog, /<select id="t-edit-recurrence-monthday"><\/select>/);
   const editStart = editDialog.match(/<input[^>]*id="t-edit-recurrence-start"[^>]*>/);
   const editEnd = editDialog.match(/<input[^>]*id="t-edit-recurrence-end"[^>]*>/);
-  assert.ok(editStart && editEnd, 'missing edit recurrence window inputs');
-  assert.match(editStart[0], /type="datetime-local"/);
-  assert.match(editEnd[0], /type="datetime-local"/);
+  assert.ok(editStart && editEnd, 'missing edit recurrence time inputs');
+  assert.match(editStart[0], /type="time"/);
+  assert.match(editEnd[0], /type="time"/);
+  assert.doesNotMatch(editDialog, /datetime-local/);
 
   const renderOptions = extractEmbeddedFunction(index, 'function renderRecurrenceOptions() {');
   const selects = {
     'f-recurrence': { textContent: '', children: [], appendChild(node) { this.children.push(node); } },
-    't-edit-recurrence': { textContent: '', children: [], appendChild(node) { this.children.push(node); } }
+    't-edit-recurrence': { textContent: '', children: [], appendChild(node) { this.children.push(node); } },
+    'f-recurrence-weekday': { textContent: '', children: [], appendChild(node) { this.children.push(node); } },
+    't-edit-recurrence-weekday': { textContent: '', children: [], appendChild(node) { this.children.push(node); } },
+    'f-recurrence-monthday': { textContent: '', children: [], appendChild(node) { this.children.push(node); } },
+    't-edit-recurrence-monthday': { textContent: '', children: [], appendChild(node) { this.children.push(node); } }
   };
   vm.runInNewContext(renderOptions + '\nrenderRecurrenceOptions();', {
     TicketboxTicketLogic: logic,
@@ -41989,47 +42245,80 @@ test('frontend create and edit dialogs expose recurrence controls and force draf
   const expectedOptions = logic.RECURRENCE_OPTIONS.map((option) => [option.value, option.label]);
   assert.deepEqual(selects['f-recurrence'].children.map((node) => [node.value, node.textContent]), expectedOptions);
   assert.deepEqual(selects['t-edit-recurrence'].children.map((node) => [node.value, node.textContent]), expectedOptions);
+  const expectedWeekdays = logic.RECURRENCE_WEEKDAYS.map((day) => [String(day.value), day.shortLabel]);
+  assert.deepEqual(selects['f-recurrence-weekday'].children.map((node) => [node.value, node.textContent]), expectedWeekdays);
+  assert.deepEqual(selects['t-edit-recurrence-weekday'].children.map((node) => [node.value, node.textContent]), expectedWeekdays);
+  const expectedMonthDays = logic.RECURRENCE_MONTH_DAYS.map((day) => [String(day), String(day)]);
+  assert.deepEqual(selects['f-recurrence-monthday'].children.map((node) => [node.value, node.textContent]), expectedMonthDays);
+  assert.deepEqual(selects['t-edit-recurrence-monthday'].children.map((node) => [node.value, node.textContent]), expectedMonthDays);
   assert.match(index, /renderRecurrenceOptions\(\);/);
 
-  const syncCreate = extractEmbeddedFunction(index, 'function syncCreateRecurrenceState(defaultWindow) {');
+  const syncCreate = extractEmbeddedFunction(index, 'function syncCreateRecurrenceState(defaults) {');
   assert.match(syncCreate, /TicketboxTicketLogic\.recurrenceForcesDraft\(preset\)/);
   assert.match(syncCreate, /applyCreateStatus\('draft'\)/);
   assert.match(syncCreate, /trigger\.disabled = true/);
-  assert.match(syncCreate, /applyRecurrenceWindowDefaults\('f-recurrence', 'f-recurrence-start', 'f-recurrence-end'\)/);
-  const windowDefaults = extractEmbeddedFunction(index, 'function applyRecurrenceWindowDefaults(presetId, startId, endId) {');
-  assert.match(windowDefaults, /TicketboxTicketLogic\.recurrenceEnsureWindow\(/);
+  assert.match(syncCreate, /byId\('f-recurrence-weekday-field'\)\.hidden = preset !== 'weekly'/);
+  assert.match(syncCreate, /byId\('f-recurrence-monthday-field'\)\.hidden = preset !== 'monthly'/);
+  assert.match(syncCreate, /byId\('f-recurrence-window'\)\.hidden = !forced/);
+  assert.match(syncCreate, /applyRecurrenceDefaults\('f-recurrence', 'f-recurrence-weekday', 'f-recurrence-monthday', 'f-recurrence-start', 'f-recurrence-end'\)/);
+  const defaultsHelper = extractEmbeddedFunction(index, 'function applyRecurrenceDefaults(presetId, weekdayId, monthDayId, startId, endId) {');
+  assert.match(defaultsHelper, /TicketboxTicketLogic\.recurrenceEnsureSchedule\(/);
   const applyStatus = extractEmbeddedFunction(index, 'function applyCreateStatus(value) {');
   assert.match(applyStatus, /TicketboxTicketLogic\.recurrenceForcesDraft/);
   assert.match(index, /byId\('f-recurrence'\)\.addEventListener\('change', function \(\) \{\s*syncCreateRecurrenceState\(true\);/);
+  const resetCreate = extractEmbeddedFunction(index, 'function resetCreateRecurrenceControls() {');
+  assert.match(resetCreate, /byId\('f-recurrence'\)\.value = ''/);
+  assert.match(resetCreate, /byId\('f-recurrence-weekday'\)\.value = ''/);
+  assert.match(resetCreate, /byId\('f-recurrence-monthday'\)\.value = ''/);
+  assert.match(resetCreate, /byId\('f-recurrence-start'\)\.value = ''/);
+  assert.match(resetCreate, /byId\('f-recurrence-end'\)\.value = ''/);
   const submitCreate = extractEmbeddedFunction(index, 'async function submitCreate(event) {');
-  assert.match(submitCreate, /TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('f-recurrence'\)\.value,[\s\S]*?byId\('f-recurrence-start'\)\.value,[\s\S]*?byId\('f-recurrence-end'\)\.value\s*\)/);
+  assert.match(submitCreate, /TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('f-recurrence'\)\.value,\s*byId\('f-recurrence-weekday'\)\.value,\s*byId\('f-recurrence-monthday'\)\.value,\s*byId\('f-recurrence-start'\)\.value,\s*byId\('f-recurrence-end'\)\.value\s*\)/);
+  assert.match(submitCreate, /TicketboxTicketLogic\.recurrenceValidationError\(recurrence\)/);
   assert.match(submitCreate, /recurrence: recurrence\.recurrence/);
-  assert.match(submitCreate, /recurrenceWindowStart: recurrence\.recurrenceWindowStart/);
-  assert.match(submitCreate, /recurrenceWindowEnd: recurrence\.recurrenceWindowEnd/);
+  assert.match(submitCreate, /recurrenceWeekday: recurrence\.recurrenceWeekday/);
+  assert.match(submitCreate, /recurrenceMonthDay: recurrence\.recurrenceMonthDay/);
+  assert.match(submitCreate, /recurrenceStartTime: recurrence\.recurrenceStartTime/);
+  assert.match(submitCreate, /recurrenceEndTime: recurrence\.recurrenceEndTime/);
+  assert.doesNotMatch(submitCreate, /recurrenceWindowStart|recurrenceWindowEnd/);
 
   const renderRecurrence = extractEmbeddedFunction(index, 'function renderEditRecurrence(ticket, preserveFields) {');
   assert.match(renderRecurrence, /TicketboxTicketLogic\.recurrenceEditVisible\(ticket\)/);
   assert.match(renderRecurrence, /TicketboxTicketLogic\.recurrenceFormValues\(ticket\)/);
   const syncEdit = extractEmbeddedFunction(index, 'function syncEditRecurrenceState() {');
   assert.match(syncEdit, /TicketboxTicketLogic\.recurrenceEditable\(openedTicket\)/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-weekday-field'\)\.hidden = preset !== 'weekly'/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-monthday-field'\)\.hidden = preset !== 'monthly'/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-window'\)\.hidden = preset === ''/);
   assert.match(syncEdit, /byId\('t-edit-recurrence'\)\.disabled = !editable/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-weekday'\)\.disabled = !editable/);
+  assert.match(syncEdit, /byId\('t-edit-recurrence-monthday'\)\.disabled = !editable/);
   assert.match(syncEdit, /byId\('t-edit-recurrence-start'\)\.disabled = !editable/);
   assert.match(syncEdit, /byId\('t-edit-recurrence-end'\)\.disabled = !editable/);
   const syncEditSelect = extractEmbeddedFunction(index, 'function syncEditRecurrenceSelect() {');
-  assert.match(syncEditSelect, /applyRecurrenceWindowDefaults\('t-edit-recurrence', 't-edit-recurrence-start', 't-edit-recurrence-end'\)/);
+  assert.match(syncEditSelect, /applyRecurrenceDefaults\('t-edit-recurrence', 't-edit-recurrence-weekday', 't-edit-recurrence-monthday', 't-edit-recurrence-start', 't-edit-recurrence-end'\)/);
   assert.match(index, /byId\('t-edit-recurrence'\)\.addEventListener\('change', function \(\) \{\s*syncEditRecurrenceSelect\(\);/);
 });
 
-test('frontend lists, cards and View dialog render the recurring indicator and window or stopped state', () => {
+test('frontend lists, cards and View dialog render the time-only range, repeat day and next occurrence', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const viewDialog = index.match(/<dialog id="view-dialog">([\s\S]*?)<\/dialog>/)[1];
   assert.match(viewDialog, /<dt hidden>Recurrence<\/dt><dd id="v-recurrence" hidden><\/dd>/);
+  assert.match(viewDialog, /<dt hidden>Repeat Day<\/dt><dd id="v-recurrence-day" hidden><\/dd>/);
   assert.match(viewDialog, /<dt hidden>Recurrence Window<\/dt><dd id="v-recurrence-window" hidden><\/dd>/);
+  assert.match(viewDialog, /<dt hidden>Next Occurrence<\/dt><dd id="v-recurrence-next" hidden><\/dd>/);
   const renderView = extractEmbeddedFunction(index, 'function renderViewTicket(ticket) {');
   assert.match(renderView, /TicketboxTicketLogic\.recurrenceView\(ticket\)/);
   assert.match(renderView, /setDetailRow\('v-recurrence', recurrence\.visible\)/);
   assert.match(renderView, /byId\('v-recurrence'\)\.textContent = recurrence\.visible \? recurrence\.label : ''/);
-  assert.match(renderView, /TicketboxTicketLogic\.recurrenceWindowText\(recurrence\)/);
+  assert.match(renderView, /setDetailRow\('v-recurrence-day', recurrence\.visible && recurrence\.repeatDay !== ''\)/);
+  assert.match(renderView, /byId\('v-recurrence-day'\)\.textContent = recurrence\.visible \? recurrence\.repeatDay : ''/);
+  assert.match(renderView, /var windowText = recurrence\.visible \? TicketboxTicketLogic\.recurrenceWindowText\(recurrence\) : '';/);
+  assert.match(renderView, /setDetailRow\('v-recurrence-window', windowText !== ''\);/);
+  assert.match(renderView, /byId\('v-recurrence-window'\)\.textContent = windowText;/);
+  assert.match(renderView, /var nextText = recurrence\.visible \? TicketboxTicketLogic\.recurrenceNextText\(recurrence\) : '';/);
+  assert.match(renderView, /setDetailRow\('v-recurrence-next', nextText !== ''\);/);
+  assert.match(renderView, /byId\('v-recurrence-next'\)\.textContent = nextText;/);
   const indicator = extractEmbeddedFunction(index, 'function recurrenceIndicatorNode(view) {');
   assert.match(indicator, /view\.visible/);
   assert.match(indicator, /TicketboxTicketLogic\.recurrenceIndicatorText\(view\)/);
@@ -42039,31 +42328,57 @@ test('frontend lists, cards and View dialog render the recurring indicator and w
   assert.match(index, /function titleCell\(text, tooltip, badge, agentStatus, prioritized, recurrence\) \{/);
 });
 
-test('frontend ticket submit and unsaved-edit sync payloads carry recurrence fields', () => {
+test('frontend ticket submit and unsaved-edit sync payloads carry time-only recurrence fields', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const fields = extractEmbeddedFunction(index, 'function ticketEditFields() {');
-  assert.match(fields, /var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('t-edit-recurrence'\)\.value,[\s\S]*?byId\('t-edit-recurrence-start'\)\.value,[\s\S]*?byId\('t-edit-recurrence-end'\)\.value,\s*openedTicket\s*\)/);
+  assert.match(fields, /var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('t-edit-recurrence'\)\.value,\s*byId\('t-edit-recurrence-weekday'\)\.value,\s*byId\('t-edit-recurrence-monthday'\)\.value,\s*byId\('t-edit-recurrence-start'\)\.value,\s*byId\('t-edit-recurrence-end'\)\.value\s*\)/);
   assert.match(fields, /recurrence: recurrence\.recurrence/);
+  assert.match(fields, /recurrenceWeekday: recurrence\.recurrenceWeekday/);
+  assert.match(fields, /recurrenceMonthDay: recurrence\.recurrenceMonthDay/);
+  assert.match(fields, /recurrenceStartTime: recurrence\.recurrenceStartTime/);
+  assert.match(fields, /recurrenceEndTime: recurrence\.recurrenceEndTime/);
+  assert.doesNotMatch(fields, /recurrenceWindowStart|recurrenceWindowEnd/);
   const baseline = extractEmbeddedFunction(index, 'function ticketEditBaseline() {');
   assert.match(baseline, /recurrence: openedTicket\.recurrence \|\| ''/);
-  assert.match(baseline, /recurrenceWindowStart: openedTicket\.recurrenceWindowStart \|\| 0/);
-  assert.match(baseline, /recurrenceWindowEnd: openedTicket\.recurrenceWindowEnd \|\| 0/);
+  assert.match(baseline, /recurrenceWeekday: openedTicket\.recurrenceWeekday \|\| 0/);
+  assert.match(baseline, /recurrenceMonthDay: openedTicket\.recurrenceMonthDay \|\| 0/);
+  assert.match(baseline, /recurrenceStartTime: openedTicket\.recurrenceStartTime \|\| ''/);
+  assert.match(baseline, /recurrenceEndTime: openedTicket\.recurrenceEndTime \|\| ''/);
+  assert.doesNotMatch(baseline, /recurrenceWindowStart|recurrenceWindowEnd/);
   const save = extractEmbeddedFunction(index, 'async function saveTicket(ticket) {');
   assert.match(save, /var fields = ticketEditFields\(\);/);
+  assert.match(save, /TicketboxTicketLogic\.recurrenceValidationError\(fields\)/);
+  const reviewIndex = save.indexOf("if (action === 'review') {");
+  const validationIndex = save.indexOf('TicketboxTicketLogic.recurrenceValidationError(fields)');
+  assert.ok(reviewIndex >= 0 && validationIndex >= 0 && validationIndex < reviewIndex, 'recurrence validation must run before opening Review');
   assert.match(save, /recurrence: fields\.recurrence/);
-  assert.match(save, /recurrenceWindowStart: fields\.recurrenceWindowStart/);
-  assert.match(save, /recurrenceWindowEnd: fields\.recurrenceWindowEnd/);
+  assert.match(save, /recurrenceWeekday: fields\.recurrenceWeekday/);
+  assert.match(save, /recurrenceMonthDay: fields\.recurrenceMonthDay/);
+  assert.match(save, /recurrenceStartTime: fields\.recurrenceStartTime/);
+  assert.match(save, /recurrenceEndTime: fields\.recurrenceEndTime/);
+  assert.doesNotMatch(save, /recurrenceWindowStart|recurrenceWindowEnd/);
   const syncTicket = extractEmbeddedFunction(index, 'async function syncTicketEdit(sent) {');
   assert.match(syncTicket, /recurrence: sent\.recurrence/);
-  assert.match(syncTicket, /recurrenceWindowStart: sent\.recurrenceWindowStart/);
-  assert.match(syncTicket, /recurrenceWindowEnd: sent\.recurrenceWindowEnd/);
+  assert.match(syncTicket, /recurrenceWeekday: sent\.recurrenceWeekday/);
+  assert.match(syncTicket, /recurrenceMonthDay: sent\.recurrenceMonthDay/);
+  assert.match(syncTicket, /recurrenceStartTime: sent\.recurrenceStartTime/);
+  assert.match(syncTicket, /recurrenceEndTime: sent\.recurrenceEndTime/);
+  assert.doesNotMatch(syncTicket, /recurrenceWindowStart|recurrenceWindowEnd/);
   const syncNew = extractEmbeddedFunction(index, 'async function syncNewTicketEdit(sent) {');
   assert.match(syncNew, /recurrence: sent\.recurrence/);
-  assert.match(syncNew, /recurrenceWindowStart: sent\.recurrenceWindowStart/);
-  assert.match(syncNew, /recurrenceWindowEnd: sent\.recurrenceWindowEnd/);
+  assert.match(syncNew, /recurrenceWeekday: sent\.recurrenceWeekday/);
+  assert.match(syncNew, /recurrenceMonthDay: sent\.recurrenceMonthDay/);
+  assert.match(syncNew, /recurrenceStartTime: sent\.recurrenceStartTime/);
+  assert.match(syncNew, /recurrenceEndTime: sent\.recurrenceEndTime/);
+  assert.doesNotMatch(syncNew, /recurrenceWindowStart|recurrenceWindowEnd/);
   const newFields = extractEmbeddedFunction(index, 'function newTicketEditFields() {');
-  assert.match(newFields, /var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('f-recurrence'\)\.value,[\s\S]*?byId\('f-recurrence-start'\)\.value,[\s\S]*?byId\('f-recurrence-end'\)\.value\s*\)/);
+  assert.match(newFields, /var recurrence = TicketboxTicketLogic\.recurrencePayload\([\s\S]*?byId\('f-recurrence'\)\.value,\s*byId\('f-recurrence-weekday'\)\.value,\s*byId\('f-recurrence-monthday'\)\.value,\s*byId\('f-recurrence-start'\)\.value,\s*byId\('f-recurrence-end'\)\.value\s*\)/);
   assert.match(newFields, /recurrence: recurrence\.recurrence/);
+  assert.match(newFields, /recurrenceWeekday: recurrence\.recurrenceWeekday/);
+  assert.match(newFields, /recurrenceMonthDay: recurrence\.recurrenceMonthDay/);
+  assert.match(newFields, /recurrenceStartTime: recurrence\.recurrenceStartTime/);
+  assert.match(newFields, /recurrenceEndTime: recurrence\.recurrenceEndTime/);
+  assert.doesNotMatch(newFields, /recurrenceWindowStart|recurrenceWindowEnd/);
 });
 
 function makeRecurrenceStorageSandbox(indexSource) {
@@ -42117,7 +42432,7 @@ function makeRecurrenceStorageSandbox(indexSource) {
   return { sandbox, store };
 }
 
-test('frontend unsaved ticket and new-ticket edits round-trip recurrence fields locally and on sync', () => {
+test('frontend unsaved ticket and new-ticket edits round-trip recurrence schedule fields locally and on sync', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const start = new Date(2026, 0, 31, 9, 30).getTime();
   const end = new Date(2026, 0, 31, 11, 45).getTime();
@@ -42138,13 +42453,22 @@ test('frontend unsaved ticket and new-ticket edits round-trip recurrence fields 
     images: [],
     dirty: true,
     recurrence: 'monthly',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 20,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45',
     recurrenceWindowStart: start,
     recurrenceWindowEnd: end
   });
   const storedTicket = ticketHarness.sandbox.readStoredTicketEdit('20123456789ABCDEFGHJKMNPQR0');
   assert.equal(storedTicket.recurrence, 'monthly');
-  assert.equal(storedTicket.recurrenceWindowStart, start);
-  assert.equal(storedTicket.recurrenceWindowEnd, end);
+  assert.equal(storedTicket.recurrenceWeekday, 0);
+  assert.equal(storedTicket.recurrenceMonthDay, 20);
+  assert.equal(storedTicket.recurrenceStartTime, '09:30');
+  assert.equal(storedTicket.recurrenceEndTime, '11:45');
+  assert.equal(storedTicket.recurrenceWindowStart, undefined);
+  assert.equal(storedTicket.recurrenceWindowEnd, undefined);
+  assert.equal(Object.values(ticketHarness.store)[0].includes('recurrenceWindow'), false);
 
   const newHarness = makeRecurrenceStorageSandbox(index);
   vm.runInNewContext([
@@ -42162,28 +42486,117 @@ test('frontend unsaved ticket and new-ticket edits round-trip recurrence fields 
     followUpOf: '',
     dirty: true,
     recurrence: 'weekly',
+    recurrenceWeekday: 3,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '09:30',
+    recurrenceEndTime: '11:45',
     recurrenceWindowStart: start,
     recurrenceWindowEnd: end
   });
   const storedNew = newHarness.sandbox.readStoredNewTicketEdit('20123456789ABCDEFGHJKMNPQR2');
   assert.equal(storedNew.recurrence, 'weekly');
-  assert.equal(storedNew.recurrenceWindowStart, start);
-  assert.equal(storedNew.recurrenceWindowEnd, end);
+  assert.equal(storedNew.recurrenceWeekday, 3);
+  assert.equal(storedNew.recurrenceMonthDay, 0);
+  assert.equal(storedNew.recurrenceStartTime, '09:30');
+  assert.equal(storedNew.recurrenceEndTime, '11:45');
+  assert.equal(storedNew.recurrenceWindowStart, undefined);
+  assert.equal(storedNew.recurrenceWindowEnd, undefined);
+  assert.equal(Object.values(newHarness.store)[0].includes('recurrenceWindow'), false);
 
   const localSave = extractEmbeddedFunction(index, 'function saveTicketEditLocal() {');
   assert.match(localSave, /existing\.recurrence = fields\.recurrence/);
-  assert.match(localSave, /existing\.recurrenceWindowStart = fields\.recurrenceWindowStart/);
-  assert.match(localSave, /existing\.recurrenceWindowEnd = fields\.recurrenceWindowEnd/);
+  assert.match(localSave, /existing\.recurrenceWeekday = fields\.recurrenceWeekday/);
+  assert.match(localSave, /existing\.recurrenceMonthDay = fields\.recurrenceMonthDay/);
+  assert.match(localSave, /existing\.recurrenceStartTime = fields\.recurrenceStartTime/);
+  assert.match(localSave, /existing\.recurrenceEndTime = fields\.recurrenceEndTime/);
+  assert.doesNotMatch(localSave, /recurrenceWindowStart|recurrenceWindowEnd/);
   const newLocalSave = extractEmbeddedFunction(index, 'function saveNewTicketEditLocal() {');
   assert.match(newLocalSave, /existing\.recurrence === fields\.recurrence/);
-  assert.match(newLocalSave, /existing\.recurrenceWindowStart === fields\.recurrenceWindowStart/);
-  assert.match(newLocalSave, /existing\.recurrenceWindowEnd === fields\.recurrenceWindowEnd/);
+  assert.match(newLocalSave, /existing\.recurrenceWeekday === fields\.recurrenceWeekday/);
+  assert.match(newLocalSave, /existing\.recurrenceMonthDay === fields\.recurrenceMonthDay/);
+  assert.match(newLocalSave, /existing\.recurrenceStartTime === fields\.recurrenceStartTime/);
+  assert.match(newLocalSave, /existing\.recurrenceEndTime === fields\.recurrenceEndTime/);
+  assert.doesNotMatch(newLocalSave, /recurrenceWindowStart|recurrenceWindowEnd/);
   const resume = extractEmbeddedFunction(index, 'function resumeTicketEdit() {');
   assert.match(resume, /TicketboxTicketLogic\.recurrenceFormValues\(edit\)/);
+  assert.match(resume, /byId\('t-edit-recurrence-weekday'\)\.value = recurrence\.weekday/);
+  assert.match(resume, /byId\('t-edit-recurrence-monthday'\)\.value = recurrence\.monthDay/);
+  assert.match(resume, /byId\('t-edit-recurrence-start'\)\.value = recurrence\.startTime/);
+  assert.match(resume, /byId\('t-edit-recurrence-end'\)\.value = recurrence\.endTime/);
   const resumeNew = extractEmbeddedFunction(index, 'function resumeNewTicketEdit() {');
   assert.match(resumeNew, /TicketboxTicketLogic\.recurrenceFormValues\(edit\)/);
+  assert.match(resumeNew, /byId\('f-recurrence-weekday'\)\.value = recurrence\.weekday/);
+  assert.match(resumeNew, /byId\('f-recurrence-monthday'\)\.value = recurrence\.monthDay/);
+  assert.match(resumeNew, /byId\('f-recurrence-start'\)\.value = recurrence\.startTime/);
+  assert.match(resumeNew, /byId\('f-recurrence-end'\)\.value = recurrence\.endTime/);
   const storeServerTicket = extractEmbeddedFunction(index, 'function storeServerTicketEdit(server) {');
   assert.match(storeServerTicket, /recurrence: server\.recurrence \|\| ''/);
+  assert.match(storeServerTicket, /recurrenceWeekday: server\.recurrenceWeekday \|\| 0/);
+  assert.match(storeServerTicket, /recurrenceMonthDay: server\.recurrenceMonthDay \|\| 0/);
+  assert.match(storeServerTicket, /recurrenceStartTime: server\.recurrenceStartTime \|\| ''/);
+  assert.match(storeServerTicket, /recurrenceEndTime: server\.recurrenceEndTime \|\| ''/);
+  assert.doesNotMatch(storeServerTicket, /recurrenceWindowStart|recurrenceWindowEnd/);
   const storeServerNew = extractEmbeddedFunction(index, 'function storeServerNewTicketEdit(server) {');
   assert.match(storeServerNew, /recurrence: server\.recurrence \|\| ''/);
+  assert.match(storeServerNew, /recurrenceWeekday: server\.recurrenceWeekday \|\| 0/);
+  assert.match(storeServerNew, /recurrenceMonthDay: server\.recurrenceMonthDay \|\| 0/);
+  assert.match(storeServerNew, /recurrenceStartTime: server\.recurrenceStartTime \|\| ''/);
+  assert.match(storeServerNew, /recurrenceEndTime: server\.recurrenceEndTime \|\| ''/);
+  assert.doesNotMatch(storeServerNew, /recurrenceWindowStart|recurrenceWindowEnd/);
+});
+
+test('frontend stored local edits derive time-only schedule from legacy window ms', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const harness = makeRecurrenceStorageSandbox(index);
+  vm.runInNewContext([
+    extractEmbeddedFunction(index, 'function readStoredTicketEdit(recordId) {'),
+    extractEmbeddedFunction(index, 'function readStoredNewTicketEdit(recordId) {')
+  ].join('\n\n'), harness.sandbox);
+  const start = new Date(2026, 0, 5, 9, 30).getTime();
+  const end = new Date(2026, 0, 5, 11, 45).getTime();
+  harness.sandbox.storageSet('ticketbox.ticket-edit.20123456789ABCDEFGHJKMNPQR0', JSON.stringify({
+    recordId: '20123456789ABCDEFGHJKMNPQR0',
+    ticketId: '20123456789ABCDEFGHJKMNPQR1',
+    title: 'Legacy recurring',
+    home: 'ticketbox',
+    description: 'd',
+    prioritized: false,
+    editedAt: 125,
+    images: [],
+    dirty: true,
+    recurrence: 'weekly',
+    recurrenceWindowStart: start,
+    recurrenceWindowEnd: end
+  }));
+  const edit = harness.sandbox.readStoredTicketEdit('20123456789ABCDEFGHJKMNPQR0');
+  assert.equal(edit.recurrence, 'weekly');
+  assert.equal(edit.recurrenceWeekday, 1);
+  assert.equal(edit.recurrenceMonthDay, 0);
+  assert.equal(edit.recurrenceStartTime, '09:30');
+  assert.equal(edit.recurrenceEndTime, '11:45');
+  assert.equal(edit.recurrenceWindowStart, undefined);
+  assert.equal(edit.recurrenceWindowEnd, undefined);
+
+  harness.sandbox.storageSet('ticketbox.new-ticket-edit.20123456789ABCDEFGHJKMNPQR2', JSON.stringify({
+    recordId: '20123456789ABCDEFGHJKMNPQR2',
+    title: 'Legacy new recurring',
+    home: 'ticketbox',
+    description: 'd',
+    status: 'draft',
+    editedAt: 126,
+    images: [],
+    followUpOf: '',
+    dirty: true,
+    recurrence: 'monthly',
+    recurrenceWindowStart: new Date(2026, 0, 31, 9, 30).getTime(),
+    recurrenceWindowEnd: new Date(2026, 0, 31, 11, 45).getTime()
+  }));
+  const newEdit = harness.sandbox.readStoredNewTicketEdit('20123456789ABCDEFGHJKMNPQR2');
+  assert.equal(newEdit.recurrence, 'monthly');
+  assert.equal(newEdit.recurrenceWeekday, 0);
+  assert.equal(newEdit.recurrenceMonthDay, 31);
+  assert.equal(newEdit.recurrenceStartTime, '09:30');
+  assert.equal(newEdit.recurrenceEndTime, '11:45');
+  assert.equal(newEdit.recurrenceWindowStart, undefined);
+  assert.equal(newEdit.recurrenceWindowEnd, undefined);
 });
