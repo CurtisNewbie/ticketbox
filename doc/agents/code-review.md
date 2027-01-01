@@ -28,3 +28,8 @@ empty until one finds a mistake here.
   when the anchor sits on another page; add a full cursor-traversal test covering missing or deleted
   anchors, anchors on older pages, empty anchors, and gap timestamps, asserting each local message
   appears once in order.
+- **Ticket row update without updated_at**: a `TableTicket` `Set` update omits `updated_at`, so the
+  ticket's freshness stays stale; set `updated_at` in the same update.
+- **Stopped attachment fixture with missing window**: a test models a stopped Ready Agent Attachment
+  with an empty tmux window listing, so the auto-clear deletes the attachment; model a stopped
+  attachment with a listed dead-pane window (`Dead: true`).

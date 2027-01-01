@@ -53,6 +53,9 @@ The commit hook runs `./scripts/check.sh` on every commit. Per-ticket and WIP co
 branch may pass `git commit --no-verify`; the final integration and squash commits must run the hook
 and pass.
 
+A change to the Agent Attachment liveness checker (`internal/spawn/checker.go`) also drives the
+`internal/web` fixtures, so its lane runs `go test ./...` and not only the touched packages.
+
 `Ticketbox.app` is the desktop app. On launch it starts its bundled ticketbox backend, which writes output to
 `~/.ticketbox/ticketbox.log` with rotation (10 MiB per file, at most 3 backups, backups older than 30 days
 deleted), and closing the app stops that backend. If `https://127.0.0.1:7788` already responds, the
