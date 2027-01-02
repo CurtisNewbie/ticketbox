@@ -2401,10 +2401,10 @@
     min-width: 0;
   }
   .diff-workbench.is-collapsible { transition: grid-template-columns 160ms ease; }
-  .diff-workbench.is-collapsible.is-collapsed { grid-template-columns: 2.25rem 12px minmax(0, 1fr); }
+  .diff-workbench.is-collapsible.is-collapsed { grid-template-columns: 0 12px minmax(0, 1fr); }
   body.diff-split-dragging .diff-workbench.is-collapsible { transition: none; }
-  body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker, body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip { transition: none; }
-  .diff-workbench.is-static, .diff-workbench.is-static .diff-split-handle, .diff-workbench.is-static .diff-tree-picker, .diff-workbench.is-static .diff-rail-strip { transition: none; }
+  body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker { transition: none; }
+  .diff-workbench.is-static, .diff-workbench.is-static .diff-split-handle, .diff-workbench.is-static .diff-tree-picker { transition: none; }
   body.diff-split-dragging, body.diff-split-dragging * { user-select: none; -webkit-user-select: none; }
   body.diff-split-dragging { cursor: col-resize; }
   body.diff-split-dragging * { cursor: col-resize !important; }
@@ -2446,29 +2446,6 @@
     main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-sidebar { overflow: hidden; }
     main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker { transition: opacity 110ms ease 60ms; }
     main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-tree-picker { opacity: 0; pointer-events: none; transition: opacity 80ms ease; }
-    main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip {
-      position: absolute;
-      top: 0;
-      left: 0;
-      bottom: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      width: 2.25rem;
-      min-height: 0;
-      padding: 10px 0;
-      border: 1px solid var(--border-soft);
-      border-radius: 8px;
-      background: var(--surface);
-      color: var(--text-muted);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 60ms ease;
-    }
-    main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-rail-strip { opacity: 1; transition: opacity 140ms ease 100ms; }
-    .diff-rail-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--badge-bg); color: var(--text-muted); font-size: 10px; font-weight: 700; line-height: 1; }
-    .diff-rail-text { writing-mode: vertical-rl; font-size: 11px; font-weight: 600; letter-spacing: .03em; }
     main.diff-mode .diff-split-handle {
       display: flex;
       align-items: center;
@@ -2587,7 +2564,6 @@
   @media (max-width: 48rem) {
     .diff-workbench { display: flex; flex-direction: column; gap: 12px; }
     .diff-split-handle { display: none !important; }
-    .diff-rail-strip { display: none !important; }
     .diff-toolbar { display: flex; flex-wrap: wrap; }
     .diff-toolbar #diff-back { order: 1; }
     .diff-toolbar .diff-mode-switch { order: 2; margin-left: auto; }
@@ -11489,9 +11465,9 @@
       var handleLabel = collapsed ? 'Expand Changed Files Split' : 'Resize Changed Files Split';
       handle.setAttribute('aria-label', handleLabel);
       handle.title = handleLabel;
-      handle.setAttribute('aria-valuemin', String(collapsed ? TicketboxTicketLogic.DIFF_SPLIT_RAIL_WIDTH_PX : TicketboxTicketLogic.DIFF_SPLIT_MIN_SIDEBAR_PX));
+      handle.setAttribute('aria-valuemin', String(collapsed ? TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_WIDTH_PX : TicketboxTicketLogic.DIFF_SPLIT_MIN_SIDEBAR_PX));
       handle.setAttribute('aria-valuemax', String(Math.round(bounds.max)));
-      handle.setAttribute('aria-valuenow', String(Math.round(collapsed ? TicketboxTicketLogic.DIFF_SPLIT_RAIL_WIDTH_PX : width)));
+      handle.setAttribute('aria-valuenow', String(Math.round(collapsed ? TicketboxTicketLogic.DIFF_SPLIT_COLLAPSED_WIDTH_PX : width)));
       handle.setAttribute('aria-valuetext', collapsed ? 'Collapsed' : 'Expanded');
     }
     if (container <= 0 || !workbench.style || typeof workbench.style.setProperty !== 'function') {
@@ -11516,21 +11492,6 @@
       handle.setAttribute('aria-valuemax', String(Math.round(bounds.max)));
       handle.setAttribute('aria-valuenow', String(applied));
     }
-  }
-
-  function agentChatDiffRailStripNode(files) {
-    var strip = document.createElement('div');
-    strip.className = 'diff-rail-strip';
-    strip.setAttribute('aria-hidden', 'true');
-    var count = document.createElement('span');
-    count.className = 'diff-rail-count';
-    count.textContent = String(files.length);
-    var label = document.createElement('span');
-    label.className = 'diff-rail-text';
-    label.textContent = files.length === 1 ? 'File' : 'Files';
-    strip.appendChild(count);
-    strip.appendChild(label);
-    return strip;
   }
 
   function agentChatDiffSplitHandleNode() {
@@ -11910,7 +11871,6 @@
     var sidebar = document.createElement('aside');
     sidebar.className = 'diff-sidebar';
     sidebar.appendChild(agentChatDiffTreePickerNode(files, selected ? selected.file : ''));
-    sidebar.appendChild(agentChatDiffRailStripNode(files));
     var handle = agentChatDiffSplitHandleNode();
     var pane = document.createElement('div');
     pane.className = 'diff-pane';

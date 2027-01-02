@@ -29756,7 +29756,6 @@ function makeAgentChatDiffHarness(indexSource, options) {
     extractEmbeddedFunction(indexSource, 'function currentAgentChatDiffWorkbench() {'),
     extractEmbeddedFunction(indexSource, 'function syncAgentChatDiffSplit(workbench, handle) {'),
     extractEmbeddedFunction(indexSource, 'function applyAgentChatDiffSplitWidth(workbench, handle, width) {'),
-    extractEmbeddedFunction(indexSource, 'function agentChatDiffRailStripNode(files) {'),
     extractEmbeddedFunction(indexSource, 'function agentChatDiffSplitHandleNode() {'),
     extractEmbeddedFunction(indexSource, 'function releaseAgentChatDiffSplitStatic(workbench) {'),
     extractEmbeddedFunction(indexSource, 'function wireAgentChatDiffSplit(workbench, handle) {'),
@@ -29920,6 +29919,10 @@ function makeAgentChatDiffHarness(indexSource, options) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   };
+}
+
+function assertNoRailStrip(root, message) {
+  assert.equal(flattenFakeDom(root).some((node) => node.className === 'diff-rail-strip' || node.className === 'diff-rail-count' || node.className === 'diff-rail-text'), false, message || 'no rail strip element or rail count label may be rendered');
 }
 
 test('embedded Diff page opens from Agent Chat with the selected chat, loads its diff once and Back returns to the previous tab and reopens the chat', async () => {
@@ -30846,7 +30849,7 @@ test('embedded Diff page Branch mode Retry guards against duplicate in-flight re
   assert.equal(harness.elements['diff-empty'].hidden, false);
 });
 
-test('embedded Diff page styles the collapsible split grid, slide handle, collapsed strip and no-animation guards', () => {
+test('embedded Diff page styles the collapsible split grid, slide handle, collapsed picker and no-animation guards', () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const style = styleCss(index);
   const bodyFor = (selector) => {
@@ -30862,10 +30865,10 @@ test('embedded Diff page styles the collapsible split grid, slide handle, collap
   assert.match(workbench, /align-items:\s*start/);
   assert.match(workbench, /min-width:\s*0/);
   assert.match(bodyFor('.diff-workbench.is-collapsible'), /transition:\s*grid-template-columns 160ms ease/);
-  assert.match(bodyFor('.diff-workbench.is-collapsible.is-collapsed'), /grid-template-columns:\s*2\.25rem 12px minmax\(0, 1fr\)/);
+  assert.match(bodyFor('.diff-workbench.is-collapsible.is-collapsed'), /grid-template-columns:\s*0 12px minmax\(0, 1fr\)/);
   assert.match(bodyFor('body.diff-split-dragging .diff-workbench.is-collapsible'), /transition:\s*none/);
-  assert.match(bodyFor('body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker, body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip'), /transition:\s*none/);
-  const staticRule = bodyFor('.diff-workbench.is-static, .diff-workbench.is-static .diff-split-handle, .diff-workbench.is-static .diff-tree-picker, .diff-workbench.is-static .diff-rail-strip');
+  assert.match(bodyFor('body.diff-split-dragging main.diff-mode .diff-workbench.is-collapsible .diff-tree-picker'), /transition:\s*none/);
+  const staticRule = bodyFor('.diff-workbench.is-static, .diff-workbench.is-static .diff-split-handle, .diff-workbench.is-static .diff-tree-picker');
   assert.match(staticRule, /transition:\s*none/);
   const draggingSelection = bodyFor('body.diff-split-dragging, body.diff-split-dragging *');
   assert.match(draggingSelection, /user-select:\s*none/);
@@ -30890,17 +30893,12 @@ test('embedded Diff page styles the collapsible split grid, slide handle, collap
   const collapsedPicker = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-tree-picker');
   assert.match(collapsedPicker, /opacity:\s*0/);
   assert.match(collapsedPicker, /pointer-events:\s*none/);
-  const rail = bodyFor('main.diff-mode .diff-workbench.is-collapsible .diff-rail-strip');
-  assert.match(rail, /position:\s*absolute/);
-  assert.match(rail, /flex-direction:\s*column/);
-  assert.match(rail, /width:\s*2\.25rem/);
-  assert.match(rail, /background:\s*var\(--surface\)/);
-  assert.match(rail, /opacity:\s*0/);
-  assert.match(rail, /pointer-events:\s*none/);
-  assert.match(bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-rail-strip'), /opacity:\s*1/);
-  assert.match(bodyFor('.diff-rail-count'), /background:\s*var\(--badge-bg\)/);
-  assert.match(bodyFor('.diff-rail-count'), /border-radius:\s*999px/);
-  assert.match(bodyFor('.diff-rail-text'), /writing-mode:\s*vertical-rl/);
+  assert.doesNotMatch(style, /\.diff-rail-strip\b/);
+  assert.doesNotMatch(style, /\.diff-rail-count\b/);
+  assert.doesNotMatch(style, /\.diff-rail-text\b/);
+  assert.equal(style.includes('diff-rail'), false, 'rail strip CSS must be deleted, not hidden');
+  assert.equal(index.includes('agentChatDiffRailStripNode'), false, 'agentChatDiffRailStripNode must be removed from markup source');
+  assert.equal(index.includes('diff-rail-'), false, 'no diff rail strip classes may remain in markup or styles');
   const collapsedHandle = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle');
   assert.match(collapsedHandle, /cursor:\s*e-resize/);
   const collapsedHandleBefore = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle::before');
@@ -30909,10 +30907,10 @@ test('embedded Diff page styles the collapsible split grid, slide handle, collap
   const collapsedChevron = bodyFor('main.diff-mode .diff-workbench.is-collapsible.is-collapsed .diff-split-handle::after');
   assert.match(collapsedChevron, /border-top:\s*1\.5px solid var\(--text-faint\)/);
   assert.match(collapsedChevron, /transform:\s*rotate\(45deg\)/);
-  const narrow = styleCss(index);
-  assert.match(narrow, /@media \(max-width: 48rem\) \{[\s\S]*?\.diff-workbench \{ display: flex; flex-direction: column; gap: 12px; \}/);
+  const narrow = narrowCss(index);
+  assert.match(narrow, /\.diff-workbench \{ display: flex; flex-direction: column; gap: 12px; \}/);
   assert.match(narrow, /\.diff-split-handle \{ display: none !important; \}/);
-  assert.match(narrow, /\.diff-rail-strip \{ display: none !important; \}/);
+  assert.equal(narrow.includes('diff-rail'), false, 'narrow styles must not mention the removed rail strip');
 });
 
 test('embedded Diff page styles the quiet toolbar, pill switch, branch value triggers and narrow layout', () => {
@@ -31103,7 +31101,7 @@ test('embedded Diff page header Refresh refetches the selected chat once', async
   assert.equal(harness.requests.length, 1, 'Refresh must refetch only the selected chat once');
 });
 
-test('embedded Diff page desktop workbench adds an accessible split handle, rail strip and drags width with persistence', async () => {
+test('embedded Diff page desktop workbench adds an accessible split handle without a rail strip and drags width with persistence', async () => {
   const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
   const harness = makeAgentChatDiffHarness(index, {
     requestData() {
@@ -31118,16 +31116,15 @@ test('embedded Diff page desktop workbench adds an accessible split handle, rail
   await harness.sandbox.openAgentChatDiff('ses_a');
   const workbench = harness.elements['diff-files'].children[0];
   assert.equal(workbench.children.length, 3, 'workbench must lay out sidebar, handle and pane');
+  assert.equal(workbench.children[0].className, 'diff-sidebar');
+  assert.equal(workbench.children[1].className, 'diff-split-handle');
+  assert.equal(workbench.children[2].className, 'diff-pane');
   const sidebar = workbench.children[0];
-  assert.equal(sidebar.children.length, 2, 'sidebar holds the tree picker and the collapsed rail strip');
+  assert.equal(sidebar.children.length, 1, 'sidebar holds only the tree picker and no rail strip');
   const picker = sidebar.children[0];
   assert.equal(picker.className, 'diff-tree-picker');
   assert.equal(picker.getAttribute('inert'), null);
-  const rail = sidebar.children[1];
-  assert.equal(rail.className, 'diff-rail-strip');
-  assert.equal(rail.getAttribute('aria-hidden'), 'true');
-  assert.equal(flattenFakeDom(rail).find((node) => node.className === 'diff-rail-count').textContent, '2');
-  assert.equal(flattenFakeDom(rail).find((node) => node.className === 'diff-rail-text').textContent, 'Files');
+  assertNoRailStrip(workbench, 'workbench must not render a rail strip, count or vertical label');
   const handle = workbench.children[1];
   assert.equal(handle.className, 'diff-split-handle');
   assert.equal(handle.id, 'diff-split-handle');
@@ -31188,24 +31185,32 @@ test('embedded Diff page split handle collapses at the left limit, expands by cl
   collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 2, clientX: 100 });
   assert.equal(collapse.workbench.classList.contains('is-collapsed'), true);
   assert.equal(collapse.workbench.className.includes('is-collapsed'), true);
+  assert.equal(collapse.workbench.children.length, 3);
+  assert.equal(collapse.workbench.children[0].className, 'diff-sidebar');
+  assert.equal(collapse.workbench.children[1].className, 'diff-split-handle');
+  assert.equal(collapse.workbench.children[2].className, 'diff-pane');
+  assert.equal(collapse.workbench.children[0].children.length, 1, 'collapsed sidebar keeps only the inert tree picker');
+  assert.equal(collapse.workbench.children[0].children[0].className, 'diff-tree-picker');
   assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), '');
+  assertNoRailStrip(collapse.workbench, 'collapsed workbench must render no rail strip or file-count label');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '1');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '480');
-  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '36');
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '0');
   assert.equal(collapse.handle.getAttribute('aria-valuemax'), '868');
-  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '36');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '0');
   assert.equal(collapse.handle.getAttribute('aria-valuetext'), 'Collapsed');
   assert.equal(collapse.handle.getAttribute('aria-label'), 'Expand Changed Files Split');
   assert.equal(collapse.handle.title, 'Expand Changed Files Split');
 
-  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 3, clientX: 36 });
-  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 3, clientX: 36 });
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 3, clientX: 0 });
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 3, clientX: 0 });
   assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
   assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), null);
   assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '480px');
   assert.equal(collapse.handle.getAttribute('aria-valuemin'), '128');
   assert.equal(collapse.handle.getAttribute('aria-valuenow'), '480');
   assert.equal(collapse.handle.getAttribute('aria-valuetext'), 'Expanded');
+  assert.equal(collapse.handle.getAttribute('aria-label'), 'Resize Changed Files Split');
   assert.equal(collapse.handle.title, 'Resize Changed Files Split');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '480');
@@ -31215,30 +31220,44 @@ test('embedded Diff page split handle collapses at the left limit, expands by cl
   assert.equal(enter.prevented, true);
   assert.equal(enter.stopped, true);
   assert.equal(collapse.workbench.classList.contains('is-collapsed'), true);
+  assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), '');
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '0');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '0');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '1');
   const space = keyEvent(' ');
   collapse.harness.fire(collapse.handle, 'keydown', space);
   assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), null);
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '128');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '480');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
   assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '480px');
 
   collapse.harness.fire(collapse.handle, 'keydown', keyEvent('Enter'));
-  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 4, clientX: 36 });
-  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 50 });
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '0');
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 4, clientX: 0 });
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 6 });
+  assert.equal(collapse.workbench.classList.contains('is-collapsed'), true, 'drag right within release threshold stays collapsed');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '0');
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 14 });
   assert.equal(collapse.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(collapse.workbench.children[0].children[0].getAttribute('inert'), null);
   assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '128px');
   assert.equal(collapse.handle.getAttribute('aria-valuemin'), '128');
-  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 120 });
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '128');
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 4, clientX: 84 });
   assert.equal(collapse.workbench.style.getPropertyValue('--diff-sidebar-width'), '198px');
-  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 4, clientX: 120 });
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 4, clientX: 84 });
   assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '198');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '0');
 
   collapse.harness.fire(collapse.handle, 'keydown', keyEvent('Enter'));
-  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 5, clientX: 36 });
-  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 5, clientX: 20 });
-  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 5, clientX: 20 });
+  collapse.harness.fire(collapse.handle, 'pointerdown', { button: 0, pointerId: 5, clientX: 0 });
+  collapse.harness.fire(collapse.handle, 'pointermove', { pointerId: 5, clientX: -16 });
+  collapse.harness.fire(collapse.handle, 'pointerup', { pointerId: 5, clientX: -16 });
   assert.equal(collapse.workbench.classList.contains('is-collapsed'), true, 'drag left while collapsed must stay collapsed');
+  assert.equal(collapse.handle.getAttribute('aria-valuenow'), '0');
+  assert.equal(collapse.handle.getAttribute('aria-valuemin'), '0');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-collapsed'], '1');
   assert.equal(collapse.harness.storage['ticketbox.diff-split-width'], '198');
 
@@ -31281,11 +31300,19 @@ test('embedded Diff page split handle collapses at the left limit, expands by cl
   assert.equal(keyboard.harness.storage['ticketbox.diff-split-width'], '144');
   keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('Enter'));
   assert.equal(keyboard.workbench.classList.contains('is-collapsed'), true);
+  assert.equal(keyboard.workbench.children[0].children[0].getAttribute('inert'), '');
+  assert.equal(keyboard.handle.getAttribute('aria-valuemin'), '0');
+  assert.equal(keyboard.handle.getAttribute('aria-valuenow'), '0');
   keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowLeft'));
   assert.equal(keyboard.workbench.classList.contains('is-collapsed'), true, 'ArrowLeft while collapsed does nothing');
+  assert.equal(keyboard.handle.getAttribute('aria-valuenow'), '0');
   keyboard.harness.fire(keyboard.handle, 'keydown', keyEvent('ArrowRight'));
   assert.equal(keyboard.workbench.classList.contains('is-collapsed'), false);
+  assert.equal(keyboard.workbench.children[0].children[0].getAttribute('inert'), null);
   assert.equal(keyboard.workbench.style.getPropertyValue('--diff-sidebar-width'), '144px');
+  assert.equal(keyboard.handle.getAttribute('aria-valuemin'), '128');
+  assert.equal(keyboard.handle.getAttribute('aria-valuenow'), '144');
+  assert.equal(keyboard.harness.storage['ticketbox.diff-split-width'], '144');
   assert.equal(keyboard.harness.storage['ticketbox.diff-split-collapsed'], '0');
 
   const resized = await openWith({ 'ticketbox.diff-split-width': '600', 'ticketbox.diff-split-collapsed': '0' });
@@ -31305,6 +31332,77 @@ test('embedded Diff page split handle collapses at the left limit, expands by cl
   assert.equal(fallback.workbench.style.getPropertyValue('--diff-sidebar-width'), '');
   assert.equal(fallback.handle.getAttribute('aria-valuenow'), '297');
   assert.equal(fallback.handle.getAttribute('aria-valuetext'), 'Expanded');
+});
+
+test('embedded Diff page collapsed split renders no rail strip on load, persists and restores width or default', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const filesResponse = () => Promise.resolve({
+    files: [{ file: 'a.txt', status: 'modified', statusLabel: 'Modified', additions: 1, deletions: 0, patch: '@@ -1,0 +1,1 @@\n+a' }]
+  });
+  const openWith = async (storage, narrow) => {
+    const harness = makeAgentChatDiffHarness(index, { storage, narrow: narrow === true, requestData: filesResponse });
+    await harness.sandbox.openAgentChatDiff('ses_a');
+    return harness;
+  };
+  const loaded = await openWith({ 'ticketbox.diff-split-width': '520', 'ticketbox.diff-split-collapsed': '1' });
+  const workbench = loaded.elements['diff-files'].children[0];
+  assert.equal(workbench.classList.contains('is-collapsed'), true);
+  assert.equal(workbench.children.length, 3);
+  assert.equal(workbench.children[0].className, 'diff-sidebar');
+  assert.equal(workbench.children[1].className, 'diff-split-handle');
+  assert.equal(workbench.children[2].className, 'diff-pane');
+  const sidebar = workbench.children[0];
+  assert.equal(sidebar.children.length, 1, 'collapsed sidebar must contain only the inert tree picker');
+  const picker = sidebar.children[0];
+  assert.equal(picker.className, 'diff-tree-picker');
+  assert.equal(picker.getAttribute('inert'), '');
+  assertNoRailStrip(workbench);
+  const handle = workbench.children[1];
+  assert.equal(handle.getAttribute('role'), 'separator');
+  assert.equal(handle.getAttribute('tabindex'), '0');
+  assert.equal(handle.getAttribute('aria-valuemin'), '0');
+  assert.equal(handle.getAttribute('aria-valuenow'), '0');
+  assert.equal(handle.getAttribute('aria-valuemax'), '868');
+  assert.equal(handle.getAttribute('aria-valuetext'), 'Collapsed');
+  assert.equal(handle.getAttribute('aria-label'), 'Expand Changed Files Split');
+  assert.equal(handle.title, 'Expand Changed Files Split');
+  assert.equal(loaded.storage['ticketbox.diff-split-width'], '520');
+  assert.equal(loaded.storage['ticketbox.diff-split-collapsed'], '1');
+
+  const reloaded = await openWith(loaded.storage);
+  const reloadedWorkbench = reloaded.elements['diff-files'].children[0];
+  assert.equal(reloadedWorkbench.classList.contains('is-collapsed'), true);
+  assert.equal(reloadedWorkbench.children[0].children.length, 1);
+  assert.equal(reloadedWorkbench.children[0].children[0].getAttribute('inert'), '');
+  assertNoRailStrip(reloadedWorkbench);
+  assert.equal(reloadedWorkbench.children[1].getAttribute('aria-valuemin'), '0');
+  assert.equal(reloadedWorkbench.children[1].getAttribute('aria-valuenow'), '0');
+
+  reloaded.fire(reloadedWorkbench.children[1], 'pointerdown', { button: 0, pointerId: 1, clientX: 0 });
+  reloaded.fire(reloadedWorkbench.children[1], 'pointerup', { pointerId: 1, clientX: 0 });
+  assert.equal(reloadedWorkbench.classList.contains('is-collapsed'), false);
+  assert.equal(reloadedWorkbench.style.getPropertyValue('--diff-sidebar-width'), '520px');
+  assert.equal(reloadedWorkbench.children[0].children[0].getAttribute('inert'), null);
+  assert.equal(reloadedWorkbench.children[1].getAttribute('aria-valuemin'), '128');
+  assert.equal(reloadedWorkbench.children[1].getAttribute('aria-valuenow'), '520');
+  assert.equal(reloaded.storage['ticketbox.diff-split-width'], '520');
+  assert.equal(reloaded.storage['ticketbox.diff-split-collapsed'], '0');
+
+  const defaultCollapsed = await openWith({ 'ticketbox.diff-split-collapsed': '1' });
+  const defaultWorkbench = defaultCollapsed.elements['diff-files'].children[0];
+  assertNoRailStrip(defaultWorkbench);
+  assert.equal(defaultWorkbench.children[1].getAttribute('aria-valuenow'), '0');
+  defaultWorkbench.children[1].dispatchEvent('keydown', { key: 'ArrowRight', preventDefault() {}, stopPropagation() {} });
+  assert.equal(defaultWorkbench.classList.contains('is-collapsed'), false);
+  assert.equal(defaultWorkbench.children[1].getAttribute('aria-valuenow'), '297');
+  assert.equal(defaultWorkbench.children[1].getAttribute('aria-valuemin'), '128');
+  assert.equal(defaultCollapsed.storage['ticketbox.diff-split-width'], undefined, 'default expansion must not store 0 or rail width');
+
+  const narrow = await openWith({ 'ticketbox.diff-split-width': '520', 'ticketbox.diff-split-collapsed': '1' }, true);
+  const narrowRoot = narrow.elements['diff-files'];
+  assert.equal(narrowRoot.children[0].className, 'diff-tree-picker');
+  assert.equal(flattenFakeDom(narrowRoot).some((node) => node.className === 'diff-workbench' || node.className === 'diff-split-handle'), false, 'narrow layout keeps stacked tree without workbench or slide handle');
+  assertNoRailStrip(narrowRoot);
 });
 
 test('embedded Diff page removes the per-view Refresh, tracks the mode thumb and header Refresh refreshes the diff', async () => {
@@ -31950,7 +32048,9 @@ test('diffSplit logic parses widths, clamps bounds, collapses on release, expand
   assert.equal(logic.DIFF_SPLIT_MIN_SIDEBAR_PX, 128);
   assert.equal(logic.DIFF_SPLIT_MIN_PANE_PX, 320);
   assert.equal(logic.DIFF_SPLIT_HANDLE_GAP_PX, 12);
-  assert.equal(logic.DIFF_SPLIT_RAIL_WIDTH_PX, 36);
+  assert.equal(logic.DIFF_SPLIT_COLLAPSED_WIDTH_PX, 0);
+  assert.equal(logic.DIFF_SPLIT_RAIL_WIDTH_PX, undefined);
+  assert.equal(logic.diffSplitStoredWidth(logic.DIFF_SPLIT_COLLAPSED_WIDTH_PX), 0);
   assert.equal(logic.DIFF_SPLIT_COLLAPSE_RELEASE_PX, 6);
   assert.equal(logic.DIFF_SPLIT_KEYBOARD_STEP_PX, 16);
   assert.equal(logic.DIFF_SPLIT_KEY_LEFT, 'ArrowLeft');
