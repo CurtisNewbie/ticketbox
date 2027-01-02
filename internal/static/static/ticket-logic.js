@@ -1366,6 +1366,25 @@
     return parts.join(' ');
   }
 
+  function agentChatLastResponseDuration(durationMs) {
+    if (!positiveInteger(durationMs)) {
+      return '';
+    }
+    if (durationMs < 1000) {
+      return durationMs + 'ms';
+    }
+    if (durationMs < 60000) {
+      return (durationMs / 1000).toFixed(1) + 's';
+    }
+    if (durationMs < 3600000) {
+      return Math.floor(durationMs / 60000) + 'm ' + Math.floor((durationMs % 60000) / 1000) + 's';
+    }
+    if (durationMs < 86400000) {
+      return Math.floor(durationMs / 3600000) + 'h ' + Math.floor((durationMs % 3600000) / 60000) + 'm';
+    }
+    return Math.floor(durationMs / 86400000) + 'd ' + Math.floor((durationMs % 86400000) / 3600000) + 'h';
+  }
+
   function agentChatSubagentNames(names) {
     if (!Array.isArray(names)) {
       return [];
@@ -1485,6 +1504,9 @@
     if (positiveInteger(lastResponse.outputTokens)) {
       normalized.outputTokens = lastResponse.outputTokens;
     }
+    if (positiveInteger(lastResponse.speedDurationMs)) {
+      normalized.speedDurationMs = lastResponse.speedDurationMs;
+    }
     if (Object.keys(normalized).length === 0) {
       return null;
     }
@@ -1516,16 +1538,16 @@
       textParts.push(normalized.modelId);
       tooltipParts.push('Model: ' + normalized.modelId);
     }
-    var duration = agentChatResponseDuration(normalized.durationMs);
+    var duration = agentChatLastResponseDuration(normalized.durationMs);
     if (duration !== '') {
       textParts.push(duration);
       tooltipParts.push('Response time: ' + duration);
     }
-    var speed = agentChatResponseSpeed(normalized.outputTokens, normalized.durationMs);
+    var speed = agentChatResponseSpeed(normalized.outputTokens, normalized.speedDurationMs);
     if (speed !== '') {
       textParts.push(speed + ' t/s');
       tooltipParts.push('Output speed: ' + speed + ' tok/s (' + formatExactTokenCount(normalized.outputTokens) +
-        ' output+reasoning tokens in ' + (normalized.durationMs / 1000).toFixed(1) + 's)');
+        ' output+reasoning tokens in ' + (normalized.speedDurationMs / 1000).toFixed(1) + 's)');
     }
     if (textParts.length === 0) {
       return null;

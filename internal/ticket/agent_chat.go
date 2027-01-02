@@ -61,9 +61,10 @@ type AgentChatContextUsage struct {
 }
 
 type AgentChatLastResponse struct {
-	ModelId      string `json:"modelId,omitempty"`
-	DurationMs   int64  `json:"durationMs,omitempty"`
-	OutputTokens int64  `json:"outputTokens,omitempty"`
+	ModelId         string `json:"modelId,omitempty"`
+	DurationMs      int64  `json:"durationMs,omitempty"`
+	OutputTokens    int64  `json:"outputTokens,omitempty"`
+	SpeedDurationMs int64  `json:"speedDurationMs,omitempty"`
 }
 
 type AgentChatUsage struct {

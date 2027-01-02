@@ -1,19 +1,42 @@
 package spawn
 
-import "github.com/CurtisNewbie/ticketbox/internal/ticket"
+import (
+	"unicode/utf16"
+
+	"github.com/CurtisNewbie/ticketbox/internal/ticket"
+)
 
 func openCodeMessageContribution(message openCodeLastResponseMessage) agentChatMessageContribution {
 	contribution := agentChatMessageContribution{
-		DurationMs: max(message.Time.Completed-message.Time.Created, 0),
+		Type:           message.Type,
+		Created:        message.Time.Created,
+		Completed:      message.Time.Completed,
+		FirstToken:     message.Time.FirstToken,
+		Streamed:       message.Time.Streamed,
+		ContentPresent: message.Content != nil,
 	}
-	if message.Tokens == nil {
-		return contribution
+	for _, part := range message.Content {
+		if part.Type == openCodeContentPartTypeReasoning {
+			contribution.ReasoningChars += int64(len(utf16.Encode([]rune(part.Text))))
+		}
 	}
-	contribution.Responses = 1
-	contribution.InputTokens = max(message.Tokens.Input, 0)
-	contribution.OutputTokens = max(message.Tokens.Output, 0) + max(message.Tokens.Reasoning, 0)
-	contribution.CacheReadTokens = max(message.Tokens.Cache.Read, 0)
-	contribution.CacheWriteTokens = max(message.Tokens.Cache.Write, 0)
+	if message.Model != nil {
+		contribution.ModelId = message.Model.ID
+	}
+	if message.Tokens != nil {
+		contribution.TokensOutput = message.Tokens.Output
+		contribution.TokensReasoning = message.Tokens.Reasoning
+	}
+	if openCodeMessageCompletedAssistant(message) {
+		contribution.DurationMs = max(message.Time.Completed-message.Time.Created, 0)
+		if message.Tokens != nil {
+			contribution.Responses = 1
+			contribution.InputTokens = max(message.Tokens.Input, 0)
+			contribution.OutputTokens = max(message.Tokens.Output, 0) + max(message.Tokens.Reasoning, 0)
+			contribution.CacheReadTokens = max(message.Tokens.Cache.Read, 0)
+			contribution.CacheWriteTokens = max(message.Tokens.Cache.Write, 0)
+		}
+	}
 	return contribution
 }
 

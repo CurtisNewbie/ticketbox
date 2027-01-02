@@ -244,6 +244,7 @@
           - "modelId": (string) 
           - "durationMs": (int64) 
           - "outputTokens": (int64) 
+          - "speedDurationMs": (int64) 
         - "sessionUsage": (*ticket.AgentChatUsage) 
           - "responses": (int64) 
           - "outputTokens": (int64) 
@@ -313,6 +314,7 @@
   	ModelId string `json:"modelId,omitempty"`
   	DurationMs int64 `json:"durationMs,omitempty"`
   	OutputTokens int64 `json:"outputTokens,omitempty"`
+  	SpeedDurationMs int64 `json:"speedDurationMs,omitempty"`
   }
 
   type AgentChatUsage struct {
@@ -403,6 +405,7 @@
     modelId?: string;
     durationMs?: number;
     outputTokens?: number;
+    speedDurationMs?: number;
   }
 
   export interface AgentChatUsage {
@@ -675,6 +678,7 @@
           - "modelId": (string) 
           - "durationMs": (int64) 
           - "outputTokens": (int64) 
+          - "speedDurationMs": (int64) 
         - "sessionUsage": (*ticket.AgentChatUsage) 
           - "responses": (int64) 
           - "outputTokens": (int64) 
@@ -741,6 +745,7 @@
   	ModelId string `json:"modelId,omitempty"`
   	DurationMs int64 `json:"durationMs,omitempty"`
   	OutputTokens int64 `json:"outputTokens,omitempty"`
+  	SpeedDurationMs int64 `json:"speedDurationMs,omitempty"`
   }
 
   type AgentChatUsage struct {
@@ -825,6 +830,7 @@
     modelId?: string;
     durationMs?: number;
     outputTokens?: number;
+    speedDurationMs?: number;
   }
 
   export interface AgentChatUsage {

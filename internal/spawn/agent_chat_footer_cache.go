@@ -28,6 +28,18 @@ type agentChatMessageContribution struct {
 	CacheReadTokens  int64
 	CacheWriteTokens int64
 	DurationMs       int64
+
+	Type            string
+	Created         int64
+	Completed       int64
+	FirstToken      *int64
+	Streamed        *int64
+	ModelId         string
+	TokensOutput    int64
+	TokensReasoning int64
+	ContentPresent  bool
+	ReasoningChars  int64
+	Order           int64
 }
 
 type agentChatFooterFreshness struct {
@@ -153,7 +165,6 @@ func getAgentChatFooter(rail miso.Rail, sessionId string) agentChatFooterResult 
 	entry.done = done
 	startGeneration := entry.generation
 	known := entry.contributions
-	cachedLastResponse := entry.lastResponse
 	entry.mu.Unlock()
 
 	var ctxRes contextUsageResult
@@ -162,7 +173,7 @@ func getAgentChatFooter(rail miso.Rail, sessionId string) agentChatFooterResult 
 	}
 	var msgRes openCodeSessionMessagesResult
 	if needMessages {
-		msgRes = fetchOpenCodeSessionMessages(rail, sessionId, known, cachedLastResponse)
+		msgRes = fetchOpenCodeSessionMessages(rail, sessionId, known)
 	}
 
 	entry.mu.Lock()

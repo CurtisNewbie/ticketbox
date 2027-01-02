@@ -163,8 +163,8 @@ func TestGetAgentChatEntryFooterCacheTransientPresenceAndCycleFallback(t *testin
 		if err != nil {
 			t.Fatalf("GetAgentChatEntry: %v", err)
 		}
-		if entry.LastResponse == nil || entry.LastResponse.ModelId != "extra" || entry.LastResponse.OutputTokens != 20 {
-			t.Fatalf("cycle lastResponse = %+v, want existing cycle result extra/20", entry.LastResponse)
+		if entry.LastResponse == nil || entry.LastResponse.ModelId != "extra" || entry.LastResponse.OutputTokens != 50 {
+			t.Fatalf("cycle lastResponse = %+v, want existing cycle result extra/50", entry.LastResponse)
 		}
 		if entry.SessionUsage != nil || entry.SessionUsageError {
 			t.Fatalf("cycle sessionUsage = %+v error=%v, want absent without error", entry.SessionUsage, entry.SessionUsageError)

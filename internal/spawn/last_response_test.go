@@ -155,7 +155,7 @@ func TestGetAgentChatEntryDerivesLastResponseFromNewestCompletedAssistantMessage
 		t.Fatalf("GetAgentChatEntry: %v", err)
 	}
 	raw := agentChatEntryJSON(t, entry)
-	want := `"lastResponse":{"modelId":"deepseek-v4.1-flash-1214","durationMs":91100,"outputTokens":15268}`
+	want := `"lastResponse":{"modelId":"deepseek-v4.1-flash-1214","durationMs":91100,"outputTokens":15269}`
 	if !strings.Contains(raw, want) {
 		t.Fatalf("entry JSON = %s, want %s", raw, want)
 	}
@@ -190,7 +190,7 @@ func TestGetAgentChatEntryLastResponsePagesHistoryNewestToOldestUntilCompletedAs
 		t.Fatalf("GetAgentChatEntry: %v", err)
 	}
 	raw := agentChatEntryJSON(t, entry)
-	want := `"lastResponse":{"modelId":"page-model","durationMs":30000,"outputTokens":35}`
+	want := `"lastResponse":{"modelId":"page-model","durationMs":30000,"outputTokens":36}`
 	if !strings.Contains(raw, want) {
 		t.Fatalf("entry JSON = %s, want %s", raw, want)
 	}

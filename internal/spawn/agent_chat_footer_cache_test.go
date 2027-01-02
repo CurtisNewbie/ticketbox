@@ -122,8 +122,8 @@ func TestGetAgentChatEntryRefreshesFooterCacheAfterMaxAgeWithoutStaleEvent(t *te
 	if expired.ContextUsage == nil || expired.ContextUsage.UsedTokens != 250 {
 		t.Fatalf("expired contextUsage = %+v, want refreshed 250", expired.ContextUsage)
 	}
-	if expired.LastResponse == nil || expired.LastResponse.ModelId != "model-b" || expired.LastResponse.OutputTokens != 9 {
-		t.Fatalf("expired lastResponse = %+v, want model-b/9", expired.LastResponse)
+	if expired.LastResponse == nil || expired.LastResponse.ModelId != "model-b" || expired.LastResponse.OutputTokens != 14 {
+		t.Fatalf("expired lastResponse = %+v, want model-b/14", expired.LastResponse)
 	}
 	if expired.SessionUsage == nil || expired.SessionUsage.OutputTokens != 14 || expired.SessionUsage.Responses != 2 {
 		t.Fatalf("expired sessionUsage = %+v, want outputTokens 14 responses 2", expired.SessionUsage)

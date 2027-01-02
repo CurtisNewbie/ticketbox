@@ -20595,17 +20595,124 @@ test('agentChatResponseDuration formats compact rounded units with a one second 
 
 test('agentChatLastResponseView formats model, duration, speed and tooltip detail', () => {
   assert.deepEqual(logic.agentChatLastResponseView({
-    modelId: 'deepseek-v4.1-flash-1214',
-    durationMs: 91100,
-    outputTokens: 15268
+    modelId: 'k3.2-flash',
+    durationMs: 64580,
+    outputTokens: 6135,
+    speedDurationMs: 38743
   }), {
-    text: 'deepseek-v4.1-flash-1214 · 1m 31s · 167.6 t/s',
-    tooltip: 'Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s)'
+    text: 'k3.2-flash · 1m 4s · 158.4 t/s',
+    tooltip: 'Model: k3.2-flash · Response time: 1m 4s · Output speed: 158.4 tok/s (6,135 output+reasoning tokens in 38.7s)'
   });
-  assert.equal(logic.agentChatLastResponseView({ modelId: 'm', durationMs: 45000, outputTokens: 100 }).text, 'm · 45s · 2.2 t/s');
   assert.equal(
-    logic.agentChatLastResponseView({ modelId: 'm', durationMs: 91123, outputTokens: 100 }).tooltip,
-    'Model: m · Response time: 1m 31s · Output speed: 1.1 tok/s (100 output+reasoning tokens in 91.1s)'
+    logic.agentChatLastResponseView({ modelId: 'm', durationMs: 45000, outputTokens: 100, speedDurationMs: 25000 }).text,
+    'm · 45.0s · 4.0 t/s'
+  );
+  assert.equal(
+    logic.agentChatLastResponseView({ modelId: 'm', durationMs: 91123, outputTokens: 100, speedDurationMs: 38743 }).tooltip,
+    'Model: m · Response time: 1m 31s · Output speed: 2.6 tok/s (100 output+reasoning tokens in 38.7s)'
+  );
+});
+
+test('agentChatLastResponseView formats TUI duration across all five ranges and exact boundaries', () => {
+  const cases = [
+    [1, '1ms'],
+    [850, '850ms'],
+    [999, '999ms'],
+    [1000, '1.0s'],
+    [12400, '12.4s'],
+    [59999, '60.0s'],
+    [60000, '1m 0s'],
+    [64580, '1m 4s'],
+    [120000, '2m 0s'],
+    [3599999, '59m 59s'],
+    [3600000, '1h 0m'],
+    [7800000, '2h 10m'],
+    [86399999, '23h 59m'],
+    [86400000, '1d 0h'],
+    [90000000, '1d 1h']
+  ];
+  for (const [durationMs, expected] of cases) {
+    assert.deepEqual(logic.agentChatLastResponseView({ durationMs }), {
+      text: expected,
+      tooltip: 'Response time: ' + expected
+    }, String(durationMs));
+  }
+  [0, -1, 12.5, '1000', null, undefined].forEach((durationMs) => {
+    assert.equal(logic.agentChatLastResponseView({ durationMs }), null, String(durationMs));
+  });
+  assert.equal(logic.agentChatResponseDuration(59999), '1m');
+  assert.equal(logic.agentChatResponseDuration(45000), '45s');
+});
+
+test('agentChatLastResponseView derives speed only from outputTokens and speedDurationMs without wall fallback', () => {
+  assert.deepEqual(logic.agentChatLastResponseView({
+    modelId: 'k3.2-flash',
+    durationMs: 64580,
+    outputTokens: 6135
+  }), {
+    text: 'k3.2-flash · 1m 4s',
+    tooltip: 'Model: k3.2-flash · Response time: 1m 4s'
+  });
+  [0, -10, 12.5, '38743', null].forEach((speedDurationMs) => {
+    assert.deepEqual(logic.agentChatLastResponseView({
+      modelId: 'k3.2-flash',
+      durationMs: 64580,
+      outputTokens: 6135,
+      speedDurationMs
+    }), {
+      text: 'k3.2-flash · 1m 4s',
+      tooltip: 'Model: k3.2-flash · Response time: 1m 4s'
+    }, String(speedDurationMs));
+  });
+  assert.deepEqual(logic.agentChatLastResponseView({
+    modelId: 'm',
+    durationMs: 64580,
+    outputTokens: 0,
+    speedDurationMs: 38743
+  }), {
+    text: 'm · 1m 4s',
+    tooltip: 'Model: m · Response time: 1m 4s'
+  });
+  assert.deepEqual(logic.agentChatLastResponseView({ modelId: 'm', speedDurationMs: 38743 }), {
+    text: 'm',
+    tooltip: 'Model: m'
+  });
+  assert.equal(logic.agentChatLastResponseView({ speedDurationMs: 38743 }), null);
+  assert.deepEqual(logic.agentChatLastResponseView({
+    modelId: 'm',
+    durationMs: 64580,
+    outputTokens: 50,
+    speedDurationMs: 1250
+  }), {
+    text: 'm · 1m 4s · 40.0 t/s',
+    tooltip: 'Model: m · Response time: 1m 4s · Output speed: 40.0 tok/s (50 output+reasoning tokens in 1.3s)'
+  });
+});
+
+test('agentChatLastResponseUpdate normalizes speedDurationMs and retains valid figures on errors', () => {
+  const current = { modelId: 'm3', durationMs: 3000, outputTokens: 12, speedDurationMs: 1500 };
+  assert.deepEqual(logic.agentChatLastResponseUpdate(null, { lastResponse: current }, false), current);
+  assert.deepEqual(
+    logic.agentChatLastResponseUpdate(current, { lastResponse: { modelId: 'x', speedDurationMs: 0 } }, true),
+    current
+  );
+  assert.deepEqual(
+    logic.agentChatLastResponseUpdate(current, { sessionUsageError: true, lastResponse: { speedDurationMs: -5 } }, false),
+    current
+  );
+  assert.deepEqual(
+    logic.agentChatLastResponseUpdate(current, { contextUsageError: true, lastResponse: { speedDurationMs: 800 } }, false),
+    { speedDurationMs: 800 }
+  );
+  assert.deepEqual(
+    logic.agentChatLastResponseUpdate(null, {
+      lastResponse: { speedDurationMs: 800, durationMs: 'bad', outputTokens: -1, modelId: '  ' }
+    }, false),
+    { speedDurationMs: 800 }
+  );
+  assert.deepEqual(
+    logic.agentChatLastResponseUpdate(current, { lastResponse: { speedDurationMs: 0, outputTokens: 0 } }, false),
+    null
   );
 });
 
@@ -20619,10 +20726,11 @@ test('agentChatFooterLabelView appends the response group after token and cache 
   }, {
     modelId: 'deepseek-v4.1-flash-1214',
     durationMs: 91100,
-    outputTokens: 15268
+    outputTokens: 15268,
+    speedDurationMs: 38743
   }, null, false), {
-    text: '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 t/s',
-    tooltip: 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens) · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s)',
+    text: '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 394.1 t/s',
+    tooltip: 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens) · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 394.1 tok/s (15,268 output+reasoning tokens in 38.7s)',
     tone: 'warning'
   });
 });
@@ -20719,7 +20827,8 @@ test('agentChatFooterLabelView appends the session total after usage and last re
   const response = {
     modelId: 'deepseek-v4.1-flash-1214',
     durationMs: 91100,
-    outputTokens: 15268
+    outputTokens: 15268,
+    speedDurationMs: 38743
   };
   const sessionUsage = {
     responses: 5,
@@ -20732,11 +20841,11 @@ test('agentChatFooterLabelView appends the session total after usage and last re
   const desktop = logic.agentChatFooterLabelView(usage, response, sessionUsage, false);
   assert.equal(
     desktop.text,
-    '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 t/s · Session 73.6k'
+    '243.9k / 1.0M · 100% Cache · deepseek-v4.1-flash-1214 · 1m 31s · 394.1 t/s · Session 73.6k'
   );
   assert.equal(
     desktop.tooltip,
-    'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens) · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s) · Session usage: 5 responses · 73,642 tokens (15,268 output+reasoning, 1,028 input, 57,344 cache read, 2 cache write) · Cache hit: 98% (57,344 read of 58,374 input tokens) · Total response time: 1m 31s (91.1s)'
+    'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens) · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 394.1 tok/s (15,268 output+reasoning tokens in 38.7s) · Session usage: 5 responses · 73,642 tokens (15,268 output+reasoning, 1,028 input, 57,344 cache read, 2 cache write) · Cache hit: 98% (57,344 read of 58,374 input tokens) · Total response time: 1m 31s (91.1s)'
   );
   assert.equal(desktop.tone, 'warning');
   const narrow = logic.agentChatFooterLabelView(usage, response, sessionUsage, true);
@@ -20786,8 +20895,8 @@ test('agentChatFooterLabelView handles partial response figures, response-only d
   const usageView = logic.agentChatContextUsageView(usage);
 
   assert.deepEqual(logic.agentChatFooterLabelView(null, response, null, false), {
-    text: 'deepseek-v4.1-flash-1214 · 45s · 2.2 t/s',
-    tooltip: 'Model: deepseek-v4.1-flash-1214 · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)',
+    text: 'deepseek-v4.1-flash-1214 · 45.0s',
+    tooltip: 'Model: deepseek-v4.1-flash-1214 · Response time: 45.0s',
     tone: 'default'
   });
   assert.deepEqual(logic.agentChatFooterLabelView(null, response, null, true), null);
@@ -20800,12 +20909,12 @@ test('agentChatFooterLabelView handles partial response figures, response-only d
     tooltip: 'Model: model-x'
   });
   assert.deepEqual(logic.agentChatLastResponseView({ modelId: '  ', durationMs: 45000, outputTokens: 0 }), {
-    text: '45s',
-    tooltip: 'Response time: 45s'
+    text: '45.0s',
+    tooltip: 'Response time: 45.0s'
   });
   assert.deepEqual(logic.agentChatLastResponseView({ modelId: 'model-x', durationMs: 45000, outputTokens: 0 }), {
-    text: 'model-x · 45s',
-    tooltip: 'Model: model-x · Response time: 45s'
+    text: 'model-x · 45.0s',
+    tooltip: 'Model: model-x · Response time: 45.0s'
   });
   assert.deepEqual(logic.agentChatLastResponseView({ modelId: 'model-x', durationMs: -1, outputTokens: 1000 }), {
     text: 'model-x',
@@ -21196,13 +21305,14 @@ test('embedded Agent Chat footer appends last response figures on desktop, retai
   const lastResponse = {
     modelId: 'deepseek-v4.1-flash-1214',
     durationMs: 91100,
-    outputTokens: 15268
+    outputTokens: 15268,
+    speedDurationMs: 38743
   };
   const usageText = '243.9k / 1.0M · 100% Cache';
   const usageTooltip = 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens)';
-  const desktopText = usageText + ' · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 t/s';
+  const desktopText = usageText + ' · deepseek-v4.1-flash-1214 · 1m 31s · 394.1 t/s';
   const desktopTooltip = usageTooltip +
-    ' · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 167.6 tok/s (15,268 output+reasoning tokens in 91.1s)';
+    ' · Model: deepseek-v4.1-flash-1214 · Response time: 1m 31s · Output speed: 394.1 tok/s (15,268 output+reasoning tokens in 38.7s)';
 
   harness.sandbox.openAgentChat('ses_a');
   requests[0].resolve({ chat: { sessionId: 'ses_a', contextUsage, lastResponse } });
@@ -21235,16 +21345,21 @@ test('embedded Agent Chat footer appends last response figures on desktop, retai
     chat: {
       sessionId: 'ses_a',
       contextUsageError: true,
-      lastResponse: { modelId: 'model-b', durationMs: 45000, outputTokens: 100 }
+      lastResponse: { modelId: 'model-b', durationMs: 45000, outputTokens: 100, speedDurationMs: 2500 }
     }
   });
   await updated;
-  assert.equal(usage.textContent, usageText + ' · model-b · 45s · 2.2 t/s', 'fresh lastResponse wins on contextUsageError');
+  assert.equal(usage.textContent, usageText + ' · model-b · 45.0s · 40.0 t/s', 'fresh lastResponse wins on contextUsageError');
   assert.equal(
     usage.title,
-    usageTooltip + ' · Model: model-b · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)'
+    usageTooltip + ' · Model: model-b · Response time: 45.0s · Output speed: 40.0 tok/s (100 output+reasoning tokens in 2.5s)'
   );
-  assert.deepEqual(harness.sandbox.openedAgentChatLastResponse, { modelId: 'model-b', durationMs: 45000, outputTokens: 100 });
+  assert.deepEqual(harness.sandbox.openedAgentChatLastResponse, {
+    modelId: 'model-b',
+    durationMs: 45000,
+    outputTokens: 100,
+    speedDurationMs: 2500
+  });
 
   const clearedResponse = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
   requests[4].resolve({ chat: { sessionId: 'ses_a', contextUsage } });
@@ -21263,7 +21378,8 @@ test('embedded Agent Chat footer appends last response figures on desktop, retai
     }
   });
   await restored;
-  assert.equal(usage.textContent, usageText + ' · model-b · 45s · 2.2 t/s');
+  assert.equal(usage.textContent, usageText + ' · model-b · 45.0s');
+  assert.equal(usage.title, usageTooltip + ' · Model: model-b · Response time: 45.0s');
 
   harness.narrowMedia.matches = true;
   harness.sandbox.renderAgentChatContextUsage();
@@ -21272,11 +21388,8 @@ test('embedded Agent Chat footer appends last response figures on desktop, retai
   assert.equal(usage.className, 'agent-chat-context-usage agent-chat-context-usage-warning');
   harness.narrowMedia.matches = false;
   harness.sandbox.renderAgentChatContextUsage();
-  assert.equal(usage.textContent, usageText + ' · model-b · 45s · 2.2 t/s');
-  assert.equal(
-    usage.title,
-    usageTooltip + ' · Model: model-b · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)'
-  );
+  assert.equal(usage.textContent, usageText + ' · model-b · 45.0s');
+  assert.equal(usage.title, usageTooltip + ' · Model: model-b · Response time: 45.0s');
 
   const cleared = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
   requests[6].resolve({ chat: { sessionId: 'ses_a' } });
@@ -21403,10 +21516,10 @@ test('embedded Agent Chat footer shows the response group alone on desktop and h
   });
   await settle();
   assert.equal(usage.hidden, false, 'response-only entry must show the footer label on desktop');
-  assert.equal(usage.textContent, 'deepseek-v4.1-flash-1214 · 45s · 2.2 t/s');
+  assert.equal(usage.textContent, 'deepseek-v4.1-flash-1214 · 45.0s');
   assert.equal(
     usage.title,
-    'Model: deepseek-v4.1-flash-1214 · Response time: 45s · Output speed: 2.2 tok/s (100 output+reasoning tokens in 45.0s)'
+    'Model: deepseek-v4.1-flash-1214 · Response time: 45.0s'
   );
   assert.equal(usage.className, 'agent-chat-context-usage');
 
@@ -21418,7 +21531,21 @@ test('embedded Agent Chat footer shows the response group alone on desktop and h
   harness.narrowMedia.matches = false;
   harness.sandbox.renderAgentChatContextUsage();
   assert.equal(usage.hidden, false);
-  assert.equal(usage.textContent, 'deepseek-v4.1-flash-1214 · 45s · 2.2 t/s');
+  assert.equal(usage.textContent, 'deepseek-v4.1-flash-1214 · 45.0s');
+
+  const withSpeed = harness.sandbox.loadOpenedAgentChatEntry('ses_a');
+  requests[1].resolve({
+    chat: {
+      sessionId: 'ses_a',
+      lastResponse: { modelId: 'k3.2-flash', durationMs: 64580, outputTokens: 6135, speedDurationMs: 38743 }
+    }
+  });
+  await withSpeed;
+  assert.equal(usage.textContent, 'k3.2-flash · 1m 4s · 158.4 t/s');
+  assert.equal(
+    usage.title,
+    'Model: k3.2-flash · Response time: 1m 4s · Output speed: 158.4 tok/s (6,135 output+reasoning tokens in 38.7s)'
+  );
 });
 
 test('embedded Agent Chat context usage renders cache suffix and tooltip and retains them on transient failures', async () => {
@@ -36285,7 +36412,7 @@ test('crossing the 48rem Agent Chat breakpoint re-renders the footer label for n
   const usage = harness.elements['agent-chat-context-usage'];
   const usageText = '243.9k / 1.0M · 100% Cache';
   const usageTooltip = 'Context usage: 243,900 / 1,000,000 tokens (24.4%) Cache hit: 100% (100 read of 100 input tokens)';
-  const desktopText = usageText + ' · deepseek-v4.1-flash-1214 · 1m 31s · 167.6 t/s';
+  const desktopText = usageText + ' · deepseek-v4.1-flash-1214 · 1m 31s · 394.1 t/s';
   harness.sandbox.openedAgentChatContextUsage = {
     usedTokens: 243900,
     limitTokens: 1000000,
@@ -36296,7 +36423,8 @@ test('crossing the 48rem Agent Chat breakpoint re-renders the footer label for n
   harness.sandbox.openedAgentChatLastResponse = {
     modelId: 'deepseek-v4.1-flash-1214',
     durationMs: 91100,
-    outputTokens: 15268
+    outputTokens: 15268,
+    speedDurationMs: 38743
   };
   harness.sandbox.renderAgentChatContextUsage();
   assert.equal(usage.textContent, desktopText);

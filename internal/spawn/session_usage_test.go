@@ -48,7 +48,7 @@ func TestGetAgentChatEntrySessionUsageAggregatesCompletedAssistantMessagesAcross
 	if !strings.Contains(raw, wantUsage) {
 		t.Fatalf("entry JSON = %s, want %s", raw, wantUsage)
 	}
-	wantLast := `"lastResponse":{"modelId":"model-a","durationMs":3000,"outputTokens":25}`
+	wantLast := `"lastResponse":{"modelId":"model-a","durationMs":3000,"outputTokens":39}`
 	if !strings.Contains(raw, wantLast) {
 		t.Fatalf("entry JSON = %s, want %s", raw, wantLast)
 	}

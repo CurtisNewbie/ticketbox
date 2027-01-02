@@ -37,8 +37,8 @@ func TestGetAgentChatEntryIncrementalFooterRefreshStopsAtCachedOverlap(t *testin
 		first.SessionUsage.CacheWriteTokens != 1 || first.SessionUsage.DurationMs != 3300 {
 		t.Fatalf("first sessionUsage = %+v, want 2 responses output 27 input 11 cacheRead 4 cacheWrite 1 duration 3300", first.SessionUsage)
 	}
-	if first.LastResponse == nil || first.LastResponse.ModelId != "model-2" || first.LastResponse.DurationMs != 3000 || first.LastResponse.OutputTokens != 25 {
-		t.Fatalf("first lastResponse = %+v, want model-2/3000/25", first.LastResponse)
+	if first.LastResponse == nil || first.LastResponse.ModelId != "model-2" || first.LastResponse.DurationMs != 3000 || first.LastResponse.OutputTokens != 27 {
+		t.Fatalf("first lastResponse = %+v, want model-2/3000/27", first.LastResponse)
 	}
 	if requests := lastResponseMessageRequests(oc); len(requests) != 3 {
 		t.Fatalf("first message requests = %+v, want three pages", requests)
@@ -72,8 +72,8 @@ func TestGetAgentChatEntryIncrementalFooterRefreshStopsAtCachedOverlap(t *testin
 		second.SessionUsage.CacheWriteTokens != 3 || second.SessionUsage.DurationMs != 8300 {
 		t.Fatalf("second sessionUsage = %+v, want 3 responses output 72 input 41 cacheRead 10 cacheWrite 3 duration 8300", second.SessionUsage)
 	}
-	if second.LastResponse == nil || second.LastResponse.ModelId != "stream-model" || second.LastResponse.DurationMs != 5000 || second.LastResponse.OutputTokens != 45 {
-		t.Fatalf("second lastResponse = %+v, want stream-model/5000/45", second.LastResponse)
+	if second.LastResponse == nil || second.LastResponse.ModelId != "stream-model" || second.LastResponse.DurationMs != 5000 || second.LastResponse.OutputTokens != 72 {
+		t.Fatalf("second lastResponse = %+v, want stream-model/5000/72", second.LastResponse)
 	}
 	requests := lastResponseMessageRequests(oc)
 	if len(requests) != 1 {
@@ -129,8 +129,8 @@ func TestGetAgentChatEntryIncrementalFooterRefreshHandlesMultiPageBurst(t *testi
 		entry.SessionUsage.InputTokens != 42 || entry.SessionUsage.DurationMs != 5100 {
 		t.Fatalf("burst sessionUsage = %+v, want 6 responses output 42 input 42 duration 5100", entry.SessionUsage)
 	}
-	if entry.LastResponse == nil || entry.LastResponse.ModelId != "burst" || entry.LastResponse.DurationMs != 1000 || entry.LastResponse.OutputTokens != 10 {
-		t.Fatalf("burst lastResponse = %+v, want burst/1000/10", entry.LastResponse)
+	if entry.LastResponse == nil || entry.LastResponse.ModelId != "burst" || entry.LastResponse.DurationMs != 1000 || entry.LastResponse.OutputTokens != 42 {
+		t.Fatalf("burst lastResponse = %+v, want burst/1000/42", entry.LastResponse)
 	}
 	requests := lastResponseMessageRequests(oc)
 	if len(requests) != 3 || requests[0].Query != "" || requests[1].Query != "cursor=p1" || requests[2].Query != "cursor=p2" {
@@ -178,8 +178,8 @@ func TestGetAgentChatEntryIncrementalFooterRefreshRebuildsWithoutOverlap(t *test
 		second.SessionUsage.InputTokens != 5 || second.SessionUsage.DurationMs != 2000 {
 		t.Fatalf("rebuild sessionUsage = %+v, want 2 responses output 10 input 5 duration 2000", second.SessionUsage)
 	}
-	if second.LastResponse == nil || second.LastResponse.ModelId != "new" || second.LastResponse.OutputTokens != 4 {
-		t.Fatalf("rebuild lastResponse = %+v, want new/4", second.LastResponse)
+	if second.LastResponse == nil || second.LastResponse.ModelId != "new" || second.LastResponse.OutputTokens != 10 {
+		t.Fatalf("rebuild lastResponse = %+v, want new/10", second.LastResponse)
 	}
 	if requests := lastResponseMessageRequests(oc); len(requests) != 2 {
 		t.Fatalf("rebuild message requests = %+v, want full two-page walk", requests)
@@ -220,8 +220,8 @@ func TestGetAgentChatEntryIncrementalFooterRefreshRetainsLastResponseWhileStream
 	if err != nil {
 		t.Fatalf("second GetAgentChatEntry: %v", err)
 	}
-	if entry.LastResponse == nil || entry.LastResponse.ModelId != "old" || entry.LastResponse.OutputTokens != 10 {
-		t.Fatalf("streaming lastResponse = %+v, want retained old/10", entry.LastResponse)
+	if entry.LastResponse == nil || entry.LastResponse.ModelId != "old" || entry.LastResponse.OutputTokens != 15 {
+		t.Fatalf("streaming lastResponse = %+v, want retained old/15", entry.LastResponse)
 	}
 	if entry.SessionUsage == nil || entry.SessionUsage.Responses != 2 || entry.SessionUsage.OutputTokens != 15 {
 		t.Fatalf("streaming sessionUsage = %+v, want cached 2 responses output 15", entry.SessionUsage)
