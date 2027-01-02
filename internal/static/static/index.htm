@@ -4840,6 +4840,7 @@
   }
   var agentChatImageFlow = makeAgentChatImageFlow();
   var TICKET_EDIT_PREFIX = 'ticketbox.ticket-edit.';
+  var TICKET_STATUS_EDIT_PREFIX = 'ticketbox.ticket-status-edit.';
   var TICKET_EDIT_DELETIONS_KEY = 'ticketbox.ticket-edit-del';
   var NEW_EDIT_PREFIX = 'ticketbox.new-ticket-edit.';
   var NEW_EDIT_DELETIONS_KEY = 'ticketbox.new-ticket-edit-del';
@@ -15356,17 +15357,6 @@
     return instance;
   }
 
-  function updateEditCurrentHome(currentHome) {
-    var instance = homeAutocompletes.edit;
-    if (!instance) {
-      return;
-    }
-    instance.editCurrentHome = typeof currentHome === 'string' ? currentHome : '';
-    instance.prefillSeq = (instance.prefillSeq || 0) + 1;
-    closeHomeAutocomplete(instance);
-    setHomeFieldError(instance, '');
-  }
-
   function findActiveHomeOptionName(home, isCurrent) {
     var value = TicketboxTicketLogic.homePickEditPrefill(home);
     if (value === '') {
@@ -16146,7 +16136,6 @@
     return openedTicket ? TicketboxTicketLogic.ticketImages(openedTicket.images) : [];
   }
 
-  // The status is part of an unsaved edit but never makes one: the text fields and images carry the work.
   function ticketEditHasChanges() {
     var fields = ticketEditFields();
     var base = ticketEditBaseline();
@@ -16154,6 +16143,10 @@
       return true;
     }
     return !TicketboxTicketLogic.ticketImagesEqual(editImages, ticketEditImageBaseline());
+  }
+
+  function ticketStatusDirty() {
+    return !!openedTicket && byId('t-status-select').value !== openedTicket.status;
   }
 
   function syncTicketEditChangeUi() {
@@ -16166,14 +16159,14 @@
   }
 
   function renderUnsavedBadge() {
-    var badge = byId('t-unsaved');
-    badge.hidden = !openedTicket || !openedTicket.editable || !ticketEditHasChanges();
+    var dirty = !!openedTicket && ((!!openedTicket.editable && ticketEditHasChanges()) || ticketStatusDirty());
+    byId('t-unsaved').hidden = !dirty;
   }
 
   function syncSaveVisibility() {
     var editable = !!openedTicket && openedTicket.editable;
     var visible = !!openedTicket &&
-      TicketboxTicketLogic.saveButtonVisible(editable, ticketEditHasChanges(), ticketReviewOn);
+      TicketboxTicketLogic.saveButtonVisible(editable, ticketEditHasChanges(), ticketStatusDirty(), ticketReviewOn);
     byId('t-save').hidden = !visible;
   }
 
@@ -16348,15 +16341,32 @@
     }
   }
 
+  function ticketStatusDiffNode() {
+    var section = document.createElement('section');
+    section.className = 'diff-section';
+    var label = document.createElement('h3');
+    label.className = 'diff-label';
+    label.textContent = 'Status';
+    section.appendChild(label);
+    var body = document.createElement('div');
+    body.textContent = statusLabel(openedTicket.status) + ' → ' + statusLabel(byId('t-status-select').value);
+    section.appendChild(body);
+    return section;
+  }
+
   function renderTicketReview() {
-    renderTicketDiffSections(byId('t-review-pane'));
+    var pane = byId('t-review-pane');
+    renderTicketDiffSections(pane);
+    if (openedTicket && ticketStatusDirty()) {
+      pane.insertBefore(ticketStatusDiffNode(), pane.firstChild);
+    }
   }
 
   function syncReadyVisibility() {
     var visible = !!openedTicket &&
       TicketboxTicketLogic.readyButtonVisible(
         !!openedTicket.editable,
-        openedTicket.status,
+        byId('t-status-select').value,
         ticketReviewOn,
         openedTicket.nextStatuses
       );
@@ -16423,6 +16433,10 @@
 
   function ticketEditKey(recordId) {
     return TICKET_EDIT_PREFIX + recordId;
+  }
+
+  function ticketStatusEditKey(ticketId) {
+    return TICKET_STATUS_EDIT_PREFIX + ticketId;
   }
 
   function storageGet(key) {
@@ -16534,6 +16548,66 @@
     if (recordId) {
       storageRemove(ticketEditKey(recordId));
     }
+  }
+
+  function readStoredTicketStatusDraft(ticket) {
+    if (!ticket || !ticket.id) {
+      return null;
+    }
+    var key = ticketStatusEditKey(ticket.id);
+    var raw = storageGet(key);
+    if (!raw) {
+      return null;
+    }
+    var draft = null;
+    try {
+      draft = JSON.parse(raw);
+    } catch (e) {
+      console.warn('Failed to parse stored ticket status edit ' + key, e);
+    }
+    if (!TicketboxTicketLogic.validTicketStatusDraft(draft, ticket)) {
+      storageRemove(key);
+      return null;
+    }
+    return draft;
+  }
+
+  function dropStoredTicketStatusDraft(ticketId) {
+    if (ticketId) {
+      storageRemove(ticketStatusEditKey(ticketId));
+    }
+  }
+
+  function persistStagedStatusDraft() {
+    if (!openedTicket) {
+      return;
+    }
+    var value = byId('t-status-select').value;
+    if (!value || value === openedTicket.status) {
+      dropStoredTicketStatusDraft(openedTicket.id);
+      return;
+    }
+    storageSet(ticketStatusEditKey(openedTicket.id), JSON.stringify({
+      ticketId: openedTicket.id,
+      status: value,
+      editedAt: Date.now()
+    }));
+  }
+
+  function stageTicketStatus(target) {
+    if (!openedTicket || ticketSavePending || viewActionPending) {
+      return;
+    }
+    if (typeof target === 'string') {
+      byId('t-status-select').value = target;
+    }
+    persistStagedStatusDraft();
+    syncSaveVisibility();
+    syncEditSaveState();
+    renderUnsavedBadge();
+    syncTicketDiffAvailability();
+    syncReadyVisibility();
+    renderTicketEditChip();
   }
 
   function listStoredTicketEdits() {
@@ -16749,41 +16823,54 @@
   function renderTicketEditChip() {
     var nodes = unsavedEditChipNodes('ticket');
     var edit = openedTicket && openedTicket.editable ? findStoredTicketEditByTicket(openedTicket.id) : null;
-    if (!edit) {
+    var statusDraft = openedTicket ? readStoredTicketStatusDraft(openedTicket) : null;
+    if (!edit && !statusDraft) {
       nodes.chip.hidden = true;
       return;
     }
-    nodes.age.textContent = unsavedEditAge(edit.editedAt);
-    byId('ticket-unsaved-edit-sync').hidden = !edit.dirty;
+    var editedAt = edit ? edit.editedAt : 0;
+    if (statusDraft && statusDraft.editedAt > editedAt) {
+      editedAt = statusDraft.editedAt;
+    }
+    nodes.age.textContent = unsavedEditAge(editedAt);
+    byId('ticket-unsaved-edit-sync').hidden = !(statusDraft || (edit && edit.dirty));
     nodes.chip.hidden = false;
   }
 
   function resumeTicketEdit() {
-    if (!openedTicket) {
+    if (!openedTicket || ticketSavePending || viewActionPending) {
       return;
     }
     var edit = findStoredTicketEditByTicket(openedTicket.id);
-    if (!edit) {
+    var statusDraft = readStoredTicketStatusDraft(openedTicket);
+    if (!edit && !statusDraft) {
       return;
     }
-    byId('t-edit-title').value = edit.title || '';
-    var currentHome = typeof openedTicket.home === 'string' ? openedTicket.home : '';
-    var committedHome = TicketboxTicketLogic.homePickEditDraftCommitted(edit.home, currentHome);
-    var inputValue = committedHome !== '' ? committedHome : (edit.home || '');
-    applyEditHomePick(committedHome, inputValue, currentHome);
-    byId('t-edit-description').value = edit.description || '';
-    byId('t-edit-prioritized').checked = !!edit.prioritized;
-    var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
-    byId('t-edit-recurrence').value = recurrence.preset;
-    byId('t-edit-recurrence-weekday').value = recurrence.weekday;
-    byId('t-edit-recurrence-monthday').value = recurrence.monthDay;
-    byId('t-edit-recurrence-start').value = recurrence.startTime;
-    byId('t-edit-recurrence-end').value = recurrence.endTime;
-    syncEditRecurrenceState();
-    autoGrowDescription('t-edit-description');
-    editImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
+    if (edit) {
+      byId('t-edit-title').value = edit.title || '';
+      var currentHome = typeof openedTicket.home === 'string' ? openedTicket.home : '';
+      var committedHome = TicketboxTicketLogic.homePickEditDraftCommitted(edit.home, currentHome);
+      var inputValue = committedHome !== '' ? committedHome : (edit.home || '');
+      applyEditHomePick(committedHome, inputValue, currentHome);
+      byId('t-edit-description').value = edit.description || '';
+      byId('t-edit-prioritized').checked = !!edit.prioritized;
+      var recurrence = TicketboxTicketLogic.recurrenceFormValues(edit);
+      byId('t-edit-recurrence').value = recurrence.preset;
+      byId('t-edit-recurrence-weekday').value = recurrence.weekday;
+      byId('t-edit-recurrence-monthday').value = recurrence.monthDay;
+      byId('t-edit-recurrence-start').value = recurrence.startTime;
+      byId('t-edit-recurrence-end').value = recurrence.endTime;
+      syncEditRecurrenceState();
+      autoGrowDescription('t-edit-description');
+      editImageFlow.reset(TicketboxTicketLogic.unsavedEditImages(edit.images, edit.imageIds));
+    }
+    if (statusDraft) {
+      byId('t-status-select').value = statusDraft.status;
+    }
     syncTicketDiffAvailability();
     syncSaveVisibility();
+    syncReadyVisibility();
+    syncEditSaveState();
     refreshTicketDiffIfOn();
     renderTicketEditChip();
     renderUnsavedBadge();
@@ -16805,17 +16892,22 @@
     syncEditRecurrenceState();
     autoGrowDescription('t-edit-description');
     editImageFlow.reset(ticketEditImageBaseline());
+    byId('t-status-select').value = openedTicket ? openedTicket.status : '';
     syncTicketDiffAvailability();
     syncSaveVisibility();
+    syncReadyVisibility();
+    syncEditSaveState();
+    renderUnsavedBadge();
   }
 
   async function discardTicketEdit() {
-    if (!openedTicket) {
+    if (!openedTicket || ticketSavePending || viewActionPending) {
       return;
     }
     var edit = findStoredTicketEditByTicket(openedTicket.id);
     if (!edit) {
       window.clearTimeout(ticketEditTimer);
+      dropStoredTicketStatusDraft(openedTicket.id);
       resetTicketEditFields();
       renderTicketEditChip();
       renderUnsavedBadge();
@@ -16826,6 +16918,7 @@
     }
     window.clearTimeout(ticketEditTimer);
     dropStoredTicketEdit(edit.recordId);
+    dropStoredTicketStatusDraft(openedTicket.id);
     addPendingDeletion(edit.recordId);
     resetTicketEditFields();
     syncTicketEdits();
@@ -17074,6 +17167,7 @@
   }
 
   async function discardTicketEditForTicket(ticketId) {
+    dropStoredTicketStatusDraft(ticketId);
     queueStoredTicketEditsForDeletion(ticketId);
     var result = await callEditApi('/edit-draft/ticket?ticketId=' + encodeURIComponent(ticketId), { method: 'GET' });
     if (result.ok && result.data && result.data.recordId) {
@@ -18238,7 +18332,7 @@
     mergeTicketEditForOpen(ticket);
   }
 
-  function renderEditTicket(ticket, preserveFields) {
+  function renderEditTicket(ticket) {
     openedTicket = ticket;
     byId('t-dialog-title').textContent = 'Edit Ticket';
     var editable = !!ticket.editable;
@@ -18246,23 +18340,18 @@
     byId('t-edit-home').disabled = !editable;
     byId('t-edit-description').disabled = !TicketboxTicketLogic.imageEditingEligible(editable, editImageState.pending);
     byId('t-edit-prioritized').disabled = !editable;
-    renderEditRecurrence(ticket, preserveFields);
-    if (!preserveFields) {
-      var committedHome = TicketboxTicketLogic.homePickEditPrefill(ticket.home);
-      applyEditHomePick(committedHome, committedHome, ticket.home);
-      byId('t-edit-title').value = ticket.title;
-      byId('t-edit-description').value = ticket.description;
-      byId('t-edit-prioritized').checked = !!ticket.prioritized;
-      autoGrowDescription('t-edit-description');
-      editImageFlow.reset(ticket.images);
-    } else {
-      updateEditCurrentHome(ticket.home);
-      renderEditImages();
-    }
+    renderEditRecurrence(ticket);
+    var committedHome = TicketboxTicketLogic.homePickEditPrefill(ticket.home);
+    applyEditHomePick(committedHome, committedHome, ticket.home);
+    byId('t-edit-title').value = ticket.title;
+    byId('t-edit-description').value = ticket.description;
+    byId('t-edit-prioritized').checked = !!ticket.prioritized;
+    autoGrowDescription('t-edit-description');
+    editImageFlow.reset(ticket.images);
     byId('t-delete').hidden = !ticket.deletable;
+    renderEditStatus(ticket);
     syncEditSaveState();
     syncSaveVisibility();
-    renderEditStatus(ticket);
     syncReadyVisibility();
     syncTicketDiffAvailability();
     refreshTicketDiffIfOn();
@@ -18279,7 +18368,7 @@
   }
 
   function syncEditRecurrenceState() {
-    var editable = TicketboxTicketLogic.recurrenceEditable(openedTicket);
+    var editable = TicketboxTicketLogic.recurrenceEditable(openedTicket) && !ticketSavePending && !viewActionPending;
     var preset = byId('t-edit-recurrence').value;
     byId('t-edit-recurrence-weekday-field').hidden = preset !== 'weekly';
     byId('t-edit-recurrence-monthday-field').hidden = preset !== 'monthly';
@@ -18298,7 +18387,7 @@
     syncEditRecurrenceState();
   }
 
-  function renderEditRecurrence(ticket, preserveFields) {
+  function renderEditRecurrence(ticket) {
     var section = byId('t-edit-recurrence-section');
     var visible = TicketboxTicketLogic.recurrenceEditVisible(ticket);
     section.hidden = !visible;
@@ -18308,7 +18397,7 @@
       byId('t-edit-recurrence-monthday').value = '';
       byId('t-edit-recurrence-start').value = '';
       byId('t-edit-recurrence-end').value = '';
-    } else if (!preserveFields) {
+    } else {
       var values = TicketboxTicketLogic.recurrenceFormValues(ticket);
       byId('t-edit-recurrence').value = values.preset;
       byId('t-edit-recurrence-weekday').value = values.weekday;
@@ -18445,6 +18534,7 @@
     byId('t-close').disabled = pending;
     byId('v-close').disabled = pending;
     byId('v-spawn').disabled = pending;
+    syncEditSaveState();
     syncAgentShowButton(openedViewTicket ? openedViewTicket.agentAttachment : null);
     syncViewFollowUpButton(openedViewTicket);
     Array.prototype.forEach.call(
@@ -18456,7 +18546,7 @@
   }
 
   async function deleteTicket() {
-    if (viewActionPending) {
+    if (viewActionPending || ticketSavePending) {
       return;
     }
     var ticket = openedTicket;
@@ -18521,124 +18611,134 @@
     }
   }
 
-  async function changeStatus(ticket, target) {
-    var select = byId('t-status-select');
-    if (viewActionPending) {
-      if (select) {
-        select.value = ticket.status;
-      }
-      return;
-    }
-    var label = statusLabel(target);
-    var remark = '';
-    setViewActionPending(true);
-    try {
-      if (targetTakesRemark(target)) {
-        var message = 'Change the status of "' + ticket.title + '" to ' + label +
-          '? Add a remark, or leave it empty.';
-        if (await askConfirm('Change status', message, 'Change', false, true)) {
-          remark = byId('confirm-remark').value;
-        } else {
-          if (select) {
-            select.value = ticket.status;
-          }
-          return;
-        }
-      } else if (!(await askConfirm('Change status', 'Change the status of "' + ticket.title + '" to ' + label + '?', 'Change'))) {
-        if (select) {
-          select.value = ticket.status;
-        }
-        return;
-      }
-      var fields = ticketEditFields();
-      var updated;
-      try {
-        updated = await requestData('/ticket/status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: ticket.id, status: target, remark: remark })
-        });
-      } catch (err) {
-        if (select) {
-          select.value = ticket.status;
-        }
-        showError('t-error', err.message);
-        return;
-      }
-      showError('t-error', '');
-      await refresh(state.page);
-      if (TicketboxTicketLogic.statusChangeOutcome(fields, updated) === 'close') {
-        openedTicket = updated;
-        closeEdit();
-        return;
-      }
-      renderEditTicket(updated, true);
-    } finally {
-      setViewActionPending(false);
-    }
+  function setTicketFormPending(pending) {
+    var editable = !!openedTicket && !!openedTicket.editable;
+    byId('t-edit-title').disabled = pending || !editable;
+    byId('t-edit-home').disabled = pending || !editable;
+    byId('t-edit-prioritized').disabled = pending || !editable;
+    syncEditImageControls();
+    renderEditImages();
+    syncEditRecurrenceState();
+    byId('t-review-cancel').disabled = pending;
+    byId('ticket-unsaved-edit-resume').disabled = pending;
+    byId('ticket-unsaved-edit-discard').disabled = pending;
   }
 
   async function saveTicket(ticket) {
-    if (!ticket || !ticket.editable) {
+    if (!ticket || ticketSavePending || viewActionPending) {
+      return;
+    }
+    var fieldDirty = ticketEditHasChanges();
+    var statusDirty = ticketStatusDirty();
+    var fieldSave = !!ticket.editable && fieldDirty;
+    var action = TicketboxTicketLogic.saveAction(ticketReviewOn, fieldSave, statusDirty, ticketSavePending || viewActionPending);
+    if (action === 'noop' || action === 'ignore') {
       return;
     }
     if (!TicketboxTicketLogic.saveEligible(editImageState.pending, false)) {
       showError('t-error', 'Wait for image uploads to finish.');
       return;
     }
-    var homeState = TicketboxTicketLogic.homePickSubmitState(homeAutocompletes.edit ? homeAutocompletes.edit.committed : '');
-    if (homeState.blocked) {
-      showError('t-error', '');
-      setHomeFieldError(homeAutocompletes.edit, homeState.message);
-      return;
-    }
-    setHomeFieldError(homeAutocompletes.edit, '');
-    var action = TicketboxTicketLogic.saveAction(ticketReviewOn, ticketEditHasChanges(), ticketSavePending);
-    if (action === 'noop' || action === 'ignore') {
-      return;
-    }
-    var fields = ticketEditFields();
-    var recurrenceError = TicketboxTicketLogic.recurrenceValidationError(fields);
-    if (recurrenceError !== '') {
-      showError('t-error', recurrenceError);
-      return;
+    if (fieldSave) {
+      var homeState = TicketboxTicketLogic.homePickSubmitState(homeAutocompletes.edit ? homeAutocompletes.edit.committed : '');
+      if (homeState.blocked) {
+        showError('t-error', '');
+        setHomeFieldError(homeAutocompletes.edit, homeState.message);
+        return;
+      }
+      setHomeFieldError(homeAutocompletes.edit, '');
+      var fields = ticketEditFields();
+      var recurrenceError = TicketboxTicketLogic.recurrenceValidationError(fields);
+      if (recurrenceError !== '') {
+        showError('t-error', recurrenceError);
+        return;
+      }
     }
     if (action === 'review') {
       setTicketReview(true);
       return;
     }
+    if (!fieldSave && !statusDirty) {
+      return;
+    }
     showError('t-error', '');
     ticketSavePending = true;
-    var saveButton = byId('t-review-save');
-    var cancelButton = byId('t-review-cancel');
+    setViewActionPending(true);
     syncEditSaveState();
-    cancelButton.disabled = true;
+    setTicketFormPending(true);
     try {
-      var payload = {
-        id: ticket.id,
-        title: byId('t-edit-title').value,
-        home: homeState.value,
-        description: TicketboxTicketLogic.wrapDescription(byId('t-edit-description').value),
-        imageIds: TicketboxTicketLogic.stagedImageIds(editImages),
-        prioritized: byId('t-edit-prioritized').checked,
-        recurrence: fields.recurrence,
-        recurrenceWeekday: fields.recurrenceWeekday,
-        recurrenceMonthDay: fields.recurrenceMonthDay,
-        recurrenceStartTime: fields.recurrenceStartTime,
-        recurrenceEndTime: fields.recurrenceEndTime
-      };
-      var updated;
-      try {
-        updated = await requestData('/ticket/update', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-      } catch (err) {
-        setTicketReview(false);
-        showError('t-error', err.message);
-        return;
+      var target = byId('t-status-select').value;
+      var withRemark = statusDirty && targetTakesRemark(target);
+      var remark = '';
+      if (statusDirty) {
+        var label = statusLabel(target);
+        var message = withRemark
+          ? 'Change the status of "' + ticket.title + '" to ' + label + '? Add a remark, or leave it empty.'
+          : 'Change the status of "' + ticket.title + '" to ' + label + '?';
+        if (!(await askConfirm('Change status', message, 'Change', false, withRemark))) {
+          return;
+        }
+        if (withRemark) {
+          remark = byId('confirm-remark').value;
+        }
       }
+      var fieldUpdated = null;
+      if (fieldSave) {
+        var payload = {
+          id: ticket.id,
+          title: byId('t-edit-title').value,
+          home: homeState.value,
+          description: TicketboxTicketLogic.wrapDescription(byId('t-edit-description').value),
+          imageIds: TicketboxTicketLogic.stagedImageIds(editImages),
+          prioritized: byId('t-edit-prioritized').checked,
+          recurrence: fields.recurrence,
+          recurrenceWeekday: fields.recurrenceWeekday,
+          recurrenceMonthDay: fields.recurrenceMonthDay,
+          recurrenceStartTime: fields.recurrenceStartTime,
+          recurrenceEndTime: fields.recurrenceEndTime
+        };
+        try {
+          fieldUpdated = await requestData('/ticket/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+        } catch (err) {
+          setTicketReview(false);
+          showError('t-error', err.message);
+          return;
+        }
+      }
+      var statusUpdated = null;
+      if (statusDirty) {
+        try {
+          statusUpdated = await requestData('/ticket/status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: ticket.id, status: target, remark: remark })
+          });
+        } catch (err) {
+          if (fieldUpdated) {
+            window.clearTimeout(ticketEditTimer);
+            setTicketDiff(false);
+            await refresh(state.page);
+            await discardTicketEditForTicket(ticket.id);
+          }
+          setTicketReview(false);
+          if (fieldUpdated) {
+            renderEditTicket(fieldUpdated);
+          }
+          var nextTarget = TicketboxTicketLogic.statusRetryTarget(fieldUpdated || ticket, target);
+          byId('t-status-select').value = nextTarget;
+          persistStagedStatusDraft();
+          renderTicketEditChip();
+          syncTicketEditChangeUi();
+          syncReadyVisibility();
+          showError('t-error', err.message);
+          return;
+        }
+      }
+      var updated = statusUpdated || fieldUpdated;
       window.clearTimeout(ticketEditTimer);
       setTicketDiff(false);
       setTicketReview(false);
@@ -18649,9 +18749,14 @@
       closeEdit();
     } finally {
       ticketSavePending = false;
-      saveButton.disabled = false;
-      cancelButton.disabled = false;
+      setViewActionPending(false);
+      setTicketFormPending(false);
       syncEditSaveState();
+      syncSaveVisibility();
+      syncReadyVisibility();
+      syncTicketDiffAvailability();
+      renderUnsavedBadge();
+      renderTicketEditChip();
     }
   }
 
@@ -19164,15 +19269,16 @@
   }
 
   function syncEditImageControls() {
+    var visible = !!openedTicket && !!openedTicket.editable;
     var editable = canAddEditImages();
     var eligible = TicketboxTicketLogic.imageEditingEligible(editable, editImageState.pending);
     var actions = byId('t-image-actions');
     if (actions) {
-      actions.hidden = !editable;
+      actions.hidden = !visible;
     }
     var pick = byId('t-image-pick');
     if (pick) {
-      pick.hidden = !editable;
+      pick.hidden = !visible;
     }
     setImageInputsDisabled('t-edit-description', 't-image-pick', 't-image-file', !eligible);
   }
@@ -19198,7 +19304,7 @@
 
   function syncEditSaveState() {
     syncEditImageControls();
-    var allowed = TicketboxTicketLogic.saveEligible(editImageState.pending, ticketSavePending);
+    var allowed = TicketboxTicketLogic.saveEligible(editImageState.pending, ticketSavePending || viewActionPending);
     var save = byId('t-save');
     if (save) {
       save.disabled = !allowed;
@@ -19471,7 +19577,7 @@
   }
 
   function canAddEditImages() {
-    return !!openedTicket && openedTicket.editable;
+    return !!openedTicket && openedTicket.editable && !ticketSavePending && !viewActionPending;
   }
 
   async function submitCreate(event) {
@@ -19912,7 +20018,9 @@
     bindBackdropClose('view-dialog', closeView);
     bindBackdropClose('agent-chat-dialog', closeAgentChat);
     bindBackdropClose('discover-dialog', closeDiscoverDialog);
-    bindBackdropClose('edit-dialog', closeEdit);
+    bindBackdropClose('edit-dialog', closeEdit, function () {
+      return !dialogBlocksCancel(byId('edit-dialog'));
+    });
     bindBackdropClose('home-option-dialog', closeHomeOptionDialog, function () {
       return !dialogBlocksCancel(byId('home-option-dialog'));
     });
@@ -19926,7 +20034,7 @@
       setTicketDiff(!ticketDiffOn);
     });
     byId('t-review-cancel').addEventListener('click', function () {
-      if (ticketSavePending) {
+      if (ticketSavePending || viewActionPending) {
         return;
       }
       setTicketReview(false);
@@ -20259,14 +20367,10 @@
     byId('v-copy-record-id').addEventListener('click', copyViewRecordId);
     byId('t-delete').addEventListener('click', deleteTicket);
     byId('t-ready').addEventListener('click', function () {
-      if (openedTicket) {
-        changeStatus(openedTicket, 'ready');
-      }
+      stageTicketStatus('ready');
     });
     byId('t-status-select').addEventListener('change', function () {
-      if (openedTicket && byId('t-status-select').value !== openedTicket.status) {
-        changeStatus(openedTicket, byId('t-status-select').value);
-      }
+      stageTicketStatus();
     });
     byId('confirm-ok').addEventListener('click', function () { answerConfirm(true); });
     byId('confirm-cancel').addEventListener('click', function () { answerConfirm(false); });

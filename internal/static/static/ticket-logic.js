@@ -820,14 +820,17 @@
     return null;
   }
 
-  function saveAction(reviewOn, hasChanges, pending) {
+  function saveAction(reviewOn, fieldChanges, statusDirty, pending) {
     if (pending) {
       return 'ignore';
     }
-    if (!reviewOn) {
-      return hasChanges ? 'review' : 'noop';
+    if (reviewOn) {
+      return 'save';
     }
-    return 'save';
+    if (fieldChanges) {
+      return 'review';
+    }
+    return statusDirty ? 'save' : 'noop';
   }
 
   function terminalEditError(code) {
@@ -846,8 +849,32 @@
     return !!editable && !!hasChanges && !reviewOn;
   }
 
-  function saveButtonVisible(editable, hasChanges, reviewOn) {
-    return !!editable && !!hasChanges && !reviewOn;
+  function saveButtonVisible(editable, hasChanges, statusDirty, reviewOn) {
+    return !reviewOn && (!!statusDirty || (!!editable && !!hasChanges));
+  }
+
+  function validTicketStatusDraft(draft, ticket) {
+    if (!isPlainObject(draft) || !ticket || typeof ticket.id !== 'string' || ticket.id === '') {
+      return false;
+    }
+    if (draft.ticketId !== ticket.id || typeof draft.status !== 'string' || draft.status === '') {
+      return false;
+    }
+    if (draft.status === ticket.status || typeof draft.editedAt !== 'number' || !isFinite(draft.editedAt)) {
+      return false;
+    }
+    return Array.isArray(ticket.nextStatuses) && ticket.nextStatuses.indexOf(draft.status) !== -1;
+  }
+
+  function statusRetryTarget(entry, target) {
+    if (!entry) {
+      return '';
+    }
+    if (typeof target === 'string' && target !== '' && target !== entry.status &&
+        Array.isArray(entry.nextStatuses) && entry.nextStatuses.indexOf(target) !== -1) {
+      return target;
+    }
+    return typeof entry.status === 'string' ? entry.status : '';
   }
 
   function readyButtonVisible(editable, status, reviewOn, nextStatuses) {
@@ -6145,10 +6172,6 @@
       recurrenceFieldsEqual(fields, saved);
   }
 
-  function statusChangeOutcome(fields, saved) {
-    return fieldsMatch(fields, saved) ? 'close' : 'stay';
-  }
-
   function rowActions(ticket, deleted) {
     if (deleted) {
       return ticket && ticket.restorable ? [ACTION_RESTORE] : [];
@@ -8141,6 +8164,8 @@
     editRequestResolvesPending: editRequestResolvesPending,
     diffToggleVisible: diffToggleVisible,
     saveButtonVisible: saveButtonVisible,
+    validTicketStatusDraft: validTicketStatusDraft,
+    statusRetryTarget: statusRetryTarget,
     readyButtonVisible: readyButtonVisible,
     spawnControlVisible: spawnControlVisible,
     spawnErrorMessage: spawnErrorMessage,
@@ -8365,7 +8390,6 @@
     recurrenceNextText: recurrenceNextText,
     recurrenceIndicatorText: recurrenceIndicatorText,
     fieldsMatch: fieldsMatch,
-    statusChangeOutcome: statusChangeOutcome,
     rowActions: rowActions,
     unreadBadgeView: unreadBadgeView,
     prioritizedMarkerView: prioritizedMarkerView,

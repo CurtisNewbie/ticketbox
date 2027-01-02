@@ -177,13 +177,18 @@ test('fieldRows renders multiline hunks and diffs an emptied field', () => {
   ]);
 });
 
-test('saveAction routes edit, review, no-change, and pending states', () => {
-  assert.equal(logic.saveAction(false, true, false), 'review');
-  assert.equal(logic.saveAction(false, false, false), 'noop');
-  assert.equal(logic.saveAction(true, true, false), 'save');
-  assert.equal(logic.saveAction(true, false, false), 'save');
-  assert.equal(logic.saveAction(true, true, true), 'ignore');
-  assert.equal(logic.saveAction(true, false, true), 'ignore');
+test('saveAction routes field dirty, staged status dirty, review and pending states', () => {
+  assert.equal(logic.saveAction(false, true, false, false), 'review');
+  assert.equal(logic.saveAction(false, false, true, false), 'save');
+  assert.equal(logic.saveAction(false, true, true, false), 'review');
+  assert.equal(logic.saveAction(false, false, false, false), 'noop');
+  assert.equal(logic.saveAction(true, true, false, false), 'save');
+  assert.equal(logic.saveAction(true, false, true, false), 'save');
+  assert.equal(logic.saveAction(true, false, false, false), 'save');
+  assert.equal(logic.saveAction(false, true, true, true), 'ignore');
+  assert.equal(logic.saveAction(false, false, true, true), 'ignore');
+  assert.equal(logic.saveAction(true, true, false, true), 'ignore');
+  assert.equal(logic.saveAction(false, false, false, true), 'ignore');
 });
 
 test('readyButtonVisible shows only for an editable draft with an offered ready transition outside review', () => {
@@ -204,11 +209,49 @@ test('diffToggleVisible shows only for an editable ticket with changes outside r
   assert.equal(logic.diffToggleVisible(true, true, true), false);
 });
 
-test('saveButtonVisible shows only for an editable ticket with changes outside review', () => {
-  assert.equal(logic.saveButtonVisible(true, true, false), true);
-  assert.equal(logic.saveButtonVisible(true, false, false), false);
-  assert.equal(logic.saveButtonVisible(false, true, false), false);
-  assert.equal(logic.saveButtonVisible(true, true, true), false);
+test('saveButtonVisible shows for editable field changes or any staged status change outside review', () => {
+  assert.equal(logic.saveButtonVisible(true, true, false, false), true);
+  assert.equal(logic.saveButtonVisible(true, false, true, false), true);
+  assert.equal(logic.saveButtonVisible(false, false, true, false), true);
+  assert.equal(logic.saveButtonVisible(false, true, true, false), true);
+  assert.equal(logic.saveButtonVisible(false, true, false, false), false);
+  assert.equal(logic.saveButtonVisible(true, false, false, false), false);
+  assert.equal(logic.saveButtonVisible(false, false, false, false), false);
+  assert.equal(logic.saveButtonVisible(true, true, false, true), false);
+  assert.equal(logic.saveButtonVisible(false, false, true, true), false);
+});
+
+test('validTicketStatusDraft accepts only well-shaped legal target drafts for the ticket', () => {
+  const ticket = { id: 'ticket-1', status: 'followed', nextStatuses: ['done', 'ready', 'draft', 'closed'] };
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done', editedAt: 1700000000000 }, ticket), true);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-2', status: 'done', editedAt: 1700000000000 }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'followed', editedAt: 1700000000000 }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'bogus', editedAt: 1700000000000 }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: '', editedAt: 1700000000000 }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 1, status: 'done', editedAt: 1700000000000 }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 2, editedAt: 1700000000000 }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done' }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done', editedAt: '1700000000000' }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done', editedAt: NaN }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done', editedAt: Infinity }, ticket), false);
+  assert.equal(logic.validTicketStatusDraft(null, ticket), false);
+  assert.equal(logic.validTicketStatusDraft([], ticket), false);
+  assert.equal(logic.validTicketStatusDraft('draft', ticket), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done', editedAt: 1 }, null), false);
+  assert.equal(logic.validTicketStatusDraft({ ticketId: 'ticket-1', status: 'done', editedAt: 1 }, { id: 'ticket-1', status: 'followed' }), false);
+});
+
+test('statusRetryTarget keeps a still-legal staged target and otherwise falls back to server status', () => {
+  const entry = { id: 'ticket-1', status: 'followed', nextStatuses: ['done', 'ready'] };
+  assert.equal(logic.statusRetryTarget(entry, 'done'), 'done');
+  assert.equal(logic.statusRetryTarget(entry, 'closed'), 'followed');
+  assert.equal(logic.statusRetryTarget(entry, 'followed'), 'followed');
+  assert.equal(logic.statusRetryTarget(entry, ''), 'followed');
+  assert.equal(logic.statusRetryTarget(entry, null), 'followed');
+  assert.equal(logic.statusRetryTarget({ id: 'ticket-1', status: 'done', nextStatuses: [] }, 'done'), 'done');
+  assert.equal(logic.statusRetryTarget({ id: 'ticket-1', status: 'done', nextStatuses: [] }, 'ready'), 'done');
+  assert.equal(logic.statusRetryTarget({ id: 'ticket-1', status: 'closed', nextStatuses: null }, 'done'), 'closed');
+  assert.equal(logic.statusRetryTarget(null, 'done'), '');
 });
 
 test('fieldsMatch compares Title, Home, Description and Prioritized', () => {
@@ -220,14 +263,7 @@ test('fieldsMatch compares Title, Home, Description and Prioritized', () => {
   assert.equal(logic.fieldsMatch({ title: 'Title', home: 'Home', description: 'Description', prioritized: true }, saved), false);
 });
 
-test('statusChangeOutcome closes only when Title, Home, Description and Prioritized match the saved ticket', () => {
-  const saved = { title: 'Title', home: 'Home', description: 'Description', prioritized: false };
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Description', prioritized: false }, saved), 'close');
-  assert.equal(logic.statusChangeOutcome({ title: 'Changed', home: 'Home', description: 'Description', prioritized: false }, saved), 'stay');
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Changed', description: 'Description', prioritized: false }, saved), 'stay');
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Changed', prioritized: false }, saved), 'stay');
-  assert.equal(logic.statusChangeOutcome({ title: 'Title', home: 'Home', description: 'Description', prioritized: true }, saved), 'stay');
-});
+
 
 test('rowActions shows Edit only on every live row', () => {
   assert.deepEqual(logic.rowActions({ editable: true }, false), ['edit']);
@@ -1778,6 +1814,1562 @@ test('Edit Ticket opens with focus on the dialog and no field focused', () => {
   const markup = index.match(/<dialog id="edit-dialog"[^>]*>/);
   assert.ok(markup, 'missing edit dialog');
   assert.match(markup[0], /\btabindex="-1"/);
+});
+
+function makeStatusDomElement(id, tagName) {
+  let ownText = '';
+  const classes = new Set();
+  const el = {
+    id,
+    tagName: String(tagName || 'div').toUpperCase(),
+    value: '',
+    hidden: false,
+    disabled: false,
+    checked: false,
+    open: false,
+    type: '',
+    colSpan: 0,
+    scrollTop: 0,
+    children: [],
+    parentNode: null,
+    attributes: {},
+    listeners: {},
+    queries: {},
+    get className() {
+      return Array.from(classes).join(' ');
+    },
+    set className(value) {
+      classes.clear();
+      String(value || '').split(/\s+/).filter(Boolean).forEach((name) => classes.add(name));
+    },
+    classList: {
+      add(...names) { names.forEach((name) => classes.add(name)); },
+      remove(...names) { names.forEach((name) => classes.delete(name)); },
+      contains(name) { return classes.has(name); },
+      toggle(name, force) {
+        const next = force === undefined ? !classes.has(name) : !!force;
+        if (next) {
+          classes.add(name);
+        } else {
+          classes.delete(name);
+        }
+        return next;
+      }
+    },
+    get firstChild() {
+      return el.children[0] || null;
+    },
+    get textContent() {
+      if (el.children.length > 0) {
+        return el.children.map((child) => child.textContent).join('');
+      }
+      return ownText;
+    },
+    set textContent(value) {
+      ownText = String(value == null ? '' : value);
+      el.children = [];
+    },
+    appendChild(child) {
+      child.parentNode = el;
+      el.children.push(child);
+      return child;
+    },
+    insertBefore(child, reference) {
+      child.parentNode = el;
+      const index = reference ? el.children.indexOf(reference) : -1;
+      if (index === -1) {
+        el.children.push(child);
+      } else {
+        el.children.splice(index, 0, child);
+      }
+      return child;
+    },
+    setAttribute(name, value) {
+      el.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(el.attributes, name) ? el.attributes[name] : null;
+    },
+    addEventListener(type, listener) {
+      if (!el.listeners[type]) {
+        el.listeners[type] = [];
+      }
+      el.listeners[type].push(listener);
+    },
+    removeEventListener(type, listener) {
+      el.listeners[type] = (el.listeners[type] || []).filter((fn) => fn !== listener);
+    },
+    dispatchEvent(event) {
+      const evt = typeof event === 'string' ? { type: event } : event;
+      if (!evt.target) {
+        evt.target = el;
+      }
+      if (!evt.preventDefault) {
+        evt.preventDefault = () => { evt.defaultPrevented = true; };
+      }
+      (el.listeners[evt.type] || []).slice().forEach((fn) => fn(evt));
+      if (evt.bubbles !== false && el.parentNode) {
+        el.parentNode.dispatchEvent(evt);
+      }
+      return !evt.defaultPrevented;
+    },
+    querySelector(selector) {
+      return el.queries[selector] || null;
+    },
+    focus() {},
+    showModal() {
+      el.open = true;
+    },
+    close() {
+      if (!el.open) {
+        return;
+      }
+      el.open = false;
+      el.dispatchEvent({ type: 'close', bubbles: false });
+    },
+    click() {
+      if (el.disabled) {
+        return;
+      }
+      el.dispatchEvent({ type: 'click', bubbles: false });
+    }
+  };
+  return el;
+}
+
+// Seam: embedded Edit dialog functions and event wiring executed in a VM with fake DOM, localStorage, confirm and request stubs.
+function makeEditStatusHarness(indexSource, options) {
+  const opts = options || {};
+  const store = Object.assign({}, opts.storage || {});
+  const storageState = { throws: false };
+  const timers = new Map();
+  let timerSeq = 0;
+  const records = { requests: [], editApi: [], refresh: [], closed: [], fetches: [] };
+  const requestQueue = (opts.requests || []).slice();
+  const editApiQueue = (opts.editApi || []).slice();
+  const elements = {};
+  const tagById = {
+    'edit-dialog': 'dialog',
+    'view-dialog': 'dialog',
+    'confirm-dialog': 'dialog',
+    't-status-select': 'select',
+    't-edit-recurrence': 'select',
+    't-edit-recurrence-weekday': 'select',
+    't-edit-recurrence-monthday': 'select',
+    't-edit-description': 'textarea',
+    't-edit-title': 'input',
+    't-edit-home': 'input',
+    't-edit-prioritized': 'input',
+    't-edit-recurrence-start': 'input',
+    't-edit-recurrence-end': 'input'
+  };
+  const ids = [
+    'edit-dialog', 'view-dialog', 'confirm-dialog', 't-dialog-title', 't-unsaved', 't-diff-toggle',
+    't-edit-form', 't-status-select', 't-edit-recurrence-section', 't-edit-recurrence',
+    't-edit-recurrence-weekday-field', 't-edit-recurrence-monthday-field', 't-edit-recurrence-window',
+    't-edit-recurrence-weekday', 't-edit-recurrence-monthday', 't-edit-recurrence-start',
+    't-edit-recurrence-end', 't-edit-title', 't-edit-home', 't-edit-home-suggestions', 't-edit-home-error',
+    't-edit-description', 't-image-actions', 't-image-pick', 't-image-file', 't-edit-prioritized',
+    't-images', 't-diff-pane', 't-review-pane', 't-error', 't-delete', 't-ready', 't-save',
+    't-review-cancel', 't-review-save', 't-close', 'ticket-unsaved-edit', 'ticket-unsaved-edit-age',
+    'ticket-unsaved-edit-sync', 'ticket-unsaved-edit-resume', 'ticket-unsaved-edit-discard',
+    'confirm-title', 'confirm-message', 'confirm-ok', 'confirm-cancel', 'confirm-remark',
+    'confirm-remark-field', 'v-close', 'v-spawn', 'v-error', 'dialog-body'
+  ];
+  ids.forEach((id) => {
+    elements[id] = makeStatusDomElement(id, tagById[id] || 'div');
+  });
+  elements['edit-dialog'].queries['.dialog-body'] = elements['dialog-body'];
+  [
+    't-status-select', 't-edit-recurrence', 't-edit-recurrence-weekday', 't-edit-recurrence-monthday',
+    't-edit-recurrence-start', 't-edit-recurrence-end', 't-edit-title', 't-edit-home',
+    't-edit-description', 't-edit-prioritized'
+  ].forEach((id) => { elements[id].parentNode = elements['t-edit-form']; });
+  elements['t-save'].type = 'submit';
+  elements['t-save'].addEventListener('click', () => {
+    elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  });
+  [
+    'confirm-remark-field', 't-unsaved', 't-review-pane', 't-diff-pane', 't-diff-toggle',
+    't-error', 't-delete', 't-ready', 't-save', 't-review-cancel', 't-review-save',
+    'ticket-unsaved-edit', 'ticket-unsaved-edit-sync', 't-edit-recurrence-section',
+    't-edit-recurrence-weekday-field', 't-edit-recurrence-monthday-field', 't-edit-recurrence-window',
+    't-images', 't-edit-home-error', 't-edit-home-suggestions'
+  ].forEach((id) => { elements[id].hidden = true; });
+
+  const rowButtons = [makeStatusDomElement('row-edit-1', 'button'), makeStatusDomElement('row-edit-2', 'button')];
+  const documentElement = makeStatusDomElement('html', 'html');
+  const localStorageStub = {
+    get length() { return Object.keys(store).length; },
+    key(index) { return Object.keys(store)[index] || null; },
+    getItem(key) {
+      if (storageState.throws) {
+        throw new Error('localStorage read denied');
+      }
+      key = String(key);
+      return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null;
+    },
+    setItem(key, value) {
+      if (storageState.throws) {
+        throw new Error('localStorage quota exceeded');
+      }
+      store[String(key)] = String(value);
+    },
+    removeItem(key) {
+      if (storageState.throws) {
+        throw new Error('localStorage remove denied');
+      }
+      delete store[String(key)];
+    }
+  };
+
+  function fakeSetTimeout(fn, ms) {
+    timerSeq += 1;
+    timers.set(timerSeq, { fn, ms });
+    return timerSeq;
+  }
+  function fakeClearTimeout(id) {
+    timers.delete(id);
+  }
+
+  const windowRef = {
+    localStorage: localStorageStub,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    setInterval: fakeSetTimeout,
+    clearInterval: fakeClearTimeout,
+    crypto: null,
+    scrollY: 0
+  };
+
+  const homeInstance = {
+    input: elements['t-edit-home'],
+    committed: '',
+    editCurrentHome: '',
+    timer: null,
+    seq: 0,
+    prefillSeq: 0,
+    zeroActive: false
+  };
+
+  const sandbox = {
+    TicketboxTicketLogic: logic,
+    console: { warn() {}, log() {}, error() {} },
+    window: windowRef,
+    document: {
+      documentElement,
+      activeElement: null,
+      getElementById(id) { return elements[id] || null; },
+      createElement(tag) { return makeStatusDomElement('', tag); },
+      querySelectorAll(selector) {
+        return selector.indexOf('row-actions') !== -1 ? rowButtons : [];
+      },
+      addEventListener() {}
+    },
+    state: {
+      page: opts.page || 1,
+      tab: logic.TAB_TICKETS,
+      statuses: opts.statuses || [
+        { value: 'draft', label: 'Draft', remark: false },
+        { value: 'ready', label: 'Ready', remark: false },
+        { value: 'followed', label: 'Followed', remark: true },
+        { value: 'done', label: 'Done', remark: true },
+        { value: 'closed', label: 'Closed', remark: false }
+      ]
+    },
+    navigator: {},
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    setInterval: fakeSetTimeout,
+    clearInterval: fakeClearTimeout,
+    homeAutocompletes: { edit: homeInstance, create: null },
+    editImageState: { pending: 0 },
+    remoteAuth: { signedOut: false },
+    openedViewTicket: null,
+    byId(id) { return elements[id] || null; },
+    closeHomeAutocomplete() {},
+    autoGrowDescription() {},
+    autoGrowTextarea() {},
+    openImagePreview() {},
+    syncAgentShowButton() {},
+    syncViewFollowUpButton() {},
+    applyRecurrenceDefaults() {},
+    async refresh(page) { records.refresh.push(page); },
+    async requestData(url, requestOptions) {
+      const body = requestOptions && requestOptions.body ? JSON.parse(requestOptions.body) : null;
+      records.requests.push({ url, options: requestOptions, body });
+      const next = requestQueue.length > 0 ? requestQueue.shift() : { ok: {} };
+      if (typeof next === 'function') {
+        return next(url, body, records.requests.length);
+      }
+      if (next && next.promise) {
+        const value = await next.promise;
+        return value;
+      }
+      if (next && next.err) {
+        throw next.err instanceof Error ? next.err : new Error(String(next.err.message || next.err));
+      }
+      if (next && next.throws) {
+        throw new Error(next.throws);
+      }
+      return next && Object.prototype.hasOwnProperty.call(next, 'data') ? next.data : (next ? next.ok : {});
+    },
+    callEditApi(url, requestOptions) {
+      records.editApi.push({ url, options: requestOptions });
+      const next = editApiQueue.length > 0 ? editApiQueue.shift() : { ok: true, data: null };
+      return Promise.resolve(typeof next === 'function' ? next(url, requestOptions) : next);
+    },
+    fetch(url, fetchOptions) {
+      records.fetches.push({ url, options: fetchOptions });
+      return Promise.reject(new Error('unexpected fetch in harness: ' + url));
+    }
+  };
+
+  const requiredSignatures = [
+    'function ticketEditFields() {',
+    'function ticketEditBaseline() {',
+    'function ticketEditImageBaseline() {',
+    'function ticketEditHasChanges() {',
+    'function ticketStatusDirty() {',
+    'function syncTicketEditChangeUi() {',
+    'function renderUnsavedBadge() {',
+    'function syncSaveVisibility() {',
+    'function syncTicketDiffAvailability() {',
+    'function ticketDiffRow(op, singleGutter) {',
+    'function ticketDiffTable(rows, singleGutter) {',
+    'function ticketFieldDiffNode(field, oldText, newText) {',
+    'function ticketImageDiffNode(changes) {',
+    'function renderTicketDiffSections(pane) {',
+    'function renderTicketDiffPane() {',
+    'function setTicketDiff(on) {',
+    'function scheduleTicketDiff() {',
+    'function refreshTicketDiffIfOn() {',
+    'function renderTicketReview() {',
+    'function syncReadyVisibility() {',
+    'function setTicketReview(on) {',
+    'function unsavedEditAge(savedAt) {',
+    'function unsavedEditChipNodes(kind) {',
+    'function ticketEditKey(recordId) {',
+    'function storageGet(key) {',
+    'function storageSet(key, value) {',
+    'function storageRemove(key) {',
+    'function readStoredTicketEdit(recordId) {',
+    'function writeStoredTicketEdit(edit) {',
+    'function dropStoredTicketEdit(recordId) {',
+    'function listStoredTicketEdits() {',
+    'function findStoredTicketEditByTicket(ticketId) {',
+    'function readDeletionMap(storageKey) {',
+    'function writeDeletionMap(storageKey, map) {',
+    'function addDeletion(storageKey, recordId) {',
+    'function removeDeletion(storageKey, recordId) {',
+    'function hasDeletion(storageKey, recordId) {',
+    'function readPendingDeletions() {',
+    'function addPendingDeletion(recordId) {',
+    'function removePendingDeletion(recordId) {',
+    'function hasPendingDeletion(recordId) {',
+    'function newRecordId() {',
+    'function nextEditedAt(existing) {',
+    'function saveTicketEditLocal() {',
+    'function scheduleTicketEditSave() {',
+    'function flushTicketEditSave() {',
+    'function renderTicketEditChip() {',
+    'function resumeTicketEdit() {',
+    'function resetTicketEditFields() {',
+    'async function discardTicketEdit() {',
+    'function storeServerTicketEdit(server) {',
+    'async function syncTicketEdit(sent) {',
+    'async function syncTicketEditDeletion(recordId) {',
+    'async function syncTicketEdits() {',
+    'async function mergeTicketEditForOpen(ticket) {',
+    'function queueStoredTicketEditsForDeletion(ticketId) {',
+    'async function discardTicketEditForTicket(ticketId) {',
+    'function setHomeFieldError(instance, message) {',
+    'function applyEditHomePick(committed, inputValue, currentHome) {',
+    'function syncEditRecurrenceState() {',
+    'function renderEditRecurrence(ticket) {',
+    'function renderEditStatus(ticket) {',
+    'function renderEditTicket(ticket) {',
+    'function openEdit(ticket) {',
+    'function closeEdit() {',
+    'function setViewActionPending(pending) {',
+    'async function deleteTicket() {',
+    'function targetTakesRemark(value) {',
+    'function statusLabel(value) {',
+    'function showError(id, message) {',
+    'function setImageInputsDisabled(textareaId, pickId, fileId, disabled) {',
+    'function syncEditImageControls() {',
+    'function syncEditSaveState() {',
+    'function canAddEditImages() {',
+    'function imageThumbOpenNode(image, fallbackLabel, selection) {',
+    'function imageThumbNode(image, label, onRemove, selection) {',
+    'function renderStagedImages(config) {',
+    'function renderEditImages() {',
+    'function ticketStatusDiffNode() {',
+    'function setTicketFormPending(pending) {',
+    'function stageTicketStatus(target) {',
+    'function persistStagedStatusDraft() {',
+    'function readStoredTicketStatusDraft(ticket) {',
+    'function dropStoredTicketStatusDraft(ticketId) {',
+    'function ticketStatusEditKey(ticketId) {',
+    'function askConfirm(title, message, okLabel, danger, withRemark) {',
+    'function answerConfirm(answer) {',
+    'function dialogBlocksCancel(dialog) {',
+    'async function saveTicket(ticket) {'
+  ];
+
+  const wiringRegexes = [
+    /byId\('t-diff-toggle'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n    \}\);/,
+    /byId\('ticket-unsaved-edit-resume'\)\.addEventListener\('click', resumeTicketEdit\);/,
+    /byId\('ticket-unsaved-edit-discard'\)\.addEventListener\('click', discardTicketEdit\);/,
+    /byId\('t-review-cancel'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n    \}\);/,
+    /byId\('t-review-save'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n    \}\);/,
+    /byId\('t-edit-form'\)\.addEventListener\('input', function \(event\) \{[\s\S]*?\n    \}\);/,
+    /byId\('t-edit-form'\)\.addEventListener\('submit', function \(event\) \{[\s\S]*?\n    \}\);/,
+    /byId\('t-close'\)\.addEventListener\('click', closeEdit\);/,
+    /byId\('t-delete'\)\.addEventListener\('click', deleteTicket\);/,
+    /byId\('t-ready'\)\.addEventListener\('click', function \(\) \{[\s\S]*?\n    \}\);/,
+    /byId\('t-status-select'\)\.addEventListener\('change', function \(\) \{[\s\S]*?\n    \}\);/,
+    /byId\('edit-dialog'\)\.addEventListener\('close', function \(\) \{[\s\S]*?\n    \}\);/,
+    /byId\('confirm-ok'\)\.addEventListener\('click', function \(\) \{ answerConfirm\(true\); \}\);/,
+    /byId\('confirm-cancel'\)\.addEventListener\('click', function \(\) \{ answerConfirm\(false\); \}\);/,
+    /byId\('confirm-dialog'\)\.addEventListener\('close', function \(\) \{[\s\S]*?\n    \}\);/
+  ];
+  const wiring = wiringRegexes.map((re) => {
+    const match = indexSource.match(re);
+    assert.ok(match, 'missing Edit Ticket wiring matching ' + re);
+    return match[0];
+  });
+
+  const prelude = [
+    "var TICKET_EDIT_PREFIX = 'ticketbox.ticket-edit.';",
+    "var TICKET_EDIT_DELETIONS_KEY = 'ticketbox.ticket-edit-del';",
+    "var NEW_EDIT_PREFIX = 'ticketbox.new-ticket-edit.';",
+    "var NEW_EDIT_DELETIONS_KEY = 'ticketbox.new-ticket-edit-del';",
+    "var TICKET_STATUS_EDIT_PREFIX = 'ticketbox.ticket-status-edit.';",
+    'var TICKET_DIFF_DEBOUNCE_MS = 300;',
+    'var TICKET_DIFF_OP_EQ = TicketboxTicketLogic.OP_EQ;',
+    'var TICKET_DIFF_OP_DEL = TicketboxTicketLogic.OP_DEL;',
+    'var TICKET_DIFF_OP_INS = TicketboxTicketLogic.OP_INS;',
+    'var TICKET_DIFF_FIELDS = TicketboxTicketLogic.FIELDS;',
+    'var openedTicket = null;',
+    'var ticketReviewOn = false;',
+    'var ticketDiffOn = false;',
+    'var ticketDiffTimer = null;',
+    'var ticketEditTimer = null;',
+    'var ticketSyncRunning = false;',
+    'var ticketSavePending = false;',
+    'var viewActionPending = false;',
+    'var homeOptionPending = false;',
+    'var createSubmitPending = false;',
+    'var editImages = [];',
+    'var pendingConfirm = null;',
+    'var editImageFlow = {',
+    '  reset: function (images) { editImages = TicketboxTicketLogic.ticketImages(images); renderEditImages(); syncEditSaveState(); },',
+    '  canEnqueue: function () { return canAddEditImages(); }',
+    '};',
+    'var dialogStack = TicketboxTicketLogic.createDialogStack({',
+    '  lock: function () {}, unlock: function () {}, getScrollY: function () { return 0; }, scrollTo: function () {}',
+    '});',
+    'function showDialog(dialog) { dialogStack.show(dialog); }',
+    'function closeDialogElement(dialog) { if (dialog.open) { dialog.close(); } dialogStack.close(dialog); }'
+  ];
+
+  const source = [
+    prelude.join('\n'),
+    requiredSignatures.map((sig) => extractEmbeddedFunction(indexSource, sig)).join('\n\n'),
+    wiring.join('\n')
+  ].join('\n\n');
+
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.htm#edit-status-harness' });
+
+  return {
+    sandbox,
+    elements,
+    store,
+    records,
+    rowButtons,
+    storageState,
+    timers,
+    setParent(childId, parentId) {
+      const child = elements[childId];
+      if (child.parentNode) {
+        child.parentNode.children = child.parentNode.children.filter((node) => node !== child);
+      }
+      elements[parentId].appendChild(child);
+    },
+    async settle() {
+      for (let i = 0; i < 5; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    },
+    async open(ticket) {
+      sandbox.openEdit(ticket);
+      await this.settle();
+    },
+    async closeDialog() {
+      elements['edit-dialog'].close();
+      await this.settle();
+    },
+    selectStatusValue(value) {
+      const select = elements['t-status-select'];
+      select.value = value;
+      select.dispatchEvent({ type: 'change', bubbles: true });
+    },
+    async confirm(answer, remark) {
+      if (remark !== undefined) {
+        elements['confirm-remark'].value = remark;
+      }
+      if (answer) {
+        elements['confirm-ok'].click();
+      } else {
+        elements['confirm-cancel'].click();
+      }
+      await this.settle();
+    },
+    enqueueRequest(entry) {
+      requestQueue.push(entry);
+    },
+    runTimers() {
+      const pending = Array.from(timers.values());
+      timers.clear();
+      pending.forEach((timer) => timer.fn());
+      return pending.length;
+    },
+    statusDraftKey(ticketId) {
+      return 'ticketbox.ticket-status-edit.' + ticketId;
+    },
+    statusDraftRaw(ticketId) {
+      const raw = store['ticketbox.ticket-status-edit.' + ticketId];
+      return raw === undefined ? null : JSON.parse(raw);
+    },
+    writeRawStatusDraft(ticketId, value) {
+      store['ticketbox.ticket-status-edit.' + ticketId] = typeof value === 'string' ? value : JSON.stringify(value);
+    },
+    writeFieldDraft(ticket, overrides) {
+      const recordId = (overrides && overrides.recordId) || ('rec-' + ticket.id);
+      const edit = Object.assign({
+        recordId,
+        ticketId: ticket.id,
+        title: ticket.title,
+        home: ticket.home,
+        description: ticket.description,
+        prioritized: !!ticket.prioritized,
+        editedAt: Date.now() - 60000,
+        imageIds: [],
+        images: [],
+        recurrence: '',
+        recurrenceWeekday: 0,
+        recurrenceMonthDay: 0,
+        recurrenceStartTime: '',
+        recurrenceEndTime: '',
+        dirty: true
+      }, overrides || {});
+      store['ticketbox.ticket-edit.' + recordId] = JSON.stringify(edit);
+      return edit;
+    }
+  };
+}
+
+function makeStatusTicket(overrides) {
+  return Object.assign({
+    id: 'ticket-1',
+    title: 'Sample ticket',
+    home: 'home-a',
+    description: 'Line one\nLine two',
+    prioritized: false,
+    status: 'draft',
+    nextStatuses: ['ready', 'followed', 'closed'],
+    editable: true,
+    deletable: true,
+    restorable: false,
+    images: [],
+    recurrence: '',
+    recurrenceWeekday: 0,
+    recurrenceMonthDay: 0,
+    recurrenceStartTime: '',
+    recurrenceEndTime: ''
+  }, overrides || {});
+}
+
+test('Edit Status select change and Ready click stage locally with Save, Unsaved badge, draft and no requests', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index);
+  await h.open(makeStatusTicket());
+  h.records.editApi.length = 0;
+
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.equal(h.elements['t-ready'].hidden, false);
+  assert.equal(h.elements['t-unsaved'].hidden, true);
+
+  h.selectStatusValue('closed');
+
+  assert.deepEqual(h.records.requests, []);
+  assert.deepEqual(h.records.fetches, []);
+  assert.equal(h.elements['confirm-dialog'].open, false);
+  assert.equal(h.elements['t-status-select'].value, 'closed');
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-unsaved'].hidden, false);
+  assert.equal(h.elements['t-ready'].hidden, true);
+  assert.equal(h.elements['t-diff-toggle'].hidden, true);
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, false);
+  assert.equal(h.elements['ticket-unsaved-edit-sync'].hidden, false);
+  const draft = h.statusDraftRaw('ticket-1');
+  assert.equal(draft.ticketId, 'ticket-1');
+  assert.equal(draft.status, 'closed');
+  assert.equal(typeof draft.editedAt, 'number');
+  assert.equal(Object.keys(h.store).filter((key) => key.indexOf('ticketbox.ticket-edit.') === 0).length, 0);
+  assert.deepEqual(h.records.editApi, [], 'staging Status must not touch /edit-draft/*');
+  assert.equal(h.timers.size, 0, 'staging Status must not schedule field autosave or diff timers');
+
+  h.selectStatusValue('draft');
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.equal(h.elements['t-unsaved'].hidden, true);
+  assert.equal(h.elements['t-ready'].hidden, false);
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, true);
+
+  h.elements['t-ready'].click();
+  assert.deepEqual(h.records.requests, []);
+  assert.equal(h.elements['confirm-dialog'].open, false);
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-unsaved'].hidden, false);
+  assert.equal(h.elements['t-ready'].hidden, true);
+  assert.equal(h.statusDraftRaw('ticket-1').status, 'ready');
+
+  const timerCountBefore = h.timers.size;
+  h.elements['t-status-select'].dispatchEvent({ type: 'input', bubbles: true });
+  assert.equal(h.timers.size, timerCountBefore, 'Status select input must not schedule field autosave');
+  assert.deepEqual(h.records.editApi, [], 'Status select and Ready staging never touch /edit-draft/*');
+
+  const noReady = makeEditStatusHarness(index);
+  await noReady.open(makeStatusTicket({ status: 'draft', nextStatuses: ['closed'] }));
+  assert.equal(noReady.elements['t-ready'].hidden, true, 'Ready hidden when nextStatuses lacks ready even for draft');
+  noReady.selectStatusValue('closed');
+  noReady.selectStatusValue('draft');
+  assert.equal(noReady.elements['t-ready'].hidden, true);
+});
+
+test('immediate status-change handler and statusChangeOutcome helper are removed', () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  assert.equal(logic.statusChangeOutcome, undefined);
+  assert.equal(index.includes('changeStatus'), false);
+  assert.equal(index.includes('statusChangeOutcome'), false);
+});
+
+test('status-only Save skips review, confirms with exact plain message and sends only /ticket/status on confirm', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'followed', 'closed'] });
+  const savedEntry = Object.assign({}, ticket, { status: 'ready', nextStatuses: ['followed', 'done', 'closed'] });
+  const h = makeEditStatusHarness(index, { requests: [{ data: savedEntry }] });
+  await h.open(ticket);
+  h.selectStatusValue('ready');
+
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-review-pane'].hidden, true);
+  assert.equal(h.elements['t-dialog-title'].textContent, 'Edit Ticket');
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  assert.equal(h.elements['confirm-title'].textContent, 'Change status');
+  assert.equal(h.elements['confirm-ok'].textContent, 'Change');
+  assert.equal(h.elements['confirm-ok'].className, 'primary');
+  assert.equal(h.elements['confirm-message'].textContent, 'Change the status of "Sample ticket" to Ready?');
+  assert.equal(h.elements['confirm-remark-field'].hidden, true);
+  assert.deepEqual(h.records.requests, []);
+
+  await h.confirm(true);
+
+  assert.equal(h.records.requests.length, 1);
+  assert.equal(h.records.requests[0].url, '/ticket/status');
+  assert.deepEqual(h.records.requests[0].body, { id: 'ticket-1', status: 'ready', remark: '' });
+  assert.deepEqual(h.records.refresh, [1]);
+  assert.equal(h.elements['edit-dialog'].open, false);
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(h.store['ticketbox.ticket-edit.rec-ticket-1'], undefined);
+});
+
+test('status-only Save to remark target shows remark box and sends remark; plain target ignores remark text', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({
+    status: 'ready',
+    nextStatuses: ['followed', 'done', 'closed']
+  });
+  const followedEntry = Object.assign({}, ticket, { status: 'followed', nextStatuses: ['done', 'ready', 'draft', 'closed'] });
+  const h = makeEditStatusHarness(index, { requests: [{ data: followedEntry }] });
+  await h.open(ticket);
+  h.selectStatusValue('followed');
+
+  const savePromise = h.sandbox.saveTicket(ticket);
+  await h.settle();
+  assert.equal(h.elements['confirm-remark-field'].hidden, false);
+  assert.equal(
+    h.elements['confirm-message'].textContent,
+    'Change the status of "Sample ticket" to Followed? Add a remark, or leave it empty.'
+  );
+
+  await h.confirm(true, 'Starting work');
+  await savePromise;
+
+  assert.equal(h.records.requests.length, 1);
+  assert.equal(h.records.requests[0].url, '/ticket/status');
+  assert.deepEqual(h.records.requests[0].body, { id: 'ticket-1', status: 'followed', remark: 'Starting work' });
+  assert.equal(h.elements['edit-dialog'].open, false);
+
+  const h2 = makeEditStatusHarness(index, { requests: [{ data: Object.assign({}, ticket, { status: 'closed' }) }] });
+  await h2.open(ticket);
+  h2.selectStatusValue('closed');
+  assert.equal(h2.elements['confirm-remark-field'].hidden, true, 'plain target hides remark box after save starts');
+  const p2 = h2.sandbox.saveTicket(ticket);
+  await h2.settle();
+  assert.equal(h2.elements['confirm-remark-field'].hidden, true);
+  assert.equal(h2.elements['confirm-message'].textContent, 'Change the status of "Sample ticket" to Closed?');
+  h2.elements['confirm-remark'].value = 'leftover text';
+  await h2.confirm(true);
+  await p2;
+  assert.deepEqual(h2.records.requests[0].body, { id: 'ticket-1', status: 'closed', remark: '' });
+});
+
+test('status-only Save cancel or confirm close sends zero requests and keeps staged status and draft', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index);
+  await h.open(makeStatusTicket({ status: 'draft' }));
+  h.selectStatusValue('ready');
+  const storedBefore = h.store[h.statusDraftKey('ticket-1')];
+
+  const p1 = h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  await h.confirm(false);
+  await p1;
+
+  assert.deepEqual(h.records.requests, []);
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.store[h.statusDraftKey('ticket-1')], storedBefore);
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-save'].disabled, false);
+
+  const p2 = h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  h.elements['confirm-dialog'].close();
+  await p2;
+  await h.settle();
+
+  assert.deepEqual(h.records.requests, []);
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.store[h.statusDraftKey('ticket-1')], storedBefore);
+});
+
+test('read-only Followed ticket stages status, shows Save and commits only /ticket/status on Save', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({
+    status: 'followed',
+    nextStatuses: ['done', 'ready', 'draft', 'closed'],
+    editable: false,
+    deletable: false
+  });
+  const savedEntry = Object.assign({}, ticket, { status: 'done', nextStatuses: [], editable: false });
+  const h = makeEditStatusHarness(index, { requests: [{ data: savedEntry }] });
+  await h.open(ticket);
+
+  assert.equal(h.elements['t-save'].hidden, true);
+  h.selectStatusValue('done');
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-diff-toggle'].hidden, true);
+
+  h.selectStatusValue('followed');
+  assert.equal(h.elements['t-save'].hidden, true);
+
+  h.selectStatusValue('done');
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  assert.equal(h.elements['confirm-remark-field'].hidden, false);
+
+  await h.confirm(true, 'Finished by agent');
+
+  assert.equal(h.records.requests.length, 1);
+  assert.equal(h.records.requests[0].url, '/ticket/status');
+  assert.deepEqual(h.records.requests[0].body, { id: 'ticket-1', status: 'done', remark: 'Finished by agent' });
+  assert.equal(h.records.requests.some((entry) => entry.url === '/ticket/update'), false);
+  assert.equal(h.elements['edit-dialog'].open, false);
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+});
+
+function reviewSectionLabels(pane) {
+  return pane.children.map((section) => (section.children[0] ? section.children[0].textContent : ''));
+}
+
+test('combined field and status change reviews Status line with field diffs and saves update before status', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'followed'] });
+  const fieldEntry = Object.assign({}, ticket, { title: 'New title' });
+  const statusEntry = Object.assign({}, fieldEntry, { status: 'ready', nextStatuses: ['followed', 'done', 'closed'] });
+  const h = makeEditStatusHarness(index, { requests: [{ data: fieldEntry }, { data: statusEntry }] });
+  await h.open(ticket);
+  h.writeFieldDraft(ticket, { title: 'New title', dirty: true });
+  h.elements['t-edit-title'].value = 'New title';
+  h.elements['t-edit-title'].dispatchEvent({ type: 'input', bubbles: true });
+  h.selectStatusValue('ready');
+
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+
+  assert.equal(h.elements['t-review-pane'].hidden, false);
+  assert.equal(h.elements['t-edit-form'].hidden, true);
+  assert.equal(h.elements['t-dialog-title'].textContent, 'Review Changes');
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.deepEqual(h.records.requests, []);
+  const labels = reviewSectionLabels(h.elements['t-review-pane']);
+  assert.equal(labels[0], 'Status', 'Status section must be first in Review Changes');
+  assert.ok(labels.indexOf('Title') > 0, 'Title field diff must be present after Status');
+  assert.equal(h.elements['t-review-pane'].children[0].children[1].textContent, 'Draft → Ready');
+  assert.ok(h.elements['t-review-pane'].textContent.includes('Sample ticket'));
+  assert.ok(h.elements['t-review-pane'].textContent.includes('New title'));
+
+  h.elements['t-review-save'].click();
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  assert.equal(h.records.requests.length, 0);
+
+  await h.confirm(true);
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/update', '/ticket/status']);
+  const updateBody = h.records.requests[0].body;
+  assert.equal(updateBody.id, 'ticket-1');
+  assert.equal(updateBody.title, 'New title');
+  assert.equal(updateBody.home, 'home-a');
+  assert.deepEqual(h.records.requests[1].body, { id: 'ticket-1', status: 'ready', remark: '' });
+  assert.equal(h.elements['edit-dialog'].open, false);
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(Object.keys(h.store).some((key) => key.indexOf('ticketbox.ticket-edit.') === 0), false);
+});
+
+test('field-only edit keeps Show Diff and Review field/image-only and Review Save skips status confirm', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'closed'] });
+  const savedEntry = Object.assign({}, ticket, { title: 'Only title changed' });
+  const h = makeEditStatusHarness(index, { requests: [{ data: savedEntry }] });
+  await h.open(ticket);
+  h.elements['t-edit-title'].value = 'Only title changed';
+  h.elements['t-edit-title'].dispatchEvent({ type: 'input', bubbles: true });
+
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-diff-toggle'].hidden, false);
+  assert.equal(h.elements['t-unsaved'].hidden, false);
+  assert.equal(h.elements['t-ready'].hidden, false);
+
+  h.elements['t-diff-toggle'].click();
+  assert.equal(h.elements['t-diff-pane'].hidden, false);
+  assert.deepEqual(reviewSectionLabels(h.elements['t-diff-pane']), ['Title', 'Home', 'Description', 'Prioritized']);
+  h.elements['t-diff-toggle'].click();
+
+  h.elements['t-save'].click();
+  await h.settle();
+  assert.equal(h.elements['t-review-pane'].hidden, false);
+  assert.deepEqual(reviewSectionLabels(h.elements['t-review-pane']), ['Title', 'Home', 'Description', 'Prioritized']);
+
+  h.elements['t-review-save'].click();
+  await h.settle();
+
+  assert.equal(h.elements['confirm-dialog'].open, false, 'field-only Review Save must not open Change status confirm');
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/update']);
+  assert.equal(h.elements['edit-dialog'].open, false);
+});
+
+test('combined Review also keeps live Show Diff pane field/image-only when toggled before review', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index);
+  await h.open(makeStatusTicket({ status: 'draft' }));
+  h.elements['t-edit-title'].value = 'Typed title';
+  h.selectStatusValue('ready');
+
+  assert.equal(h.elements['t-diff-toggle'].hidden, false);
+  h.elements['t-diff-toggle'].click();
+  assert.equal(h.elements['t-diff-pane'].hidden, false);
+  assert.deepEqual(reviewSectionLabels(h.elements['t-diff-pane']), ['Title', 'Home', 'Description', 'Prioritized']);
+  assert.equal(h.elements['t-diff-pane'].textContent.includes('Draft → Ready'), false);
+
+  h.elements['t-diff-toggle'].click();
+  assert.equal(h.elements['t-diff-pane'].hidden, true);
+});
+
+test('Review Save cancel of Change status stays in Review Changes with edits and no requests', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index);
+  await h.open(makeStatusTicket({ status: 'draft' }));
+  h.elements['t-edit-title'].value = 'Draft title edit';
+  h.selectStatusValue('ready');
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  assert.equal(h.elements['t-review-pane'].hidden, false);
+
+  h.elements['t-review-save'].click();
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  await h.confirm(false);
+
+  assert.deepEqual(h.records.requests, []);
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-review-pane'].hidden, false);
+  assert.equal(h.elements['t-dialog-title'].textContent, 'Review Changes');
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.elements['t-edit-title'].value, 'Draft title edit');
+  assert.equal(h.statusDraftRaw('ticket-1').status, 'ready');
+  assert.equal(h.elements['t-review-save'].disabled, false);
+  assert.equal(h.elements['t-review-cancel'].disabled, false);
+});
+
+test('combined Save with failing /ticket/update sends no /ticket/status and keeps typed fields and staged Status', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index, { requests: [{ throws: 'Field update rejected' }] });
+  await h.open(makeStatusTicket({ status: 'draft' }));
+  h.elements['t-edit-title'].value = 'Typed but unsaved';
+  h.selectStatusValue('ready');
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  h.elements['t-review-save'].click();
+  await h.settle();
+  await h.confirm(true);
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/update']);
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-review-pane'].hidden, true);
+  assert.equal(h.elements['t-edit-form'].hidden, false);
+  assert.equal(h.elements['t-dialog-title'].textContent, 'Edit Ticket');
+  assert.equal(h.elements['t-edit-title'].value, 'Typed but unsaved');
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.elements['t-error'].hidden, false);
+  assert.equal(h.elements['t-error'].textContent, 'Field update rejected');
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-save'].disabled, false);
+});
+
+test('status-only Save failure keeps legal target staged for retry and drops illegal target', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let rejectStatus;
+  const statusPromise = new Promise((resolve, reject) => { rejectStatus = reject; });
+  const h = makeEditStatusHarness(index, { requests: [{ promise: statusPromise }] });
+  await h.open(makeStatusTicket({ status: 'draft' }));
+  h.selectStatusValue('ready');
+  const p = h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  h.elements['confirm-ok'].click();
+  rejectStatus(new Error('Invalid status transition'));
+  await p;
+
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.statusDraftRaw('ticket-1').status, 'ready');
+  assert.equal(h.elements['t-error'].hidden, false);
+  assert.equal(h.elements['t-error'].textContent, 'Invalid status transition');
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-save'].disabled, false);
+
+  const h2 = makeEditStatusHarness(index, { requests: [{ throws: 'Target no longer offered' }] });
+  await h2.open(makeStatusTicket({ status: 'draft' }));
+  h2.selectStatusValue('closed');
+  const p2 = h2.sandbox.saveTicket(h2.sandbox.openedTicket);
+  await h2.settle();
+  h2.sandbox.openedTicket.nextStatuses = ['ready'];
+  await h2.confirm(true);
+  await p2;
+
+  assert.equal(h2.elements['edit-dialog'].open, true);
+  assert.equal(h2.elements['t-status-select'].value, 'draft');
+  assert.equal(h2.statusDraftRaw('ticket-1'), null);
+  assert.equal(h2.elements['t-save'].hidden, true);
+  assert.equal(h2.elements['t-unsaved'].hidden, true);
+  assert.equal(h2.elements['t-error'].textContent, 'Target no longer offered');
+});
+
+test('status failure after field update rebases saved fields, discards field draft and re-selects target for status-only retry', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'followed', 'closed'] });
+  const fieldEntry = Object.assign({}, ticket, { title: 'Saved server title', nextStatuses: ['ready', 'followed', 'closed'] });
+  const statusEntry = Object.assign({}, fieldEntry, { status: 'followed' });
+  const h = makeEditStatusHarness(index, {
+    requests: [{ data: fieldEntry }, { throws: 'Status move rejected' }, { data: statusEntry }]
+  });
+  await h.open(ticket);
+  h.writeFieldDraft(ticket, { title: 'Saved server title', dirty: true });
+  h.elements['t-edit-title'].value = 'Saved server title';
+  h.selectStatusValue('followed');
+
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  h.elements['t-review-save'].click();
+  await h.settle();
+  await h.confirm(true);
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/update', '/ticket/status']);
+  assert.deepEqual(h.records.refresh, [1]);
+  assert.equal(Object.keys(h.store).some((key) => key.indexOf('ticketbox.ticket-edit.') === 0), false, 'saved field draft must be discarded');
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-review-pane'].hidden, true);
+  assert.equal(h.elements['t-edit-title'].value, 'Saved server title');
+  assert.equal(h.sandbox.openedTicket.title, 'Saved server title');
+  assert.equal(h.elements['t-status-select'].value, 'followed');
+  assert.equal(h.statusDraftRaw('ticket-1').status, 'followed');
+  assert.equal(h.elements['t-error'].textContent, 'Status move rejected');
+  assert.equal(h.elements['t-save'].hidden, false);
+  assert.equal(h.elements['t-save'].disabled, false);
+
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  assert.equal(h.elements['t-review-pane'].hidden, true, 'retry after partial failure must skip Review because fields now match baseline');
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  await h.confirm(true);
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/update', '/ticket/status', '/ticket/status']);
+  assert.equal(h.elements['edit-dialog'].open, false);
+});
+
+test('status failure after field update drops target and status draft when no longer in nextStatuses', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'followed', 'closed'] });
+  const fieldEntry = Object.assign({}, ticket, { title: 'Saved title', nextStatuses: ['ready', 'closed'] });
+  const h = makeEditStatusHarness(index, {
+    requests: [{ data: fieldEntry }, { throws: 'Transition no longer allowed' }]
+  });
+  await h.open(ticket);
+  h.elements['t-edit-title'].value = 'Saved title';
+  h.selectStatusValue('followed');
+
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  h.elements['t-review-save'].click();
+  await h.settle();
+  await h.confirm(true);
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/update', '/ticket/status']);
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.elements['t-status-select'].value, 'draft');
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.equal(h.elements['t-unsaved'].hidden, true);
+  assert.equal(h.elements['t-error'].textContent, 'Transition no longer allowed');
+});
+
+test('pending Change status confirm and status request disable controls, block cancel, double-submit and restore', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  let resolveStatus;
+  const statusPromise = new Promise((resolve) => { resolveStatus = resolve; });
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'closed'] });
+  const savedEntry = Object.assign({}, ticket, { status: 'ready', nextStatuses: ['closed'] });
+  const h = makeEditStatusHarness(index, { requests: [{ promise: statusPromise }] });
+  await h.open(ticket);
+  assert.equal(h.elements['t-edit-recurrence'].disabled, false);
+  h.selectStatusValue('ready');
+
+  const p = h.sandbox.saveTicket(ticket);
+  await h.settle();
+
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  [
+    't-status-select', 't-save', 't-review-save', 't-ready', 't-close', 't-delete',
+    't-review-cancel', 't-edit-title', 't-edit-home', 't-edit-description', 't-edit-prioritized',
+    't-edit-recurrence'
+  ].forEach((id) => assert.equal(h.elements[id].disabled, true, id + ' must be disabled while confirm is pending'));
+  assert.equal(h.rowButtons[0].disabled, true);
+  assert.equal(h.rowButtons[1].disabled, true);
+  assert.equal(h.sandbox.dialogBlocksCancel(h.elements['edit-dialog']), true);
+
+  h.elements['t-ready'].click();
+  h.elements['t-close'].click();
+  h.elements['t-review-cancel'].click();
+  h.sandbox.saveTicket(ticket);
+  h.sandbox.saveTicket(ticket);
+  await h.settle();
+  assert.deepEqual(h.records.requests, []);
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  assert.equal(h.elements['edit-dialog'].open, true);
+
+  h.elements['confirm-ok'].click();
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, false);
+  assert.equal(h.records.requests.length, 1);
+  assert.equal(h.records.requests[0].url, '/ticket/status');
+  assert.equal(h.elements['t-status-select'].disabled, true);
+  assert.equal(h.elements['t-save'].disabled, true);
+  assert.equal(h.elements['t-review-save'].disabled, true);
+  assert.equal(h.elements['t-close'].disabled, true);
+  assert.equal(h.sandbox.dialogBlocksCancel(h.elements['edit-dialog']), true);
+
+  h.sandbox.saveTicket(ticket);
+  h.elements['t-ready'].click();
+  h.elements['t-delete'].click();
+  await h.settle();
+  assert.equal(h.records.requests.length, 1, 'repeated Save/Ready/Delete during in-flight request must not send duplicates');
+
+  resolveStatus(savedEntry);
+  await p;
+  await h.settle();
+  assert.equal(h.elements['edit-dialog'].open, false);
+  assert.equal(h.sandbox.ticketSavePending, false);
+  assert.equal(h.sandbox.viewActionPending, false);
+  assert.equal(h.elements['t-status-select'].disabled, false);
+  assert.equal(h.elements['t-save'].disabled, false);
+});
+
+test('status failure restores enabled form controls on editable ticket and keeps read-only controls disabled on Followed', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index, { requests: [{ throws: 'status boom' }] });
+  await h.open(makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'closed'] }));
+  h.selectStatusValue('ready');
+  const p = h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  await h.confirm(true);
+  await p;
+
+  [
+    't-edit-title', 't-edit-home', 't-edit-description', 't-edit-prioritized',
+    't-edit-recurrence', 't-review-cancel', 't-status-select', 't-save', 't-close', 't-ready'
+  ].forEach((id) => assert.equal(h.elements[id].disabled, false, id + ' must be re-enabled after editable failure'));
+  assert.equal(h.elements['t-save'].hidden, false);
+
+  const readOnlyTicket = makeStatusTicket({
+    status: 'followed',
+    nextStatuses: ['done', 'ready', 'closed'],
+    editable: false,
+    deletable: false
+  });
+  const h2 = makeEditStatusHarness(index, { requests: [{ throws: 'read only boom' }] });
+  await h2.open(readOnlyTicket);
+  [
+    't-edit-title', 't-edit-home', 't-edit-description', 't-edit-prioritized', 't-edit-recurrence'
+  ].forEach((id) => assert.equal(h2.elements[id].disabled, true, id + ' initially disabled on read-only ticket'));
+
+  h2.selectStatusValue('done');
+  const p2 = h2.sandbox.saveTicket(readOnlyTicket);
+  await h2.settle();
+  await h2.confirm(true, 'trying');
+  await p2;
+
+  [
+    't-edit-title', 't-edit-home', 't-edit-description', 't-edit-prioritized', 't-edit-recurrence'
+  ].forEach((id) => assert.equal(h2.elements[id].disabled, true, id + ' must stay disabled on read-only ticket after finally'));
+  assert.equal(h2.elements['t-status-select'].disabled, false);
+  assert.equal(h2.elements['t-save'].hidden, false);
+  assert.equal(h2.elements['t-save'].disabled, false);
+  assert.equal(h2.elements['t-error'].textContent, 'read only boom');
+});
+
+test('Review Cancel and Save and Edit backdrop close are guarded while viewActionPending', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const h = makeEditStatusHarness(index);
+  await h.open(makeStatusTicket({ status: 'draft' }));
+  h.elements['t-edit-title'].value = 'Dirty title';
+  h.elements['t-edit-title'].dispatchEvent({ type: 'input', bubbles: true });
+  h.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h.settle();
+  assert.equal(h.elements['t-review-pane'].hidden, false);
+
+  h.elements['t-delete'].click();
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  assert.equal(h.elements['confirm-title'].textContent, 'Delete ticket');
+  assert.equal(h.sandbox.viewActionPending, true);
+
+  h.elements['t-review-cancel'].click();
+  assert.equal(h.elements['t-review-pane'].hidden, false, 'Review Cancel click during viewActionPending must not exit review');
+  h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  assert.deepEqual(h.records.requests, []);
+
+  await h.confirm(false);
+  assert.equal(h.sandbox.viewActionPending, false);
+  assert.match(
+    index,
+    /bindBackdropClose\('edit-dialog', closeEdit, function \(\) \{\s*return !dialogBlocksCancel\(byId\('edit-dialog'\)\);\s*\}\)/
+  );
+});
+
+test('localStorage write and remove failures never break staging or status-only Save', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft' });
+  const savedEntry = Object.assign({}, ticket, { status: 'ready' });
+  const h = makeEditStatusHarness(index, { requests: [{ data: savedEntry }] });
+  await h.open(ticket);
+  h.storageState.throws = true;
+
+  h.selectStatusValue('ready');
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.elements['t-save'].hidden, false);
+
+  const p = h.sandbox.saveTicket(ticket);
+  await h.settle();
+  await h.confirm(true);
+  await p;
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/status']);
+  assert.equal(h.elements['edit-dialog'].open, false);
+});
+
+test('staged Status draft survives close/reopen without auto-select and status-only Resume leaves field inputs untouched', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const roTicket = makeStatusTicket({
+    id: 'ticket-ro',
+    title: 'Read only title',
+    home: 'ro-home',
+    description: 'RO description',
+    status: 'followed',
+    nextStatuses: ['done', 'ready', 'draft', 'closed'],
+    editable: false,
+    deletable: false
+  });
+  const h = makeEditStatusHarness(index);
+  await h.open(roTicket);
+  h.selectStatusValue('done');
+  await h.closeDialog();
+  assert.equal(h.statusDraftRaw('ticket-ro').status, 'done');
+
+  await h.open(roTicket);
+  assert.equal(h.elements['t-status-select'].value, 'followed');
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, false, 'status draft alone shows Unsaved edit chip on read-only ticket');
+  assert.equal(h.elements['ticket-unsaved-edit-sync'].hidden, false);
+
+  h.elements['ticket-unsaved-edit-resume'].click();
+  assert.equal(h.elements['t-status-select'].value, 'done');
+  assert.equal(h.elements['t-edit-title'].value, 'Read only title');
+  assert.equal(h.elements['t-save'].hidden, false);
+
+  const editTicket = makeStatusTicket({ id: 'ticket-edit', status: 'draft', nextStatuses: ['ready', 'closed'] });
+  const h2 = makeEditStatusHarness(index);
+  await h2.open(editTicket);
+  h2.selectStatusValue('ready');
+  await h2.closeDialog();
+  assert.equal(h2.statusDraftRaw('ticket-edit').status, 'ready');
+  assert.equal(Object.keys(h2.store).some((key) => key.indexOf('ticketbox.ticket-edit.') === 0), false);
+
+  await h2.open(editTicket);
+  assert.equal(h2.elements['t-status-select'].value, 'draft');
+  assert.equal(h2.elements['ticket-unsaved-edit'].hidden, false);
+  assert.equal(h2.elements['t-diff-toggle'].hidden, true, 'status-only draft never shows Show Diff');
+  h2.elements['t-edit-title'].value = 'Typed after reopen';
+  h2.elements['t-edit-description'].value = 'Typed description after reopen';
+  h2.elements['t-edit-prioritized'].checked = true;
+
+  h2.elements['ticket-unsaved-edit-resume'].click();
+
+  assert.equal(h2.elements['t-status-select'].value, 'ready');
+  assert.equal(h2.elements['t-edit-title'].value, 'Typed after reopen');
+  assert.equal(h2.elements['t-edit-description'].value, 'Typed description after reopen');
+  assert.equal(h2.elements['t-edit-prioritized'].checked, true);
+  assert.equal(h2.elements['t-save'].hidden, false);
+  assert.equal(h2.elements['t-unsaved'].hidden, false);
+});
+
+test('Resume with both drafts restores fields and status and chip age uses newest editedAt and sync indicator shows', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ id: 'ticket-1', status: 'draft' });
+  const h = makeEditStatusHarness(index);
+  const now = Date.now();
+  h.writeFieldDraft(ticket, {
+    recordId: 'rec-both',
+    title: 'Draft title from store',
+    description: 'Draft description from store',
+    editedAt: now - 90000,
+    dirty: false
+  });
+  h.writeRawStatusDraft('ticket-1', { ticketId: 'ticket-1', status: 'ready', editedAt: now - 600000 });
+
+  await h.open(ticket);
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, false);
+  assert.equal(h.elements['ticket-unsaved-edit-age'].textContent, '1m ago', 'chip age uses newest editedAt among present drafts');
+  assert.equal(h.elements['ticket-unsaved-edit-sync'].hidden, false, 'staged status draft shows local-only indicator even when field draft is backed up');
+
+  h.elements['ticket-unsaved-edit-resume'].click();
+  assert.equal(h.elements['t-edit-title'].value, 'Draft title from store');
+  assert.equal(h.elements['t-edit-description'].value, 'Draft description from store');
+  assert.equal(h.elements['t-status-select'].value, 'ready');
+  assert.equal(h.elements['t-save'].hidden, false);
+});
+
+test('status-only Discard clears staged draft and resets select with no confirm and no /edit-draft/* calls', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'closed'] });
+  const h = makeEditStatusHarness(index);
+  await h.open(ticket);
+  h.selectStatusValue('ready');
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, false);
+  h.records.editApi.length = 0;
+
+  h.elements['ticket-unsaved-edit-discard'].click();
+  await h.settle();
+
+  assert.equal(h.elements['confirm-dialog'].open, false);
+  assert.deepEqual(h.records.editApi, []);
+  assert.deepEqual(h.records.requests, []);
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(h.elements['t-status-select'].value, 'draft');
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.equal(h.elements['t-unsaved'].hidden, true);
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, true);
+  assert.equal(h.elements['t-ready'].hidden, false);
+});
+
+test('Discard with field draft confirms then clears both drafts and sends server field-draft deletion', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'closed'] });
+  const h = makeEditStatusHarness(index);
+  h.writeFieldDraft(ticket, { recordId: 'rec-mixed', title: 'Stored draft title', dirty: true });
+  h.writeRawStatusDraft('ticket-1', { ticketId: 'ticket-1', status: 'ready', editedAt: Date.now() });
+  await h.open(ticket);
+
+  h.elements['ticket-unsaved-edit-discard'].click();
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true);
+  assert.equal(h.elements['confirm-title'].textContent, 'Discard unsaved edit');
+  await h.confirm(false);
+  assert.notEqual(h.statusDraftRaw('ticket-1'), null, 'cancelling Discard must keep staged status draft');
+  assert.ok(h.store['ticketbox.ticket-edit.rec-mixed']);
+
+  h.elements['ticket-unsaved-edit-discard'].click();
+  await h.settle();
+  await h.confirm(true);
+
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(h.store['ticketbox.ticket-edit.rec-mixed'], undefined);
+  assert.equal(h.elements['t-status-select'].value, 'draft');
+  assert.equal(h.elements['t-edit-title'].value, ticket.title);
+  assert.equal(h.elements['t-save'].hidden, true);
+  assert.ok(h.records.editApi.some((entry) => entry.url === '/edit-draft/ticket/discard'));
+});
+
+test('stale staged Status drafts for illegal target, equal current status, bad shape or bad JSON are dropped on read', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ id: 'ticket-1', status: 'draft', nextStatuses: ['ready'] });
+
+  const illegal = makeEditStatusHarness(index);
+  illegal.writeRawStatusDraft('ticket-1', { ticketId: 'ticket-1', status: 'closed', editedAt: Date.now() });
+  await illegal.open(ticket);
+  assert.equal(illegal.statusDraftRaw('ticket-1'), null);
+  assert.equal(illegal.elements['ticket-unsaved-edit'].hidden, true);
+  assert.equal(illegal.elements['t-status-select'].value, 'draft');
+
+  const equalCurrent = makeEditStatusHarness(index);
+  equalCurrent.writeRawStatusDraft('ticket-1', { ticketId: 'ticket-1', status: 'draft', editedAt: Date.now() });
+  await equalCurrent.open(ticket);
+  assert.equal(equalCurrent.statusDraftRaw('ticket-1'), null);
+
+  const wrongId = makeEditStatusHarness(index);
+  wrongId.writeRawStatusDraft('ticket-1', { ticketId: 'other-ticket', status: 'ready', editedAt: Date.now() });
+  await wrongId.open(ticket);
+  assert.equal(wrongId.statusDraftRaw('ticket-1'), null);
+
+  const badJson = makeEditStatusHarness(index);
+  badJson.writeRawStatusDraft('ticket-1', '{not json');
+  await badJson.open(ticket);
+  assert.equal(badJson.statusDraftRaw('ticket-1'), null);
+});
+
+test('server field draft sync and storeServerTicketEdit never clobber staged Status draft or upload status', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ id: 'ticket-1', status: 'draft' });
+  const serverEdit = {
+    recordId: 'srv-rec-1',
+    ticketId: 'ticket-1',
+    title: 'Server draft title',
+    home: 'home-a',
+    description: 'Server draft desc',
+    prioritized: false,
+    editedAt: Date.now() + 5000,
+    images: [],
+    dirty: false
+  };
+  const h = makeEditStatusHarness(index, { editApi: [{ ok: true, data: serverEdit }] });
+  await h.open(ticket);
+  h.selectStatusValue('ready');
+  const before = h.store[h.statusDraftKey('ticket-1')];
+
+  h.sandbox.storeServerTicketEdit(serverEdit);
+  assert.equal(h.store[h.statusDraftKey('ticket-1')], before);
+
+  await h.sandbox.mergeTicketEditForOpen(ticket);
+  assert.equal(h.store[h.statusDraftKey('ticket-1')], before);
+
+  h.sandbox.saveTicketEditLocal();
+  await h.sandbox.syncTicketEdits();
+  assert.equal(h.store[h.statusDraftKey('ticket-1')], before);
+  h.records.editApi.filter((entry) => entry.url === '/edit-draft/ticket/save').forEach((entry) => {
+    const payload = JSON.parse(entry.options.body);
+    assert.equal('status' in payload, false, 'field edit-draft payload must not include status');
+  });
+});
+
+test('Delete success clears stored staged Status draft and field-only update failure keeps edit open with error', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const ticket = makeStatusTicket({ status: 'draft' });
+  const h = makeEditStatusHarness(index, { requests: [{ data: Object.assign({}, ticket, { status: 'ready' }) }] });
+  await h.open(ticket);
+  h.selectStatusValue('ready');
+  assert.notEqual(h.statusDraftRaw('ticket-1'), null);
+
+  h.elements['t-delete'].click();
+  await h.settle();
+  await h.confirm(true);
+
+  assert.deepEqual(h.records.requests.map((entry) => entry.url), ['/ticket/delete']);
+  assert.equal(h.statusDraftRaw('ticket-1'), null);
+  assert.equal(h.elements['edit-dialog'].open, false);
+
+  const h2 = makeEditStatusHarness(index, { requests: [{ throws: 'Update failed server side' }] });
+  await h2.open(ticket);
+  h2.elements['t-edit-title'].value = 'Unsaved title';
+  h2.elements['t-edit-title'].dispatchEvent({ type: 'input', bubbles: true });
+  h2.elements['t-edit-form'].dispatchEvent({ type: 'submit', bubbles: false });
+  await h2.settle();
+  h2.elements['t-review-save'].click();
+  await h2.settle();
+
+  assert.deepEqual(h2.records.requests.map((entry) => entry.url), ['/ticket/update']);
+  assert.equal(h2.elements['confirm-dialog'].open, false);
+  assert.equal(h2.elements['edit-dialog'].open, true);
+  assert.equal(h2.elements['t-review-pane'].hidden, true);
+  assert.equal(h2.elements['t-edit-title'].value, 'Unsaved title');
+  assert.equal(h2.elements['t-error'].textContent, 'Update failed server side');
+  assert.equal(h2.elements['t-save'].disabled, false);
+});
+
+function editImageRemoveButtons(h) {
+  return flattenFakeDom(h.elements['t-images']).filter((node) => node.classList && node.classList.contains('image-thumb-remove'));
+}
+
+test('in-flight save keeps description, image, Remove and recurrence controls disabled through shared syncs and restores on failure', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const image = { id: 'img-1', filename: 'one.png', contentType: 'image/png', size: 10, url: '/ticket/image?id=img-1' };
+  const ticket = makeStatusTicket({
+    status: 'draft',
+    nextStatuses: ['ready', 'closed'],
+    recurrence: 'weekly',
+    recurrenceWeekday: 2,
+    recurrenceStartTime: '09:00',
+    recurrenceEndTime: '10:00',
+    images: [image]
+  });
+  let rejectStatus;
+  const statusPromise = new Promise((resolve, reject) => { rejectStatus = reject; });
+  const h = makeEditStatusHarness(index, { requests: [{ promise: statusPromise }] });
+  await h.open(ticket);
+
+  assert.equal(editImageRemoveButtons(h).length, 1, 'Remove button rendered before save');
+  assert.equal(h.elements['t-edit-description'].disabled, false);
+  assert.equal(h.elements['t-image-pick'].disabled, false);
+  assert.equal(h.elements['t-edit-recurrence'].disabled, false);
+
+  h.selectStatusValue('ready');
+  const p = h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  h.elements['confirm-ok'].click();
+  await h.settle();
+
+  assert.equal(h.elements['confirm-dialog'].open, false, 'status request in flight with no modal dialog open');
+  assert.equal(h.elements['edit-dialog'].open, true);
+  assert.equal(h.records.requests.length, 1);
+  assert.equal(h.sandbox.ticketSavePending, true);
+  assert.equal(h.sandbox.viewActionPending, true);
+
+  h.sandbox.syncEditSaveState();
+  h.sandbox.renderEditImages();
+  h.sandbox.syncEditImageControls();
+  h.sandbox.syncEditRecurrenceState();
+
+  assert.equal(h.sandbox.canAddEditImages(), false, 'canAddEditImages false during pending guards paste/drop/pick');
+  assert.equal(h.elements['t-edit-description'].disabled, true, 'description disabled after shared syncs during pending');
+  assert.equal(h.elements['t-image-pick'].disabled, true, 'image pick disabled after shared syncs during pending');
+  assert.equal(h.elements['t-image-file'].disabled, true);
+  assert.equal(h.elements['t-image-pick'].hidden, false, 'image pick stays visible (not hidden) during pending');
+  assert.equal(h.elements['t-image-actions'].hidden, false);
+  [
+    't-edit-recurrence', 't-edit-recurrence-weekday', 't-edit-recurrence-monthday',
+    't-edit-recurrence-start', 't-edit-recurrence-end'
+  ].forEach((id) => assert.equal(h.elements[id].disabled, true, id + ' disabled during pending after syncEditRecurrenceState'));
+  assert.equal(editImageRemoveButtons(h).length, 0, 'Remove buttons omitted while save in flight');
+
+  rejectStatus(new Error('status request failed'));
+  await p;
+  await h.settle();
+
+  assert.equal(h.elements['t-edit-description'].disabled, false);
+  assert.equal(h.elements['t-image-pick'].disabled, false);
+  assert.equal(h.elements['t-image-pick'].hidden, false);
+  assert.equal(h.elements['t-edit-recurrence'].disabled, false);
+  assert.equal(editImageRemoveButtons(h).length, 1, 'Remove buttons restored after pending settles');
+});
+
+test('in-flight save disables chip Resume/Discard and ignores their wiring calls leaving drafts, inputs and images intact', async () => {
+  const index = fs.readFileSync(path.join(__dirname, '..', 'internal/static/static/index.htm'), 'utf8');
+  const image = { id: 'img-1', filename: 'one.png', contentType: 'image/png', size: 10, url: '/ticket/image?id=img-1' };
+  const ticket = makeStatusTicket({ status: 'draft', nextStatuses: ['ready', 'closed'], images: [image] });
+  let rejectStatus;
+  const statusPromise = new Promise((resolve, reject) => { rejectStatus = reject; });
+  const h = makeEditStatusHarness(index, { requests: [{ promise: statusPromise }] });
+  await h.open(ticket);
+
+  h.writeFieldDraft(ticket, {
+    recordId: 'rec-chip-guard',
+    title: 'Stored field draft title',
+    description: 'Stored field draft description',
+    dirty: true
+  });
+  h.selectStatusValue('ready');
+  assert.equal(h.elements['ticket-unsaved-edit'].hidden, false);
+  assert.equal(h.elements['ticket-unsaved-edit-resume'].disabled, false);
+  assert.equal(h.elements['ticket-unsaved-edit-discard'].disabled, false);
+
+  const titleBefore = h.elements['t-edit-title'].value;
+  const descBefore = h.elements['t-edit-description'].value;
+  const selectBefore = h.elements['t-status-select'].value;
+  const imagesBefore = Array.from(h.sandbox.editImages, (item) => item.id);
+  const storeBefore = JSON.stringify(h.store);
+  const editApiCountBefore = h.records.editApi.length;
+
+  const p = h.sandbox.saveTicket(h.sandbox.openedTicket);
+  await h.settle();
+  h.elements['confirm-ok'].click();
+  await h.settle();
+
+  assert.equal(h.elements['confirm-dialog'].open, false, 'save request in flight with no modal dialog open');
+  assert.equal(h.elements['ticket-unsaved-edit-resume'].disabled, true, 'Resume disabled during pending save');
+  assert.equal(h.elements['ticket-unsaved-edit-discard'].disabled, true, 'Discard disabled during pending save');
+
+  h.elements['ticket-unsaved-edit-resume'].click();
+  h.elements['ticket-unsaved-edit-discard'].click();
+  h.elements['ticket-unsaved-edit-resume'].dispatchEvent({ type: 'click', bubbles: false });
+  h.elements['ticket-unsaved-edit-discard'].dispatchEvent({ type: 'click', bubbles: false });
+  h.sandbox.resumeTicketEdit();
+  await h.sandbox.discardTicketEdit();
+  await h.settle();
+
+  assert.equal(h.elements['t-status-select'].value, selectBefore);
+  assert.equal(h.elements['t-edit-title'].value, titleBefore, 'Resume during pending must not overwrite title');
+  assert.equal(h.elements['t-edit-description'].value, descBefore, 'Discard during pending must not reset description');
+  assert.deepEqual(Array.from(h.sandbox.editImages, (item) => item.id), imagesBefore);
+  assert.equal(JSON.stringify(h.store), storeBefore, 'localStorage drafts unchanged by Resume/Discard during pending');
+  assert.equal(h.records.editApi.length, editApiCountBefore, 'zero /edit-draft/* requests from Discard during pending');
+  assert.equal(h.elements['confirm-dialog'].open, false, 'Discard during pending opens no confirm dialog');
+  assert.equal(h.elements['edit-dialog'].open, true);
+
+  rejectStatus(new Error('in-flight status failed'));
+  await p;
+  await h.settle();
+
+  assert.equal(h.elements['ticket-unsaved-edit-resume'].disabled, false, 'Resume re-enabled after pending settles');
+  assert.equal(h.elements['ticket-unsaved-edit-discard'].disabled, false, 'Discard re-enabled after pending settles');
+
+  h.elements['ticket-unsaved-edit-resume'].click();
+  assert.equal(h.elements['t-edit-title'].value, 'Stored field draft title');
+  h.elements['ticket-unsaved-edit-discard'].click();
+  await h.settle();
+  assert.equal(h.elements['confirm-dialog'].open, true, 'Discard confirm works again after pending settles');
+  await h.confirm(false);
 });
 
 test('ticketImages normalizes metadata, preserves order and skips invalid entries', () => {
@@ -39379,7 +40971,7 @@ test('Edit dialog markup and wiring include a Prioritized checkbox disabled when
   assert.match(checkbox[0], /\btype="checkbox"/);
   assert.match(editDialog, /<label[^>]*class="[^"]*\bprioritized-field\b[^"]*"[^>]*>\s*<input[^>]*id="t-edit-prioritized"[^>]*>\s*Prioritized\s*<\/label>/);
 
-  const renderStart = index.indexOf('function renderEditTicket(ticket, preserveFields) {');
+  const renderStart = index.indexOf('function renderEditTicket(ticket) {');
   const renderEnd = index.indexOf('function setDetailRow(', renderStart);
   assert.ok(renderStart !== -1 && renderEnd !== -1, 'missing renderEditTicket');
   const renderBody = index.slice(renderStart, renderEnd);
@@ -43362,7 +44954,7 @@ test('frontend create and edit dialogs expose time-only recurrence controls and 
   assert.match(submitCreate, /recurrenceEndTime: recurrence\.recurrenceEndTime/);
   assert.doesNotMatch(submitCreate, /recurrenceWindowStart|recurrenceWindowEnd/);
 
-  const renderRecurrence = extractEmbeddedFunction(index, 'function renderEditRecurrence(ticket, preserveFields) {');
+  const renderRecurrence = extractEmbeddedFunction(index, 'function renderEditRecurrence(ticket) {');
   assert.match(renderRecurrence, /TicketboxTicketLogic\.recurrenceEditVisible\(ticket\)/);
   assert.match(renderRecurrence, /TicketboxTicketLogic\.recurrenceFormValues\(ticket\)/);
   const syncEdit = extractEmbeddedFunction(index, 'function syncEditRecurrenceState() {');
